@@ -311,3 +311,9 @@ Choices made while building, where the documents did not decide. One line of rea
 
 - **All waiting or gateway-bound core calls (`createSession`, `send`, `renameSession`, `loadOlder`, approvals/questions, queue/stop, archive/restore, model/effort, unread/read, open/close, gateway connect/close) run off the main thread on one single-threaded FIFO worker (`CoreCommandWorker`), while voice-note sends run on a second FIFO worker.** Preserves strict call order (two sends reach the core in order) and prevents slow 30–56 s gateway calls from causing ANRs without letting a transcribing voice note stall other conversations.
 - **Debug builds turn on `StrictMode` thread policy (`detectCustomSlowCalls`, `detectNetwork`, `detectDiskReads`, `detectDiskWrites`, `penaltyLog`) in `OrtziApp.onCreate`, and startup voice-file cleanup runs on the worker.** Flags accidental main-thread slow/disk/network calls during testing without crashing release builds.
+
+## Desktop 14: no call that waits on the main thread
+
+- **The core takes a call in two parts, `Call::begin`: what decides the order happens at once, and the wait is handed back to run elsewhere.** An app that only moved a whole call to another thread could let what was sent second overtake what was sent first. It covers a voice note, a new session and a rename; the other calls are done in the first part.
+- **The desktop app has one command for calls, `core_call`, which begins on the main thread and answers from another one only when there is something to wait for.** This replaces the separate voice command.
+- **While a session is being made, the send control shows the working mark, greyed, and the field still takes text.** The mocks have no such state.

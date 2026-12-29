@@ -5,7 +5,7 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use ortzi_core::bridge::Call;
+use ortzi_core::bridge::{Begun, Call};
 use ortzi_core::{
     ConnectionState, Conversation, ConversationPatch, CoreListener, OrtziCore, OrtziError, Push,
     Roster,
@@ -264,16 +264,19 @@ impl Session {
         self.open().core.clone()
     }
 
-    /// One call of `docs/seam.md`, as the dev bridge runs it.
-    pub fn call(&self, request: &Value) -> Result<Value, OrtziError> {
-        let call = Call::parse(request)?;
+    /// One call of `docs/seam.md`, which the core takes at once. See `Call::begin`.
+    pub fn take(&self, request: &Value) -> Begun {
+        let call = match Call::parse(request) {
+            Ok(call) => call,
+            Err(error) => return Begun::Done(Err(error)),
+        };
         // Not under the lock: the core calls its listener on this thread.
         let Some(core) = self.core() else {
-            return Err(OrtziError::Refused {
+            return Begun::Done(Err(OrtziError::Refused {
                 reason: NOT_CONNECTED.to_string(),
-            });
+            }));
         };
-        call.run(&core)
+        call.begin(&core)
     }
 }
 
@@ -318,7 +321,7 @@ mod tests {
         session.resume();
         assert_eq!(session.status().mode, Mode::Connect);
         assert_eq!(
-            session.call(&roster_call()),
+            session.take(&roster_call()).finish(),
             Err(OrtziError::Refused {
                 reason: NOT_CONNECTED.to_string()
             })
@@ -387,7 +390,7 @@ mod tests {
         let status = session.status();
         assert_eq!(status.mode, Mode::Gateway);
         assert_eq!(status.address.as_deref(), Some(address));
-        assert!(session.call(&roster_call()).is_ok());
+        assert!(session.take(&roster_call()).finish().is_ok());
 
         session.disconnect().unwrap();
         assert_eq!(session.status().mode, Mode::Connect);
@@ -418,7 +421,7 @@ mod tests {
         let first = session(folder.clone(), keychain.clone());
         first.connect(address, sign_in).unwrap();
         assert_eq!(first.status().mode, Mode::Gateway);
-        let roster = first.call(&roster_call()).unwrap();
+        let roster = first.take(&roster_call()).finish().unwrap();
         for bot in ["alpha", "beta", "default"] {
             assert!(
                 roster["bots"]

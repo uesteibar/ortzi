@@ -62,15 +62,6 @@ describe('the transport inside the app', () => {
     expect(tauri.unlisten).toHaveBeenCalledOnce();
   });
 
-  it('sends a voice note where waiting for the gateway does not hold the window', async () => {
-    tauri.invoke.mockResolvedValue(null);
-    const { transport } = started();
-    const voice = { audioBase64: 'c291bmQ=', mimeType: 'audio/mp4', seconds: 7 };
-    const call = { method: 'send', params: { conversationId: 'c', text: '', voice } } as const;
-    await transport.call(call);
-    expect(tauri.invoke).toHaveBeenCalledWith('core_voice_call', { call });
-  });
-
   it('rejects a refused call with the reason', async () => {
     const { transport } = started();
     tauri.invoke.mockRejectedValueOnce({ type: 'refused', reason: 'Not built yet' });

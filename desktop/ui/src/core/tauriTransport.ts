@@ -7,19 +7,14 @@ import type { Call, Push } from './types';
 
 /** The names in `desktop/app`. */
 const CALL_COMMAND = 'core_call';
-/** A voice note waits for the gateway: its command keeps off the window's thread. */
-const VOICE_CALL_COMMAND = 'core_voice_call';
 const PUSH_EVENT = 'core-push';
-
-const carriesVoice = ({ params }: Call) => 'voice' in params && !!params.voice;
 
 export function tauriTransport(): CoreTransport & { stop(): Promise<void> } {
   let listening: Promise<UnlistenFn> | null = null;
 
   async function call(request: Call): Promise<unknown> {
     try {
-      const command = carriesVoice(request) ? VOICE_CALL_COMMAND : CALL_COMMAND;
-      return await invoke(command, { call: request });
+      return await invoke(CALL_COMMAND, { call: request });
     } catch (failure) {
       throw new CoreError(reasonOf(failure as Failure));
     }

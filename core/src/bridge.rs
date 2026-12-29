@@ -7,6 +7,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use ts_rs::TS;
 
+use crate::handle::Rest;
 use crate::{ApprovalDecision, Effort, OrtziCore, OrtziError, PlaceRef, VoiceNote};
 
 #[derive(Debug, Clone, Serialize, Deserialize, TS)]
@@ -113,6 +114,23 @@ pub enum Call {
     },
 }
 
+/// A call that the core has taken.
+pub enum Begun {
+    Done(Result<Value, OrtziError>),
+    /// What is left can wait for the gateway. It has to be run, on a thread that may wait.
+    Waits(Box<dyn FnOnce() -> Result<Value, OrtziError> + Send>),
+}
+
+impl Begun {
+    /// The answer of the call, waiting for it where it has to be waited for.
+    pub fn finish(self) -> Result<Value, OrtziError> {
+        match self {
+            Begun::Done(answer) => answer,
+            Begun::Waits(rest) => rest(),
+        }
+    }
+}
+
 impl Call {
     /// Reads `method` and `params` of a request. Missing `params` count as none.
     pub fn parse(request: &Value) -> Result<Self, OrtziError> {
@@ -121,6 +139,46 @@ impl Call {
         serde_json::from_value(call).map_err(|error| OrtziError::Invalid {
             reason: error.to_string(),
         })
+    }
+
+    /// Takes the call, at once and in the order of the calls, and leaves what can wait for the
+    /// gateway to `Begun::finish`. For a shell that must not wait on the thread of its calls.
+    pub fn begin(self, core: &Arc<OrtziCore>) -> Begun {
+        fn waits<T: Into<Value> + 'static>(
+            core: &Arc<OrtziCore>,
+            rest: Result<Rest<T>, OrtziError>,
+        ) -> Begun {
+            match rest {
+                Ok(rest) => {
+                    let core = core.clone();
+                    Begun::Waits(Box::new(move || rest(&core).map(Into::into)))
+                }
+                Err(error) => Begun::Done(Err(error)),
+            }
+        }
+        match self {
+            Call::Send {
+                conversation_id,
+                voice: Some(voice),
+                ..
+            } => waits(core, core.begin_voice(conversation_id, voice)),
+            Call::RenameSession {
+                conversation_id,
+                title,
+            } => waits(core, core.begin_rename(conversation_id, title)),
+            Call::CreateSession {
+                place,
+                text,
+                model_id,
+                effort,
+                voice,
+            } => waits(
+                core,
+                core.begin_session(place, text, model_id, effort, voice),
+            ),
+            // No other call waits for the gateway.
+            call => Begun::Done(call.run(core)),
+        }
     }
 
     /// Runs the call. Intents answer `null`, `createSession` answers the new conversation's id.
