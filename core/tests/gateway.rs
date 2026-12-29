@@ -217,6 +217,39 @@ fn an_empty_project_shows_under_its_bot_and_a_session_starts_in_it() {
 }
 
 #[test]
+fn the_pinned_bots_lead_and_the_others_follow_their_latest_activity() {
+    let gateway = FakeGateway::start(state("slow"));
+    let harness = connect(&gateway);
+    // The shell can give its list before the roster is there.
+    harness
+        .core
+        .set_pinned_bots(vec!["default".into(), "nobody".into()])
+        .unwrap();
+    harness.core.wait_online(PATIENCE).expect("online");
+    let order = |harness: &Harness| -> Vec<String> {
+        harness.roster().bots.into_iter().map(|b| b.id).collect()
+    };
+    // Both bot chats are as new as each other: a session of alpha is newer than neither.
+    assert_eq!(order(&harness), ["default", "alpha", "beta"]);
+
+    gateway.state.lock().unwrap().profiles[1]["canonical_session"]["last_active"] =
+        (THEN + 60.0).into();
+    gateway.event(None, "sessions.changed", json!({}));
+    wait_for("the newer bot first", || {
+        order(&harness) == ["default", "beta", "alpha"]
+    });
+
+    let bots = harness.roster().bots;
+    gateway.event(None, "sessions.changed", json!({}));
+    sleep(Duration::from_millis(300));
+    assert_eq!(
+        harness.roster().bots,
+        bots,
+        "nothing new: nothing moves or changes"
+    );
+}
+
+#[test]
 fn without_the_project_route_every_session_is_without_a_project() {
     let gateway = FakeGateway::start(State {
         projects: None,
