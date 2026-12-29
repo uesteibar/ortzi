@@ -11,7 +11,7 @@ interface Link {
   connection(next: Connection | null, roster?: Partial<Roster>): void;
   /** Calls of this method are held until `answer`, then refused. */
   refuse(method: string): void;
-  answer(): void;
+  answer(): Promise<void>;
 }
 
 const test = base.extend<{ link: Link }>({
@@ -53,7 +53,11 @@ const test = base.extend<{ link: Link }>({
         push(roster!);
       },
       refuse: (method) => void refused.add(method),
-      answer: () => held.splice(0).forEach((send) => send()),
+      // The page sends its call in its own time: wait for it before refusing it.
+      async answer() {
+        await expect.poll(() => held.length).toBeGreaterThan(0);
+        held.splice(0).forEach((send) => send());
+      },
     });
   },
 });
@@ -114,7 +118,7 @@ test('a refused steer shows why, and keeps his text and what he typed since', as
   await field(page).press('Enter');
   await expect(field(page)).toHaveValue('');
   await field(page).pressSequentially('And tell me why.');
-  link.answer();
+  await link.answer();
   await expect(toast(page)).toHaveText(REASON);
   await expect(field(page)).toHaveValue('Name the flag mer_filters.\nAnd tell me why.');
 });
@@ -123,7 +127,7 @@ test('a refused Stop shows why', async ({ page, link }) => {
   await openRunning(page);
   link.refuse('stop');
   await main(page).getByRole('button', { name: 'Stop', exact: true }).click();
-  link.answer();
+  await link.answer();
   await expect(toast(page)).toHaveText(REASON);
 });
 
@@ -131,10 +135,11 @@ test('a refused new session keeps his first message', async ({ page, link }) => 
   await botRow(page, 'Orbit').click();
   await expect(main(page).getByRole('heading', { level: 1 })).toHaveText('Orbit');
   await page.keyboard.press('Control+n');
+  await expect(main(page).getByRole('heading', { level: 1 })).toHaveText('New session');
   link.refuse('createSession');
   await field(page).fill('Look at the flaky test.');
   await field(page).press('Enter');
-  link.answer();
+  await link.answer();
   await expect(toast(page)).toHaveText(REASON);
   await expect(field(page)).toHaveValue('Look at the flaky test.');
 });
@@ -152,7 +157,7 @@ test('with a refusal on screen, ⌘Z in a field leaves the archive alone', async
   link.refuse('send');
   await field(page).fill('Hello');
   await field(page).press('Enter');
-  link.answer();
+  await link.answer();
   await expect(toast(page)).toHaveText(REASON);
   await field(page).press('Control+z');
   await expect(row).toHaveCount(0);
