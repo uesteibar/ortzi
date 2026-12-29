@@ -42,6 +42,7 @@ object PatchApplier {
         var request = current.request
         var composer = current.composer
         var archive = current.archive
+        var tasks = current.tasks
         var appliedAny = false
 
         fun itemsList(): ArrayList<Item> {
@@ -122,6 +123,10 @@ object PatchApplier {
                 is Change.TitleChanged -> {
                     title = change.title
                 }
+
+                is Change.TasksChanged -> {
+                    tasks = change.tasks
+                }
             }
 
             revision = patch.revision
@@ -141,6 +146,7 @@ object PatchApplier {
                 request = request,
                 composer = composer,
                 archive = archive,
+                tasks = tasks,
             ),
         )
     }

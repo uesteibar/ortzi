@@ -324,3 +324,10 @@ Choices made while building, where the documents did not decide. One line of rea
 - **The core takes a call in two parts, `Call::begin`: what decides the order happens at once, and the wait is handed back to run elsewhere.** An app that only moved a whole call to another thread could let what was sent second overtake what was sent first. It covers a voice note, a new session and a rename; the other calls are done in the first part.
 - **The desktop app has one command for calls, `core_call`, which begins on the main thread and answers from another one only when there is something to wait for.** This replaces the separate voice command.
 - **While a session is being made, the send control shows the working mark, greyed, and the field still takes text.** The mocks have no such state.
+
+## I3 · Android 15
+
+- **Pinned bot ids persist as a newline-delimited ordered string in `ortzi_ui_state` `SharedPreferences` and are pushed via `setPinnedBots` on connect, demo start, and every toggle.** Preserves the exact order in which bots were pinned (unlike `StringSet`) and keeps the core as the single ordering authority.
+- **Running tasks expand upward inside a `--sunk` tray above the composer (and above `QueueTray` when queued messages also exist), with its own 1-second elapsed timer.** Keeps the transcript strictly above the tray, keeps the toggle button anchored under the thumb, and avoids recomposing the transcript each second.
+- **Text selection wraps each user text bubble and `MarkdownReply` (replies, code blocks, opened peer blocks) in per-message `SelectionContainer`s rather than wrapping the whole `LazyColumn`.** Works safely with `LazyColumn` recycling while preserving tap-to-open links, timestamp taps, voice bubbles, and peer toggles.
+- **`Tokens.kt` defines `OrtziRoundness.Ui` (30) and `OrtziRoundness.Chat` (100) with `AlloChatFontFamily`, applied only to user message text, voice transcripts, and `MarkdownReply` (replies and opened peer blocks).** Keeps all chrome, headers, receipts, composer, and mono code at `ROND` 30 / mono without hardcoding axis numbers in components.

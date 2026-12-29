@@ -147,6 +147,9 @@ class OrtziState(
     var openBots: Set<String> by mutableStateOf(loadSet(KEY_OPEN_BOTS))
         private set
 
+    var pinnedBots: List<String> by mutableStateOf(loadOrderedList(KEY_PINNED_BOTS))
+        private set
+
     var collapsedProjects: Set<String> by mutableStateOf(loadSet(KEY_COLLAPSED_PROJECTS))
         private set
 
@@ -248,6 +251,7 @@ class OrtziState(
     private fun startStoredGateway(stored: StoredGateway) {
         val gen = ++coreGeneration
         val listener = listenerFor(gen)
+        val initialPins = pinnedBots
         sessionMode = SessionMode.Gateway(stored.address)
         coreWorker.enqueue {
             if (gen != coreGeneration) return@enqueue
@@ -260,6 +264,9 @@ class OrtziState(
                     sessionMode = SessionMode.Disconnected
                 }
                 return@enqueue
+            }
+            if (initialPins.isNotEmpty()) {
+                safeCore { created.setPinnedBots(initialPins) }
             }
             val initial = try {
                 created.roster()
@@ -318,6 +325,7 @@ class OrtziState(
                 pendingGateway = gateway
                 val gen = ++coreGeneration
                 val listener = listenerFor(gen)
+                val initialPins = pinnedBots
                 coreWorker.enqueue {
                     if (gen != coreGeneration) return@enqueue
                     val candidate = try {
@@ -330,6 +338,9 @@ class OrtziState(
                             connectState = connectState.failed(message)
                         }
                         return@enqueue
+                    }
+                    if (initialPins.isNotEmpty()) {
+                        safeCore { candidate.setPinnedBots(initialPins) }
                     }
                     val initial = try {
                         candidate.roster()
@@ -364,6 +375,9 @@ class OrtziState(
         sessionMode = SessionMode.Demo
         connectState = connectState.clearNotices()
         safeCore {
+            if (pinnedBots.isNotEmpty()) {
+                created.setPinnedBots(pinnedBots)
+            }
             val initial = created.roster()
             if (PatchApplier.shouldAcceptRoster(roster, initial)) {
                 roster = initial
@@ -612,6 +626,10 @@ class OrtziState(
                 connectState = connectState.connected()
                 roster = incoming
                 sessionMode = SessionMode.Gateway(gateway.address)
+                val pinsToSync = pinnedBots
+                if (pinsToSync.isNotEmpty()) {
+                    enqueueIntent { it.setPinnedBots(pinsToSync) }
+                }
             }
 
             ConnectionState.OFFLINE -> {
@@ -1083,6 +1101,13 @@ class OrtziState(
         val want = open ?: (botId !in openBots)
         openBots = if (want) openBots + botId else openBots - botId
         saveSet(KEY_OPEN_BOTS, openBots)
+    }
+
+    fun togglePinBot(botId: String) {
+        val next = PinnedBotsPolicy.toggle(pinnedBots, botId)
+        pinnedBots = next
+        saveOrderedList(KEY_PINNED_BOTS, next)
+        enqueueIntent { it.setPinnedBots(next) }
     }
 
     fun toggleProjectCollapsed(botId: String, projectId: String?) {
@@ -1624,9 +1649,17 @@ class OrtziState(
         prefs.edit().putStringSet(key, values.toSet()).apply()
     }
 
+    private fun loadOrderedList(key: String): List<String> =
+        PinnedBotsPolicy.decode(prefs.getString(key, null))
+
+    private fun saveOrderedList(key: String, values: List<String>) {
+        prefs.edit().putString(key, PinnedBotsPolicy.encode(values)).apply()
+    }
+
     companion object {
         private const val PREFS_NAME = "ortzi_ui_state"
         private const val KEY_OPEN_BOTS = "open_bots"
+        private const val KEY_PINNED_BOTS = "pinned_bots"
         private const val KEY_COLLAPSED_PROJECTS = "collapsed_projects"
     }
 }

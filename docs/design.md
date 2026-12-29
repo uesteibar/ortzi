@@ -38,6 +38,7 @@ Take every value from `mocks/r3/shared/tokens.css`. The main ones:
 - Needs you: `--att #c000b8`. Errors and Deny: `--bad #c43a1f`.
 - Radius: 6, 10 (rows, inputs), 14 (cards), 20 (composer, sheets).
 - Type: Allo variable for everything, system mono for code. Desktop base 14 px, phone base 16 px. Tabular numerals.
+- Chat reading type: Allo variable with roundness (`ROND`) at 100 for message text in the transcript (his bubbles, bot replies and opened peer blocks); everything else keeps `ROND` at 30, and code stays mono.
 - Icons: Lucide only. 16 px in rows, 18 px in bars.
 
 ## Marks and faces
@@ -74,6 +75,8 @@ Take every value from `mocks/r3/shared/tokens.css`. The main ones:
 - A conversation takes the whole screen: a top bar with the Up arrow, the face, the title and "+". System Back returns to home.
 - It must read as Android: no bottom tab bar, no "‹ Back" text button.
 - **Rename a session:** a long press on a session row offers "Rename" alongside "Archive" in the row sheet, opening a plain monochrome dialog with the title selected, "Cancel" and "Rename" (never offered on a bot chat; a refused rename shows the reason in the snackbar and keeps the old title).
+- **Empty projects:** every project header under an open bot—and in the new-session place picker—shows even when it has zero sessions, with a 48 dp "+" button at the right end that opens a draft for that place.
+- **Pinned bots:** bots draw in the order given by the core (pinned first, then latest activity); a long press on a bot row offers "Pin to top" / "Unpin" in the row sheet (kept on the device in pinned order and sent via `setPinnedBots`), and pinned bots show a small grey pin glyph next to their name.
 
 ## Desktop: the rail, then the sessions
 
@@ -104,6 +107,8 @@ Take every value from `mocks/r3/shared/tokens.css`. The main ones:
   - Stop ends the turn, removes the status line and holds the queue ("Queue held", with Resume).
 - **Voice note:** a recording state with a timer, a live waveform, discard and send. Monochrome. On send the composer is free at once, and until the message is there the note stands at the end of the transcript as its bubble, dimmed, with "Transcribing…" (or, when it is refused, with the reason, "Try again" and "Discard").
 - **Messages between bots:** a message from another bot renders as a centred quiet grey line ("Message from <bot>") with a small chevron, closed by default, opening in place as markdown in a sunk rounded block (never a user bubble); a reply to another bot shows one quiet grey line ("Replied to <bot>") above the full reply.
+- **Running tasks:** when background tasks run, one quiet grey line sits on the top edge of the composer (working mark, "1 task running" or "N tasks running", chevron), closed by default; tapping opens the read-only list in place above the composer (process/subagent glyph, single-line ellipsised title, elapsed time) without covering the transcript, and disappears when empty.
+- **Selectable chat text:** long-pressing text in a user bubble, bot reply, code block or opened peer block starts native system text selection with handles and Copy within that message, while taps on links, timestamps, voice bubbles and peer toggles keep their actions.
 
 ## Requests
 

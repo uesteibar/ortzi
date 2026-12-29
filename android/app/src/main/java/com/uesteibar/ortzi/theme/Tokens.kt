@@ -52,23 +52,37 @@ object OrtziWeights {
     val BoldTitle = FontWeight(650)
 }
 
+object OrtziRoundness {
+    const val Ui = 30f
+    const val Chat = 100f
+}
+
 @OptIn(ExperimentalTextApi::class)
-private fun alloFont(weight: Int): Font = Font(
+private fun alloFont(weight: Int, roundness: Float): Font = Font(
     resId = R.font.allo_variable,
     weight = FontWeight(weight),
     variationSettings = FontVariation.Settings(
         FontVariation.weight(weight),
-        FontVariation.Setting("ROND", 30f),
+        FontVariation.Setting("ROND", roundness),
     ),
 )
 
 val AlloFontFamily: FontFamily = FontFamily(
-    alloFont(400),
-    alloFont(500),
-    alloFont(560),
-    alloFont(600),
-    alloFont(650),
-    alloFont(700),
+    alloFont(400, OrtziRoundness.Ui),
+    alloFont(500, OrtziRoundness.Ui),
+    alloFont(560, OrtziRoundness.Ui),
+    alloFont(600, OrtziRoundness.Ui),
+    alloFont(650, OrtziRoundness.Ui),
+    alloFont(700, OrtziRoundness.Ui),
+)
+
+val AlloChatFontFamily: FontFamily = FontFamily(
+    alloFont(400, OrtziRoundness.Chat),
+    alloFont(500, OrtziRoundness.Chat),
+    alloFont(560, OrtziRoundness.Chat),
+    alloFont(600, OrtziRoundness.Chat),
+    alloFont(650, OrtziRoundness.Chat),
+    alloFont(700, OrtziRoundness.Chat),
 )
 
 val OrtziBaseTextStyle = TextStyle(
