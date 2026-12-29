@@ -173,7 +173,9 @@ button:disabled.gplus { cursor: default; }
 
 /* ------------------------------------------------------------ the transcript */
 .scroll { flex: 1 1 auto; min-height: 0; overflow-y: auto; scrollbar-gutter: stable both-edges; }
-.tr { max-width: 808px; min-height: 100%; margin: 0 auto; padding: 28px 24px 20px; display: flex; flex-direction: column; justify-content: flex-end; }
+.tr { position: relative; max-width: 808px; min-height: 100%; margin: 0 auto; padding: 28px 24px 20px; display: flex; flex-direction: column; justify-content: flex-end; }
+/* In the space above the first row, so that it moves nothing when it comes or goes. */
+.older { position: absolute; top: 6px; left: 0; right: 0; margin: 0; text-align: center; color: var(--ink3); font-size: 12.5px; }
 .sizer { position: relative; flex: none; }
 /* Takes no room: it stays at the foot of the view, at the right edge of the column. */
 .down { position: sticky; bottom: 8px; height: 0; align-self: flex-end; }

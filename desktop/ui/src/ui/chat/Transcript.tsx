@@ -1,9 +1,9 @@
-// The conversation. Only what is near the screen is in the page, and the tail stays in sight
-// while he is at the tail.
+// The conversation. Only what is near the screen is in the page, the tail stays in sight while he
+// is at the tail, and rows that come above the ones he reads do not move them.
 import { defaultRangeExtractor, useVirtualizer } from '@tanstack/react-virtual';
 import { ChevronDown } from 'lucide-react';
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { useCore } from '../core';
+import { useEffect, useLayoutEffect, useReducer, useRef, useState } from 'react';
+import { useCore, useCoreStore } from '../core';
 import type { Item } from '../../core/types';
 import { Row } from './Row';
 import { shownNotes } from './sentNotes';
@@ -18,6 +18,8 @@ const ROW_GUESS = 60;
 const TAIL_PX = 40;
 /** Enough rows to fill a tall window, however short each is. */
 const TAIL_ROWS = 30;
+/** Older rows are asked for when this many views, or fewer, are above the one on screen. */
+const OLDER_SCREENS = 2;
 
 /** Changes when something arrives at the end: a row, or more of a reply. */
 const tailMark = (last: Item | undefined) =>
@@ -28,6 +30,9 @@ export function Transcript() {
   const items = useCore((s) => s.conversation!.items);
   const status = useCore((s) => s.conversation!.status);
   const firstNewId = useCore((s) => s.conversation!.firstNewItemId);
+  const hasOlder = useCore((s) => s.conversation!.hasOlder);
+  const online = useCore((s) => (s.roster?.connection?.state ?? 'online') === 'online');
+  const store = useCoreStore();
   /** His voice notes that are not messages yet: they stand where the messages will. */
   const waiting = shownNotes(useSent(id), items);
   const scroller = useRef<HTMLDivElement>(null);
@@ -42,6 +47,15 @@ export function Transcript() {
   /** The end as it was when he was last there. */
   const seen = useRef(tail);
   const count = items.length + waiting.length + (status ? 1 : 0);
+  /** Not yet put where he reads from: the end, or the first reply that he has not seen. */
+  const opening = useRef(true);
+  /** The rows of the last paint that reached into the view or below it, with where each stood. */
+  const stood = useRef<{ key: unknown; index: number; start: number }[]>([]);
+  /** The first row when older ones were last asked for. Until it changes, they are on their way. */
+  const asked = useRef<string | undefined>(undefined);
+  const [, redraw] = useReducer((n: number) => n + 1, 0);
+  const first = items[0]?.id;
+  const loading = hasOlder && online && first !== undefined && asked.current === first;
   const noteAt = (i: number) => waiting[i - items.length];
 
   const virtualizer = useVirtualizer({
@@ -63,6 +77,29 @@ export function Transcript() {
       return rows;
     },
   });
+  // Rows came or went above the view. It has to move by as much, and the list has to know that
+  // now, or it draws the rows of another place. The library can do this itself, but in WebKit it
+  // waits for the wheel to rest, and shows those other rows until then.
+  let moveTo: number | undefined;
+  if (scroller.current) {
+    for (const row of stood.current) {
+      const at =
+        items[row.index]?.id === row.key ? row.index : items.findIndex((i) => i.id === row.key);
+      if (at < 0) continue;
+      if (at !== row.index) {
+        virtualizer.getTotalSize();
+        moveTo = scroller.current.scrollTop + virtualizer.measurementsCache[at]!.start - row.start;
+        virtualizer.scrollOffset = moveTo;
+      }
+      break;
+    }
+  }
+  const remember = () => {
+    const from = scroller.current!.scrollTop;
+    stood.current = virtualizer
+      .getVirtualItems()
+      .filter((row) => row.end > from && row.index < items.length);
+  };
   // At the tail only `follow` moves the view: the library would move it from where it last saw it.
   virtualizer.shouldAdjustScrollPositionOnItemSizeChange = (row, _delta, list) =>
     !atTail.current && row.start < (list.scrollOffset ?? 0);
@@ -89,25 +126,78 @@ export function Transcript() {
     lastTop.current = 0;
     follow();
   };
+  /**
+   * Puts an opened conversation where he reads from, once its rows are measured. The end is where
+   * a list starts, so only a first unread reply above the last screen moves it.
+   */
+  const settle = () => {
+    const node = scroller.current!;
+    const list = sizer.current!;
+    const at = items.findIndex((i) => i.id === firstNewId);
+    if (firstNewId !== null && atTail.current) {
+      // Its row has not arrived, or no row is drawn yet, or the page still has the heights from
+      // before the measuring.
+      if (at < 0 || list.childElementCount === 0) return;
+      if (Math.abs(parseFloat(list.style.height) - virtualizer.getTotalSize()) > 1) return;
+      const start = virtualizer.measurementsCache[at]!.start;
+      const listTop =
+        list.getBoundingClientRect().top - node.getBoundingClientRect().top + node.scrollTop;
+      const top = listTop + start - ROW_GAP;
+      if (node.scrollHeight - node.clientHeight - top >= TAIL_PX) {
+        atTail.current = false;
+        node.scrollTop = top;
+        virtualizer.scrollOffset = node.scrollTop;
+        seen.current = latest.current;
+        look();
+      }
+    }
+    opening.current = false;
+  };
+  /** Near the top, asks once for the rows above. */
+  const wantOlder = () => {
+    const node = scroller.current!;
+    // Until he is where he reads from, or has moved, the top of the list is not where he is.
+    if ((opening.current && atTail.current) || !hasOlder || !online || first === undefined) return;
+    if (asked.current === first || node.scrollTop > OLDER_SCREENS * node.clientHeight) return;
+    asked.current = first;
+    redraw();
+    void store.send({ method: 'loadOlder', params: { conversationId: id } });
+  };
+  // What was asked for on a connection that is gone does not come.
+  useEffect(() => {
+    if (!online) asked.current = undefined;
+  }, [online]);
 
   // What he just sent comes into sight, wherever he was reading.
   const own = items.filter((i) => i.body.type === 'user').length + waiting.length;
-  const before = useRef(own);
+  const before = useRef({ first, own });
   useLayoutEffect(() => {
-    if (own > before.current) toEnd();
-    before.current = own;
-  }, [own]);
+    const was = before.current;
+    before.current = { first, own };
+    // The first rows of a conversation are not news, and neither are older ones.
+    if (was.first === undefined) return;
+    const above = items.slice(0, Math.max(0, items.findIndex((i) => i.id === was.first)));
+    if (own - above.filter((i) => i.body.type === 'user').length > was.own) toEnd();
+  }, [own, first, items]);
 
   // Every change is measured and keeps the tail in sight, before it is painted. A height kept from
   // before a row changed puts rows over each other, and the report of a new size comes late, or
   // never to a window that is hidden.
   useLayoutEffect(() => {
+    // Before the measuring, which corrects the view from where it stands.
+    if (moveTo !== undefined) {
+      scroller.current!.scrollTop = moveTo;
+      lastTop.current = scroller.current!.scrollTop;
+    }
     for (const node of sizer.current!.children) {
       // Not `measureElement`: it reads nothing while a scroll goes on, as when a reply streams.
       const index = virtualizer.indexFromElement(node as HTMLDivElement);
       virtualizer.resizeItem(index, node.getBoundingClientRect().height);
     }
     follow();
+    if (opening.current && items.length > 0) settle();
+    remember();
+    wantOlder();
   });
 
   // So does what changes without one: a row that grows by itself, a foot that changes height.
@@ -123,8 +213,21 @@ export function Transcript() {
   }, []);
 
   return (
-    <div className="scroll" ref={scroller} onScroll={look}>
+    <div
+      className="scroll"
+      ref={scroller}
+      onScroll={() => {
+        look();
+        remember();
+        wantOlder();
+      }}
+    >
       <div className="tr">
+        {loading && (
+          <p className="older" role="status">
+            Loading earlier messages…
+          </p>
+        )}
         <div className="sizer" ref={sizer} style={{ height: virtualizer.getTotalSize() }}>
           {virtualizer.getVirtualItems().map((row) => {
             const item = items[row.index];
