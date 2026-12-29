@@ -96,7 +96,7 @@ Take every value from `mocks/r3/shared/tokens.css`. The main ones:
 - **The status line** sits at the tail while a turn runs: the working mark, what the bot does now in plain words, and the elapsed time. It replaces itself and never stacks. The line is plain: it is not a button and it opens nothing (decided by the owner on 2026-12-29).
 - **Steer:** a message sent while the turn runs closes the current reply where it is and shows after it. All later text goes into a new reply below.
 - **Queue:** a queued message sits in a tray directly above the composer, with edit and remove. It enters the transcript when its turn starts.
-- **Composer:** text field, attach, microphone, a model chip such as "Opus 5.6 · High", send.
+- **Composer:** text field, attach, microphone, a model chip such as "Opus 5.6 · High", send. On the phone the microphone and send share one place (the microphone when the composer is empty, send when it has text), decided by the owner on 2026-12-29.
   - While a turn runs, Enter sends a steer. Queue is a visible second choice. With an empty composer, the send button is Stop.
   - Stop ends the turn, removes the status line and holds the queue ("Queue held", with Resume).
 - **Voice note:** a recording state with a timer, a live waveform, discard and send. Monochrome.

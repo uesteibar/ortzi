@@ -195,3 +195,19 @@ Choices made while building, where the documents did not decide. One line of rea
 - **"Go to bottom" shows from one view above the end and jumps without motion.** The smallest button that does the job; it is not in the mocks.
 - **Its dot means a new row or more reply text since he was last at the end.** A status change alone says nothing new.
 - **The column of bots has no scrollbar at either width.** It is one column.
+
+## I3 · Android 7
+
+- **Voice note recordings use `noBackupFilesDir/voice_notes` with mono AAC-LC in MP4 (`audio/mp4`, 16 kHz, 32 kbps), deleted on send, discard and next startup.** Keeps temporary audio out of backups and small for speech while cleaning up after crashes.
+- **The microphone button stays visible while typing on non-steering composers so discard can return to typed text.** Only `Queue` (during a running turn with typed text) or queued-message editing takes that slot.
+- **The voice bubble shows a monochrome mic icon, 22-bar waveform and duration above the transcript instead of a play icon.** Audio files are deleted after send and playback is not in v1, so a play triangle would look broken.
+- **System Back discards an active (non-sending) voice recording and returns to the composer instead of leaving the chat.** Matches the phone mock's overlay back behaviour without losing typed text.
+
+## I3 · Android 8
+
+- **The transcript `LazyColumn` uses `reverseLayout = true` with `verticalArrangement = Arrangement.Top`.** Conversations open directly at the newest item above the composer with no top-to-bottom jump, short chats stay top-aligned, and scrolled-up reading is anchored by item key.
+- **The go-to-bottom control wraps its 32 dp white hairline circle (with optional 7 dp ink dot) inside a 48 dp clickable target.** Keeps the compact visual size while preserving the 48 dp Android touch-target rule.
+
+## I3 · Android 9
+
+- **On the phone composer, Send replaces the microphone when text is typed and the model chip yields with a single-line ellipsis inside a weighted slot.** Prevents a long model name from squeezing the round action button and removes the inert disabled Send button on an empty composer.

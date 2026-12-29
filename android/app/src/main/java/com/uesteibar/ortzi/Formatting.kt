@@ -112,6 +112,45 @@ object TranscriptEmptyPolicy {
     }
 }
 
+object TranscriptScrollPolicy {
+    const val AT_BOTTOM_SLOP_DP = 16
+
+    fun isAtBottom(
+        firstVisibleItemIndex: Int,
+        firstVisibleItemScrollOffset: Int,
+        slopPx: Int,
+    ): Boolean = firstVisibleItemIndex == 0 && firstVisibleItemScrollOffset <= slopPx
+
+    /**
+     * Estimates how many pixels the viewport is scrolled above the newest item (index 0 in a
+     * reverseLayout LazyColumn).
+     */
+    fun distanceFromBottomPx(
+        firstVisibleItemIndex: Int,
+        firstVisibleItemScrollOffset: Int,
+        itemKeysInLayoutOrder: List<Any>,
+        knownItemHeightsByKey: Map<Any, Int>,
+        averageVisibleItemHeightPx: Int,
+    ): Int {
+        if (firstVisibleItemIndex <= 0) {
+            return firstVisibleItemScrollOffset.coerceAtLeast(0)
+        }
+        var distance = firstVisibleItemScrollOffset.coerceAtLeast(0)
+        val fallback = averageVisibleItemHeightPx.coerceAtLeast(0)
+        val limit = firstVisibleItemIndex.coerceAtMost(itemKeysInLayoutOrder.size)
+        for (i in 0 until limit) {
+            val h = knownItemHeightsByKey[itemKeysInLayoutOrder[i]] ?: fallback
+            distance += h.coerceAtLeast(0)
+        }
+        return distance
+    }
+
+    fun shouldShowGoToBottom(
+        distanceFromBottomPx: Int,
+        viewportHeightPx: Int,
+    ): Boolean = viewportHeightPx > 0 && distanceFromBottomPx >= viewportHeightPx
+}
+
 enum class ComposerActionMode {
     SEND,
     STEER,
@@ -124,6 +163,7 @@ data class ComposerUiState(
     val placeholder: String,
     val showQueueButton: Boolean,
     val showMicButton: Boolean,
+    val showActionButton: Boolean,
     val actionEnabled: Boolean,
 )
 
@@ -148,12 +188,15 @@ object ComposerPolicy {
             steering -> "Steer $botName"
             else -> "Message $botName"
         }
+        val showActionButton = submitting || mode != ComposerActionMode.SEND || hasText
+        val showMicButton = !submitting && !isEditingQueued && !hasText
         return ComposerUiState(
             mode = mode,
             placeholder = placeholder,
             showQueueButton = steering && hasText,
-            showMicButton = !isEditingQueued && !hasText,
-            actionEnabled = !submitting && (mode != ComposerActionMode.SEND || hasText),
+            showMicButton = showMicButton,
+            showActionButton = showActionButton,
+            actionEnabled = !submitting && showActionButton,
         )
     }
 }

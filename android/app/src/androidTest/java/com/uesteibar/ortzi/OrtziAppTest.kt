@@ -208,22 +208,24 @@ class OrtziAppTest {
             rule.onAllNodes(hasTestTag("request_card")).fetchSemanticsNodes().isNotEmpty()
         }
 
-        // Calm composer: no status line, no Steer wording, no Stop button, no Queue button
+        // Calm composer: no status line, no Steer wording, no Stop/Queue/Send while empty; mic shown
         rule.onAllNodes(hasTestTag("status_line")).assertCountEquals(0)
         rule.onAllNodes(hasText("Steer", substring = true)).assertCountEquals(0)
         rule.onAllNodes(hasContentDescription("Stop the turn")).assertCountEquals(0)
         rule.onAllNodes(hasContentDescription("Send as a steer")).assertCountEquals(0)
         rule.onAllNodes(hasTestTag("queue_button")).assertCountEquals(0)
         rule.onNodeWithText("Message Orbit").assertIsDisplayed()
-        rule.onNodeWithContentDescription("Send").assertIsDisplayed()
+        rule.onNodeWithTag("composer_mic").assertIsDisplayed()
+        rule.onAllNodes(hasContentDescription("Send")).assertCountEquals(0)
 
-        // Typing stays calm (no Steer/Queue) and sending queues the message while the approval waits
+        // Typing swaps mic for Send (still calm: no Steer/Queue) and queues the message
         val queuedText = "Check the changelog next"
         rule.onNodeWithTag("composer_input").performTextInput(queuedText)
         rule.onAllNodes(hasText("Steer", substring = true)).assertCountEquals(0)
         rule.onAllNodes(hasContentDescription("Send as a steer")).assertCountEquals(0)
         rule.onAllNodes(hasTestTag("queue_button")).assertCountEquals(0)
-        rule.onNodeWithContentDescription("Send").performClick()
+        rule.onAllNodes(hasTestTag("composer_mic")).assertCountEquals(0)
+        rule.onNodeWithContentDescription("Send").assertIsDisplayed().performClick()
 
         rule.waitUntil(5_000) {
             rule.onAllNodes(hasTestTag("queue_tray")).fetchSemanticsNodes().isNotEmpty()
@@ -240,14 +242,15 @@ class OrtziAppTest {
             rule.onAllNodes(hasTestTag("request_card")).fetchSemanticsNodes().isNotEmpty()
         }
 
-        // Calm composer with normal placeholder: no status line, no Steer wording, no Stop
+        // Calm composer with normal placeholder: mic shown, no Send/Stop/Steer/Queue while empty
         rule.onAllNodes(hasTestTag("status_line")).assertCountEquals(0)
         rule.onAllNodes(hasText("Steer", substring = true)).assertCountEquals(0)
         rule.onAllNodes(hasContentDescription("Stop the turn")).assertCountEquals(0)
         rule.onAllNodes(hasContentDescription("Send as a steer")).assertCountEquals(0)
         rule.onAllNodes(hasTestTag("queue_button")).assertCountEquals(0)
         rule.onNodeWithText("Message Juno").assertIsDisplayed()
-        rule.onNodeWithContentDescription("Send").assertIsDisplayed()
+        rule.onNodeWithTag("composer_mic").assertIsDisplayed()
+        rule.onAllNodes(hasContentDescription("Send")).assertCountEquals(0)
 
         // The question card holds the "Another answer" field and sends the typed answer
         rule.onNodeWithText("Another answer").assertIsDisplayed()
