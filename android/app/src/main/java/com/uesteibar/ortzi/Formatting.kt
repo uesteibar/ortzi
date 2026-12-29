@@ -114,6 +114,7 @@ object TranscriptEmptyPolicy {
 
 object TranscriptScrollPolicy {
     const val AT_BOTTOM_SLOP_DP = 16
+    const val LOAD_OLDER_THRESHOLD_SCREENS = 2
 
     fun isAtBottom(
         firstVisibleItemIndex: Int,
@@ -131,15 +132,32 @@ object TranscriptScrollPolicy {
         itemKeysInLayoutOrder: List<Any>,
         knownItemHeightsByKey: Map<Any, Int>,
         averageVisibleItemHeightPx: Int,
+    ): Int = distanceFromBottomPx(
+        firstVisibleItemIndex = firstVisibleItemIndex,
+        firstVisibleItemScrollOffset = firstVisibleItemScrollOffset,
+        itemCount = itemKeysInLayoutOrder.size,
+        keyAtLayoutIndex = { idx -> itemKeysInLayoutOrder[idx] },
+        knownItemHeightsByKey = knownItemHeightsByKey,
+        averageVisibleItemHeightPx = averageVisibleItemHeightPx,
+    )
+
+    fun distanceFromBottomPx(
+        firstVisibleItemIndex: Int,
+        firstVisibleItemScrollOffset: Int,
+        itemCount: Int,
+        keyAtLayoutIndex: (Int) -> Any?,
+        knownItemHeightsByKey: Map<Any, Int>,
+        averageVisibleItemHeightPx: Int,
     ): Int {
         if (firstVisibleItemIndex <= 0) {
             return firstVisibleItemScrollOffset.coerceAtLeast(0)
         }
         var distance = firstVisibleItemScrollOffset.coerceAtLeast(0)
         val fallback = averageVisibleItemHeightPx.coerceAtLeast(0)
-        val limit = firstVisibleItemIndex.coerceAtMost(itemKeysInLayoutOrder.size)
+        val limit = firstVisibleItemIndex.coerceAtMost(itemCount)
         for (i in 0 until limit) {
-            val h = knownItemHeightsByKey[itemKeysInLayoutOrder[i]] ?: fallback
+            val key = keyAtLayoutIndex(i)
+            val h = if (key != null) knownItemHeightsByKey[key] ?: fallback else fallback
             distance += h.coerceAtLeast(0)
         }
         return distance
@@ -149,6 +167,56 @@ object TranscriptScrollPolicy {
         distanceFromBottomPx: Int,
         viewportHeightPx: Int,
     ): Boolean = viewportHeightPx > 0 && distanceFromBottomPx >= viewportHeightPx
+
+    /**
+     * Estimates how many pixels remain above the top edge of the viewport (towards the oldest item
+     * at the highest layout index of a reverseLayout LazyColumn).
+     */
+    fun distanceFromTopPx(
+        lastVisibleItemIndex: Int,
+        lastVisibleItemOffset: Int,
+        lastVisibleItemSize: Int,
+        viewportEndOffset: Int,
+        lastContentItemIndex: Int,
+        keyAtLayoutIndex: (Int) -> Any?,
+        knownItemHeightsByKey: Map<Any, Int>,
+        averageVisibleItemHeightPx: Int,
+    ): Int {
+        if (lastContentItemIndex < 0) return 0
+        var distance = (lastVisibleItemOffset + lastVisibleItemSize - viewportEndOffset).coerceAtLeast(0)
+        val fallback = averageVisibleItemHeightPx.coerceAtLeast(0)
+        val start = (lastVisibleItemIndex + 1).coerceAtLeast(0)
+        for (i in start..lastContentItemIndex) {
+            val key = keyAtLayoutIndex(i)
+            val h = if (key != null) knownItemHeightsByKey[key] ?: fallback else fallback
+            distance += h.coerceAtLeast(0)
+        }
+        return distance
+    }
+
+    fun shouldLoadOlder(
+        hasOlder: Boolean,
+        isLoadingOlder: Boolean,
+        distanceFromTopPx: Int,
+        viewportHeightPx: Int,
+    ): Boolean = hasOlder &&
+        !isLoadingOlder &&
+        viewportHeightPx > 0 &&
+        distanceFromTopPx <= viewportHeightPx * LOAD_OLDER_THRESHOLD_SCREENS
+
+    /**
+     * Returns the scrollBy delta (in reverseLayout LazyColumn coordinates) needed to align the top
+     * edge of the target item with [viewportTopEdgePx].
+     *
+     * Negative delta scrolls towards newer items (index 0, clamping naturally at the newest message
+     * when the target fits in the last screen). Positive delta scrolls towards older items (needed
+     * when a single unread reply is taller than the viewport).
+     */
+    fun firstUnreadScrollDeltaPx(
+        targetItemOffsetPx: Int,
+        targetItemSizePx: Int,
+        viewportTopEdgePx: Int,
+    ): Float = ((targetItemOffsetPx + targetItemSizePx) - viewportTopEdgePx).toFloat()
 }
 
 enum class ComposerActionMode {

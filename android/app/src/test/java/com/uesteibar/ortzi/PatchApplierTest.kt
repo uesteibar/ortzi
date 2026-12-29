@@ -50,6 +50,7 @@ class PatchApplierTest {
         title = "MER-378 · Saved views: server",
         path = "Orbit › Meridian",
         items = items,
+        hasOlder = false,
         firstNewItemId = null,
         status = StatusLine("Running tests", 1000L, listOf(Step(1000L, "Running tests"))),
         queue = Queue(held = false, messages = emptyList()),
@@ -150,6 +151,113 @@ class PatchApplierTest {
         assertEquals(nextReq, conv.request)
         assertEquals(nextComposer, conv.composer)
         assertEquals(nextArchive, conv.archive)
+    }
+
+    @Test
+    fun appliesItemsInsertedAndOlderChangedAndDetectsMissingAnchor() {
+        val conv0 = sampleConversation(revision = 5UL)
+        val olderPage = listOf(
+            Item("old_1", 100L, ItemBody.User("Older 1", steer = false, voiceSeconds = null)),
+            Item("old_2", 200L, ItemBody.Reply("Older reply 1", streaming = false)),
+        )
+        val prepended = PatchApplier.apply(
+            conv0,
+            ConversationPatch(conv0.id, 6UL, Change.ItemsInserted(olderPage, beforeItemId = "i1")),
+        ) as PatchResult.Applied
+        assertEquals(listOf("old_1", "old_2", "i1", "i2"), prepended.conversation.items.map { it.id })
+
+        val middle = listOf(Item("mid_1", 1500L, ItemBody.Receipt("Approved")))
+        val insertedMid = PatchApplier.apply(
+            prepended.conversation,
+            ConversationPatch(conv0.id, 7UL, Change.ItemsInserted(middle, beforeItemId = "i2")),
+        ) as PatchResult.Applied
+        assertEquals(listOf("old_1", "old_2", "i1", "mid_1", "i2"), insertedMid.conversation.items.map { it.id })
+
+        val tail = listOf(
+            Item("new_1", 3000L, ItemBody.User("Tail 1", steer = false, voiceSeconds = null)),
+            Item("new_2", 4000L, ItemBody.Reply("Tail 2", streaming = false)),
+        )
+        val appended = PatchApplier.apply(
+            insertedMid.conversation,
+            ConversationPatch(conv0.id, 8UL, Change.ItemsInserted(tail, beforeItemId = null)),
+        ) as PatchResult.Applied
+        assertEquals(
+            listOf("old_1", "old_2", "i1", "mid_1", "i2", "new_1", "new_2"),
+            appended.conversation.items.map { it.id },
+        )
+
+        val olderTrue = PatchApplier.apply(
+            appended.conversation,
+            ConversationPatch(conv0.id, 9UL, Change.OlderChanged(hasOlder = true)),
+        ) as PatchResult.Applied
+        assertTrue(olderTrue.conversation.hasOlder)
+
+        val olderFalse = PatchApplier.apply(
+            olderTrue.conversation,
+            ConversationPatch(conv0.id, 10UL, Change.OlderChanged(hasOlder = false)),
+        ) as PatchResult.Applied
+        assertFalse(olderFalse.conversation.hasOlder)
+
+        val missingAnchor = ConversationPatch(
+            conv0.id,
+            11UL,
+            Change.ItemsInserted(olderPage, beforeItemId = "does_not_exist"),
+        )
+        assertEquals(PatchResult.Gap, PatchApplier.apply(olderFalse.conversation, missingAnchor))
+    }
+
+    @Test
+    fun applyBatchAppliesHundredsOfPatchesInOnePassAndDetectsGaps() {
+        val conv0 = sampleConversation(revision = 0UL, items = emptyList())
+        val patches = ArrayList<ConversationPatch>(605)
+        var rev = 0UL
+        for (i in 1..600) {
+            rev += 1UL
+            patches.add(
+                ConversationPatch(
+                    conv0.id,
+                    rev,
+                    Change.ItemAdded(
+                        Item("m_$i", i * 1000L, ItemBody.Reply("Part $i", streaming = i == 600)),
+                    ),
+                ),
+            )
+        }
+        // Stale duplicate and wrong-conversation patch should be ignored inside the batch
+        patches.add(ConversationPatch(conv0.id, 50UL, Change.OlderChanged(true)))
+        patches.add(ConversationPatch("s_other", rev + 1UL, Change.OlderChanged(true)))
+        rev += 1UL
+        patches.add(ConversationPatch(conv0.id, rev, Change.TextAppended("m_600", " + streamed")))
+        rev += 1UL
+        patches.add(
+            ConversationPatch(
+                conv0.id,
+                rev,
+                Change.ItemsInserted(
+                    listOf(Item("m_0", 0L, ItemBody.User("Earliest", steer = false, voiceSeconds = null))),
+                    beforeItemId = "m_1",
+                ),
+            ),
+        )
+        rev += 1UL
+        patches.add(ConversationPatch(conv0.id, rev, Change.OlderChanged(hasOlder = true)))
+
+        val result = PatchApplier.applyBatch(conv0, patches) as PatchResult.Applied
+        assertEquals(603UL, result.conversation.revision)
+        assertEquals(601, result.conversation.items.size)
+        assertEquals("m_0", result.conversation.items.first().id)
+        assertEquals("m_600", result.conversation.items.last().id)
+        assertEquals(
+            ItemBody.Reply("Part 600 + streamed", streaming = true),
+            result.conversation.items.last().body,
+        )
+        assertTrue(result.conversation.hasOlder)
+
+        val gapBatch = listOf(
+            ConversationPatch(conv0.id, 604UL, Change.OlderChanged(false)),
+            ConversationPatch(conv0.id, 606UL, Change.StatusChanged(null)),
+        )
+        assertEquals(PatchResult.Gap, PatchApplier.applyBatch(result.conversation, gapBatch))
     }
 
     @Test
@@ -498,6 +606,75 @@ class PatchApplierTest {
         assertFalse(TranscriptScrollPolicy.shouldShowGoToBottom(distanceFromBottomPx = 1199, viewportHeightPx = 1200))
         assertTrue(TranscriptScrollPolicy.shouldShowGoToBottom(distanceFromBottomPx = 1200, viewportHeightPx = 1200))
         assertFalse(TranscriptScrollPolicy.shouldShowGoToBottom(distanceFromBottomPx = 500, viewportHeightPx = 0))
+
+        // Distance from top and loadOlder threshold (~2 screens)
+        val topKeys = listOf<Any>("m5", "m4", "m3", "m2", "m1")
+        val topHeights = mapOf<Any, Int>("m2" to 500, "m1" to 700)
+        // Last visible is index 2 ("m3") with offset=900, size=400, viewportEnd=1200 -> 100px above viewport + m2(500) + m1(700) = 1300
+        val distFromTop = TranscriptScrollPolicy.distanceFromTopPx(
+            lastVisibleItemIndex = 2,
+            lastVisibleItemOffset = 900,
+            lastVisibleItemSize = 400,
+            viewportEndOffset = 1200,
+            lastContentItemIndex = 4,
+            keyAtLayoutIndex = { idx -> topKeys[idx] },
+            knownItemHeightsByKey = topHeights,
+            averageVisibleItemHeightPx = 300,
+        )
+        assertEquals(1300, distFromTop)
+        assertTrue(
+            TranscriptScrollPolicy.shouldLoadOlder(
+                hasOlder = true,
+                isLoadingOlder = false,
+                distanceFromTopPx = 2400,
+                viewportHeightPx = 1200,
+            ),
+        )
+        assertFalse(
+            TranscriptScrollPolicy.shouldLoadOlder(
+                hasOlder = true,
+                isLoadingOlder = false,
+                distanceFromTopPx = 2401,
+                viewportHeightPx = 1200,
+            ),
+        )
+        assertFalse(
+            TranscriptScrollPolicy.shouldLoadOlder(
+                hasOlder = false,
+                isLoadingOlder = false,
+                distanceFromTopPx = 0,
+                viewportHeightPx = 1200,
+            ),
+        )
+        assertFalse(
+            TranscriptScrollPolicy.shouldLoadOlder(
+                hasOlder = true,
+                isLoadingOlder = true,
+                distanceFromTopPx = 0,
+                viewportHeightPx = 1200,
+            ),
+        )
+
+        // firstUnreadScrollDeltaPx: short reply at bottom (offset=0, size=300, topEdge=1800) -> -1500f (scroll toward newer)
+        assertEquals(
+            -1500f,
+            TranscriptScrollPolicy.firstUnreadScrollDeltaPx(
+                targetItemOffsetPx = 0,
+                targetItemSizePx = 300,
+                viewportTopEdgePx = 1800,
+            ),
+            0.01f,
+        )
+        // Tall reply exceeding viewport (offset=0, size=2400, topEdge=1800) -> +600f (scroll toward older so its top shows)
+        assertEquals(
+            600f,
+            TranscriptScrollPolicy.firstUnreadScrollDeltaPx(
+                targetItemOffsetPx = 0,
+                targetItemSizePx = 2400,
+                viewportTopEdgePx = 1800,
+            ),
+            0.01f,
+        )
     }
 
     @Test

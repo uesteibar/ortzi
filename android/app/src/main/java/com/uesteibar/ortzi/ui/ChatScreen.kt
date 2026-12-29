@@ -12,6 +12,7 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -51,9 +52,11 @@ import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -66,6 +69,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.Placeable
 import androidx.compose.ui.platform.LocalDensity
@@ -102,6 +106,7 @@ import com.uesteibar.ortzi.theme.OrtziColors
 import com.uesteibar.ortzi.theme.OrtziWeights
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlin.math.abs
 import uniffi.ortzi_core.ApprovalDecision
 import uniffi.ortzi_core.Composer
 import uniffi.ortzi_core.ConnectionState
@@ -124,11 +129,20 @@ fun ChatScreen(
     onOpenModelSheet: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
-    var nowMs by remember { mutableLongStateOf(System.currentTimeMillis()) }
     var shownTimeIds by remember(conversation.id) { mutableStateOf(emptySet<String>()) }
+    val onToggleTime = remember(conversation.id) {
+        { itemId: String ->
+            shownTimeIds = if (itemId in shownTimeIds) {
+                shownTimeIds - itemId
+            } else {
+                shownTimeIds + itemId
+            }
+        }
+    }
 
     val status = conversation.status
     val pendingVoices = state.pendingVoicesForConversation(conversation.id)
+    val loadingOlder = state.loadingOlderConversationId == conversation.id
     val isGateway = state.sessionMode is SessionMode.Gateway
     val isOnline = state.roster?.connection?.state == null ||
         state.roster?.connection?.state == ConnectionState.ONLINE
@@ -164,13 +178,6 @@ fun ChatScreen(
         settledEmpty = settledEmpty,
     )
 
-    LaunchedEffect(status != null) {
-        while (true) {
-            delay(if (status != null) 1_000L else 30_000L)
-            nowMs = System.currentTimeMillis()
-        }
-    }
-
     val density = LocalDensity.current
     val atBottomSlopPx = with(density) { TranscriptScrollPolicy.AT_BOTTOM_SLOP_DP.dp.roundToPx() }
     val listState = rememberSaveable(conversation.id, saver = LazyListState.Saver) {
@@ -180,25 +187,28 @@ fun ChatScreen(
     var pinnedToBottom by remember(conversation.id) { mutableStateOf(true) }
     var hasNewBelow by remember(conversation.id) { mutableStateOf(false) }
     var programmaticScroll by remember(conversation.id) { mutableStateOf(false) }
+    var positionedForFirstNewId by remember(conversation.id) { mutableStateOf<String?>(null) }
+    var initialPositioned by remember(conversation.id) {
+        mutableStateOf(conversation.firstNewItemId == null)
+    }
     val coroutineScope = rememberCoroutineScope()
 
-    val layoutKeys = remember(conversation.items, pendingVoices, status != null, emptyState) {
-        if (emptyState != TranscriptEmptyState.NONE) {
-            listOf<Any>("empty")
-        } else {
-            buildList(conversation.items.size + pendingVoices.size + if (status != null) 1 else 0) {
-                for (i in pendingVoices.lastIndex downTo 0) {
-                    add("pending_voice_${pendingVoices[i].id}")
-                }
-                if (status != null) add("status_line")
-                for (i in conversation.items.lastIndex downTo 0) {
-                    add(conversation.items[i].id)
-                }
-            }
-        }
+    val prefixCount = pendingVoices.size + if (status != null) 1 else 0
+    val contentItemCount = if (emptyState != TranscriptEmptyState.NONE) {
+        1
+    } else {
+        prefixCount + conversation.items.size
     }
 
-    val showGoToBottom by remember(conversation.id, layoutKeys) {
+    val latestItems by rememberUpdatedState(conversation.items)
+    val latestPendingVoices by rememberUpdatedState(pendingVoices)
+    val latestHasStatus by rememberUpdatedState(status != null)
+    val latestEmptyState by rememberUpdatedState(emptyState)
+    val latestHasOlder by rememberUpdatedState(conversation.hasOlder)
+    val latestLoadingOlder by rememberUpdatedState(loadingOlder)
+    val latestInitialPositioned by rememberUpdatedState(initialPositioned)
+
+    val showGoToBottom by remember(conversation.id) {
         derivedStateOf {
             val info = listState.layoutInfo
             val visible = info.visibleItemsInfo
@@ -211,14 +221,96 @@ fun ChatScreen(
             } else {
                 0
             }
+            val emp = latestEmptyState
+            val pVoices = latestPendingVoices
+            val hasSt = latestHasStatus
+            val items = latestItems
+            val count = if (emp != TranscriptEmptyState.NONE) {
+                1
+            } else {
+                pVoices.size + (if (hasSt) 1 else 0) + items.size
+            }
             val distance = TranscriptScrollPolicy.distanceFromBottomPx(
                 firstVisibleItemIndex = listState.firstVisibleItemIndex,
                 firstVisibleItemScrollOffset = listState.firstVisibleItemScrollOffset,
-                itemKeysInLayoutOrder = layoutKeys,
+                itemCount = count,
+                keyAtLayoutIndex = { idx ->
+                    transcriptKeyAtLayoutIndex(idx, emp, pVoices, hasSt, items)
+                },
                 knownItemHeightsByKey = itemHeightsByKey,
                 averageVisibleItemHeightPx = avgHeight,
             )
             TranscriptScrollPolicy.shouldShowGoToBottom(distance, viewportHeight)
+        }
+    }
+
+    LaunchedEffect(conversation.id, conversation.firstNewItemId, conversation.items.isNotEmpty()) {
+        val targetId = conversation.firstNewItemId
+        if (targetId == null) {
+            initialPositioned = true
+            return@LaunchedEffect
+        }
+        if (positionedForFirstNewId == targetId) {
+            initialPositioned = true
+            return@LaunchedEffect
+        }
+        val items = conversation.items
+        if (items.isEmpty()) return@LaunchedEffect
+
+        val targetItemIndex = items.indexOfFirst { it.id == targetId }
+        if (targetItemIndex < 0) {
+            positionedForFirstNewId = targetId
+            initialPositioned = true
+            return@LaunchedEffect
+        }
+
+        initialPositioned = false
+        programmaticScroll = true
+        try {
+            // Wait for the initial layout at (0, 0) so we can check if the unread reply already
+            // fits in the last screen without scrolling.
+            withFrameNanos { }
+            val initialInfo = listState.layoutInfo
+            val initialTopEdge = initialInfo.viewportEndOffset - initialInfo.afterContentPadding
+            val alreadyVisible = initialInfo.visibleItemsInfo.firstOrNull { it.key == targetId }
+            if (alreadyVisible != null && alreadyVisible.offset + alreadyVisible.size <= initialTopEdge) {
+                pinnedToBottom = true
+                hasNewBelow = false
+                positionedForFirstNewId = targetId
+                return@LaunchedEffect
+            }
+
+            val currentPrefix = latestPendingVoices.size + if (latestHasStatus) 1 else 0
+            val targetLayoutIndex = currentPrefix + (items.lastIndex - targetItemIndex)
+            listState.scrollToItem(targetLayoutIndex, 0)
+            withFrameNanos { }
+
+            repeat(3) {
+                val info = listState.layoutInfo
+                val topEdge = info.viewportEndOffset - info.afterContentPadding
+                val visibleTarget = info.visibleItemsInfo.firstOrNull { it.key == targetId }
+                    ?: return@repeat
+                val delta = TranscriptScrollPolicy.firstUnreadScrollDeltaPx(
+                    targetItemOffsetPx = visibleTarget.offset,
+                    targetItemSizePx = visibleTarget.size,
+                    viewportTopEdgePx = topEdge,
+                )
+                if (abs(delta) <= 2f) return@repeat
+                val consumed = listState.scrollBy(delta)
+                withFrameNanos { }
+                if (abs(consumed) < 1f) return@repeat
+            }
+
+            pinnedToBottom = TranscriptScrollPolicy.isAtBottom(
+                listState.firstVisibleItemIndex,
+                listState.firstVisibleItemScrollOffset,
+                atBottomSlopPx,
+            )
+            hasNewBelow = false
+            positionedForFirstNewId = targetId
+        } finally {
+            programmaticScroll = false
+            initialPositioned = true
         }
     }
 
@@ -249,13 +341,60 @@ fun ChatScreen(
         }
     }
 
+    LaunchedEffect(conversation.id, listState) {
+        snapshotFlow {
+            if (!latestInitialPositioned || latestEmptyState != TranscriptEmptyState.NONE) {
+                return@snapshotFlow false
+            }
+            if (!latestHasOlder || latestLoadingOlder) {
+                return@snapshotFlow false
+            }
+            val info = listState.layoutInfo
+            val visible = info.visibleItemsInfo
+            if (visible.isEmpty()) return@snapshotFlow false
+            for (v in visible) {
+                itemHeightsByKey[v.key] = v.size
+            }
+            val viewportHeight = info.viewportEndOffset - info.viewportStartOffset
+            val avgHeight = visible.sumOf { it.size } / visible.size
+            val pVoices = latestPendingVoices
+            val hasSt = latestHasStatus
+            val items = latestItems
+            val lastContentIndex = pVoices.size + (if (hasSt) 1 else 0) + items.size - 1
+            val lastContentVisible = visible.lastOrNull { it.key != "loading_older" }
+                ?: return@snapshotFlow false
+            val distanceFromTop = TranscriptScrollPolicy.distanceFromTopPx(
+                lastVisibleItemIndex = lastContentVisible.index,
+                lastVisibleItemOffset = lastContentVisible.offset,
+                lastVisibleItemSize = lastContentVisible.size,
+                viewportEndOffset = info.viewportEndOffset,
+                lastContentItemIndex = lastContentIndex,
+                keyAtLayoutIndex = { idx ->
+                    transcriptKeyAtLayoutIndex(idx, TranscriptEmptyState.NONE, pVoices, hasSt, items)
+                },
+                knownItemHeightsByKey = itemHeightsByKey,
+                averageVisibleItemHeightPx = avgHeight,
+            )
+            TranscriptScrollPolicy.shouldLoadOlder(
+                hasOlder = latestHasOlder,
+                isLoadingOlder = latestLoadingOlder,
+                distanceFromTopPx = distanceFromTop,
+                viewportHeightPx = viewportHeight,
+            )
+        }.collect { shouldLoad ->
+            if (shouldLoad) {
+                state.loadOlder(conversation.id)
+            }
+        }
+    }
+
     var lastHandledSendNonce by remember(conversation.id) { mutableLongStateOf(state.scrollToBottomNonce) }
     LaunchedEffect(conversation.id, state.scrollToBottomNonce) {
         if (state.scrollToBottomNonce != lastHandledSendNonce) {
             lastHandledSendNonce = state.scrollToBottomNonce
             pinnedToBottom = true
             hasNewBelow = false
-            if (layoutKeys.isNotEmpty()) {
+            if (contentItemCount > 0) {
                 listState.scrollToItem(0, 0)
             }
         }
@@ -268,23 +407,22 @@ fun ChatScreen(
         is ItemBody.Receipt -> tailBody.text.length
         null -> 0
     }
-    var lastObservedItemCount by remember(conversation.id) { mutableIntStateOf(conversation.items.size) }
     var lastObservedTailId by remember(conversation.id) { mutableStateOf(tailItemId) }
     var lastObservedTailLength by remember(conversation.id) { mutableIntStateOf(tailTextLength) }
 
-    LaunchedEffect(conversation.id, layoutKeys.size, tailItemId, tailTextLength, status != null) {
-        val grew = conversation.items.size > lastObservedItemCount ||
-            (tailItemId != null && tailItemId != lastObservedTailId) ||
+    LaunchedEffect(conversation.id, tailItemId, tailTextLength, pendingVoices.size, status != null) {
+        val grewAtTail = (tailItemId != null && tailItemId != lastObservedTailId) ||
             (tailItemId != null && tailItemId == lastObservedTailId && tailTextLength > lastObservedTailLength)
-        lastObservedItemCount = conversation.items.size
         lastObservedTailId = tailItemId
         lastObservedTailLength = tailTextLength
 
+        if (!initialPositioned || programmaticScroll) return@LaunchedEffect
+
         if (pinnedToBottom) {
-            if (layoutKeys.isNotEmpty()) {
+            if (contentItemCount > 0) {
                 listState.scrollToItem(0, 0)
             }
-        } else if (grew) {
+        } else if (grewAtTail) {
             hasNewBelow = true
         }
     }
@@ -320,11 +458,12 @@ fun ChatScreen(
                 verticalArrangement = Arrangement.Top,
                 modifier = Modifier
                     .fillMaxSize()
+                    .graphicsLayer { alpha = if (initialPositioned) 1f else 0f }
                     .testTag("transcript_list"),
                 contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 24.dp),
             ) {
                 if (emptyState != TranscriptEmptyState.NONE) {
-                    item(key = "empty") {
+                    item(key = "empty", contentType = "empty") {
                         Box(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -344,6 +483,7 @@ fun ChatScreen(
                     items(
                         count = pendingVoices.size,
                         key = { idx -> "pending_voice_${pendingVoices[pendingVoices.lastIndex - idx].id}" },
+                        contentType = { "pending_voice" },
                     ) { idx ->
                         val note = pendingVoices[pendingVoices.lastIndex - idx]
                         PendingVoiceRow(
@@ -354,42 +494,58 @@ fun ChatScreen(
                     }
 
                     if (status != null) {
-                        item(key = "status_line") {
-                            StatusLineRow(
-                                status = status,
-                                nowMs = nowMs,
-                            )
+                        item(key = "status_line", contentType = "status_line") {
+                            StatusLineRow(status = status)
                         }
                     }
 
                     items(
                         count = conversation.items.size,
                         key = { idx -> conversation.items[conversation.items.lastIndex - idx].id },
+                        contentType = { idx ->
+                            when (val b = conversation.items[conversation.items.lastIndex - idx].body) {
+                                is ItemBody.User -> if (b.voiceSeconds != null) "voice" else "user"
+                                is ItemBody.Reply -> "reply"
+                                is ItemBody.Receipt -> "receipt"
+                            }
+                        },
                     ) { idx ->
                         val item = conversation.items[conversation.items.lastIndex - idx]
                         TranscriptRow(
                             item = item,
                             showTime = item.id in shownTimeIds,
-                            onToggleTime = {
-                                shownTimeIds = if (item.id in shownTimeIds) {
-                                    shownTimeIds - item.id
-                                } else {
-                                    shownTimeIds + item.id
-                                }
-                            },
+                            onToggleTime = onToggleTime,
                         )
+                    }
+
+                    if (loadingOlder) {
+                        item(key = "loading_older", contentType = "loading_older") {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(vertical = 14.dp)
+                                    .testTag("loading_older"),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Text(
+                                    text = "Loading earlier messages…",
+                                    fontSize = 13.5.sp,
+                                    color = OrtziColors.Ink3,
+                                )
+                            }
+                        }
                     }
                 }
             }
 
             GoToBottomButton(
-                visible = showGoToBottom,
+                visible = initialPositioned && showGoToBottom,
                 hasNewBelow = hasNewBelow,
                 onClick = {
                     pinnedToBottom = true
                     hasNewBelow = false
                     coroutineScope.launch {
-                        if (layoutKeys.isNotEmpty()) {
+                        if (contentItemCount > 0) {
                             programmaticScroll = true
                             try {
                                 listState.animateScrollToItem(0, 0)
@@ -416,7 +572,6 @@ fun ChatScreen(
             if (request != null) {
                 RequestCard(
                     request = request,
-                    nowMs = nowMs,
                     onApprovalDecision = { decision ->
                         state.answerApproval(conversation.id, request.idOrEmpty(), decision)
                     },
@@ -463,6 +618,29 @@ fun ChatScreen(
             )
         }
     }
+}
+
+private fun transcriptKeyAtLayoutIndex(
+    idx: Int,
+    emptyState: TranscriptEmptyState,
+    pendingVoices: List<PendingVoiceNote>,
+    hasStatus: Boolean,
+    items: List<Item>,
+): Any? {
+    if (emptyState != TranscriptEmptyState.NONE) {
+        return if (idx == 0) "empty" else null
+    }
+    val pCount = pendingVoices.size
+    if (idx < pCount) {
+        return "pending_voice_${pendingVoices[pCount - 1 - idx].id}"
+    }
+    var cursor = idx - pCount
+    if (hasStatus) {
+        if (cursor == 0) return "status_line"
+        cursor -= 1
+    }
+    val itemIdx = items.lastIndex - cursor
+    return if (itemIdx in items.indices) items[itemIdx].id else null
 }
 
 private fun Request.idOrEmpty(): String = when (this) {
@@ -545,7 +723,7 @@ private fun ChatTopBar(
 private fun TranscriptRow(
     item: Item,
     showTime: Boolean,
-    onToggleTime: () -> Unit,
+    onToggleTime: (String) -> Unit,
 ) {
     when (val body = item.body) {
         is ItemBody.Receipt -> {
@@ -602,7 +780,7 @@ private fun TranscriptRow(
                     .clickable(
                         interactionSource = interaction,
                         indication = null,
-                        onClick = onToggleTime,
+                        onClick = { onToggleTime(item.id) },
                     )
                     .testTag("msg_${item.id}"),
                 horizontalAlignment = Alignment.End,
@@ -660,8 +838,11 @@ private fun TranscriptRow(
                                     transcript = body.text,
                                 )
                             } else {
+                                val formatted = remember(body.text) {
+                                    cachedInlineMarkdown(body.text, OrtziColors.BubbleInlineCodeBg)
+                                }
                                 Text(
-                                    text = formatInlineMarkdown(body.text, OrtziColors.BubbleInlineCodeBg),
+                                    text = formatted,
                                     fontSize = 16.sp,
                                     lineHeight = 24.sp,
                                     color = OrtziColors.Ink,
@@ -692,7 +873,7 @@ private fun TranscriptRow(
                     .clickable(
                         interactionSource = interaction,
                         indication = null,
-                        onClick = onToggleTime,
+                        onClick = { onToggleTime(item.id) },
                     )
                     .testTag("msg_${item.id}"),
             ) {
@@ -775,8 +956,14 @@ private fun GoToBottomButton(
 @Composable
 private fun StatusLineRow(
     status: StatusLine,
-    nowMs: Long,
 ) {
+    var nowMs by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(status.startedAtMs) {
+        while (true) {
+            delay(1_000L)
+            nowMs = System.currentTimeMillis()
+        }
+    }
     Row(
         modifier = Modifier
             .padding(top = 14.dp)
@@ -808,10 +995,16 @@ private fun StatusLineRow(
 @Composable
 private fun RequestCard(
     request: Request,
-    nowMs: Long,
     onApprovalDecision: (ApprovalDecision) -> Unit,
     onQuestionAnswer: (String) -> Boolean,
 ) {
+    var nowMs by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(request) {
+        while (true) {
+            delay(30_000L)
+            nowMs = System.currentTimeMillis()
+        }
+    }
     val title = when (request) {
         is Request.Approval -> request.title
         is Request.Question -> request.title

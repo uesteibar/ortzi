@@ -7,6 +7,7 @@ import android.content.pm.PackageManager
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
+import android.view.Choreographer
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -170,6 +171,21 @@ class OrtziState(
     var scrollToBottomNonce: Long by mutableStateOf(0L)
         private set
 
+    var loadingOlderConversationId: String? by mutableStateOf(null)
+        private set
+
+    @Volatile
+    internal var loadOlderGateForTest: (() -> Unit)? = null
+    internal var loadOlderCallCountForTest: Int = 0
+    internal var observedPatchBatchesForTest: Int = 0
+    internal var observedItemsInsertedPatchesForTest: Int = 0
+
+    private val patchLock = Any()
+    private val pendingPatches = ArrayDeque<ConversationPatch>()
+    private var pendingPatchGeneration = -1L
+    private var patchFlushToken = 0L
+    private var patchFlushScheduled = false
+
     private var voiceController = VoiceRecordingController(
         recorderFactory = voiceRecorderFactory,
         clockMs = voiceClockMs,
@@ -190,8 +206,10 @@ class OrtziState(
 
     private var closedForBackground = false
     private var creatingSession = false
+    @Volatile
     private var coreGeneration = 0L
     private var core: OrtziCore? = null
+    private var activeListener: CoreListener? = null
     private var pendingCore: OrtziCore? = null
     private var pendingGateway: StoredGateway? = null
 
@@ -221,14 +239,16 @@ class OrtziState(
 
     private fun startStoredGateway(stored: StoredGateway) {
         val gen = ++coreGeneration
+        val listener = listenerFor(gen)
         val created = try {
-            createGatewayCore(listenerFor(gen), stored)
+            createGatewayCore(listener, stored)
         } catch (_: OrtziException) {
             credentialsStore.clear()
             sessionMode = SessionMode.Disconnected
             return
         }
         core = created
+        activeListener = listener
         sessionMode = SessionMode.Gateway(stored.address)
         safeCore {
             val initial = created.roster()
@@ -300,7 +320,9 @@ class OrtziState(
         resetSessionUi()
         closeActiveCores()
         val gen = ++coreGeneration
-        val created = OrtziCore.fixture(listenerFor(gen))
+        val listener = listenerFor(gen)
+        activeListener = listener
+        val created = OrtziCore.fixture(listener)
         core = created
         sessionMode = SessionMode.Demo
         connectState = connectState.clearNotices()
@@ -334,19 +356,32 @@ class OrtziState(
 
     private fun closeActiveCores() {
         coreGeneration += 1L
+        clearPendingPatches()
         closeCoreQuietly(core)
         core = null
+        activeListener = null
         closeCoreQuietly(pendingCore)
         pendingCore = null
         pendingGateway = null
     }
 
+    private fun clearPendingPatches() {
+        synchronized(patchLock) {
+            pendingPatches.clear()
+            pendingPatchGeneration = -1L
+            patchFlushToken += 1L
+            patchFlushScheduled = false
+        }
+    }
+
     private fun resetSessionUi() {
         discardVoiceRecording()
         clearPendingVoiceNotes()
+        clearPendingPatches()
         roster = null
         openConversationId = null
         conversation = null
+        loadingOlderConversationId = null
         searchOpen = false
         activeDraft = null
         showPlaceSheet = false
@@ -378,6 +413,9 @@ class OrtziState(
                 if (creatingSession || openConversationId == conversation.id) {
                     openConversationId = conversation.id
                     this@OrtziState.conversation = conversation
+                    if (loadingOlderConversationId == conversation.id) {
+                        loadingOlderConversationId = null
+                    }
                     if (editingQueuedId != null &&
                         conversation.queue.messages.none { it.id == editingQueuedId }
                     ) {
@@ -391,41 +429,123 @@ class OrtziState(
         }
 
         override fun conversationChanged(patch: ConversationPatch) {
-            postMain {
-                if (generation != coreGeneration) return@postMain
-                when (val result = PatchApplier.apply(conversation, patch)) {
-                    is PatchResult.Applied -> {
-                        val addedUser = (patch.change as? Change.ItemAdded)?.item?.body as? ItemBody.User
-                        val voiceSec = addedUser?.voiceSeconds
-                        if (voiceSec != null) {
-                            val (nextPending, matched) = PendingVoiceList.settleMatching(
-                                notes = pendingVoiceNotes,
-                                conversationId = patch.conversationId,
-                                voiceSeconds = voiceSec.toInt(),
-                            )
-                            if (matched != null) {
-                                pendingVoiceNotes = nextPending
-                                settledPendingVoiceFiles[matched.id] = matched.recordedFile
-                            }
-                        }
-                        conversation = result.conversation
-                        if (editingQueuedId != null &&
-                            result.conversation.queue.messages.none { it.id == editingQueuedId }
-                        ) {
-                            editingQueuedId = null
-                        }
-                    }
-
-                    PatchResult.Ignored -> Unit
-                    PatchResult.Gap -> {
-                        val id = openConversationId
-                        val active = core
-                        if (id != null && id == patch.conversationId && active != null) {
-                            safeCore { active.openConversation(id) }
-                        }
-                    }
+            var shouldSchedule = false
+            var token = 0L
+            synchronized(patchLock) {
+                if (generation != coreGeneration) return
+                if (pendingPatchGeneration != generation) {
+                    pendingPatches.clear()
+                    pendingPatchGeneration = generation
+                }
+                pendingPatches.addLast(patch)
+                if (!patchFlushScheduled) {
+                    patchFlushScheduled = true
+                    token = patchFlushToken
+                    shouldSchedule = true
                 }
             }
+            if (shouldSchedule) {
+                schedulePatchFlush(generation, token)
+            }
+        }
+    }
+
+    private fun schedulePatchFlush(generation: Long, token: Long) {
+        postMain {
+            if (generation != coreGeneration) {
+                clearPendingPatches()
+                return@postMain
+            }
+            try {
+                Choreographer.getInstance().postFrameCallback {
+                    flushPendingPatches(generation, token)
+                }
+            } catch (_: Throwable) {
+                flushPendingPatches(generation, token)
+            }
+        }
+    }
+
+    private fun flushPendingPatches(generation: Long, token: Long) {
+        val batch: List<ConversationPatch> = synchronized(patchLock) {
+            if (token != patchFlushToken) return
+            patchFlushScheduled = false
+            if (generation != coreGeneration ||
+                pendingPatchGeneration != generation ||
+                pendingPatches.isEmpty()
+            ) {
+                pendingPatches.clear()
+                return
+            }
+            ArrayList<ConversationPatch>(pendingPatches).also {
+                pendingPatches.clear()
+            }
+        }
+
+        observedPatchBatchesForTest += 1
+        var hadOlderUpdate = false
+        for (patch in batch) {
+            if (patch.change is Change.ItemsInserted) {
+                observedItemsInsertedPatchesForTest += 1
+                hadOlderUpdate = true
+            } else if (patch.change is Change.OlderChanged) {
+                hadOlderUpdate = true
+            }
+        }
+
+        when (val result = PatchApplier.applyBatch(conversation, batch)) {
+            is PatchResult.Applied -> {
+                settlePendingVoicesFromBatch(batch)
+                if (hadOlderUpdate && loadingOlderConversationId == result.conversation.id) {
+                    loadingOlderConversationId = null
+                }
+                conversation = result.conversation
+                if (editingQueuedId != null &&
+                    result.conversation.queue.messages.none { it.id == editingQueuedId }
+                ) {
+                    editingQueuedId = null
+                }
+            }
+
+            PatchResult.Ignored -> Unit
+            PatchResult.Gap -> {
+                val id = openConversationId
+                val active = core
+                if (id != null && batch.any { it.conversationId == id } && active != null) {
+                    if (loadingOlderConversationId == id) {
+                        loadingOlderConversationId = null
+                    }
+                    safeCore { active.openConversation(id) }
+                }
+            }
+        }
+    }
+
+    private fun settlePendingVoicesFromBatch(batch: List<ConversationPatch>) {
+        if (pendingVoiceNotes.isEmpty()) return
+        for (patch in batch) {
+            when (val change = patch.change) {
+                is Change.ItemAdded -> settlePendingVoiceForItem(patch.conversationId, change.item)
+                is Change.ItemsInserted -> {
+                    for (item in change.items) {
+                        settlePendingVoiceForItem(patch.conversationId, item)
+                    }
+                }
+                else -> Unit
+            }
+        }
+    }
+
+    private fun settlePendingVoiceForItem(conversationId: String, item: uniffi.ortzi_core.Item) {
+        val voiceSec = (item.body as? ItemBody.User)?.voiceSeconds ?: return
+        val (nextPending, matched) = PendingVoiceList.settleMatching(
+            notes = pendingVoiceNotes,
+            conversationId = conversationId,
+            voiceSeconds = voiceSec.toInt(),
+        )
+        if (matched != null) {
+            pendingVoiceNotes = nextPending
+            settledPendingVoiceFiles[matched.id] = matched.recordedFile
         }
     }
 
@@ -779,6 +899,8 @@ class OrtziState(
             safeCore { active.closeConversation(previous) }
         }
         discardVoiceRecording()
+        clearPendingPatches()
+        loadingOlderConversationId = null
         searchOpen = false
         activeDraft = null
         closedForBackground = false
@@ -793,9 +915,44 @@ class OrtziState(
         }
     }
 
+    fun loadOlder(conversationId: String) {
+        val active = core ?: return
+        val conv = conversation ?: return
+        if (conv.id != conversationId || !conv.hasOlder) return
+        if (loadingOlderConversationId == conversationId) return
+        loadingOlderConversationId = conversationId
+        loadOlderCallCountForTest += 1
+        val gen = coreGeneration
+        val gate = loadOlderGateForTest
+        Thread(
+            {
+                gate?.invoke()
+                val ok = try {
+                    active.loadOlder(conversationId)
+                    true
+                } catch (_: OrtziException) {
+                    false
+                }
+                if (!ok) {
+                    postMain {
+                        if (gen == coreGeneration && loadingOlderConversationId == conversationId) {
+                            loadingOlderConversationId = null
+                        }
+                    }
+                }
+            },
+            "ortzi-load-older",
+        ).apply {
+            isDaemon = true
+            start()
+        }
+    }
+
     fun closeConversation() {
         val current = openConversationId ?: return
         discardVoiceRecording()
+        clearPendingPatches()
+        loadingOlderConversationId = null
         editingQueuedId = null
         openConversationId = null
         conversation = null
@@ -1217,14 +1374,18 @@ class OrtziState(
     }
 
     internal fun applyTestPatches(patches: List<ConversationPatch>) {
-        var current = conversation ?: return
-        for (patch in patches) {
-            val result = PatchApplier.apply(current, patch)
-            if (result is PatchResult.Applied) {
-                current = result.conversation
-            }
+        val result = PatchApplier.applyBatch(conversation, patches)
+        if (result is PatchResult.Applied) {
+            conversation = result.conversation
         }
-        conversation = current
+    }
+
+    internal fun deliverPatchAsCoreForTest(patch: ConversationPatch) {
+        activeListener?.conversationChanged(patch)
+    }
+
+    internal fun deliverOpenedAsCoreForTest(snapshot: Conversation) {
+        activeListener?.conversationOpened(snapshot)
     }
 
     internal fun restoreForTest(conversationId: String) {

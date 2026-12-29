@@ -268,3 +268,9 @@ Choices made while building, where the documents did not decide. One line of rea
 - **A turn that ends in an open conversation writes the mark**, so that an app that is quit without closing it does not come back unread.
 - **A reply that he saw begin counts as seen**, so a conversation left in the middle of a reply can be unread with no first new item.
 - **A bot chat's read mark is asked only for a reason** (connect, a new message, a turn end, a mark of this device) and after the roster; a read elsewhere with no new message shows at the next connect.
+
+## I3 · Android 12
+
+- **Incoming conversation patches coalesce in `OrtziState` and flush at most once per `Choreographer` frame through `PatchApplier.applyBatch`.** Avoids copying the full item list or recomposing per patch during bursts and streaming.
+- **Pre-parsed markdown blocks and inline `AnnotatedString`s live in bounded pure-Kotlin LRU caches (`256` entries), and elapsed-time tickers live inside `StatusLineRow` and `RequestCard`.** Keeps scrolling, recycling, and streaming free of redundant markdown parsing and full-screen timer recompositions.
+- **Opening with `firstNewItemId` hides the `LazyColumn` via `graphicsLayer { alpha = 0f }` for the 1–2 layout frames needed to align the unread reply's top edge to the viewport top (or stay at the newest message if already within the last screen).** Eliminates any visible jump on open while keeping variable-height rows pixel-aligned.
