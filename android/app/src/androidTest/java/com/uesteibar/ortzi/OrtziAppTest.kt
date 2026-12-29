@@ -343,6 +343,56 @@ class OrtziAppTest {
         assertAllClickTargetsAtLeast48Dp("chat_question", density)
     }
 
+    @Test
+    fun faceWithPathsDrawsViaPathsBranchOnHomeAndInChatHeader() {
+        // Orbit has empty paths and draws via the shape branch (no face_paths tag in its chat header)
+        rule.onNodeWithTag("bot_hit_orbit").performClick()
+        rule.waitUntil(5_000) {
+            rule.onAllNodes(hasTestTag("chat_screen")).fetchSemanticsNodes().isNotEmpty()
+        }
+        rule.onAllNodes(hasTestTag("face_paths")).assertCountEquals(0)
+
+        // Return Home and scroll to Tinker, the one fixture bot with custom SVG paths
+        rule.onNodeWithTag("chat_up").performClick()
+        rule.waitUntil(5_000) {
+            rule.onAllNodes(hasTestTag("home_list")).fetchSemanticsNodes().isNotEmpty()
+        }
+        rule.onNodeWithTag("home_list").performScrollToNode(hasTestTag("bot_row_tinker"))
+        rule.onNodeWithTag("bot_row_tinker").assertIsDisplayed()
+        rule.onAllNodes(hasTestTag("face_paths"), useUnmergedTree = true).assertCountEquals(1)
+
+        // Open Tinker's chat: top bar face also draws via the paths branch
+        rule.onNodeWithTag("bot_hit_tinker").performClick()
+        rule.waitUntil(5_000) {
+            rule.onAllNodes(hasTestTag("chat_screen")).fetchSemanticsNodes().isNotEmpty()
+        }
+        rule.onNodeWithTag("face_paths").assertIsDisplayed()
+        rule.onAllNodes(hasTestTag("face_image")).assertCountEquals(0)
+    }
+
+    @Test
+    fun faceWithImageDrawsViaImageBranchOnHomeAndInChatHeader() {
+        val density = rule.activity.resources.displayMetrics.density
+        // Scroll Home to Vesta, the fixture bot with a data-URL avatar picture (drawn in a 48dp rounded square)
+        rule.onNodeWithTag("home_list").performScrollToNode(hasTestTag("bot_row_vesta"))
+        rule.onNodeWithTag("bot_row_vesta").assertIsDisplayed()
+        val homeImgNodes = rule.onAllNodes(hasTestTag("face_image"), useUnmergedTree = true)
+            .fetchSemanticsNodes()
+        assertEquals(1, homeImgNodes.size)
+        assertEquals(48f, homeImgNodes[0].layoutInfo.width / density, 1f)
+        assertEquals(48f, homeImgNodes[0].layoutInfo.height / density, 1f)
+
+        // Open Vesta's chat: top bar face draws via the image branch in a 24dp rounded square
+        rule.onNodeWithTag("bot_hit_vesta").performClick()
+        rule.waitUntil(5_000) {
+            rule.onAllNodes(hasTestTag("chat_screen")).fetchSemanticsNodes().isNotEmpty()
+        }
+        val headerImg = rule.onNodeWithTag("face_image").assertIsDisplayed().fetchSemanticsNode()
+        assertEquals(24f, headerImg.layoutInfo.width / density, 1f)
+        assertEquals(24f, headerImg.layoutInfo.height / density, 1f)
+        rule.onAllNodes(hasTestTag("face_paths")).assertCountEquals(0)
+    }
+
     private fun openSession(botId: String, sessionId: String) {
         rule.onNodeWithTag("bot_toggle_$botId").performClick()
         rule.waitUntil(5_000) {

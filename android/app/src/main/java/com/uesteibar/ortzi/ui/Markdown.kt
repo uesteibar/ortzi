@@ -19,10 +19,14 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.LinkAnnotation
 import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.TextLinkStyles
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontStyle
+import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.text.withLink
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -89,13 +93,65 @@ private fun isBulletLine(line: String): Boolean {
 private fun stripBullet(line: String): String =
     line.trimStart().drop(2)
 
+private val ortziLinkStyles = TextLinkStyles(
+    style = SpanStyle(
+        color = OrtziColors.Ink,
+        textDecoration = TextDecoration.Underline,
+    ),
+)
+
+private val trailingLinkPunctuation = setOf('.', ',', ';', ':', '!', '?', '"', '\'', '>', ')', ']', '}')
+
+/**
+ * Matches a plain `http://` or `https://` address starting at [start], stripping trailing sentence
+ * punctuation while keeping balanced closing delimiters such as Wikipedia-style `_(foo)`.
+ */
+internal fun matchPlainHttpUrlEnd(text: String, start: Int): Int? {
+    val isHttps = text.regionMatches(start, "https://", 0, 8, ignoreCase = false)
+    val isHttp = !isHttps && text.regionMatches(start, "http://", 0, 7, ignoreCase = false)
+    if (!isHttp && !isHttps) return null
+    val schemeLen = if (isHttps) 8 else 7
+    if (start > 0 && text[start - 1].isLetterOrDigit()) return null
+
+    var end = start + schemeLen
+    while (end < text.length && !text[end].isWhitespace() && text[end] != '<') {
+        end++
+    }
+    while (end > start + schemeLen) {
+        val last = text[end - 1]
+        if (last !in trailingLinkPunctuation) break
+        if (last == ')' && countChar(text, start, end, '(') >= countChar(text, start, end, ')')) break
+        if (last == ']' && countChar(text, start, end, '[') >= countChar(text, start, end, ']')) break
+        if (last == '}' && countChar(text, start, end, '{') >= countChar(text, start, end, '}')) break
+        end--
+    }
+    return if (end > start + schemeLen) end else null
+}
+
+private fun countChar(text: String, start: Int, end: Int, target: Char): Int {
+    var count = 0
+    for (idx in start until end) {
+        if (text[idx] == target) count++
+    }
+    return count
+}
+
 fun formatInlineMarkdown(
     text: String,
     inlineCodeBg: Color = OrtziColors.Sunk,
 ): AnnotatedString = buildAnnotatedString {
     var i = 0
     while (i < text.length) {
+        val urlEnd = matchPlainHttpUrlEnd(text, i)
         when {
+            urlEnd != null -> {
+                val url = text.substring(i, urlEnd)
+                withLink(LinkAnnotation.Url(url = url, styles = ortziLinkStyles)) {
+                    append(url)
+                }
+                i = urlEnd
+            }
+
             text[i] == '`' -> {
                 val end = text.indexOf('`', i + 1)
                 if (end > i + 1) {

@@ -15,6 +15,7 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextClearance
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeDown
 import androidx.lifecycle.Lifecycle
@@ -541,6 +542,111 @@ class OrtziTranscriptTest {
         Espresso.closeSoftKeyboard()
         rule.onNodeWithContentDescription("Send").assertIsDisplayed()
         rule.onAllNodes(hasTestTag("composer_mic")).assertCountEquals(0)
+    }
+
+    @Test
+    fun typingMultiLineInComposer_keepsTranscriptAboveAndSteady() {
+        openBotChat("civic")
+        appendTallHistory(16, prefix = "Type")
+
+        fun composerBounds() = rule.onNodeWithTag("composer_box").fetchSemanticsNode().boundsInRoot
+        fun listBounds() = rule.onNodeWithTag("transcript_list").fetchSemanticsNode().boundsInRoot
+        fun tailBounds() = rule.onNodeWithTag("msg_type_16").fetchSemanticsNode().boundsInRoot
+
+        // Initial baseline at the end of a long conversation
+        rule.onNodeWithTag("composer_input").performTextInput("a")
+        rule.waitForIdle()
+        val c1 = composerBounds()
+        val l1 = listBounds()
+        val t1 = tailBounds()
+        assertTrue("Transcript draws under composer: list=${l1.bottom}, composer=${c1.top}", l1.bottom <= c1.top + 1f)
+        assertTrue("Tail row draws under composer: tail=${t1.bottom}, composer=${c1.top}", t1.bottom <= c1.top + 1f)
+        val initialGap = c1.top - t1.bottom
+
+        // Typing characters that do not change composer height must move nothing
+        rule.onNodeWithTag("composer_input").performTextInput("bc")
+        rule.waitForIdle()
+        val c2 = composerBounds()
+        val l2 = listBounds()
+        val t2 = tailBounds()
+        assertTrue("Expected composer height unchanged on single-line key", kotlin.math.abs(c2.height - c1.height) <= 1f)
+        assertTrue("Expected transcript bottom unchanged: ${l2.bottom} vs ${l1.bottom}", kotlin.math.abs(l2.bottom - l1.bottom) <= 1f)
+        assertTrue("Expected tail row top unmoved: ${t2.top} vs ${t1.top}", kotlin.math.abs(t2.top - t1.top) <= 1f)
+        assertTrue("Expected tail row bottom unmoved: ${t2.bottom} vs ${t1.bottom}", kotlin.math.abs(t2.bottom - t1.bottom) <= 1f)
+
+        // Grow composer to several lines: transcript stays strictly above it and tail stays just above
+        rule.onNodeWithTag("composer_input").performTextInput("\nLine 2\nLine 3\nLine 4")
+        rule.waitForIdle()
+        val c3 = composerBounds()
+        val l3 = listBounds()
+        val t3 = tailBounds()
+        assertTrue("Expected composer height to grow (${c3.height} > ${c2.height})", c3.height > c2.height + 10f)
+        assertTrue("Transcript must not draw under grown composer (${l3.bottom} <= ${c3.top})", l3.bottom <= c3.top + 1f)
+        assertTrue("Tail row must stay above grown composer (${t3.bottom} <= ${c3.top})", t3.bottom <= c3.top + 1f)
+        assertTrue(
+            "Expected tail gap above composer to stay steady (${c3.top - t3.bottom} vs $initialGap)",
+            kotlin.math.abs((c3.top - t3.bottom) - initialGap) <= 4f,
+        )
+
+        // Shrink composer back to one line: tail moves back down just above it
+        rule.onNodeWithTag("composer_input").performTextReplacement("a")
+        rule.waitForIdle()
+        val c4 = composerBounds()
+        val l4 = listBounds()
+        val t4 = tailBounds()
+        assertTrue("Expected composer height to shrink (${c4.height} < ${c3.height})", c4.height < c3.height - 10f)
+        assertTrue("Transcript must not draw under shrunk composer (${l4.bottom} <= ${c4.top})", l4.bottom <= c4.top + 1f)
+        assertTrue("Tail row must stay above shrunk composer (${t4.bottom} <= ${c4.top})", t4.bottom <= c4.top + 1f)
+        assertTrue(
+            "Expected tail gap above shrunk composer to stay steady (${c4.top - t4.bottom} vs $initialGap)",
+            kotlin.math.abs((c4.top - t4.bottom) - initialGap) <= 4f,
+        )
+    }
+
+    @Test
+    fun longHttpAddressInUserBubbleIsClickableLinkAndWrapsInsideBubble() {
+        openBotChat("civic")
+
+        val longUrl =
+            "https://example.org/very/long/address/segment/without/spaces/0123456789abcdefghijklmnopqrstuvwxyz/item/42"
+        val message = "Please check $longUrl when ready."
+        rule.onNodeWithTag("composer_input").performTextInput(message)
+        Espresso.closeSoftKeyboard()
+        rule.onNodeWithTag("composer_action").performClick()
+
+        rule.waitUntil(5_000) {
+            rule.onAllNodes(hasText(longUrl, substring = true)).fetchSemanticsNodes().isNotEmpty()
+        }
+
+        // Verify the address is annotated as a clickable http/https LinkAnnotation.Url
+        val msgNode = rule.onNodeWithText(longUrl, substring = true).fetchSemanticsNode()
+        val textValues = msgNode.config[SemanticsProperties.Text]
+        val annotated = textValues.first { it.text.contains(longUrl) }
+        val links = annotated.getLinkAnnotations(0, annotated.length)
+        assertTrue("Expected one LinkAnnotation.Url for $longUrl, found $links", links.size == 1)
+        val linkItem = links[0].item as androidx.compose.ui.text.LinkAnnotation.Url
+        assertTrue("Expected link URL to match $longUrl, got ${linkItem.url}", linkItem.url == longUrl)
+
+        // Verify the bubble stays within 86% max width and wraps the long URL onto multiple lines
+        val listBounds = rule.onNodeWithTag("transcript_list").fetchSemanticsNode().boundsInRoot
+        val conv = checkNotNull(appState().conversation)
+        val sentItemId = conv.items.last { (it.body as? ItemBody.User)?.text == message }.id
+        val bubbleBounds = rule.onNodeWithTag("user_bubble_$sentItemId", useUnmergedTree = true)
+            .fetchSemanticsNode().boundsInRoot
+        val maxAllowedWidth = (listBounds.width - 32f * rule.activity.resources.displayMetrics.density) * 0.86f + 4f
+        assertTrue(
+            "Expected bubble width (${bubbleBounds.width}) <= 86% max ($maxAllowedWidth)",
+            bubbleBounds.width <= maxAllowedWidth,
+        )
+        assertTrue(
+            "Expected bubble right (${bubbleBounds.right}) inside transcript (${listBounds.right})",
+            bubbleBounds.right <= listBounds.right + 1f,
+        )
+        val density = rule.activity.resources.displayMetrics.density
+        assertTrue(
+            "Expected long address to wrap onto multiple lines (bubble height=${bubbleBounds.height / density}dp)",
+            bubbleBounds.height / density >= 68f,
+        )
     }
 
     private data class VisibleRow(val tag: String, val top: Float, val bottom: Float)

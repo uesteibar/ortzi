@@ -612,6 +612,7 @@ private fun TranscriptRow(
                         val voiceSeconds = body.voiceSeconds
                         Box(
                             modifier = Modifier
+                                .weight(1f, fill = false)
                                 .widthIn(max = bubbleMaxWidth)
                                 .clip(RoundedCornerShape(20.dp))
                                 .background(OrtziColors.Sunk)
@@ -620,7 +621,7 @@ private fun TranscriptRow(
                                     if (voiceSeconds != null) {
                                         Modifier.testTag("voice_bubble_${item.id}")
                                     } else {
-                                        Modifier
+                                        Modifier.testTag("user_bubble_${item.id}")
                                     },
                                 ),
                         ) {

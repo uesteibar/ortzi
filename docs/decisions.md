@@ -228,3 +228,7 @@ Choices made while building, where the documents did not decide. One line of rea
 - **The composer keeps its height while its field is measured.** Otherwise the conversation grows for that instant, and the browser scrolls it back.
 - **A bot's picture is drawn in a rounded square with the squircle's corners, whatever its shape.** The shape belongs to the drawn face; its outline would mangle an avatar.
 - **In his words, an address in backticks stays code, and the sentence's punctuation is not part of an address.** His words are not markdown, so the desktop finds the addresses itself.
+
+## I3 · Android 10
+
+- **A bot's `face.image` renders cover-fit and centred in a rounded square of the face's full size (using the squircle corner ratio `11/40`, independent of `face.shape`), falling back safely to `paths` or shape if decoding fails; `http`/`https` linkification lives in `formatInlineMarkdown`.** Preserves real avatar pictures without mangling them to fallback shapes and gives user bubbles and replies identical monochrome links.
