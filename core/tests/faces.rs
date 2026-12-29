@@ -77,14 +77,137 @@ fn a_saved_shape_and_colour_are_the_face() {
     );
 }
 
+/// The outline shapes of older versions are drawn as the official apps draw them now: as the
+/// flat shape that is nearest, and a name that means nothing as a circle.
 #[test]
-fn a_look_that_a_face_cannot_say_leaves_the_face_of_the_name() {
-    let listed = faces(vec![looks(
-        "epsilon",
-        json!({"shape": "blobatar:abc:sun", "color": "tomato", "custom": true}),
-    )]);
+fn an_old_or_unknown_shape_is_the_nearest_flat_shape() {
+    let listed = faces(vec![
+        looks("alpha", json!({"shape": "tetrahedron", "color": "#16a36a"})),
+        looks(
+            "gamma",
+            json!({"shape": "something-new", "color": "tomato"}),
+        ),
+    ]);
 
-    assert_eq!(listed, [face(FaceShape::Pill, "#cedd4b")]);
+    assert_eq!(
+        listed,
+        [
+            face(FaceShape::Triangle, "#16a36a"),
+            face(FaceShape::Circle, "#88dd4b"),
+        ]
+    );
+}
+
+fn fills(face: &Face) -> Vec<&str> {
+    face.paths.iter().map(|path| path.fill.as_str()).collect()
+}
+
+/// Each path is filled outlines in absolute commands, inside the square of 0 to 100.
+fn assert_drawable(face: &Face) {
+    assert!(!face.paths.is_empty());
+    for path in &face.paths {
+        assert!(
+            path.d.starts_with('M') && path.d.ends_with('Z'),
+            "{}",
+            path.d
+        );
+        let numbers = path
+            .d
+            .split(|c: char| c.is_ascii_alphabetic() || c == ' ')
+            .filter(|part| !part.is_empty());
+        for number in numbers {
+            let number: f64 = number.parse().expect("a number in a path");
+            assert!((0.0..=100.0).contains(&number), "{number} in {}", path.d);
+        }
+    }
+}
+
+/// The colours are the ones that the library of the official apps gives these seeds.
+#[test]
+fn a_blobatar_is_drawn_from_its_seed() {
+    let profiles = || {
+        vec![
+            looks("gamma", json!({"shape": "blobatar"})),
+            looks("epsilon", json!({"shape": "blobatar:delta"})),
+            looks(
+                "zeta",
+                json!({"shape": "blobatar:abc:sun", "color": "#000000"}),
+            ),
+        ]
+    };
+    let listed = faces(profiles());
+
+    listed.iter().for_each(assert_drawable);
+    assert_eq!(
+        listed.iter().map(|f| f.color.as_str()).collect::<Vec<_>>(),
+        ["#f8bce2", "#d4cdff", "#c9e35e"]
+    );
+    // A body and two eyes; a sun has its rays too, as many as the seed gives.
+    assert_eq!(fills(&listed[0]), ["#f8bce2", "#150c12", "#150c12"]);
+    assert_eq!(fills(&listed[1]), ["#d4cdff", "#0f0e18", "#0f0e18"]);
+    assert_eq!(listed[2].paths.len(), 8 + 1 + 2);
+    assert_eq!(faces(profiles()), listed);
+}
+
+/// The artwork of an orb is a picture, so its face is the disc in the colour of the orb.
+#[test]
+fn an_orb_is_a_disc_in_the_nearest_of_its_colours() {
+    let profiles = || {
+        vec![
+            looks(
+                "alpha",
+                json!({"shape": "orb:30", "color": "hsl(140 68% 58%)"}),
+            ),
+            looks("gamma", json!({"shape": "orb:7:inv"})),
+            looks("delta", json!({"shape": "orb:7", "color": "violet"})),
+        ]
+    };
+    let listed = faces(profiles());
+
+    listed.iter().for_each(assert_drawable);
+    assert_eq!(
+        listed.iter().map(fills).collect::<Vec<_>>(),
+        [["#007a3d"], ["#9e7400"], ["#6d28d9"],]
+    );
+    assert_eq!(faces(profiles()), listed);
+}
+
+#[test]
+fn a_sigil_is_its_strokes_and_two_eyes_in_its_colour() {
+    let profiles = || {
+        vec![
+            looks("alpha", json!({"shape": "sigil-3", "color": "#2f8ef0"})),
+            looks("gamma", json!({"shape": "sigil-3", "color": "#2f8ef0"})),
+        ]
+    };
+    let listed = faces(profiles());
+
+    listed.iter().for_each(assert_drawable);
+    assert!(listed[0].paths.len() > 8);
+    assert!(fills(&listed[0]).contains(&"#2f8ef0"));
+    assert_ne!(listed[0], listed[1], "the strokes follow the name");
+    assert_eq!(faces(profiles()), listed);
+}
+
+#[test]
+fn a_blob_is_a_lumpy_disc_with_eyes_that_show_on_it() {
+    let profiles = || {
+        vec![
+            looks("alpha", json!({"shape": "blob", "color": "#f5a524"})),
+            looks("gamma", json!({"shape": "blob", "color": "#1d1d1f"})),
+        ]
+    };
+    let listed = faces(profiles());
+
+    listed.iter().for_each(assert_drawable);
+    // The body, two eyes and the light in each: dark eyes on a light body, light on a dark one.
+    assert_eq!(
+        fills(&listed[0]),
+        ["#f5a524", "#251905", "#251905", "#deddda", "#deddda"]
+    );
+    assert_eq!(listed[1].paths.len(), 5);
+    assert_eq!(fills(&listed[1])[0], "#1d1d1f");
+    assert_eq!(faces(profiles()), listed);
 }
 
 #[test]
