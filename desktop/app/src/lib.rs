@@ -15,7 +15,7 @@ use tauri::{AppHandle, Builder, Emitter, Manager, Runtime, State};
 
 use crate::links::Browser;
 use crate::session::{Emit, Session, Status};
-use crate::vault::{Keychain, Token, Vault};
+use crate::vault::{Keychain, SignIn, Vault};
 
 /// Its payload is a `Push`.
 pub const PUSH_EVENT: &str = "core-push";
@@ -49,8 +49,19 @@ async fn session_connect<R: Runtime>(
     address: String,
     token: String,
 ) -> Result<Status, String> {
-    let token = Token::new(token);
-    off_main(&app, move |session| session.connect(&address, token)).await
+    let sign_in = SignIn::token(token);
+    off_main(&app, move |session| session.connect(&address, sign_in)).await
+}
+
+#[tauri::command]
+async fn session_connect_password<R: Runtime>(
+    app: AppHandle<R>,
+    address: String,
+    username: String,
+    password: String,
+) -> Result<Status, String> {
+    let sign_in = SignIn::password(username, password);
+    off_main(&app, move |session| session.connect(&address, sign_in)).await
 }
 
 #[tauri::command]
@@ -80,6 +91,7 @@ fn commands<R: Runtime>(builder: Builder<R>) -> Builder<R> {
         core_call,
         session_status,
         session_connect,
+        session_connect_password,
         session_demo,
         session_leave,
         links::open_link

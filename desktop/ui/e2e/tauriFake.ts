@@ -6,6 +6,8 @@ export interface FakeApp {
   bridge: string;
   /** The one token that the pretend gateway takes. */
   token: string;
+  /** The one username and password that it takes. */
+  user?: { username: string; password: string };
   keychain: boolean;
   /** The system has nothing to show a web page with, and `open_link` says this. */
   noBrowser?: string;
@@ -18,7 +20,7 @@ export const SLOW_HOST = 'slow.gateway.test';
 
 export function installTauri(page: Page, app: FakeApp) {
   return page.addInitScript(
-    ({ bridge, token: accepted, keychain, noBrowser, modelsLater, slow }) => {
+    ({ bridge, token: accepted, user, keychain, noBrowser, modelsLater, slow }) => {
       const KEY = 'fake.session';
       interface Kept {
         mode: 'connect' | 'demo' | 'gateway';
@@ -83,6 +85,12 @@ export function installTauri(page: Page, app: FakeApp) {
           const { connectFailure } = window as { connectFailure?: string };
           if (connectFailure) throw connectFailure;
           if (token !== accepted) throw 'The gateway refused the token';
+          return become({ mode: 'gateway', address });
+        },
+        session_connect_password: ({ address, username, password }) => {
+          if (!user || username !== user.username || password !== user.password) {
+            throw 'The gateway refused the username or the password';
+          }
           return become({ mode: 'gateway', address });
         },
         session_demo: () => become({ mode: 'demo', address: read().address }),

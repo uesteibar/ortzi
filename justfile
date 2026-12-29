@@ -82,7 +82,8 @@ desktop-rig-e2e ref="": desktop-deps
     ORTZI_GATEWAY="$(field http_url)"
     ORTZI_TOKEN="$(field auth.token)"
     export ORTZI_GATEWAY ORTZI_TOKEN ORTZI_RIG="$name"
-    (cd desktop/app && cargo test --locked -- --ignored)
+    # The rig has no password sign-in, so that case is run by hand.
+    (cd desktop/app && cargo test --locked -- --ignored --skip takes_a_password)
     (cd desktop/ui && npx playwright test -c playwright.rig.config.ts)
 
 # npm packages of the desktop UI, installed again only when the lock file changes.
