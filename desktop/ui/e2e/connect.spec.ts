@@ -1,5 +1,6 @@
 // The app's own screens: Connect and leaving. They exist inside the app only, so the page gets a
 // stand-in for Tauri's IPC.
+import { readFileSync } from 'node:fs';
 import type { Page } from '@playwright/test';
 import { bots, botRow, expect, test as base } from './harness';
 import { installTauri, SLOW_HOST } from './tauriFake';
@@ -7,6 +8,11 @@ import { installTauri, SLOW_HOST } from './tauriFake';
 const ADDRESS = 'http://gateway.test:9119';
 const TOKEN = 'the-right-token';
 const UNUSED = 'the-wrong-token';
+
+const config = new URL('../../app/tauri.conf.json', import.meta.url);
+const appPolicy = (
+  JSON.parse(readFileSync(config, 'utf8')) as { app: { security: { csp: string } } }
+).app.security.csp;
 
 const test = base.extend<{ keychain: boolean; first: Page }>({
   keychain: [true, { option: true }],
@@ -142,6 +148,38 @@ test('inside the app the Mac keys do what the design says', async ({ first: page
   await expect(row).toHaveCount(0);
   await page.keyboard.press('Meta+z');
   await expect(row).toBeVisible();
+});
+
+// A plain browser has no policy, the app's window does. A breach is a console error, which fails.
+test('under the content security policy of the app, the screens work', async ({
+  first: page,
+  site,
+  core,
+}) => {
+  // The stand-in reaches its bridge by WebSocket, where the app has its IPC.
+  const policy = appPolicy.replace('connect-src', `connect-src ${new URL(core).origin}`);
+  await page.route(`${site}/`, async (route) => {
+    const response = await route.fetch();
+    await route.fulfill({
+      response,
+      headers: { ...response.headers(), 'content-security-policy': policy },
+    });
+  });
+  // Chromium counts a page served by the test as remote, and asks before it reaches loopback.
+  await page.context().grantPermissions(['local-network-access']);
+  await page.reload();
+  await page.getByRole('button', { name: 'Try the demo' }).click();
+  await botRow(page, 'Orbit').click();
+  await page
+    .getByRole('complementary', { name: 'Sessions' })
+    .getByRole('button', { name: /MER-378/ })
+    .click();
+  await expect(page.getByRole('group', { name: 'Queued messages' })).toBeVisible();
+  await page.keyboard.press('Control+k');
+  await expect(page.getByRole('dialog', { name: 'Search' })).toBeVisible();
+  await page.keyboard.press('Escape');
+  await mark(page).click();
+  await expect(popover(page)).toBeVisible();
 });
 
 test.describe('on a machine with no keychain', () => {
