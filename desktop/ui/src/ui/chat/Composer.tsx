@@ -153,7 +153,7 @@ export function Composer({ conversationId, editing, onEdited }: Props) {
           onClick={(e) => setPicker(e.currentTarget)}
         >
           <span className="cut">
-            {model} · {EFFORT_LABEL[effort]}
+            {[model, EFFORT_LABEL[effort]].filter(Boolean).join(' · ')}
           </span>
           <ChevronDown size={13} />
         </button>
