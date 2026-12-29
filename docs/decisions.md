@@ -118,3 +118,12 @@ Choices made while building, where the documents did not decide. One line of rea
 - **A real gateway conversation with no items yet shows `"Loading messages…"` for 2.5 seconds while online before settling to `"No messages yet"`, while `chat:` placeholder chats show `"No messages yet"` immediately.** `Conversation` on the seam has no `loaded` flag, so this avoids both an empty screen and a flash of `"No messages yet"` during initial transcript load.
 - **On a gateway, `createSession` runs on a daemon background thread with the draft send button showing a monochrome spinner.** `createSession` can wait up to four seconds for the gateway, so running off the main thread keeps UI responsive and blocks double-taps.
 - **Queued rows in `QueueTray` are separated by a 1 dp `--line2` hairline when more than one message is queued.** Keeps multiple queued messages scannable without extra chrome.
+
+## I2 · desktop 4
+
+- **The Rust version is pinned in `rust-toolchain.toml`, at 1.99.1, and CI installs it from that file.** One place to raise it, and the app crate does not build with 1.96.
+- **A draft that knows no model sends none with the first message.** A gateway reads its models after its first listing, and the bot has one of its own.
+- **A link opens through one command of the app and the `open` crate, not the opener plugin.** The command takes `http` and `https` only and needs no capability or scope.
+- **A link to anything but a web page is shown as plain words.** A link that does nothing when clicked looks broken.
+- **The app refuses every navigation away from its own pages.** The webview's menu can ask for one without a click that the UI sees.
+- **A conversation that has not arrived after 300 ms is said to be loading, in place of the previous one.** Most arrive sooner, and the previous one has a composer that would still write to it.
