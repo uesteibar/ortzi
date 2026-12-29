@@ -31,7 +31,7 @@ He builds it even if the official apps fix their bugs. His navigation, noise lev
 1. **State belongs to the conversation.** A bot row shows the state of its bot chat only. Work in the bot's sessions never makes the bot chat look busy. Session work may show as a second, quieter mark that cannot be confused with the first.
 2. **Order is always correct.** The same bubbles show in the same order while a turn runs, after a reconnect and from stored history. A steer closes the reply above it, and the reply continues in a new bubble below.
 3. **Low noise.** The transcript shows his messages, the bot's replies, steers, voice notes and the receipt of an answered request. It never shows tool calls, thinking, token counts or cost. A running turn shows one status line, and the line leaves no trace.
-4. **A request cannot be missed.** An approval or a question shows in "Needs you" wherever it is, stays docked above the composer, and reaches the phone as a push.
+4. **A request cannot be missed.** An approval or a question shows in "Needs you" wherever it is, stays docked above the composer, and reaches the phone as a push. The push part comes after the review of the proof of concept (`plan.md`, increment 7).
 5. **The place comes from where he is.** Nobody picks a bot and then a project to start a session.
 6. **Stock gateway only.** Ortzi uses the gateway's own protocol. It needs no Hermes plugin, and it works next to the official apps on the same sessions.
 7. **Nothing depends on upstream.** No contribution to Hermes, no plugin for the official app, no fork of it.
@@ -44,11 +44,14 @@ He builds it even if the official apps fix their bugs. His navigation, noise lev
 - Bots, bot chats, and sessions by project, with a working state per session.
 - Chat with correct order, the status line, stop, steer and queue.
 - Model and effort switch, with a searchable model picker.
-- Approvals and questions in the app and by push. Push for bot-chat replies.
+- Approvals and questions in the app.
 - A new session in one step, in a bot or in a project.
 - Archive a session. Mark a conversation unread or read.
 - The finder: ⌘K on desktop, search on the phone.
 - Voice notes, through the gateway's own transcription.
+
+**After the review of the proof of concept**
+- Push on the phone, through Ortzi's own relay: approvals and questions in any conversation, and replies in a bot chat.
 
 **Next (not in v1)**
 - Quota tally, auto-continue after a quota reset, the sidebar on the left or the right.
@@ -69,7 +72,7 @@ Decided by the owner on 2026-12-28 and 2026-12-29.
 2. Android is native Jetpack Compose on the core, through UniFFI.
 3. Desktop is a web UI in a Tauri shell on the core. Snappiness is a hard bar. If Tauri misses the speed gate on macOS, GPUI is the fallback, and that switch is his decision.
 4. A small daemon of his own runs next to the gateway. The stock `hooks.outbound` webhook feeds it. No Hermes plugin.
-5. **Push relay:** the proof of concept uses a relay that the owner already runs for another app. This is temporary. After he approves the proof of concept, Ortzi gets its own relay.
+5. **Push relay:** Ortzi has its own relay and its own Firebase project. Push is built after he approves the proof of concept, so the proof of concept has no push. (Changed on 2026-12-29. Before, the proof of concept was to borrow a relay that he runs for another app.)
 6. Audience: The owner first. v1 builds nothing for other users, but keeps the seams: no hard-coded host, a relay URL from configuration, standard sign-in.
 7. The phone layout is the tree. The desktop layout is the rail of faces, then a sessions column.
 8. The design is mock round 3 (`design.md`).
