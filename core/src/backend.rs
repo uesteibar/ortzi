@@ -117,6 +117,11 @@ pub(crate) enum Event {
     QueueResumed {
         conversation_id: String,
     },
+    /// A background task of the conversation runs no more.
+    TaskEnded {
+        conversation_id: String,
+        task_id: String,
+    },
 }
 
 /// Makes a session and returns its id.

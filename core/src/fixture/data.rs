@@ -48,8 +48,10 @@ fn drawn(bot: &str) -> Vec<FacePath> {
         .collect()
 }
 
-const PROJECTS: [(&str, &str, &str); 8] = [
+const PROJECTS: [(&str, &str, &str); 9] = [
     ("p_meridian", "orbit", "Meridian"),
+    // No session is in it: a project shows also when it is empty.
+    ("p_atlas", "orbit", "Atlas"),
     ("p_ortzi", "orbit", "Ortzi"),
     ("p_harbor", "orbit", "Harbor"),
     ("p_home", "juno", "Home"),
@@ -200,6 +202,10 @@ const OLDER: [&str; 18] = [
 const OLDER_COUNT: usize = 36;
 
 /// One session is long, to try the speed of a shell. It is old, so it stays out of the way.
+/// The conversation that has running tasks, and the one of them that ends soon.
+pub(super) const TASKS_ID: &str = "s_mer378";
+pub(super) const ENDING_TASK_ID: &str = "task_tests";
+
 pub(super) const LONG_ID: &str = "s_long";
 const LONG_BOT: &str = "sentinel";
 const LONG_TITLE: &str = "Home server migration log";
@@ -326,6 +332,7 @@ fn conv(id: &str, bot: &str, kind: ConversationKind, title: &str, updated_ms: i6
         held: Vec::new(),
         held_queued: Vec::new(),
         stored_preview: String::new(),
+        tasks: Vec::new(),
     }
 }
 
@@ -537,6 +544,7 @@ pub(super) fn world(now_ms: i64) -> World {
             message: None,
         },
         bots,
+        pinned: Vec::new(),
         projects,
         convs,
         models: MODELS
@@ -595,11 +603,25 @@ pub(super) fn world(now_ms: i64) -> World {
         world.conv_mut(id).expect("a seeded conversation").unread = unread;
     }
     let queued_id = world.mint("q");
-    let running = world.conv_mut("s_mer378").expect("a seeded conversation");
+    let running = world.conv_mut(TASKS_ID).expect("a seeded conversation");
     running.queue.messages.push(QueuedMessage {
         id: queued_id,
         text: "When it is green, open the pull request.".to_string(),
     });
+    running.tasks = vec![
+        Task {
+            id: ENDING_TASK_ID.to_string(),
+            kind: TaskKind::Process,
+            title: "cargo test --workspace".to_string(),
+            started_ms: now_ms - 3 * MINUTE,
+        },
+        Task {
+            id: "task_review".to_string(),
+            kind: TaskKind::Subagent,
+            title: "Check the migration against the old filters".to_string(),
+            started_ms: now_ms - MINUTE,
+        },
+    ];
 
     world
         .conv_mut("s_mer377")

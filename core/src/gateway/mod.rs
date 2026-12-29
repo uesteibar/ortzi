@@ -114,6 +114,7 @@ fn world(connection: Connection) -> World {
     World {
         connection,
         bots: Vec::new(),
+        pinned: Vec::new(),
         projects: Vec::new(),
         convs: Vec::new(),
         models: Vec::new(),

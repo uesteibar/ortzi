@@ -1420,6 +1420,7 @@ impl Sessions {
                 held: Vec::new(),
                 held_queued: Vec::new(),
                 stored_preview: String::new(),
+                tasks: Vec::new(),
             });
             // The tree leaves the archived sessions out: theirs is the project they were in.
             if wanted.project_id.is_some() || !wanted.archived {

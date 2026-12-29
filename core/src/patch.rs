@@ -52,6 +52,7 @@ impl Conversation {
             Change::ComposerChanged { composer } => self.composer = composer.clone(),
             Change::ArchiveChanged { archive } => self.archive = archive.clone(),
             Change::TitleChanged { title } => self.title = title.clone(),
+            Change::TasksChanged { tasks } => self.tasks = tasks.clone(),
         }
         self.revision = patch.revision;
         true
@@ -152,6 +153,9 @@ pub(crate) fn changes(
     }
     changes.extend(
         set(&mut shadow.title, conv.title.clone()).map(|title| Change::TitleChanged { title }),
+    );
+    changes.extend(
+        set(&mut shadow.tasks, conv.tasks.clone()).map(|tasks| Change::TasksChanged { tasks }),
     );
     changes.extend(
         set(&mut shadow.has_older, conv.has_older)

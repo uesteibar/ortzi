@@ -54,6 +54,7 @@ function conversation(id: string, items: Item[], revision = 1): Conversation {
     request: null,
     composer: { modelId: 'm', modelName: 'Model', effort: 'high', turnRunning: false },
     archive: { archived: false, allowed: false, reason: null },
+    tasks: [],
   };
 }
 
@@ -64,6 +65,7 @@ const bot = (id: string, preview: string): BotRow => ({
   chat: { conversationId: `c_${id}`, preview, timeMs: 1, mark: 'none', unread: false },
   sessions: { needsYou: 0, working: 0, unread: 0 },
   projects: [],
+  pinned: false,
 });
 
 const roster = (revision: number, bots: BotRow[]): Roster => ({ revision, needsYou: [], bots });

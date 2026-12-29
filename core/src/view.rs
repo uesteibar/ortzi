@@ -141,8 +141,11 @@ pub struct BotRow {
     pub chat: BotChatRow,
     /// What happens in the bot's sessions. It never changes `chat`.
     pub sessions: SessionCounts,
-    /// Projects that have sessions. The group without a project is last. Empty: no sessions.
+    /// Every project of the bot, also one with no session. The group without a project is last,
+    /// and is there only when it has sessions. Empty: no project and no session.
     pub projects: Vec<ProjectRow>,
+    /// He pinned it: see [`crate::OrtziCore::set_pinned_bots`].
+    pub pinned: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS, uniffi::Record)]
@@ -227,6 +230,26 @@ pub struct Conversation {
     pub request: Option<Request>,
     pub composer: Composer,
     pub archive: Archive,
+    /// What runs in the background for this conversation, the oldest first. Empty: nothing does.
+    pub tasks: Vec<Task>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS, uniffi::Enum)]
+#[serde(rename_all = "camelCase")]
+pub enum TaskKind {
+    Process,
+    Subagent,
+}
+
+/// A background process or a sub-agent that still runs.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS, uniffi::Record)]
+#[serde(rename_all = "camelCase")]
+pub struct Task {
+    pub id: String,
+    pub kind: TaskKind,
+    /// One short line: the start of the command of a process, the goal or name of a sub-agent.
+    pub title: String,
+    pub started_ms: i64,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS, uniffi::Record)]
@@ -423,6 +446,9 @@ pub enum Change {
     },
     TitleChanged {
         title: String,
+    },
+    TasksChanged {
+        tasks: Vec<Task>,
     },
 }
 

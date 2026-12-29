@@ -14,6 +14,11 @@ chat: BotChatRow,
  */
 sessions: SessionCounts, 
 /**
- * Projects that have sessions. The group without a project is last. Empty: no sessions.
+ * Every project of the bot, also one with no session. The group without a project is last,
+ * and is there only when it has sessions. Empty: no project and no session.
  */
-projects: Array<ProjectRow>, };
+projects: Array<ProjectRow>, 
+/**
+ * He pinned it: see [`crate::OrtziCore::set_pinned_bots`].
+ */
+pinned: boolean, };
