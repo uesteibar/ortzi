@@ -1,0 +1,132 @@
+package com.uesteibar.ortzi
+
+import uniffi.ortzi_core.ApprovalDecision
+import uniffi.ortzi_core.Conversation
+import uniffi.ortzi_core.Draft
+import uniffi.ortzi_core.Effort
+import uniffi.ortzi_core.ModelList
+import uniffi.ortzi_core.OrtziCore
+import uniffi.ortzi_core.PlaceRef
+import uniffi.ortzi_core.Places
+import uniffi.ortzi_core.Roster
+import uniffi.ortzi_core.SearchResults
+import uniffi.ortzi_core.VoiceNote
+import java.util.concurrent.ExecutorService
+import java.util.concurrent.Executors
+import java.util.concurrent.Future
+
+/**
+ * Single-threaded FIFO worker that keeps core calls off the main thread while preserving
+ * submission order (e.g. two sends made one after the other reach the core in that order).
+ */
+internal class CoreCommandWorker(
+    private val threadName: String = "ortzi-core-worker",
+) {
+    private val executor: ExecutorService = Executors.newSingleThreadExecutor { runnable ->
+        Thread(runnable, threadName).apply {
+            isDaemon = true
+        }
+    }
+
+    fun enqueue(task: () -> Unit): Future<*> = executor.submit {
+        try {
+            task()
+        } catch (_: Throwable) {
+            // Keep the single worker alive even if a task throws unexpectedly.
+        }
+    }
+
+    fun shutdown() {
+        executor.shutdown()
+    }
+}
+
+/**
+ * Thin seam over [OrtziCore] so tests can wrap or substitute a slow core double without touching
+ * production core logic.
+ */
+internal interface CoreClient {
+    fun roster(): Roster
+    fun conversation(conversationId: String): Conversation
+    fun search(query: String): SearchResults
+    fun places(query: String): Places
+    fun models(query: String): ModelList
+    fun draft(place: PlaceRef): Draft
+    fun openConversation(conversationId: String)
+    fun loadOlder(conversationId: String)
+    fun closeConversation(conversationId: String)
+    fun send(conversationId: String, text: String, voice: VoiceNote? = null)
+    fun queue(conversationId: String, text: String)
+    fun editQueued(conversationId: String, messageId: String, text: String)
+    fun removeQueued(conversationId: String, messageId: String)
+    fun stop(conversationId: String)
+    fun resumeQueue(conversationId: String)
+    fun answerApproval(conversationId: String, requestId: String, decision: ApprovalDecision)
+    fun answerQuestion(conversationId: String, requestId: String, answer: String)
+    fun setModel(conversationId: String, modelId: String)
+    fun setEffort(conversationId: String, effort: Effort)
+    fun archive(conversationId: String)
+    fun restore(conversationId: String)
+    fun renameSession(conversationId: String, title: String)
+    fun markUnread(conversationId: String)
+    fun markRead(conversationId: String)
+    fun createSession(
+        place: PlaceRef,
+        text: String,
+        modelId: String?,
+        effort: Effort?,
+        voice: VoiceNote? = null,
+    ): String
+
+    fun close()
+}
+
+internal class RealCoreClient(
+    private val raw: OrtziCore,
+) : CoreClient {
+    override fun roster(): Roster = raw.roster()
+    override fun conversation(conversationId: String): Conversation = raw.conversation(conversationId)
+    override fun search(query: String): SearchResults = raw.search(query)
+    override fun places(query: String): Places = raw.places(query)
+    override fun models(query: String): ModelList = raw.models(query)
+    override fun draft(place: PlaceRef): Draft = raw.draft(place)
+    override fun openConversation(conversationId: String) = raw.openConversation(conversationId)
+    override fun loadOlder(conversationId: String) = raw.loadOlder(conversationId)
+    override fun closeConversation(conversationId: String) = raw.closeConversation(conversationId)
+    override fun send(conversationId: String, text: String, voice: VoiceNote?) =
+        raw.send(conversationId, text, voice)
+
+    override fun queue(conversationId: String, text: String) = raw.queue(conversationId, text)
+    override fun editQueued(conversationId: String, messageId: String, text: String) =
+        raw.editQueued(conversationId, messageId, text)
+
+    override fun removeQueued(conversationId: String, messageId: String) =
+        raw.removeQueued(conversationId, messageId)
+
+    override fun stop(conversationId: String) = raw.stop(conversationId)
+    override fun resumeQueue(conversationId: String) = raw.resumeQueue(conversationId)
+    override fun answerApproval(conversationId: String, requestId: String, decision: ApprovalDecision) =
+        raw.answerApproval(conversationId, requestId, decision)
+
+    override fun answerQuestion(conversationId: String, requestId: String, answer: String) =
+        raw.answerQuestion(conversationId, requestId, answer)
+
+    override fun setModel(conversationId: String, modelId: String) = raw.setModel(conversationId, modelId)
+    override fun setEffort(conversationId: String, effort: Effort) = raw.setEffort(conversationId, effort)
+    override fun archive(conversationId: String) = raw.archive(conversationId)
+    override fun restore(conversationId: String) = raw.restore(conversationId)
+    override fun renameSession(conversationId: String, title: String) =
+        raw.renameSession(conversationId, title)
+
+    override fun markUnread(conversationId: String) = raw.markUnread(conversationId)
+    override fun markRead(conversationId: String) = raw.markRead(conversationId)
+    override fun createSession(
+        place: PlaceRef,
+        text: String,
+        modelId: String?,
+        effort: Effort?,
+        voice: VoiceNote?,
+    ): String = raw.createSession(place, text, modelId, effort, voice)
+
+    override fun close() = raw.close()
+}

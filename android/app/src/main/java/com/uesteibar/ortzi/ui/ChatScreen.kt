@@ -1929,6 +1929,7 @@ private fun ComposerActionButton(
                 ) {
                     if (submitting) {
                         WorkingSpinner(
+                            modifier = Modifier.testTag("composer_sending_spinner"),
                             size = 14.dp,
                             trackColor = OrtziColors.Bg.copy(alpha = 0.28f),
                             indicatorColor = OrtziColors.Bg,

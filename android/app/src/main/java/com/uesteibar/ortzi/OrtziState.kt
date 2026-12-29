@@ -204,56 +204,78 @@ class OrtziState(
         }
     }
 
+    private val coreWorker = CoreCommandWorker("ortzi-core-worker")
+    private val voiceWorker = CoreCommandWorker("ortzi-voice-worker")
+
     private var closedForBackground = false
     private var creatingSession = false
     @Volatile
     private var coreGeneration = 0L
-    private var core: OrtziCore? = null
+    private var core: CoreClient? = null
     private var activeListener: CoreListener? = null
-    private var pendingCore: OrtziCore? = null
+    private var pendingCore: CoreClient? = null
+    private var pendingListener: CoreListener? = null
     private var pendingGateway: StoredGateway? = null
 
     init {
-        AndroidVoiceRecorderFactory.cleanupOrphanedFiles(appContext)
+        coreWorker.enqueue {
+            AndroidVoiceRecorderFactory.cleanupOrphanedFiles(appContext)
+        }
         val stored = credentialsStore.load()
         if (stored != null) {
             startStoredGateway(stored)
         }
     }
 
-    private fun createGatewayCore(listener: CoreListener, gateway: StoredGateway): OrtziCore =
-        when (val auth = gateway.auth) {
-            is GatewayAuth.Password -> OrtziCore.gatewayWithPassword(
-                listener,
-                gateway.address,
-                auth.username,
-                auth.password,
-            )
+    private fun createGatewayCore(listener: CoreListener, gateway: StoredGateway): CoreClient =
+        RealCoreClient(
+            when (val auth = gateway.auth) {
+                is GatewayAuth.Password -> OrtziCore.gatewayWithPassword(
+                    listener,
+                    gateway.address,
+                    auth.username,
+                    auth.password,
+                )
 
-            is GatewayAuth.Token -> OrtziCore.gateway(
-                listener,
-                gateway.address,
-                auth.token,
-            )
-        }
+                is GatewayAuth.Token -> OrtziCore.gateway(
+                    listener,
+                    gateway.address,
+                    auth.token,
+                )
+            },
+        )
 
     private fun startStoredGateway(stored: StoredGateway) {
         val gen = ++coreGeneration
         val listener = listenerFor(gen)
-        val created = try {
-            createGatewayCore(listener, stored)
-        } catch (_: OrtziException) {
-            credentialsStore.clear()
-            sessionMode = SessionMode.Disconnected
-            return
-        }
-        core = created
-        activeListener = listener
         sessionMode = SessionMode.Gateway(stored.address)
-        safeCore {
-            val initial = created.roster()
-            if (PatchApplier.shouldAcceptRoster(roster, initial)) {
-                roster = initial
+        coreWorker.enqueue {
+            if (gen != coreGeneration) return@enqueue
+            val created = try {
+                createGatewayCore(listener, stored)
+            } catch (_: OrtziException) {
+                postMain {
+                    if (gen != coreGeneration) return@postMain
+                    credentialsStore.clear()
+                    sessionMode = SessionMode.Disconnected
+                }
+                return@enqueue
+            }
+            val initial = try {
+                created.roster()
+            } catch (_: OrtziException) {
+                null
+            }
+            postMain {
+                if (gen != coreGeneration) {
+                    closeCoreQuietly(created)
+                    return@postMain
+                }
+                core = created
+                activeListener = listener
+                if (initial != null && PatchApplier.shouldAcceptRoster(roster, initial)) {
+                    roster = initial
+                }
             }
         }
     }
@@ -292,24 +314,39 @@ class OrtziState(
 
                 closeCoreQuietly(pendingCore)
                 pendingCore = null
+                pendingListener = null
                 pendingGateway = gateway
                 val gen = ++coreGeneration
-                val candidate = try {
-                    createGatewayCore(listenerFor(gen), gateway)
-                } catch (e: OrtziException) {
-                    pendingGateway = null
-                    connectState = connectState.failed(exceptionMessage(e))
-                    return
-                }
-                pendingCore = candidate
-
-                val initial = try {
-                    candidate.roster()
-                } catch (_: OrtziException) {
-                    null
-                }
-                if (initial != null) {
-                    handleConnectRoster(gen, initial)
+                val listener = listenerFor(gen)
+                coreWorker.enqueue {
+                    if (gen != coreGeneration) return@enqueue
+                    val candidate = try {
+                        createGatewayCore(listener, gateway)
+                    } catch (e: OrtziException) {
+                        val message = exceptionMessage(e)
+                        postMain {
+                            if (gen != coreGeneration) return@postMain
+                            pendingGateway = null
+                            connectState = connectState.failed(message)
+                        }
+                        return@enqueue
+                    }
+                    val initial = try {
+                        candidate.roster()
+                    } catch (_: OrtziException) {
+                        null
+                    }
+                    postMain {
+                        if (gen != coreGeneration) {
+                            closeCoreQuietly(candidate)
+                            return@postMain
+                        }
+                        pendingCore = candidate
+                        pendingListener = listener
+                        if (initial != null) {
+                            handleConnectRoster(gen, initial)
+                        }
+                    }
                 }
             }
         }
@@ -322,7 +359,7 @@ class OrtziState(
         val gen = ++coreGeneration
         val listener = listenerFor(gen)
         activeListener = listener
-        val created = OrtziCore.fixture(listener)
+        val created = RealCoreClient(OrtziCore.fixture(listener))
         core = created
         sessionMode = SessionMode.Demo
         connectState = connectState.clearNotices()
@@ -352,6 +389,8 @@ class OrtziState(
         discardVoiceRecording()
         clearPendingVoiceNotes()
         closeActiveCores()
+        coreWorker.shutdown()
+        voiceWorker.shutdown()
     }
 
     private fun closeActiveCores() {
@@ -362,6 +401,7 @@ class OrtziState(
         activeListener = null
         closeCoreQuietly(pendingCore)
         pendingCore = null
+        pendingListener = null
         pendingGateway = null
     }
 
@@ -515,7 +555,11 @@ class OrtziState(
                     if (loadingOlderConversationId == id) {
                         loadingOlderConversationId = null
                     }
-                    safeCore { active.openConversation(id) }
+                    coreWorker.enqueue {
+                        if (generation == coreGeneration) {
+                            safeCore { active.openConversation(id) }
+                        }
+                    }
                 }
             }
         }
@@ -556,10 +600,13 @@ class OrtziState(
             null, ConnectionState.ONLINE -> {
                 val gateway = pendingGateway ?: return
                 val promoted = pendingCore ?: return
+                val promotedListener = pendingListener
                 credentialsStore.save(gateway)
                 closeCoreQuietly(core)
                 core = promoted
+                activeListener = promotedListener
                 pendingCore = null
+                pendingListener = null
                 pendingGateway = null
                 resetSessionUi()
                 connectState = connectState.connected()
@@ -571,6 +618,7 @@ class OrtziState(
                 coreGeneration += 1L
                 closeCoreQuietly(pendingCore)
                 pendingCore = null
+                pendingListener = null
                 pendingGateway = null
                 connectState = connectState.failed(conn.message)
             }
@@ -628,8 +676,7 @@ class OrtziState(
         showModelSheet = false
         val convId = openConversationId
         if (convId != null) {
-            val active = core ?: return
-            runIntent { active.setModel(convId, model.id) }
+            enqueueIntent { it.setModel(convId, model.id) }
         } else if (activeDraft != null) {
             setDraftModel(model.id, model.name)
         }
@@ -638,10 +685,12 @@ class OrtziState(
     fun selectEffort(effort: Effort) {
         val convId = openConversationId
         if (convId != null) {
-            val active = core ?: return
-            if (!runIntent { active.setEffort(convId, effort) }) {
-                showModelSheet = false
-            }
+            enqueueIntent(
+                onRefused = { reason ->
+                    showRefused(reason)
+                    showModelSheet = false
+                },
+            ) { it.setEffort(convId, effort) }
         } else if (activeDraft != null) {
             setDraftEffort(effort)
         }
@@ -651,66 +700,60 @@ class OrtziState(
         snackbar = null
     }
 
-    fun archiveConversation(conversationId: String, title: String): Boolean {
-        val active = core ?: return false
-        return try {
-            active.archive(conversationId)
-            showSnackbar(
-                label = "Archived",
-                title = title,
-                undoConversationId = conversationId,
-            )
-            true
-        } catch (e: OrtziException.Refused) {
-            showRefused(e.reason)
-            false
-        } catch (_: OrtziException) {
-            false
+    fun archiveConversation(
+        conversationId: String,
+        title: String,
+        onResult: (Boolean) -> Unit = {},
+    ) {
+        val active = core
+        if (active == null) {
+            onResult(false)
+            return
+        }
+        val gen = coreGeneration
+        coreWorker.enqueue {
+            if (gen != coreGeneration) return@enqueue
+            var refusedReason: String? = null
+            val ok = try {
+                active.archive(conversationId)
+                true
+            } catch (e: OrtziException.Refused) {
+                refusedReason = e.reason
+                false
+            } catch (_: OrtziException) {
+                false
+            }
+            postMain {
+                if (gen != coreGeneration) return@postMain
+                if (ok) {
+                    showSnackbar(
+                        label = "Archived",
+                        title = title,
+                        undoConversationId = conversationId,
+                    )
+                    onResult(true)
+                } else {
+                    if (refusedReason != null) {
+                        showRefused(refusedReason)
+                    }
+                    onResult(false)
+                }
+            }
         }
     }
 
     fun undoArchive() {
         val id = snackbar?.undoConversationId ?: return
         snackbar = null
-        val active = core ?: return
-        runIntent { active.restore(id) }
+        enqueueIntent { it.restore(id) }
     }
 
     fun renameSession(conversationId: String, title: String) {
-        val active = core ?: return
-        if (sessionMode !is SessionMode.Gateway) {
-            runIntent { active.renameSession(conversationId, title) }
-            return
-        }
-        val gen = coreGeneration
-        Thread(
-            {
-                var refusedReason: String? = null
-                try {
-                    active.renameSession(conversationId, title)
-                } catch (e: OrtziException.Refused) {
-                    refusedReason = e.reason
-                } catch (_: OrtziException) {
-                }
-                val reason = refusedReason
-                if (reason != null) {
-                    postMain {
-                        if (gen == coreGeneration) {
-                            showRefused(reason)
-                        }
-                    }
-                }
-            },
-            "ortzi-rename-session",
-        ).apply {
-            isDaemon = true
-            start()
-        }
+        enqueueIntent { it.renameSession(conversationId, title) }
     }
 
     fun toggleUnread(conversationId: String, currentlyUnread: Boolean) {
-        val active = core ?: return
-        runIntent {
+        enqueueIntent { active ->
             if (currentlyUnread) {
                 active.markRead(conversationId)
             } else {
@@ -749,7 +792,12 @@ class OrtziState(
         }
         val previous = openConversationId
         if (previous != null) {
-            safeCore { active.closeConversation(previous) }
+            val gen = coreGeneration
+            coreWorker.enqueue {
+                if (gen == coreGeneration) {
+                    safeCore { active.closeConversation(previous) }
+                }
+            }
         }
         discardVoiceRecording()
         searchOpen = false
@@ -853,29 +901,11 @@ class OrtziState(
         val modelId = current.modelId.takeIf { it.isNotBlank() }
         val effort = current.effort
 
-        fun finishCreate(newId: String?, refusedReason: String?) {
-            creatingSession = false
-            draftSending = false
-            if (newId != null) {
-                drafts = drafts - placeKey
-                activeDraft = null
-                searchOpen = false
-                closedForBackground = false
-                editingQueuedId = null
-                openConversationId = newId
-                if (conversation?.id != newId) {
-                    safeCore {
-                        conversation = active.conversation(newId)
-                    }
-                }
-                ensureProjectVisible(place.botId, place.projectId)
-            } else if (refusedReason != null) {
-                showRefused(refusedReason)
-            }
-        }
-
         creatingSession = true
-        if (sessionMode !is SessionMode.Gateway) {
+        draftSending = true
+        val gen = coreGeneration
+        coreWorker.enqueue {
+            if (gen != coreGeneration) return@enqueue
             var refusedReason: String? = null
             val newId = try {
                 active.createSession(
@@ -890,46 +920,45 @@ class OrtziState(
             } catch (_: OrtziException) {
                 null
             }
-            finishCreate(newId, refusedReason)
-            return
-        }
-
-        draftSending = true
-        val gen = coreGeneration
-        Thread(
-            {
-                var refusedReason: String? = null
-                val newId = try {
-                    active.createSession(
-                        place = placeRef,
-                        text = text,
-                        modelId = modelId,
-                        effort = effort,
-                    )
-                } catch (e: OrtziException.Refused) {
-                    refusedReason = e.reason
-                    null
+            val fetchedConversation = if (newId != null) {
+                try {
+                    active.conversation(newId)
                 } catch (_: OrtziException) {
                     null
                 }
-                postMain {
-                    if (gen != coreGeneration) return@postMain
-                    finishCreate(newId, refusedReason)
+            } else {
+                null
+            }
+            postMain {
+                if (gen != coreGeneration) return@postMain
+                creatingSession = false
+                draftSending = false
+                if (newId != null) {
+                    drafts = drafts - placeKey
+                    val stillOnDraft = activeDraft?.let {
+                        Formatting.draftPlaceKey(it.draft.place.botId, it.draft.place.projectId) == placeKey
+                    } == true
+                    if (stillOnDraft) {
+                        activeDraft = null
+                        searchOpen = false
+                        closedForBackground = false
+                        editingQueuedId = null
+                        openConversationId = newId
+                        if (conversation?.id != newId && fetchedConversation != null) {
+                            conversation = fetchedConversation
+                        }
+                    }
+                    ensureProjectVisible(place.botId, place.projectId)
+                } else if (refusedReason != null) {
+                    showRefused(refusedReason)
                 }
-            },
-            "ortzi-create-session",
-        ).apply {
-            isDaemon = true
-            start()
+            }
         }
     }
 
     fun openConversation(conversationId: String) {
         val active = core ?: return
         val previous = openConversationId
-        if (previous != null && previous != conversationId) {
-            safeCore { active.closeConversation(previous) }
-        }
         discardVoiceRecording()
         clearPendingPatches()
         loadingOlderConversationId = null
@@ -942,8 +971,33 @@ class OrtziState(
         if (snackbar?.undoConversationId == null) {
             snackbar = null
         }
-        if (!runIntent { active.openConversation(conversationId) }) {
-            openConversationId = null
+        val gen = coreGeneration
+        coreWorker.enqueue {
+            if (gen != coreGeneration) return@enqueue
+            if (previous != null && previous != conversationId) {
+                safeCore { active.closeConversation(previous) }
+            }
+            var refusedReason: String? = null
+            val ok = try {
+                active.openConversation(conversationId)
+                true
+            } catch (e: OrtziException.Refused) {
+                refusedReason = e.reason
+                false
+            } catch (_: OrtziException) {
+                false
+            }
+            if (!ok) {
+                postMain {
+                    if (gen != coreGeneration) return@postMain
+                    if (openConversationId == conversationId) {
+                        openConversationId = null
+                    }
+                    if (refusedReason != null) {
+                        showRefused(refusedReason)
+                    }
+                }
+            }
         }
     }
 
@@ -956,27 +1010,22 @@ class OrtziState(
         loadOlderCallCountForTest += 1
         val gen = coreGeneration
         val gate = loadOlderGateForTest
-        Thread(
-            {
-                gate?.invoke()
-                val ok = try {
-                    active.loadOlder(conversationId)
-                    true
-                } catch (_: OrtziException) {
-                    false
-                }
-                if (!ok) {
-                    postMain {
-                        if (gen == coreGeneration && loadingOlderConversationId == conversationId) {
-                            loadingOlderConversationId = null
-                        }
+        coreWorker.enqueue {
+            if (gen != coreGeneration) return@enqueue
+            gate?.invoke()
+            val ok = try {
+                active.loadOlder(conversationId)
+                true
+            } catch (_: OrtziException) {
+                false
+            }
+            if (!ok) {
+                postMain {
+                    if (gen == coreGeneration && loadingOlderConversationId == conversationId) {
+                        loadingOlderConversationId = null
                     }
                 }
-            },
-            "ortzi-load-older",
-        ).apply {
-            isDaemon = true
-            start()
+            }
         }
     }
 
@@ -993,7 +1042,12 @@ class OrtziState(
             snackbar = null
         }
         val active = core ?: return
-        safeCore { active.closeConversation(current) }
+        val gen = coreGeneration
+        coreWorker.enqueue {
+            if (gen == coreGeneration) {
+                safeCore { active.closeConversation(current) }
+            }
+        }
     }
 
     fun onBackground() {
@@ -1002,7 +1056,12 @@ class OrtziState(
         val active = core ?: return
         if (!closedForBackground) {
             closedForBackground = true
-            safeCore { active.closeConversation(current) }
+            val gen = coreGeneration
+            coreWorker.enqueue {
+                if (gen == coreGeneration) {
+                    safeCore { active.closeConversation(current) }
+                }
+            }
         }
     }
 
@@ -1011,7 +1070,12 @@ class OrtziState(
             closedForBackground = false
             val current = openConversationId ?: return
             val active = core ?: return
-            safeCore { active.openConversation(current) }
+            val gen = coreGeneration
+            coreWorker.enqueue {
+                if (gen == coreGeneration) {
+                    safeCore { active.openConversation(current) }
+                }
+            }
         }
     }
 
@@ -1063,18 +1127,27 @@ class OrtziState(
     }
 
     fun submitComposer(conversationId: String) {
-        val active = core ?: return
-        val text = draftFor(conversationId).trim()
+        if (core == null) return
+        val rawText = draftFor(conversationId)
+        val text = rawText.trim()
         val editingId = editingQueuedId
         if (editingId != null) {
-            val ok = if (text.isEmpty()) {
-                runIntent { active.removeQueued(conversationId, editingId) }
-            } else {
-                runIntent { active.editQueued(conversationId, editingId, text) }
-            }
-            if (ok) {
-                editingQueuedId = null
-                updateDraft(conversationId, "")
+            editingQueuedId = null
+            updateDraft(conversationId, "")
+            enqueueIntent(
+                onRefused = { reason ->
+                    showRefused(reason)
+                    if (editingQueuedId == null) {
+                        editingQueuedId = editingId
+                        restoreDraftText(conversationId, rawText)
+                    }
+                },
+            ) { active ->
+                if (text.isEmpty()) {
+                    active.removeQueued(conversationId, editingId)
+                } else {
+                    active.editQueued(conversationId, editingId, text)
+                }
             }
             return
         }
@@ -1082,53 +1155,72 @@ class OrtziState(
         val steering = conv?.request == null && conv?.composer?.turnRunning == true
         if (text.isEmpty()) {
             if (steering) {
-                runIntent { active.stop(conversationId) }
+                enqueueIntent { it.stop(conversationId) }
             }
             return
         }
-        if (runIntent { active.send(conversationId, text) }) {
-            updateDraft(conversationId, "")
-            scrollToBottomNonce += 1L
-        }
+        updateDraft(conversationId, "")
+        scrollToBottomNonce += 1L
+        enqueueIntent(
+            onRefused = { reason ->
+                showRefused(reason)
+                restoreDraftText(conversationId, rawText)
+            },
+        ) { it.send(conversationId, text) }
     }
 
     fun queueComposer(conversationId: String) {
-        val active = core ?: return
-        val text = draftFor(conversationId).trim()
+        if (core == null) return
+        val rawText = draftFor(conversationId)
+        val text = rawText.trim()
         if (text.isEmpty()) return
-        if (runIntent { active.queue(conversationId, text) }) {
-            editingQueuedId = null
-            updateDraft(conversationId, "")
-        }
+        editingQueuedId = null
+        updateDraft(conversationId, "")
+        enqueueIntent(
+            onRefused = { reason ->
+                showRefused(reason)
+                restoreDraftText(conversationId, rawText)
+            },
+        ) { it.queue(conversationId, text) }
     }
 
     fun removeQueued(conversationId: String, messageId: String) {
-        val active = core ?: return
-        if (runIntent { active.removeQueued(conversationId, messageId) }) {
-            if (editingQueuedId == messageId) {
-                editingQueuedId = null
-                updateDraft(conversationId, "")
-            }
-        }
+        if (core == null) return
+        enqueueIntent(
+            onSuccess = {
+                if (editingQueuedId == messageId) {
+                    editingQueuedId = null
+                    updateDraft(conversationId, "")
+                }
+            },
+        ) { it.removeQueued(conversationId, messageId) }
     }
 
     fun resumeQueue(conversationId: String) {
-        val active = core ?: return
-        if (runIntent { active.resumeQueue(conversationId) }) {
-            scrollToBottomNonce += 1L
-        }
+        if (core == null) return
+        enqueueIntent(
+            onSuccess = {
+                scrollToBottomNonce += 1L
+            },
+        ) { it.resumeQueue(conversationId) }
     }
 
     fun answerApproval(conversationId: String, requestId: String, decision: ApprovalDecision) {
-        val active = core ?: return
-        runIntent { active.answerApproval(conversationId, requestId, decision) }
+        enqueueIntent { it.answerApproval(conversationId, requestId, decision) }
     }
 
     fun answerQuestion(conversationId: String, requestId: String, answer: String): Boolean {
-        val active = core ?: return false
+        if (core == null) return false
         val trimmed = answer.trim()
         if (trimmed.isEmpty()) return false
-        return runIntent { active.answerQuestion(conversationId, requestId, trimmed) }
+        enqueueIntent { it.answerQuestion(conversationId, requestId, trimmed) }
+        return true
+    }
+
+    private fun restoreDraftText(conversationId: String, previousText: String) {
+        val current = draftFor(conversationId)
+        val restored = if (current.isEmpty()) previousText else "$previousText\n$current"
+        updateDraft(conversationId, restored)
     }
 
     fun hasRecordAudioPermission(): Boolean = voicePermissionChecker()
@@ -1266,122 +1358,125 @@ class OrtziState(
         pendingVoiceNotes = emptyList()
     }
 
-    private fun dispatchPendingVoice(active: OrtziCore, note: PendingVoiceNote) {
+    private fun dispatchPendingVoice(active: CoreClient, note: PendingVoiceNote) {
         val gen = coreGeneration
         val gate = voiceSendGateForTest
 
         when (val target = note.target) {
             is VoiceTarget.Conversation -> {
                 val convId = target.conversationId
-                Thread(
-                    {
-                        gate?.invoke()
-                        var refusedReason: String? = null
-                        val ok = try {
-                            active.send(
-                                conversationId = convId,
-                                text = "",
-                                voice = note.voiceNote,
-                            )
-                            true
-                        } catch (e: OrtziException) {
-                            refusedReason = exceptionMessage(e)
-                            false
+                voiceWorker.enqueue {
+                    if (gen != coreGeneration) {
+                        note.recordedFile.delete()
+                        return@enqueue
+                    }
+                    gate?.invoke()
+                    var refusedReason: String? = null
+                    val ok = try {
+                        active.send(
+                            conversationId = convId,
+                            text = "",
+                            voice = note.voiceNote,
+                        )
+                        true
+                    } catch (e: OrtziException) {
+                        refusedReason = exceptionMessage(e)
+                        false
+                    }
+                    postMain {
+                        if (gen != coreGeneration) {
+                            note.recordedFile.delete()
+                            return@postMain
                         }
-                        postMain {
-                            if (gen != coreGeneration) {
-                                note.recordedFile.delete()
-                                return@postMain
-                            }
-                            val preSettled = settledPendingVoiceFiles.remove(note.id)
-                            if (ok) {
-                                val (next, removed) = PendingVoiceList.removeById(pendingVoiceNotes, note.id)
-                                pendingVoiceNotes = next
-                                (removed?.recordedFile ?: preSettled ?: note.recordedFile).delete()
+                        val preSettled = settledPendingVoiceFiles.remove(note.id)
+                        if (ok) {
+                            val (next, removed) = PendingVoiceList.removeById(pendingVoiceNotes, note.id)
+                            pendingVoiceNotes = next
+                            (removed?.recordedFile ?: preSettled ?: note.recordedFile).delete()
+                        } else {
+                            if (pendingVoiceNotes.any { it.id == note.id }) {
+                                pendingVoiceNotes = PendingVoiceList.markFailed(
+                                    pendingVoiceNotes,
+                                    note.id,
+                                    refusedReason ?: "Could not transcribe voice note.",
+                                )
                             } else {
-                                if (pendingVoiceNotes.any { it.id == note.id }) {
-                                    pendingVoiceNotes = PendingVoiceList.markFailed(
-                                        pendingVoiceNotes,
-                                        note.id,
-                                        refusedReason ?: "Could not transcribe voice note.",
-                                    )
-                                } else {
-                                    (preSettled ?: note.recordedFile).delete()
-                                }
+                                (preSettled ?: note.recordedFile).delete()
                             }
                         }
-                    },
-                    "ortzi-send-voice-${note.id}",
-                ).apply {
-                    isDaemon = true
-                    start()
+                    }
                 }
             }
 
             is VoiceTarget.Draft -> {
                 val placeRef = note.draftPlace ?: return
                 creatingSession = true
-                Thread(
-                    {
-                        gate?.invoke()
-                        var refusedReason: String? = null
-                        val newId = try {
-                            active.createSession(
-                                place = placeRef,
-                                text = "",
-                                modelId = note.draftModelId,
-                                effort = note.draftEffort,
-                                voice = note.voiceNote,
-                            )
-                        } catch (e: OrtziException) {
-                            refusedReason = exceptionMessage(e)
+                voiceWorker.enqueue {
+                    if (gen != coreGeneration) {
+                        note.recordedFile.delete()
+                        return@enqueue
+                    }
+                    gate?.invoke()
+                    var refusedReason: String? = null
+                    val newId = try {
+                        active.createSession(
+                            place = placeRef,
+                            text = "",
+                            modelId = note.draftModelId,
+                            effort = note.draftEffort,
+                            voice = note.voiceNote,
+                        )
+                    } catch (e: OrtziException) {
+                        refusedReason = exceptionMessage(e)
+                        null
+                    }
+                    val fetchedConversation = if (newId != null) {
+                        try {
+                            active.conversation(newId)
+                        } catch (_: OrtziException) {
                             null
                         }
-                        postMain {
-                            if (gen != coreGeneration) {
-                                creatingSession = false
-                                note.recordedFile.delete()
-                                return@postMain
-                            }
+                    } else {
+                        null
+                    }
+                    postMain {
+                        if (gen != coreGeneration) {
                             creatingSession = false
-                            if (newId != null) {
-                                val (next, removed) = PendingVoiceList.removeById(pendingVoiceNotes, note.id)
-                                pendingVoiceNotes = next
-                                (removed?.recordedFile ?: note.recordedFile).delete()
-                                drafts = drafts - target.placeKey
-                                val stillOnDraft = activeDraft?.let {
-                                    Formatting.draftPlaceKey(it.draft.place.botId, it.draft.place.projectId) == target.placeKey
-                                } == true
-                                if (stillOnDraft) {
-                                    activeDraft = null
-                                    searchOpen = false
-                                    closedForBackground = false
-                                    editingQueuedId = null
-                                    openConversationId = newId
-                                    if (conversation?.id != newId) {
-                                        safeCore {
-                                            conversation = active.conversation(newId)
-                                        }
-                                    }
-                                    ensureProjectVisible(placeRef.botId, placeRef.projectId)
+                            note.recordedFile.delete()
+                            return@postMain
+                        }
+                        creatingSession = false
+                        if (newId != null) {
+                            val (next, removed) = PendingVoiceList.removeById(pendingVoiceNotes, note.id)
+                            pendingVoiceNotes = next
+                            (removed?.recordedFile ?: note.recordedFile).delete()
+                            drafts = drafts - target.placeKey
+                            val stillOnDraft = activeDraft?.let {
+                                Formatting.draftPlaceKey(it.draft.place.botId, it.draft.place.projectId) == target.placeKey
+                            } == true
+                            if (stillOnDraft) {
+                                activeDraft = null
+                                searchOpen = false
+                                closedForBackground = false
+                                editingQueuedId = null
+                                openConversationId = newId
+                                if (conversation?.id != newId && fetchedConversation != null) {
+                                    conversation = fetchedConversation
                                 }
+                                ensureProjectVisible(placeRef.botId, placeRef.projectId)
+                            }
+                        } else {
+                            if (pendingVoiceNotes.any { it.id == note.id }) {
+                                pendingVoiceNotes = PendingVoiceList.markFailed(
+                                    pendingVoiceNotes,
+                                    note.id,
+                                    refusedReason ?: "Could not transcribe voice note.",
+                                )
                             } else {
-                                if (pendingVoiceNotes.any { it.id == note.id }) {
-                                    pendingVoiceNotes = PendingVoiceList.markFailed(
-                                        pendingVoiceNotes,
-                                        note.id,
-                                        refusedReason ?: "Could not transcribe voice note.",
-                                    )
-                                } else {
-                                    note.recordedFile.delete()
-                                }
+                                note.recordedFile.delete()
                             }
                         }
-                    },
-                    "ortzi-send-voice-draft-${note.id}",
-                ).apply {
-                    isDaemon = true
-                    start()
+                    }
                 }
             }
         }
@@ -1420,9 +1515,13 @@ class OrtziState(
         activeListener?.conversationOpened(snapshot)
     }
 
+    internal fun wrapCoreForTest(wrapper: (CoreClient) -> CoreClient) {
+        val current = core ?: return
+        core = wrapper(current)
+    }
+
     internal fun restoreForTest(conversationId: String) {
-        val active = core ?: return
-        safeCore { active.restore(conversationId) }
+        enqueueIntent { it.restore(conversationId) }
     }
 
     private fun ensureProjectVisible(botId: String, projectId: String?) {
@@ -1453,15 +1552,44 @@ class OrtziState(
         }
     }
 
-    private inline fun runIntent(block: () -> Unit): Boolean {
-        return try {
-            block()
-            true
-        } catch (e: OrtziException.Refused) {
-            showRefused(e.reason)
-            false
-        } catch (_: OrtziException) {
-            false
+    private fun enqueueIntent(
+        onSuccess: (() -> Unit)? = null,
+        onRefused: ((String) -> Unit)? = null,
+        block: (CoreClient) -> Unit,
+    ) {
+        val active = core ?: return
+        val gen = coreGeneration
+        coreWorker.enqueue {
+            if (gen != coreGeneration) return@enqueue
+            var refusedReason: String? = null
+            val ok = try {
+                block(active)
+                true
+            } catch (e: OrtziException.Refused) {
+                refusedReason = e.reason
+                false
+            } catch (_: OrtziException) {
+                false
+            }
+            if (ok) {
+                if (onSuccess != null) {
+                    postMain {
+                        if (gen == coreGeneration) onSuccess()
+                    }
+                }
+            } else {
+                val reason = refusedReason
+                if (reason != null) {
+                    postMain {
+                        if (gen != coreGeneration) return@postMain
+                        if (onRefused != null) {
+                            onRefused(reason)
+                        } else {
+                            showRefused(reason)
+                        }
+                    }
+                }
+            }
         }
     }
 
@@ -1479,11 +1607,13 @@ class OrtziState(
         is OrtziException.NotFound -> "Not found: ${e.id}"
     }
 
-    private fun closeCoreQuietly(target: OrtziCore?) {
+    private fun closeCoreQuietly(target: CoreClient?) {
         if (target == null) return
-        try {
-            target.close()
-        } catch (_: Throwable) {
+        coreWorker.enqueue {
+            try {
+                target.close()
+            } catch (_: Throwable) {
+            }
         }
     }
 

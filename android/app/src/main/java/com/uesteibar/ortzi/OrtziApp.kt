@@ -1,10 +1,27 @@
 package com.uesteibar.ortzi
 
 import android.app.Application
+import android.content.pm.ApplicationInfo
+import android.os.StrictMode
 
 class OrtziApp : Application() {
     @Volatile
     private var _ortziState: OrtziState? = null
+
+    override fun onCreate() {
+        super.onCreate()
+        if ((applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE) != 0) {
+            StrictMode.setThreadPolicy(
+                StrictMode.ThreadPolicy.Builder()
+                    .detectCustomSlowCalls()
+                    .detectNetwork()
+                    .detectDiskReads()
+                    .detectDiskWrites()
+                    .penaltyLog()
+                    .build(),
+            )
+        }
+    }
 
     val ortziState: OrtziState
         get() = _ortziState ?: synchronized(this) {
