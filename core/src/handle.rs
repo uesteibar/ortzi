@@ -270,6 +270,14 @@ impl Inner {
             Event::QueueResumed { conversation_id } => {
                 self.start_queued(&conversation_id, now_ms);
             }
+            Event::TaskEnded {
+                conversation_id,
+                task_id,
+            } => {
+                if let Some(conv) = self.world.conv_mut(&conversation_id) {
+                    conv.tasks.retain(|task| task.id != task_id);
+                }
+            }
         }
     }
 
@@ -1302,6 +1310,15 @@ impl OrtziCore {
         self.begin_rename(conversation_id, title)?(self)
     }
 
+    /// The bots that he pinned to the top, in this order. The shell keeps the list and gives it
+    /// after each connect and on each change. An id of no bot here is ignored.
+    pub fn set_pinned_bots(&self, bot_ids: Vec<String>) -> Result<(), OrtziError> {
+        self.run(|inner, _| {
+            inner.world.pinned = bot_ids;
+            Ok(())
+        })
+    }
+
     pub fn mark_unread(&self, conversation_id: String) -> Result<(), OrtziError> {
         self.set_unread(conversation_id, true)
     }
@@ -1487,6 +1504,7 @@ impl OrtziCore {
                 held: Vec::new(),
                 held_queued: Vec::new(),
                 stored_preview: String::new(),
+                tasks: Vec::new(),
             });
             remember(&mut inner.world.recent_places, place.clone());
             inner.begin_turn(&id, Some((&text, voice_seconds)), None, now_ms);

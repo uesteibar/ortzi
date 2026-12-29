@@ -299,6 +299,13 @@ Choices made while building, where the documents did not decide. One line of rea
 - **The rename dialog keeps its "Rename" button enabled on empty input so the core's refusal reason (`"A session needs a name"`) surfaces in the snackbar.** Keeps validation in the core and matches archive refusal feedback.
 - **A peer message toggle row uses a centred 48 dp target with an animated right-to-down chevron (`180 ms`) and expands into a full-width `--sunk` (`14 dp` radius) markdown block.** Matches `docs/design.md` touch-target and monochrome surface tokens while clearly separating peer messages from user bubbles.
 
+## I1 · core 12
+
+- **A project that the gateway made from a folder shows only with a session in it; one he made shows also when empty.** An archived session is no activity of a bot.
+- **A project shows under the bot that declares it:** gateway 1.1.2 can list more agents for a project, and Ortzi does not show it under them.
+- **The tasks of a chat are `process.list` and `subagent.list`, read on open, when a tool, turn or sub-agent ends, and every 5 s while an open chat has one:** the official app does the same, because the gateway says nothing when a process ends by itself. A failed sub-agent is not a task.
+- **A bot's name is its title, else its profile's display name, else `Hermes` or the profile's name with capitals,** the order of the official apps and of the gateway's message signature. A name that a client of theirs keeps only for itself is not on the gateway.
+
 ## I0 · drift 1
 
 - **What Ortzi uses is read from `core/src/gateway/wire.rs`** (`Method::name` and `Event::signal`), so there is no second list; the check fails loudly if the file changes shape.

@@ -5,5 +5,6 @@ import type { Item } from "./Item";
 import type { Queue } from "./Queue";
 import type { Request } from "./Request";
 import type { StatusLine } from "./StatusLine";
+import type { Task } from "./Task";
 
-export type Change = { "type": "itemAdded", item: Item, } | { "type": "textAppended", itemId: string, text: string, } | { "type": "itemReplaced", item: Item, } | { "type": "itemsInserted", items: Array<Item>, beforeItemId: string | null, } | { "type": "olderChanged", hasOlder: boolean, } | { "type": "statusChanged", status: StatusLine | null, } | { "type": "queueChanged", queue: Queue, } | { "type": "requestChanged", request: Request | null, } | { "type": "composerChanged", composer: Composer, } | { "type": "archiveChanged", archive: Archive, } | { "type": "titleChanged", title: string, };
+export type Change = { "type": "itemAdded", item: Item, } | { "type": "textAppended", itemId: string, text: string, } | { "type": "itemReplaced", item: Item, } | { "type": "itemsInserted", items: Array<Item>, beforeItemId: string | null, } | { "type": "olderChanged", hasOlder: boolean, } | { "type": "statusChanged", status: StatusLine | null, } | { "type": "queueChanged", queue: Queue, } | { "type": "requestChanged", request: Request | null, } | { "type": "composerChanged", composer: Composer, } | { "type": "archiveChanged", archive: Archive, } | { "type": "titleChanged", title: string, } | { "type": "tasksChanged", tasks: Array<Task>, };

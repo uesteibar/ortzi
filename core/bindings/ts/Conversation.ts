@@ -7,6 +7,7 @@ import type { Item } from "./Item";
 import type { Queue } from "./Queue";
 import type { Request } from "./Request";
 import type { StatusLine } from "./StatusLine";
+import type { Task } from "./Task";
 
 export type Conversation = { id: string, 
 /**
@@ -32,4 +33,8 @@ firstNewItemId: string | null,
 /**
  * Set while a turn runs. It sits below the last item.
  */
-status: StatusLine | null, queue: Queue, request: Request | null, composer: Composer, archive: Archive, };
+status: StatusLine | null, queue: Queue, request: Request | null, composer: Composer, archive: Archive, 
+/**
+ * What runs in the background for this conversation, the oldest first. Empty: nothing does.
+ */
+tasks: Array<Task>, };

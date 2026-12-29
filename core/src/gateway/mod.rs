@@ -13,6 +13,7 @@ mod queue;
 #[cfg(test)]
 mod recorded;
 mod session;
+mod tasks;
 mod turn;
 mod wire;
 mod words;
@@ -114,6 +115,7 @@ fn world(connection: Connection) -> World {
     World {
         connection,
         bots: Vec::new(),
+        pinned: Vec::new(),
         projects: Vec::new(),
         convs: Vec::new(),
         models: Vec::new(),

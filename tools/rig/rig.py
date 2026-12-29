@@ -38,6 +38,7 @@ EXTRAS = ("web", "mcp")
 PASSWORD_AUTH = "password"
 TOKEN_AUTH = "session-token"
 USERNAME = "ortzi"
+DEFAULT_BOT_NAME = "Harbor"
 # The gateway asks for a sign-in on every bind it does not list as loopback, and it compares the
 # spelling. This one it does not list, and it still listens on loopback only.
 GATED_LOOPBACK = "LOCALHOST"
@@ -408,6 +409,8 @@ def start(state, tree, python, model_port, web_port):
         config += basic_auth_yaml(state["auth"]["username"], state["auth"]["password"])
         host = GATED_LOOPBACK
     (home / "config.yaml").write_text(config)
+    # The default profile is the rig's home. It has a name of its own, as after `profile rename`.
+    (home / "profile.yaml").write_text(f"display_name: {DEFAULT_BOT_NAME}\n")
     cli = [str(python), "-m", "hermes_cli.main"]
     fake = spawn(state, "fake-model",
                  [str(python), str(TOOLS / "fake_model.py"), str(model_port), str(logs / "model-requests.jsonl")],

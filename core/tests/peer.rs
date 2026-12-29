@@ -88,6 +88,50 @@ fn a_message_of_another_bot_is_a_quiet_item_and_the_answer_names_it() {
     );
 }
 
+/// The gateway signs for a bot with no name of its own with its handle only.
+#[test]
+fn a_bot_that_signs_with_its_handle_shows_under_the_name_it_has_here() {
+    let gateway = FakeGateway::start(state("slow"));
+    gateway.state.lock().unwrap().profiles[2]["display_name"] = json!("Harbor");
+    let mut rows = hello();
+    rows.extend([
+        delivered(3, "Message from 🤖 hermes (@hermes): Done."),
+        row(4, "assistant", "Good."),
+    ]);
+    stored(&gateway, rows);
+
+    let harness = attached(&gateway);
+    let stored = ["peer Harbor: Done.", "reply to Harbor: Good."];
+    wait_for_lines(&harness, CHAT, &[&BEFORE[..], &stored[..]].concat());
+
+    let input = json!({
+        "admission_id": "a1", "input_id": "bot:d1", "status": "started", "steering": false,
+        "automation": true, "display_kind": null,
+        "text": "Message from 🤖 beta (@beta): And now?",
+    });
+    gateway.event(
+        Some(CHAT),
+        "session.info",
+        json!({"running": true, "pending": [input]}),
+    );
+    gateway.emit(&json!({
+        "jsonrpc": "2.0", "method": "event",
+        "params": {
+            "type": "message.start", "session_id": CHAT, "admission_id": "a1",
+            "payload": {"turn_id": "t1"},
+        },
+    }));
+    let delta = json!({"text": "Yes.", "turn_id": "t1", "segment": 0, "offset": 0});
+    gateway.event(Some(CHAT), "message.delta", delta);
+
+    let live = ["peer Beta: And now?", "replying to Beta: Yes."];
+    wait_for_lines(
+        &harness,
+        CHAT,
+        &[&BEFORE[..], &stored[..], &live[..]].concat(),
+    );
+}
+
 /// Opens the bot chat and waits until its events are heard.
 fn attached(gateway: &FakeGateway) -> Harness {
     let harness = opened(gateway, CHAT);

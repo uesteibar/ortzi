@@ -147,7 +147,8 @@ fn bot_row(world: &World, bot: &Bot) -> BotRow {
             let convs: Vec<&Conv> = sessions(world, &bot.id)
                 .filter(|c| c.project_id.as_deref() == id)
                 .collect();
-            (!convs.is_empty()).then(|| project_row(id, name, convs))
+            // A project shows also when it is empty, so that a session can start in it.
+            (id.is_some() || !convs.is_empty()).then(|| project_row(id, name, convs))
         })
         .collect();
 
@@ -164,7 +165,26 @@ fn bot_row(world: &World, bot: &Bot) -> BotRow {
         },
         sessions: counts,
         projects,
+        pinned: world.pinned.contains(&bot.id),
     }
+}
+
+/// The pinned bots in his order, then the others by their latest activity, the newest first:
+/// that of the bot chat or of a session that shows. Equal ones keep the order of the world.
+fn ordered(world: &World) -> Vec<&Bot> {
+    let latest = |bot: &Bot| {
+        let shown = world.convs.iter().filter(|c| !c.archived);
+        let own = shown.filter(|c| c.bot_id == bot.id);
+        own.map(|c| c.updated_ms).max().unwrap_or_default()
+    };
+    let mut bots: Vec<&Bot> = world.bots.iter().collect();
+    bots.sort_by_cached_key(
+        |bot| match world.pinned.iter().position(|id| *id == bot.id) {
+            Some(at) => (false, at, Reverse(0)),
+            None => (true, 0, Reverse(latest(bot))),
+        },
+    );
+    bots
 }
 
 /// The roster with revision 0. The core numbers it when it publishes.
@@ -192,7 +212,10 @@ pub(crate) fn roster(world: &World) -> Roster {
     Roster {
         revision: 0,
         needs_you,
-        bots: world.bots.iter().map(|b| bot_row(world, b)).collect(),
+        bots: ordered(world)
+            .into_iter()
+            .map(|b| bot_row(world, b))
+            .collect(),
         connection: Some(world.connection.clone()),
     }
 }
@@ -242,6 +265,7 @@ pub(crate) fn conversation(world: &World, conv: &Conv) -> Conversation {
         request: conv.request.clone(),
         composer: composer(world, conv),
         archive: conv.archive_state(),
+        tasks: conv.tasks.clone(),
     }
 }
 

@@ -52,5 +52,7 @@ function changed(held: Conversation, change: Change): Partial<Conversation> {
       return { archive: change.archive };
     case 'titleChanged':
       return { title: change.title };
+    case 'tasksChanged':
+      return { tasks: change.tasks };
   }
 }

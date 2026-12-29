@@ -6,15 +6,15 @@ use std::time::Instant;
 
 use serde_json::{Value, json};
 
-use super::face::face;
+use super::face::{self, face};
 use super::map::{self, Kept, WORKING, WRITING};
 use super::notes;
 use super::pictures::Pictures;
 use super::queue::{Replacement, Waiting};
 use super::turn::Turn;
 use super::wire::{
-    Complete, Info, ModelOptions, PendingInput, PendingPrompt, Profile, ProjectTree, ReadState,
-    Row, Signal, StoredSession, TextPlace, Transcript, TreeProject,
+    Complete, Info, ModelOptions, PendingInput, PendingPrompt, Profile, ReadState, Row, Signal,
+    StoredSession, TextPlace, Transcript, TreeProject,
 };
 use super::words::words;
 use crate::state::{Bot, Conv, Model, Project, World};
@@ -40,8 +40,9 @@ pub(crate) type Statuses = BTreeMap<String, String>;
 pub(crate) struct Listing {
     pub profiles: Vec<Profile>,
     pub sessions: Vec<StoredSession>,
-    /// Missing when the route fails: then no session has a project.
-    pub tree: Option<ProjectTree>,
+    /// Bot → its projects. A bot is missing when its reading fails: then none of its sessions
+    /// has a project.
+    pub trees: HashMap<String, Vec<TreeProject>>,
     pub statuses: Statuses,
     /// What the waiting sessions ask, by conversation id.
     pub prompts: HashMap<String, Vec<PendingPrompt>>,
@@ -774,6 +775,7 @@ impl Sessions {
     pub fn connection_lost(&mut self, world: &mut World) {
         for conv in &mut world.convs {
             conv.status = None;
+            conv.tasks.clear();
         }
     }
 
@@ -1170,7 +1172,8 @@ impl Sessions {
                 thread.renamed = Some(at);
                 conv.title = title;
             }
-            Signal::RosterChanged | Signal::Other => {}
+            // The engine reads the tasks again.
+            Signal::RosterChanged | Signal::TasksStirred | Signal::Other => {}
         }
         // He stopped it: nothing that still arrives for it brings the status line back.
         if thread.receiving().is_some_and(|turn| turn.stopped) {
@@ -1369,9 +1372,10 @@ impl Sessions {
 
         world.bots = bots;
         world.projects = projects;
-        if let Some(tree) = &listing.tree {
+        if !listing.trees.is_empty() {
             let folder = |p: &TreeProject| Some((p.id.clone(), p.path.clone()?));
-            self.folders = tree.projects.iter().filter_map(folder).collect();
+            let projects = listing.trees.values().flatten();
+            self.folders = projects.filter_map(folder).collect();
         }
         let mut before: HashMap<String, Conv> =
             world.convs.drain(..).map(|c| (c.id.clone(), c)).collect();
@@ -1420,6 +1424,7 @@ impl Sessions {
                 held: Vec::new(),
                 held_queued: Vec::new(),
                 stored_preview: String::new(),
+                tasks: Vec::new(),
             });
             // The tree leaves the archived sessions out: theirs is the project they were in.
             if wanted.project_id.is_some() || !wanted.archived {
@@ -1528,19 +1533,23 @@ fn wanted(listing: &Listing, pictures: &Pictures) -> (Vec<Bot>, Vec<Project>, Ve
     let mut bots = Vec::new();
     let mut projects = Vec::new();
     let mut wanted = Vec::new();
-    let tree = listing.tree.as_ref().map(|t| t.projects.as_slice());
 
     for profile in &listing.profiles {
         let name = profile.name.clone();
+        let tree = listing
+            .trees
+            .get(&name)
+            .map(Vec::as_slice)
+            .unwrap_or_default();
         let chat = profile.canonical_session.as_ref();
         let chat_id = chat.map_or_else(|| format!("{PLACEHOLDER_CHAT}{name}"), |c| c.id.clone());
         bots.push(Bot {
             id: name.clone(),
-            name: profile
-                .display_name
-                .clone()
-                .filter(|n| !n.is_empty())
-                .unwrap_or_else(|| name.clone()),
+            name: face::name(
+                &name,
+                profile.display_name.as_deref(),
+                profile.ui_meta.as_ref(),
+            ),
             face: Face {
                 image: pictures.of(profile),
                 ..face(&name, profile.ui_meta.as_ref())
@@ -1577,7 +1586,7 @@ fn wanted(listing: &Listing, pictures: &Pictures) -> (Vec<Bot>, Vec<Project>, Ve
         });
         let mut used = HashSet::new();
         for session in sessions {
-            let project = tree.unwrap_or_default().iter().find(|p| {
+            let project = tree.iter().find(|p| {
                 !p.is_no_project
                     && (p.session_ids.contains(&session.id)
                         || p.preview_sessions.iter().any(|s| s.id == session.id))
@@ -1604,10 +1613,11 @@ fn wanted(listing: &Listing, pictures: &Pictures) -> (Vec<Bot>, Vec<Project>, Ve
                 mark: Mark::of(session.read),
             });
         }
+        // His own projects show also when empty. The ones the gateway makes up from folders show
+        // only with a session that shows. The order is the gateway's, per bot.
         projects.extend(
-            tree.unwrap_or_default()
-                .iter()
-                .filter(|p| used.contains(p.id.as_str()))
+            tree.iter()
+                .filter(|p| !p.is_no_project && (!p.is_auto || used.contains(p.id.as_str())))
                 .map(|p| Project {
                     id: p.id.clone(),
                     bot_id: name.clone(),

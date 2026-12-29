@@ -102,6 +102,9 @@ pub enum Call {
         conversation_id: String,
         title: String,
     },
+    SetPinnedBots {
+        bot_ids: Vec<String>,
+    },
     CreateSession {
         place: PlaceRef,
         text: String,
@@ -251,6 +254,7 @@ impl Call {
                 conversation_id,
                 title,
             } => done(core.rename_session(conversation_id, title)),
+            Call::SetPinnedBots { bot_ids } => done(core.set_pinned_bots(bot_ids)),
             Call::CreateSession {
                 place,
                 text,

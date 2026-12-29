@@ -50,6 +50,7 @@ He builds it even if the official apps fix their bugs. His navigation, noise lev
 - The finder: ⌘K on desktop, search on the phone.
 - Voice notes, through the gateway's own transcription.
 - Rename a session. A message from another bot shows as one quiet line that opens. (Both decided by the owner on 2026-12-29.)
+- The bot with the latest activity comes first, and he can pin bots to the top. A chat shows what runs for it: background processes and sub-agents. (Both decided by the owner on 2026-12-29.)
 
 **After the review of the proof of concept**
 - Push on the phone, through Ortzi's own relay: approvals and questions in any conversation, and replies in a bot chat.

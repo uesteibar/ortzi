@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Seed a starting rig over the gateway's own API. Run by ``rig.py up`` with the rig's Python.
 
-Two bots, each with its bot chat. ``alpha`` has two projects with sessions, and one session
-without a project.
+Two bots, each with its bot chat. ``alpha`` has two projects with sessions, one project with
+none, and one session without a project.
 """
 
 import json
@@ -15,7 +15,8 @@ from pathlib import Path
 from client import CLIENT, ConnectionClosed, Gateway, RpcError, Timeout
 
 BOT_CHAT = "Bot Chat"
-PROJECTS = {"Atlas": ["Plan the atlas index", "Fix the atlas export"], "Borealis": ["Tune the borealis search"]}
+PROJECTS = {"Atlas": ["Plan the atlas index", "Fix the atlas export"], "Borealis": ["Tune the borealis search"],
+            "Cassini": []}
 LOOSE_SESSION = "A question without a project"
 
 

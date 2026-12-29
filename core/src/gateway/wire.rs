@@ -32,11 +32,13 @@ pub(crate) enum Method {
     Mutate,
     ModelOptions,
     EventsSince,
+    Processes,
+    Subagents,
 }
 
 impl Method {
     #[cfg(test)]
-    pub const ALL: [Method; 19] = [
+    pub const ALL: [Method; 21] = [
         Method::Hello,
         Method::Capabilities,
         Method::Profiles,
@@ -56,6 +58,8 @@ impl Method {
         Method::Mutate,
         Method::ModelOptions,
         Method::EventsSince,
+        Method::Processes,
+        Method::Subagents,
     ];
 
     pub fn name(self) -> &'static str {
@@ -79,6 +83,8 @@ impl Method {
             Method::Mutate => "session.mutate",
             Method::ModelOptions => "model.options",
             Method::EventsSince => "session.events.since",
+            Method::Processes => "process.list",
+            Method::Subagents => "subagent.list",
         }
     }
 }
@@ -141,6 +147,8 @@ pub(crate) enum Signal {
     Info(Info),
     /// The session has a new title, which somebody gave it.
     Renamed(String),
+    /// A sub-agent started or ended, or the gateway told of a background process.
+    TasksStirred,
     Other,
 }
 
@@ -244,6 +252,7 @@ impl Event {
                 }
             }
             "tool.complete" => Signal::ToolEnded,
+            "subagent.start" | "subagent.complete" | "status.update" => Signal::TasksStirred,
             "session.info" => Signal::Info(read(&self.payload)),
             "approval.request" | "clarify.request" => Signal::Asked(read(&self.payload)),
             "approval.settled" | "clarify.settled" => {
@@ -489,6 +498,9 @@ pub(crate) struct TreeProject {
     pub path: Option<String>,
     #[serde(default)]
     pub is_no_project: bool,
+    /// Made from the folder of a session: nobody created it.
+    #[serde(default)]
+    pub is_auto: bool,
     #[serde(default)]
     pub session_ids: Vec<String>,
     #[serde(default)]

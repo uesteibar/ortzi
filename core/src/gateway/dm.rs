@@ -138,6 +138,16 @@ pub(super) fn shown(bots: &[Bot], to: &str) -> String {
         .map_or_else(|| name.to_string(), |b| b.name.clone())
 }
 
+/// The name of the bot that sent a message: the one the gateway signed it with, which is the
+/// sender's title or display name. A bot with neither signs with its handle, and shows under the
+/// name it has here.
+pub(super) fn sender(bots: &[Bot], peer: &Peer) -> String {
+    match peer.handle {
+        Some(handle) if handle != peer.from => peer.from.to_string(),
+        _ => shown(bots, peer.from),
+    }
+}
+
 /// A name of a bot in the form in which two of them are compared.
 fn key(agent: &str) -> String {
     let agent = agent.trim();
@@ -171,13 +181,13 @@ impl Asked {
 
     /// Who the answer to a message of another bot says it replies to: nobody, when it is the
     /// other one that answers.
-    pub fn replies_to(&self, peer: &Peer) -> Option<String> {
-        (!keys(peer).any(|k| self.0.contains(&k))).then(|| peer.from.to_string())
+    pub fn replies_to(&self, peer: &Peer, bots: &[Bot]) -> Option<String> {
+        (!keys(peer).any(|k| self.0.contains(&k))).then(|| sender(bots, peer))
     }
 
     /// [`Self::replies_to`], and that bot has now been heard from.
-    pub fn hear(&mut self, peer: &Peer) -> Option<String> {
-        let to = self.replies_to(peer);
+    pub fn hear(&mut self, peer: &Peer, bots: &[Bot]) -> Option<String> {
+        let to = self.replies_to(peer, bots);
         for key in keys(peer) {
             self.0.remove(&key);
         }

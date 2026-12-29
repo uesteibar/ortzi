@@ -70,6 +70,8 @@ pub(crate) struct Conv {
     pub held_queued: Vec<QueuedMessage>,
     /// The preview of a conversation whose items are not loaded.
     pub stored_preview: String,
+    /// What runs in the background for it, the oldest first.
+    pub tasks: Vec<Task>,
 }
 
 impl Conv {
@@ -153,6 +155,8 @@ impl Conv {
 pub(crate) struct World {
     pub connection: Connection,
     pub bots: Vec<Bot>,
+    /// The bots that he pinned, in his order. It may name bots that are not there.
+    pub pinned: Vec<String>,
     pub projects: Vec<Project>,
     pub convs: Vec<Conv>,
     pub models: Vec<Model>,

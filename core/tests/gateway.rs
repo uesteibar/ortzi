@@ -5,7 +5,7 @@ mod support;
 
 use std::sync::Arc;
 use std::thread::sleep;
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use ortzi_core::*;
 use serde_json::{Value, json};
@@ -39,7 +39,10 @@ fn session(id: &str, profile: &str, title: &str, minutes: f64) -> Value {
 }
 
 fn project(id: &str, label: &str, sessions: &[&str]) -> Value {
-    json!({"id": id, "label": label, "isNoProject": false, "sessionIds": sessions})
+    json!({
+        "id": id, "label": label, "path": format!("/work/{label}"), "isNoProject": false,
+        "sessionIds": sessions, "profile": "alpha",
+    })
 }
 
 fn row(id: u32, role: &str, text: &str) -> Value {
@@ -165,7 +168,7 @@ fn the_roster_has_the_bots_with_their_sessions_by_project() {
 
     let roster = harness.roster();
     let names: Vec<&str> = roster.bots.iter().map(|b| b.name.as_str()).collect();
-    assert_eq!(names, ["alpha", "beta", "default"]);
+    assert_eq!(names, ["Alpha", "Beta", "Hermes"]);
     let alpha = harness.bot("alpha");
     assert_eq!(alpha.chat.conversation_id, CHAT);
     assert_eq!(alpha.chat.preview, "Hi, how can I help?");
@@ -183,6 +186,67 @@ fn the_roster_has_the_bots_with_their_sessions_by_project() {
         ))
     );
     assert_eq!(harness.bot("default").projects, []);
+}
+
+#[test]
+fn an_empty_project_shows_under_its_bot_and_a_session_starts_in_it() {
+    let mut state = state("slow");
+    let tree = state.projects.as_mut().expect("a tree");
+    // The gateway lists by latest activity, so a project without a session comes last.
+    tree.push(project("p-empty", "Empty", &[]));
+    let gateway = FakeGateway::start(state);
+
+    let harness = online(&gateway);
+
+    let names: Vec<String> = projects(&harness.bot("alpha"))
+        .into_iter()
+        .map(|(name, _)| name)
+        .collect();
+    assert_eq!(names, ["Atlas", "Borealis", "Empty", "No project"]);
+    assert_eq!(harness.bot("beta").projects, []);
+
+    let place = PlaceRef {
+        bot_id: "alpha".into(),
+        project_id: Some("p-empty".into()),
+    };
+    harness
+        .core
+        .create_session(place, "Go.".into(), None, None, None)
+        .unwrap();
+    assert_eq!(gateway.called("session.create")["cwd"], "/work/Empty");
+}
+
+#[test]
+fn the_pinned_bots_lead_and_the_others_follow_their_latest_activity() {
+    let gateway = FakeGateway::start(state("slow"));
+    let harness = connect(&gateway);
+    // The shell can give its list before the roster is there.
+    harness
+        .core
+        .set_pinned_bots(vec!["default".into(), "nobody".into()])
+        .unwrap();
+    harness.core.wait_online(PATIENCE).expect("online");
+    let order = |harness: &Harness| -> Vec<String> {
+        harness.roster().bots.into_iter().map(|b| b.id).collect()
+    };
+    // Both bot chats are as new as each other: a session of alpha is newer than neither.
+    assert_eq!(order(&harness), ["default", "alpha", "beta"]);
+
+    gateway.state.lock().unwrap().profiles[1]["canonical_session"]["last_active"] =
+        (THEN + 60.0).into();
+    gateway.event(None, "sessions.changed", json!({}));
+    wait_for("the newer bot first", || {
+        order(&harness) == ["default", "beta", "alpha"]
+    });
+
+    let bots = harness.roster().bots;
+    gateway.event(None, "sessions.changed", json!({}));
+    sleep(Duration::from_millis(300));
+    assert_eq!(
+        harness.roster().bots,
+        bots,
+        "nothing new: nothing moves or changes"
+    );
 }
 
 #[test]
@@ -539,7 +603,7 @@ fn a_waiting_session_needs_him_and_says_what_it_asks() {
         [(
             "atlas-1".to_string(),
             "Which index?".to_string(),
-            "alpha › Atlas".to_string()
+            "Alpha › Atlas".to_string()
         )]
     );
 }
@@ -627,4 +691,116 @@ fn a_lost_connection_shows_and_takes_no_message() {
             reason: "Not connected".into()
         })
     );
+}
+
+fn now_ms() -> i64 {
+    let since = SystemTime::now().duration_since(UNIX_EPOCH).unwrap();
+    i64::try_from(since.as_millis()).unwrap()
+}
+
+fn process(id: &str, command: &str, status: &str, uptime: u32) -> Value {
+    json!({"session_id": id, "command": command, "status": status, "uptime_seconds": uptime})
+}
+
+fn subagent(id: &str, goal: &str, started_at_ms: i64) -> Value {
+    let started_at = started_at_ms as f64 / 1000.0;
+    json!({"subagent_id": id, "goal": goal, "status": "running", "started_at": started_at})
+}
+
+/// What the gateway lists as running in every session from now on.
+fn runs(gateway: &FakeGateway, processes: Vec<Value>, subagents: Vec<Value>) {
+    let mut state = gateway.state.lock().unwrap();
+    let processes = json!({"processes": processes});
+    state.answers.insert("process.list".into(), processes);
+    let subagents = json!({"subagents": subagents, "delegations": []});
+    state.answers.insert("subagent.list".into(), subagents);
+}
+
+fn tasks(harness: &Harness) -> Vec<(TaskKind, String, String)> {
+    let tasks = harness.conversation(CHAT).tasks.into_iter();
+    tasks.map(|t| (t.kind, t.id, t.title)).collect()
+}
+
+fn opened(gateway: &FakeGateway) -> Harness {
+    let harness = online(gateway);
+    harness.core.open_conversation(CHAT.into()).unwrap();
+    harness.core.wait_loaded(CHAT, PATIENCE).unwrap();
+    harness
+}
+
+#[test]
+fn a_chat_shows_what_runs_for_it_when_it_opens() {
+    let gateway = FakeGateway::start(state("slow"));
+    let long = format!("cargo test {}\nsecond line", "x".repeat(100));
+    let delegated = now_ms() - 30_000;
+    runs(
+        &gateway,
+        vec![
+            process("proc-done", "true", "exited", 5),
+            process("proc-1", &long, "running", 120),
+        ],
+        vec![subagent(
+            "sub-1",
+            "Check the index\nThen report.",
+            delegated,
+        )],
+    );
+    let before = now_ms();
+
+    let harness = opened(&gateway);
+    wait_for("the tasks", || tasks(&harness).len() == 2);
+
+    let cut = format!("cargo test {}…", "x".repeat(68));
+    assert_eq!(
+        tasks(&harness),
+        [
+            (TaskKind::Process, "proc-1".into(), cut),
+            (TaskKind::Subagent, "sub-1".into(), "Check the index".into()),
+        ]
+    );
+    let started: Vec<i64> = harness
+        .conversation(CHAT)
+        .tasks
+        .iter()
+        .map(|t| t.started_ms)
+        .collect();
+    assert!((before - 120_000..=now_ms() - 120_000).contains(&started[0]));
+    assert_eq!(started[1], delegated);
+}
+
+#[test]
+fn a_task_shows_when_a_tool_ends_and_leaves_when_the_gateway_drops_it() {
+    let gateway = FakeGateway::start(state("slow"));
+    runs(&gateway, Vec::new(), Vec::new());
+    let harness = opened(&gateway);
+    gateway.called("subagent.list");
+    assert_eq!(tasks(&harness), []);
+
+    runs(
+        &gateway,
+        vec![process("proc-1", "sleep 60", "running", 1)],
+        Vec::new(),
+    );
+    gateway.event(Some(CHAT), "tool.complete", json!({"name": "terminal"}));
+    wait_for("the process", || tasks(&harness).len() == 1);
+    let started = harness.conversation(CHAT).tasks[0].started_ms;
+
+    // The same process, read again: it did not start anew.
+    runs(
+        &gateway,
+        vec![process("proc-1", "sleep 60", "running", 1)],
+        vec![subagent("sub-1", "Check the index", now_ms())],
+    );
+    sleep(Duration::from_millis(1_100));
+    gateway.event(
+        Some(CHAT),
+        "subagent.start",
+        json!({"subagent_id": "sub-1"}),
+    );
+    wait_for("the sub-agent", || tasks(&harness).len() == 2);
+    assert_eq!(harness.conversation(CHAT).tasks[0].started_ms, started);
+
+    // A process can end without a word from the gateway.
+    runs(&gateway, Vec::new(), Vec::new());
+    wait_for("nothing runs", || tasks(&harness).is_empty());
 }

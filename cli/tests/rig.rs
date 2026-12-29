@@ -11,7 +11,7 @@ use std::thread;
 use std::time::Duration;
 
 use ortzi_core::{
-    BotRow, Change, Conversation, ItemBody, Mark, ProjectRow, Push, Roster, SessionRow,
+    BotRow, Change, Conversation, ItemBody, Mark, ProjectRow, Push, Roster, SessionRow, TaskKind,
 };
 use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
@@ -338,8 +338,23 @@ async fn the_note_of_a_background_process_is_no_message_of_his_on_a_rig_gateway(
     let rig = Rig::up();
     let mut shell = Shell::start(&rig.url, &rig.token).await;
     let place = json!({"botId": "alpha", "projectId": null});
-    let text = "[[later 3]] [[say Started.]]";
+    let text = "[[later 8]] [[say Started.]]";
     let id = shell.new_session(&place, text).await;
+    shell
+        .until("the process as a task", |s| {
+            !s.conversation(&id).tasks.is_empty()
+        })
+        .await;
+    let tasks = shell.conversation(&id).tasks.clone();
+    println!("tasks: {tasks:?}");
+    assert_eq!(tasks.len(), 1, "{tasks:?}");
+    assert_eq!(tasks[0].kind, TaskKind::Process);
+    assert_eq!(tasks[0].title, "sleep 8 && echo rig-process-finished");
+    shell
+        .until("the end of the task", |s| {
+            s.conversation(&id).tasks.is_empty()
+        })
+        .await;
     shell
         .until("the answer to the note", |s| {
             s.lines(&id).len() > 3 && over(s.conversation(&id))
@@ -376,7 +391,7 @@ async fn a_bot_of_a_rig_gateway_messages_another_one() {
 
     let text = "[[dm beta|Can you check the plan?]] [[say I asked beta.]]";
     shell.intent("send", &alpha, json!({"text": text})).await;
-    let message = "peer alpha: Can you check the plan?";
+    let message = "peer Alpha: Can you check the plan?";
     shell
         .until("the message and its answer", |s| {
             let lines = s.lines(&beta);
@@ -389,7 +404,7 @@ async fn a_bot_of_a_rig_gateway_messages_another_one() {
 
     let answered = |conversation: &Conversation| {
         let last = conversation.items.last().map(|i| i.body.clone());
-        matches!(last, Some(ItemBody::Reply { to: Some(to), .. }) if to == "alpha")
+        matches!(last, Some(ItemBody::Reply { to: Some(to), .. }) if to == "Alpha")
     };
     assert!(answered(shell.conversation(&beta)));
     let stored = rig.conversation(&beta);
@@ -398,7 +413,7 @@ async fn a_bot_of_a_rig_gateway_messages_another_one() {
 
     // The other tests read these chats: the sender hears of the delivery later, and both are
     // left read.
-    let answer = "peer beta: rig: done.";
+    let answer = "peer Beta: rig: done.";
     shell
         .until("the answer in the chat of the sender", |s| {
             let lines = s.lines(&alpha);
@@ -487,13 +502,17 @@ async fn the_cli_reads_and_talks_to_a_rig_gateway() {
     let ids: Vec<&str> = roster.bots.iter().map(|b| b.id.as_str()).collect();
     println!("bots: {ids:?}");
     let alpha = bot(&roster, "alpha");
+    assert_eq!(alpha.name, "Alpha");
     bot(&roster, "beta");
-    bot(&roster, "default");
+    // The name that the rig gave its default profile.
+    assert_eq!(bot(&roster, "default").name, "Harbor");
     for p in &alpha.projects {
         println!("alpha project: {} ({})", p.name, p.count);
     }
     assert_eq!(project(alpha, "Atlas").count, 2);
     assert_eq!(project(alpha, "Borealis").count, 1);
+    // Nobody worked in it yet, and he can start there.
+    assert_eq!(project(alpha, "Cassini").count, 0);
 
     // The token may also come from a file.
     let token_file = rig.home.join("session-token");

@@ -14,6 +14,7 @@ const THINKING_MS: i64 = 500;
 const STEER_MS: i64 = 300;
 const CHUNK_MS: i64 = 80;
 const END_MS: i64 = 300;
+const TASK_MS: i64 = 4_000;
 
 const PROMPT_REPLY: &str = "Got it. This is a sample reply from the fixture backend, streamed in \
     small chunks so that the screens can be built against it.";
@@ -55,9 +56,27 @@ impl FixtureBackend {
         );
     }
 
+    /// Drops what is left of a turn. A background task goes on.
     fn cancel(&mut self, conversation_id: &str) {
-        self.schedule
-            .retain(|s| s.conversation_id != conversation_id);
+        self.schedule.retain(|s| {
+            s.conversation_id != conversation_id || matches!(s.event, Event::TaskEnded { .. })
+        });
+    }
+
+    /// The task that ends soon after its conversation opens.
+    fn end_a_task(&mut self, world: &World, conversation_id: &str, now_ms: i64) {
+        let runs = world.conv(conversation_id).is_some_and(|c| {
+            conversation_id == data::TASKS_ID
+                && c.tasks.iter().any(|t| t.id == data::ENDING_TASK_ID)
+        });
+        let ending = |s: &Scheduled| matches!(s.event, Event::TaskEnded { .. });
+        if runs && !self.schedule.iter().any(ending) {
+            let event = Event::TaskEnded {
+                conversation_id: conversation_id.to_string(),
+                task_id: data::ENDING_TASK_ID.to_string(),
+            };
+            self.at(now_ms + TASK_MS, conversation_id, event);
+        }
     }
 
     /// The reply in word chunks from `start_ms`, then the end of the turn.
@@ -133,7 +152,10 @@ impl Backend for FixtureBackend {
                 self.reply(&conversation_id, now_ms + THINKING_MS, PROMPT_REPLY);
                 Vec::new()
             }
-            Command::Load { .. } => Vec::new(),
+            Command::Load { conversation_id } => {
+                self.end_a_task(world, &conversation_id, now_ms);
+                Vec::new()
+            }
             Command::LoadOlder { conversation_id } => {
                 if conversation_id == data::LONG_ID
                     && let Some(long) = world.conv_mut(&conversation_id)

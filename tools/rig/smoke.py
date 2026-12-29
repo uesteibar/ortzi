@@ -119,10 +119,10 @@ def sign_in(run):
     tree = call(gateway, "projects.tree")["projects"]
     # Hermes adds a project of its own ("isAuto") for sessions made later in any other folder.
     named = {p["label"]: p for p in tree if not p["isNoProject"] and not p["isAuto"]}
-    assert set(named) == {"Atlas", "Borealis"}, f"projects: {sorted(named)}"
+    assert set(named) == {"Atlas", "Borealis", "Cassini"}, f"projects: {sorted(named)}"
     inside = {label: sorted(s["title"] for s in p["previewSessions"]) for label, p in named.items()}
     assert inside == {"Atlas": ["Fix the atlas export", "Plan the atlas index"],
-                      "Borealis": ["Tune the borealis search"]}, inside
+                      "Borealis": ["Tune the borealis search"], "Cassini": []}, inside
     loose = [s["title"] for p in tree if p["isNoProject"] for s in p["previewSessions"]]
     assert "A question without a project" in loose, f"outside any project: {loose}"
     assert gateway.requests == [], "the gateway sent a server request at sign-in"
