@@ -32,3 +32,7 @@ python3 -m http.server --bind 127.0.0.1 --directory docs/mocks
 - [Plan](docs/plan.md): the increments and their gates
 - [Seam](docs/seam.md): what the core gives to the apps
 - [Rig](docs/rig.md): throwaway Hermes gateways for tests, and what a real gateway does
+
+## Licence
+
+[MIT](LICENSE). The font and the other third-party work keep their own licences: [third-party notices](THIRD_PARTY_NOTICES.md).
