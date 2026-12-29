@@ -37,8 +37,8 @@ pub struct State {
     pub starting: u32,
     /// The paths that came with a WebSocket, and the headers of the REST calls.
     pub seen: Vec<String>,
-    /// While set, transcripts are asked for but not answered.
-    pub hold_transcripts: bool,
+    /// The methods whose answers wait for `release`.
+    pub holding: Vec<String>,
     pub held: Vec<String>,
     /// Method → the reason with which its calls are refused.
     pub refusals: HashMap<String, String>,
@@ -106,11 +106,11 @@ impl FakeGateway {
         }));
     }
 
-    /// Answers the transcripts that were held, and holds no more.
-    pub fn release_transcripts(&self) {
+    /// Sends the answers that were held, and holds no more.
+    pub fn release(&self) {
         let held = {
             let mut state = self.state.lock().unwrap();
-            state.hold_transcripts = false;
+            state.holding.clear();
             std::mem::take(&mut state.held)
         };
         for frame in held {
@@ -316,7 +316,7 @@ async fn socket(
                 .to_string();
                 {
                     let mut state = state.lock().unwrap();
-                    if state.hold_transcripts && frame["method"] == "session.transcript" {
+                    if state.holding.iter().any(|held| frame["method"] == held.as_str()) {
                         state.held.push(response);
                         continue;
                     }

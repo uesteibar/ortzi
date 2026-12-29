@@ -117,6 +117,8 @@ struct Thread {
     turn_id: Option<String>,
     /// The requests that are answered or over: news that is older must not show them again.
     settled: HashSet<String>,
+    /// When the gateway last asked for him: a listing that is older knows nothing of it.
+    asked: Option<Instant>,
     /// The gateway runs a turn.
     busy: bool,
     /// The newest reply he saw, or the last activity at start.
@@ -872,6 +874,7 @@ impl Sessions {
                     let asked =
                         request(&bot_name, id, Some(&prompt), conv.request.as_ref(), now_ms);
                     conv.request = Some(asked);
+                    thread.asked = Some(Instant::now());
                 }
             }
             Signal::Settled(prompt_id) => {
@@ -1179,21 +1182,24 @@ impl Sessions {
                 .iter()
                 .find(|p| !thread.settled.contains(&p.prompt_id));
             let answered = open.is_none() && !listed.is_empty();
-            let before = conv.request.take();
-            conv.request = (status == WAITING && !answered).then(|| match (open, before) {
-                // It came by an event and the listing does not say what it is.
-                (None, Some(before)) => before,
-                (open, before) => {
-                    let bot = world.bots.iter().find(|b| b.id == conv.bot_id);
-                    request(
-                        bot.map_or("", |b| &b.name),
-                        &id,
-                        open,
-                        before.as_ref(),
-                        now_ms,
-                    )
-                }
-            });
+            // Nor does what was asked while it was read go away.
+            if thread.asked.is_none_or(|asked| asked < listing.started) {
+                let before = conv.request.take();
+                conv.request = (status == WAITING && !answered).then(|| match (open, before) {
+                    // It came by an event and the listing does not say what it is.
+                    (None, Some(before)) => before,
+                    (open, before) => {
+                        let bot = world.bots.iter().find(|b| b.id == conv.bot_id);
+                        request(
+                            bot.map_or("", |b| &b.name),
+                            &id,
+                            open,
+                            before.as_ref(),
+                            now_ms,
+                        )
+                    }
+                });
+            }
             if thread.running().is_none() {
                 if !busy {
                     conv.status = None;

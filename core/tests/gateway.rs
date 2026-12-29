@@ -387,7 +387,8 @@ fn the_status_line_stays_until_the_stored_turn_is_there() {
     let harness = online(&gateway);
     harness.core.open_conversation("slow".into()).unwrap();
     harness.core.wait_loaded("slow", PATIENCE).unwrap();
-    gateway.state.lock().unwrap().hold_transcripts = true;
+    let held = "session.transcript".to_string();
+    gateway.state.lock().unwrap().holding.push(held);
     harness.core.send("slow".into(), "Go.".into()).unwrap();
     let submission = gateway.called("prompt.submit")["submission_id"].clone();
     let mut asked = row(1, "user", "Go.");
@@ -416,7 +417,7 @@ fn the_status_line_stays_until_the_stored_turn_is_there() {
     let waiting = harness.conversation("slow");
     assert!(waiting.status.is_some() && waiting.composer.turn_running);
 
-    gateway.release_transcripts();
+    gateway.release();
     wait_for("the end", || harness.conversation("slow").status.is_none());
     let done = harness.conversation("slow");
     assert_eq!(transcript(&done), ["user: Go.", "reply: Done."]);

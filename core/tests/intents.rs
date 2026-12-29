@@ -245,6 +245,37 @@ fn a_request_that_is_settled_goes_and_does_not_come_back() {
     assert!(!waiting());
 }
 
+#[test]
+fn a_request_asked_while_a_listing_is_read_is_not_taken_away_by_it() {
+    let gateway = FakeGateway::start(state("slow"));
+    let harness = mid_turn(&gateway, "slow");
+    let waiting = || harness.conversation("slow").request.is_some();
+    let statuses = || "session.active_list".to_string();
+
+    // A listing and a poll ask for the statuses while the turn still works.
+    {
+        let mut state = gateway.state.lock().unwrap();
+        state.sessions[1]["title"] = json!("Renamed");
+        state.holding.push(statuses());
+    }
+    gateway.event(None, "sessions.changed", json!({}));
+    wait_for("both answers held", || {
+        gateway.state.lock().unwrap().held.len() == 2
+    });
+    let prompt = json!({"kind": "approval", "prompt_id": "p1", "command": "rm x"});
+    gateway.event(Some("slow"), "approval.request", prompt);
+    wait_for("the request", waiting);
+
+    // The old listing arrives. The next one, which the request asks for, waits at its start.
+    gateway.release();
+    let next = "profiles.list".to_string();
+    gateway.state.lock().unwrap().holding.push(next);
+    wait_for("the old listing", || {
+        format!("{:?}", harness.roster()).contains("Renamed")
+    });
+    assert!(waiting());
+}
+
 const STEER_REPLY: &str = "part1 part2 part3 part4 part5 part6 part7 part8 part9 part10 part11 part12 \
      part13 part14 part15 part16 part17 part18 part19 part20";
 
@@ -696,6 +727,34 @@ fn an_edit_and_a_removal_keep_the_queue_in_his_order() {
     assert_eq!(queued(&harness, "slow"), ["Two, better.", "Three."]);
     let lines = ["user: Go.", "replying: First."];
     assert_eq!(transcript(&harness.conversation("slow")), lines);
+}
+
+#[test]
+fn a_message_removed_while_its_edit_is_refused_is_still_taken_out_of_the_gateway() {
+    let mut state = state("slow");
+    let edit = "prompt.replace_queued";
+    state
+        .refusals
+        .insert(edit.into(), "admission_conflict".into());
+    state.holding.push(edit.into());
+    let gateway = FakeGateway::start(state);
+    let harness = mid_turn(&gateway, "slow");
+    let core = &harness.core;
+    core.queue("slow".into(), "One.".into()).unwrap();
+    let sent = gateway.called("prompt.submit");
+    let id = harness.conversation("slow").queue.messages[0].id.clone();
+
+    core.edit_queued("slow".into(), id.clone(), "One, better.".into())
+        .unwrap();
+    gateway.called(edit);
+    core.remove_queued("slow".into(), id).unwrap();
+    gateway.release();
+
+    // The gateway still holds the message as it was: that one must not run.
+    let cancelled = gateway.called("prompt.cancel");
+    let admission = format!("adm-{}", text(&sent, "submission_id"));
+    assert_eq!(cancelled["admission_id"], admission.as_str());
+    assert!(queued(&harness, "slow").is_empty());
 }
 
 #[test]

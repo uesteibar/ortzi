@@ -412,7 +412,7 @@ impl Gateway {
         for edit in edits {
             let admission = self.sessions().admission(id, &edit.old);
             let sent = async {
-                let (Ok(live_id), Some(admission_id)) = (&live_id, admission) else {
+                let (Ok(live_id), Some(admission_id)) = (&live_id, &admission) else {
                     return Err(LinkError::Failed);
                 };
                 let params = json!({
@@ -422,7 +422,13 @@ impl Gateway {
                 let answer = self.rpc.call(Method::ReplaceQueued, params).await?;
                 self.accepted(id, &edit.input_id, answer)
             };
-            if sent.await.is_err() {
+            if let Err(error) = sent.await {
+                // The gateway still has the old message, so the new id stands for it: a removal
+                // that waits for this call must find it.
+                let kept = live_id.is_err() || matches!(error, LinkError::Refused(_));
+                if let (true, Some(admission_id)) = (kept, admission) {
+                    self.sessions().admitted(id, &edit.input_id, admission_id);
+                }
                 self.note(Note::EditFailed {
                     conversation_id: id.to_string(),
                     edit,
