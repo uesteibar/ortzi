@@ -33,16 +33,60 @@ import androidx.compose.ui.unit.sp
 import com.uesteibar.ortzi.theme.OrtziColors
 import com.uesteibar.ortzi.theme.OrtziWeights
 
-private sealed interface MarkdownBlock {
-    data class Paragraph(val text: String) : MarkdownBlock
-    data class BulletList(val items: List<String>) : MarkdownBlock
-    data class CodeBlock(val code: String) : MarkdownBlock
+private sealed interface ParsedMarkdownBlock {
+    data class Paragraph(val text: AnnotatedString) : ParsedMarkdownBlock
+    data class BulletList(val items: List<AnnotatedString>) : ParsedMarkdownBlock
+    data class CodeBlock(val code: String) : ParsedMarkdownBlock
 }
 
-private fun parseMarkdownBlocks(markdown: String): List<MarkdownBlock> {
+private const val MARKDOWN_CACHE_LIMIT = 256
+private const val INLINE_CACHE_LIMIT = 256
+
+private val parsedMarkdownCache = object : LinkedHashMap<String, List<ParsedMarkdownBlock>>(64, 0.75f, true) {
+    override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, List<ParsedMarkdownBlock>>): Boolean =
+        size > MARKDOWN_CACHE_LIMIT
+}
+
+private data class InlineCacheKey(val text: String, val bgValue: ULong)
+
+private val inlineMarkdownCache = object : LinkedHashMap<InlineCacheKey, AnnotatedString>(64, 0.75f, true) {
+    override fun removeEldestEntry(eldest: MutableMap.MutableEntry<InlineCacheKey, AnnotatedString>): Boolean =
+        size > INLINE_CACHE_LIMIT
+}
+
+private fun cachedParsedMarkdownBlocks(markdown: String): List<ParsedMarkdownBlock> {
     if (markdown.isEmpty()) return emptyList()
-    val lines = markdown.replace("\r\n", "\n").split('\n')
-    val blocks = mutableListOf<MarkdownBlock>()
+    synchronized(parsedMarkdownCache) {
+        parsedMarkdownCache[markdown]?.let { return it }
+    }
+    val parsed = parseMarkdownBlocks(markdown)
+    synchronized(parsedMarkdownCache) {
+        parsedMarkdownCache[markdown] = parsed
+    }
+    return parsed
+}
+
+internal fun cachedInlineMarkdown(
+    text: String,
+    inlineCodeBg: Color = OrtziColors.Sunk,
+): AnnotatedString {
+    if (text.isEmpty()) return AnnotatedString("")
+    val key = InlineCacheKey(text, inlineCodeBg.value)
+    synchronized(inlineMarkdownCache) {
+        inlineMarkdownCache[key]?.let { return it }
+    }
+    val formatted = formatInlineMarkdown(text, inlineCodeBg)
+    synchronized(inlineMarkdownCache) {
+        inlineMarkdownCache[key] = formatted
+    }
+    return formatted
+}
+
+private fun parseMarkdownBlocks(markdown: String): List<ParsedMarkdownBlock> {
+    if (markdown.isEmpty()) return emptyList()
+    val normalized = if (markdown.indexOf('\r') >= 0) markdown.replace("\r\n", "\n") else markdown
+    val lines = normalized.split('\n')
+    val blocks = ArrayList<ParsedMarkdownBlock>(4)
     var i = 0
     while (i < lines.size) {
         val line = lines[i]
@@ -51,26 +95,26 @@ private fun parseMarkdownBlocks(markdown: String): List<MarkdownBlock> {
             continue
         }
         if (line.trimStart().startsWith("```")) {
-            val codeLines = mutableListOf<String>()
+            val codeLines = ArrayList<String>()
             i++
             while (i < lines.size && !lines[i].trimStart().startsWith("```")) {
                 codeLines.add(lines[i])
                 i++
             }
             if (i < lines.size) i++ // consume closing fence
-            blocks.add(MarkdownBlock.CodeBlock(codeLines.joinToString("\n")))
+            blocks.add(ParsedMarkdownBlock.CodeBlock(codeLines.joinToString("\n")))
             continue
         }
         if (isBulletLine(line)) {
-            val items = mutableListOf<String>()
+            val items = ArrayList<AnnotatedString>()
             while (i < lines.size && isBulletLine(lines[i])) {
-                items.add(stripBullet(lines[i]))
+                items.add(formatInlineMarkdown(stripBullet(lines[i]), OrtziColors.Sunk))
                 i++
             }
-            blocks.add(MarkdownBlock.BulletList(items))
+            blocks.add(ParsedMarkdownBlock.BulletList(items))
             continue
         }
-        val paraLines = mutableListOf<String>()
+        val paraLines = ArrayList<String>()
         while (
             i < lines.size &&
             lines[i].isNotBlank() &&
@@ -80,7 +124,11 @@ private fun parseMarkdownBlocks(markdown: String): List<MarkdownBlock> {
             paraLines.add(lines[i])
             i++
         }
-        blocks.add(MarkdownBlock.Paragraph(paraLines.joinToString("\n")))
+        blocks.add(
+            ParsedMarkdownBlock.Paragraph(
+                formatInlineMarkdown(paraLines.joinToString("\n"), OrtziColors.Sunk),
+            ),
+        )
     }
     return blocks
 }
@@ -140,21 +188,38 @@ fun formatInlineMarkdown(
     text: String,
     inlineCodeBg: Color = OrtziColors.Sunk,
 ): AnnotatedString = buildAnnotatedString {
+    val len = text.length
     var i = 0
-    while (i < text.length) {
-        val urlEnd = matchPlainHttpUrlEnd(text, i)
-        when {
-            urlEnd != null -> {
-                val url = text.substring(i, urlEnd)
-                withLink(LinkAnnotation.Url(url = url, styles = ortziLinkStyles)) {
-                    append(url)
+    var plainStart = 0
+
+    fun flushPlain(end: Int) {
+        if (end > plainStart) {
+            append(text, plainStart, end)
+        }
+    }
+
+    while (i < len) {
+        val c = text[i]
+        when (c) {
+            'h' -> {
+                val urlEnd = matchPlainHttpUrlEnd(text, i)
+                if (urlEnd != null) {
+                    flushPlain(i)
+                    val url = text.substring(i, urlEnd)
+                    withLink(LinkAnnotation.Url(url = url, styles = ortziLinkStyles)) {
+                        append(url)
+                    }
+                    i = urlEnd
+                    plainStart = i
+                } else {
+                    i++
                 }
-                i = urlEnd
             }
 
-            text[i] == '`' -> {
+            '`' -> {
                 val end = text.indexOf('`', i + 1)
                 if (end > i + 1) {
+                    flushPlain(i)
                     withStyle(
                         SpanStyle(
                             fontFamily = FontFamily.Monospace,
@@ -162,49 +227,51 @@ fun formatInlineMarkdown(
                             background = inlineCodeBg,
                         ),
                     ) {
-                        append(" ")
-                        append(text.substring(i + 1, end))
-                        append(" ")
+                        append(' ')
+                        append(text, i + 1, end)
+                        append(' ')
                     }
                     i = end + 1
+                    plainStart = i
                 } else {
-                    append(text[i])
                     i++
                 }
             }
 
-            text.startsWith("**", i) -> {
-                val end = text.indexOf("**", i + 2)
-                if (end > i + 2) {
-                    withStyle(SpanStyle(fontWeight = OrtziWeights.SemiBold)) {
-                        append(text.substring(i + 2, end))
+            '*' -> {
+                if (i + 1 < len && text[i + 1] == '*') {
+                    val end = text.indexOf("**", i + 2)
+                    if (end > i + 2) {
+                        flushPlain(i)
+                        withStyle(SpanStyle(fontWeight = OrtziWeights.SemiBold)) {
+                            append(text, i + 2, end)
+                        }
+                        i = end + 2
+                        plainStart = i
+                    } else {
+                        i++
                     }
-                    i = end + 2
-                } else {
-                    append(text[i])
-                    i++
-                }
-            }
-
-            text[i] == '*' && (i + 1 < text.length && text[i + 1] != ' ') -> {
-                val end = text.indexOf('*', i + 1)
-                if (end > i + 1) {
-                    withStyle(SpanStyle(fontStyle = FontStyle.Italic)) {
-                        append(text.substring(i + 1, end))
+                } else if (i + 1 < len && text[i + 1] != ' ') {
+                    val end = text.indexOf('*', i + 1)
+                    if (end > i + 1) {
+                        flushPlain(i)
+                        withStyle(SpanStyle(fontStyle = FontStyle.Italic)) {
+                            append(text, i + 1, end)
+                        }
+                        i = end + 1
+                        plainStart = i
+                    } else {
+                        i++
                     }
-                    i = end + 1
                 } else {
-                    append(text[i])
                     i++
                 }
             }
 
-            else -> {
-                append(text[i])
-                i++
-            }
+            else -> i++
         }
     }
+    flushPlain(len)
 }
 
 @Composable
@@ -212,23 +279,23 @@ fun MarkdownReply(
     markdown: String,
     modifier: Modifier = Modifier,
 ) {
-    val blocks = remember(markdown) { parseMarkdownBlocks(markdown) }
+    val blocks = remember(markdown) { cachedParsedMarkdownBlocks(markdown) }
     Column(
         modifier = modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         blocks.forEach { block ->
             when (block) {
-                is MarkdownBlock.Paragraph -> {
+                is ParsedMarkdownBlock.Paragraph -> {
                     Text(
-                        text = formatInlineMarkdown(block.text, OrtziColors.Sunk),
+                        text = block.text,
                         fontSize = 16.sp,
                         lineHeight = 25.sp,
                         color = OrtziColors.Ink,
                     )
                 }
 
-                is MarkdownBlock.BulletList -> {
+                is ParsedMarkdownBlock.BulletList -> {
                     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         block.items.forEach { item ->
                             Row(modifier = Modifier.fillMaxWidth()) {
@@ -241,7 +308,7 @@ fun MarkdownReply(
                                     }
                                 }
                                 Text(
-                                    text = formatInlineMarkdown(item, OrtziColors.Sunk),
+                                    text = item,
                                     fontSize = 16.sp,
                                     lineHeight = 25.sp,
                                     color = OrtziColors.Ink,
@@ -252,7 +319,7 @@ fun MarkdownReply(
                     }
                 }
 
-                is MarkdownBlock.CodeBlock -> {
+                is ParsedMarkdownBlock.CodeBlock -> {
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()

@@ -3,6 +3,7 @@ package com.uesteibar.ortzi
 import uniffi.ortzi_core.Change
 import uniffi.ortzi_core.Conversation
 import uniffi.ortzi_core.ConversationPatch
+import uniffi.ortzi_core.Item
 import uniffi.ortzi_core.ItemBody
 import uniffi.ortzi_core.Roster
 
@@ -20,74 +21,135 @@ object PatchApplier {
     fun shouldAcceptRoster(current: Roster?, incoming: Roster): Boolean =
         current == null || incoming.revision >= current.revision
 
-    fun apply(current: Conversation?, patch: ConversationPatch): PatchResult {
-        if (current == null || current.id != patch.conversationId) {
+    fun apply(current: Conversation?, patch: ConversationPatch): PatchResult =
+        applyBatch(current, listOf(patch))
+
+    /**
+     * Applies an ordered batch of patches in a single pass, copying the item list at most once
+     * even when hundreds of patches arrive together.
+     */
+    fun applyBatch(current: Conversation?, patches: List<ConversationPatch>): PatchResult {
+        if (current == null || patches.isEmpty()) {
             return PatchResult.Ignored
         }
-        if (patch.revision <= current.revision) {
-            return PatchResult.Ignored
-        }
-        if (patch.revision != current.revision + 1UL) {
-            return PatchResult.Gap
+
+        var revision = current.revision
+        var mutableItems: ArrayList<Item>? = null
+        var hasOlder = current.hasOlder
+        var status = current.status
+        var queue = current.queue
+        var request = current.request
+        var composer = current.composer
+        var archive = current.archive
+        var appliedAny = false
+
+        fun itemsList(): ArrayList<Item> {
+            val existing = mutableItems
+            if (existing != null) return existing
+            val copy = ArrayList<Item>(current.items.size + patches.size.coerceAtMost(64))
+            copy.addAll(current.items)
+            mutableItems = copy
+            return copy
         }
 
-        val updated = when (val change = patch.change) {
-            is Change.ItemAdded -> current.copy(
-                items = current.items + change.item,
-                revision = patch.revision,
-            )
-
-            is Change.TextAppended -> {
-                val index = current.items.indexOfLast { it.id == change.itemId }
-                if (index < 0) return PatchResult.Gap
-                val target = current.items[index]
-                val reply = target.body as? ItemBody.Reply ?: return PatchResult.Gap
-                val nextItems = current.items.toMutableList()
-                nextItems[index] = target.copy(
-                    body = reply.copy(markdown = reply.markdown + change.text),
-                )
-                current.copy(
-                    items = nextItems,
-                    revision = patch.revision,
-                )
+        for (patch in patches) {
+            if (patch.conversationId != current.id) continue
+            if (patch.revision <= revision) continue
+            if (patch.revision != revision + 1UL) {
+                return PatchResult.Gap
             }
 
-            is Change.ItemReplaced -> {
-                val index = current.items.indexOfLast { it.id == change.item.id }
-                if (index < 0) return PatchResult.Gap
-                val nextItems = current.items.toMutableList()
-                nextItems[index] = change.item
-                current.copy(
-                    items = nextItems,
-                    revision = patch.revision,
-                )
+            when (val change = patch.change) {
+                is Change.ItemAdded -> {
+                    itemsList().add(change.item)
+                }
+
+                is Change.TextAppended -> {
+                    val list = itemsList()
+                    val index = findLastIndexById(list, change.itemId)
+                    if (index < 0) return PatchResult.Gap
+                    val target = list[index]
+                    val reply = target.body as? ItemBody.Reply ?: return PatchResult.Gap
+                    list[index] = target.copy(
+                        body = reply.copy(markdown = reply.markdown + change.text),
+                    )
+                }
+
+                is Change.ItemReplaced -> {
+                    val list = itemsList()
+                    val index = findLastIndexById(list, change.item.id)
+                    if (index < 0) return PatchResult.Gap
+                    list[index] = change.item
+                }
+
+                is Change.ItemsInserted -> {
+                    val list = itemsList()
+                    val beforeId = change.beforeItemId
+                    if (beforeId == null) {
+                        list.addAll(change.items)
+                    } else {
+                        val at = findFirstIndexById(list, beforeId)
+                        if (at < 0) return PatchResult.Gap
+                        list.addAll(at, change.items)
+                    }
+                }
+
+                is Change.OlderChanged -> {
+                    hasOlder = change.hasOlder
+                }
+
+                is Change.StatusChanged -> {
+                    status = change.status
+                }
+
+                is Change.QueueChanged -> {
+                    queue = change.queue
+                }
+
+                is Change.RequestChanged -> {
+                    request = change.request
+                }
+
+                is Change.ComposerChanged -> {
+                    composer = change.composer
+                }
+
+                is Change.ArchiveChanged -> {
+                    archive = change.archive
+                }
             }
 
-            is Change.StatusChanged -> current.copy(
-                status = change.status,
-                revision = patch.revision,
-            )
-
-            is Change.QueueChanged -> current.copy(
-                queue = change.queue,
-                revision = patch.revision,
-            )
-
-            is Change.RequestChanged -> current.copy(
-                request = change.request,
-                revision = patch.revision,
-            )
-
-            is Change.ComposerChanged -> current.copy(
-                composer = change.composer,
-                revision = patch.revision,
-            )
-
-            is Change.ArchiveChanged -> current.copy(
-                archive = change.archive,
-                revision = patch.revision,
-            )
+            revision = patch.revision
+            appliedAny = true
         }
-        return PatchResult.Applied(updated)
+
+        if (!appliedAny) return PatchResult.Ignored
+
+        return PatchResult.Applied(
+            current.copy(
+                revision = revision,
+                items = mutableItems ?: current.items,
+                hasOlder = hasOlder,
+                status = status,
+                queue = queue,
+                request = request,
+                composer = composer,
+                archive = archive,
+            ),
+        )
+    }
+
+    private fun findLastIndexById(items: List<Item>, id: String): Int {
+        for (i in items.lastIndex downTo 0) {
+            if (items[i].id == id) return i
+        }
+        return -1
+    }
+
+    private fun findFirstIndexById(items: List<Item>, id: String): Int {
+        for (i in items.indices) {
+            if (items[i].id == id) return i
+        }
+        return -1
     }
 }
