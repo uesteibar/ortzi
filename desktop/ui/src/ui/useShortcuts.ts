@@ -39,7 +39,7 @@ const toggleFinder = () => finder.set(finder.get() ? null : { mode: 'search' });
 
 const newPlace = () => finder.set({ mode: 'places' });
 
-// A Tauri shell can bind the same actions to the keys that the browser keeps for itself.
+// A browser keeps ⌘N for itself, hence the Alt forms. In the app the ⌘ forms reach the page.
 const KEYS: Binding[] = [
   { key: 'k', mod: true, overFinder: true, run: toggleFinder },
   { key: 'n', mod: true, run: newHere },

@@ -105,6 +105,45 @@ test('the demo opens the bots and can be left', async ({ first: page }) => {
   await expect(connect(page)).toBeVisible();
 });
 
+test('inside the app the Mac keys do what the design says', async ({ first: page }) => {
+  await page.getByRole('button', { name: 'Try the demo' }).click();
+  await expect(botRow(page, 'Orbit')).toBeVisible();
+  const title = page.getByRole('main').getByRole('heading', { level: 1 });
+  const sessions = page.getByRole('complementary', { name: 'Sessions' });
+
+  await page.keyboard.press('Meta+2');
+  await expect(title).toHaveText('Orbit');
+  await page.keyboard.press('Meta+k');
+  await expect(page.getByRole('dialog', { name: 'Search' })).toBeVisible();
+  await page.keyboard.press('Meta+k');
+  await expect(page.getByRole('dialog', { name: 'Search' })).toBeHidden();
+
+  await page.keyboard.press('Meta+b');
+  await expect(
+    page.getByRole('button', { name: 'Show the bots as faces only' }),
+  ).toBeVisible();
+  await expect(sessions).toBeVisible();
+  await page.keyboard.press('Meta+Backslash');
+  await expect(sessions).toBeHidden();
+  await page.keyboard.press('Meta+Backslash');
+
+  await page.keyboard.press('Meta+n');
+  await expect(title).toHaveText('New session');
+  await page.keyboard.press('Escape');
+  await page.keyboard.press('Meta+Shift+N');
+  await expect(page.getByRole('dialog', { name: /New session/ })).toBeVisible();
+  await page.keyboard.press('Escape');
+
+  // Archive with E, and take it back.
+  const wrapper = sessions.getByRole('region', { name: 'Meridian' }).locator('.srw.can').first();
+  const row = sessions.locator('.srow', { hasText: await wrapper.locator('.st').innerText() });
+  await row.focus();
+  await page.keyboard.press('e');
+  await expect(row).toHaveCount(0);
+  await page.keyboard.press('Meta+z');
+  await expect(row).toBeVisible();
+});
+
 test.describe('on a machine with no keychain', () => {
   test.use({ keychain: false });
 
