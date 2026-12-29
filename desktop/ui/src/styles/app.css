@@ -254,6 +254,30 @@ button:disabled.gplus { cursor: default; }
 .send[disabled] .send-c { background: var(--sunk2); color: var(--ink3); }
 .send.stop svg { fill: currentColor; }
 
+/* ------------------------------------------------------------ the model picker */
+.chip[aria-expanded="true"] { background: var(--sel); }
+.pop[data-kind="model"] { width: 308px; height: 420px; max-height: calc(100vh - 150px); padding: 0; display: flex; flex-direction: column; overflow: hidden; }
+.pm-search { flex: none; display: flex; align-items: center; gap: 9px; height: 42px; padding: 0 14px; border-bottom: 1px solid var(--line2); color: var(--ink3); }
+.pm-search .lucide { flex: none; }
+.pm-search input { flex: 1 1 auto; min-width: 0; height: 100%; border: 0; outline: 0; background: none; color: var(--ink); font-size: 13.5px; }
+.pm-search input::placeholder { color: var(--ink3); }
+.pm-list { flex: 1 1 auto; min-height: 0; overflow-y: auto; padding: 4px 6px 8px; scrollbar-width: thin; scrollbar-color: var(--ink4) transparent; }
+.pm-list .empty { padding: 14px 10px; }
+.pm-h { padding: 10px 10px 3px; color: var(--ink3); font-size: 11.5px; font-weight: 560; }
+.pm-h:first-child { padding-top: 6px; }
+.pm { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 32px; padding: 0 10px; border-radius: var(--r2); font-size: 13.5px; }
+.pm .pmn { flex: 1 1 auto; }
+.pm .by { flex: none; color: var(--ink3); font-size: 12.5px; }
+.pm .lucide { flex: none; color: var(--ink); }
+.pm:not([aria-selected="true"]) .lucide { visibility: hidden; }
+@media (hover: hover) { .pm:hover { background: var(--sel); } }
+.pm.sel { background: var(--sel2); }
+.effort { flex: none; display: flex; align-items: center; gap: 12px; padding: 9px 12px 10px; border-top: 1px solid var(--line2); }
+.effort > span { color: var(--ink3); font-size: 12.5px; }
+.seg { flex: 1 1 auto; display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; padding: 2px; border-radius: var(--r2); background: var(--sunk); }
+.seg button { height: 26px; border-radius: 8px; text-align: center; color: var(--ink2); font-size: 12.5px; transition: background-color var(--t1), color var(--t1); }
+.seg button[aria-pressed="true"] { background: #fff; color: var(--ink); font-weight: 560; box-shadow: 0 0 0 1px var(--sel), 0 1px 2px rgba(0, 0, 0, .06); }
+
 /* ------------------------------------------------------------ the draft of a new session */
 .pchip { flex: 0 1 auto; min-width: 0; height: 26px; margin-left: 4px; padding: 0 7px 0 10px; display: inline-flex; align-items: center; gap: 4px; border-radius: 13px; box-shadow: inset 0 0 0 1px var(--line); color: var(--ink2); font-size: 12.5px; white-space: nowrap; transition: background-color var(--t1), color var(--t1); }
 .pchip .lucide { flex: none; color: var(--ink3); }

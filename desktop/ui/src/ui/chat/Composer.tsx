@@ -3,12 +3,14 @@
 import { ArrowUp, ChevronDown, ListPlus, Mic, Paperclip, Square } from 'lucide-react';
 import { useLayoutEffect, useRef, useState } from 'react';
 import { draftKey } from '../../core/store';
-import type { QueuedMessage } from '../../core/types';
+import type { Effort, QueuedMessage } from '../../core/types';
 import { useCore, useCoreStore } from '../core';
 import { chord } from '../keys';
 import { unfold } from '../prefs';
 import { useEscape } from '../useEscape';
 import { drafts } from './drafts';
+import { EFFORT_LABEL } from './effort';
+import { ModelPicker } from './ModelPicker';
 
 const MAX_PX = 180;
 
@@ -27,9 +29,20 @@ export function Composer({ conversationId, editing, onEdited }: Props) {
   const turn = useCore((s) => !!(s.draft ?? s.conversation)?.composer.turnRunning);
   const model = useCore((s) => (s.draft ?? s.conversation)?.composer.modelName);
   const effort = useCore((s) => (s.draft ?? s.conversation)?.composer.effort ?? 'high');
+  const modelId = useCore((s) => (s.draft ?? s.conversation)?.composer.modelId ?? '');
   const question = useCore((s) => s.conversation?.request?.type === 'question');
   const place = useCore((s) => s.draft?.place);
   const textKey = conversationId ?? (place ? draftKey(place) : '');
+  /** The model chip, while its popover is open. */
+  const [picker, setPicker] = useState<HTMLElement | null>(null);
+
+  /** A draft keeps the choice for its first message. A session takes it at once. */
+  const choose = (choice: { modelId?: string; modelName?: string; effort?: Effort }) => {
+    if (!conversationId) return store.pickForDraft(choice);
+    const { modelId, effort } = choice;
+    if (modelId) void store.send({ method: 'setModel', params: { conversationId, modelId } });
+    if (effort) void store.send({ method: 'setEffort', params: { conversationId, effort } });
+  };
 
   const [draft, setDraft] = useState(() => drafts.get(textKey) ?? '');
   const [edit, setEdit] = useState({ id: editing?.id, text: editing?.text ?? '' });
@@ -122,19 +135,39 @@ export function Composer({ conversationId, editing, onEdited }: Props) {
         }}
       />
       <div className="crow">
-        {/* Files, voice and the model picker come in later tasks. Their places are drawn. */}
+        {/* Files and voice come in a later task. Their places are drawn. */}
         <button type="button" className="ib" aria-label="Attach a file" disabled>
           <Paperclip size={17} />
         </button>
         <button type="button" className="ib" aria-label="Record a voice note" disabled>
           <Mic size={17} />
         </button>
-        <button type="button" className="chip" title="Model and effort" disabled>
+        <button
+          type="button"
+          className="chip"
+          title="Model and effort"
+          aria-haspopup="dialog"
+          aria-expanded={picker !== null}
+          onClick={(e) => setPicker(e.currentTarget)}
+        >
           <span className="cut">
-            {model} · {effort.charAt(0).toUpperCase() + effort.slice(1)}
+            {model} · {EFFORT_LABEL[effort]}
           </span>
           <ChevronDown size={13} />
         </button>
+        {picker && (
+          <ModelPicker
+            anchor={picker}
+            modelId={modelId}
+            effort={effort}
+            onModel={({ id, name }) => choose({ modelId: id, modelName: name })}
+            onEffort={(level) => choose({ effort: level })}
+            onClose={() => {
+              setPicker(null);
+              field.current!.focus();
+            }}
+          />
+        )}
         <span className="grow" />
         <span className="khint">{hint}</span>
         {turn && !editing && (
