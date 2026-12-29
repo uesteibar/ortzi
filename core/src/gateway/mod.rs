@@ -212,7 +212,15 @@ impl Backend for GatewayBackend {
                 conversation_id,
                 archived,
             } => self.change(conversation_id, session::Change::archived(archived)),
-            // Unread is kept here only.
+            Command::SetUnread {
+                conversation_id,
+                unread,
+            } if !session::is_placeholder(&conversation_id) => {
+                let _ = self.orders.send(Order::Mark {
+                    conversation_id,
+                    unread,
+                });
+            }
             Command::Queue {
                 conversation_id,
                 message_id,

@@ -409,6 +409,16 @@ pub(crate) struct StoredSession {
     pub archived: bool,
     pub last_active: Option<f64>,
     pub model: Option<String>,
+    #[serde(flatten)]
+    pub read: ReadState,
+}
+
+/// The read mark of a session, as the list and `GET /api/sessions/{id}` give it.
+#[derive(Debug, Clone, Copy, Default, Deserialize)]
+pub(crate) struct ReadState {
+    pub unread: Option<bool>,
+    /// When it was read last. 0: marked unread. Missing: never marked.
+    pub last_read_at: Option<f64>,
 }
 
 /// `GET /api/profiles/projects/tree`

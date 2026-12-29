@@ -17,8 +17,8 @@ use super::map;
 use super::queue::Replacement;
 use super::session::{ABOUT_TO_START, Change, Listing, Reported, Sessions, Statuses, WAITING};
 use super::wire::{
-    ActiveSessions, Asset, Event, Method, ModelOptions, Profile, Profiles, ProjectTree, Replay,
-    Resumed, SessionList, Signal, Submitted, Transcript,
+    ActiveSessions, Asset, Event, Method, ModelOptions, Profile, Profiles, ProjectTree, ReadState,
+    Replay, Resumed, SessionList, Signal, Submitted, Transcript,
 };
 use crate::OrtziCore;
 use crate::view::{Connection, ConnectionState, VoiceNote};
@@ -96,6 +96,11 @@ pub(crate) enum Order {
     Change {
         conversation_id: String,
         change: Change,
+    },
+    /// Write the read mark of a session.
+    Mark {
+        conversation_id: String,
+        unread: bool,
     },
     Create {
         params: Value,
@@ -689,10 +694,15 @@ impl Gateway {
             }
         }
         let mut pages = Vec::new();
+        let mut marks = HashMap::new();
         for profile in &profiles {
             let Some(chat) = &profile.canonical_session else {
                 continue;
             };
+            let one = format!("api/sessions/{}?profile={}", chat.id, profile.name);
+            if let Ok(read) = self.rest.get::<ReadState>(&one).await {
+                marks.insert(chat.id.clone(), read);
+            }
             let last_ms = chat.last_active.map(map::millis).unwrap_or_default();
             if listed.get(&chat.id).is_none_or(|seen| last_ms > *seen)
                 && let Ok(page) = self.page(&profile.name, &chat.id, NEWEST_ROWS).await
@@ -708,6 +718,7 @@ impl Gateway {
             prompts,
             held,
             pages,
+            marks,
             started,
         })
     }
@@ -939,10 +950,25 @@ impl Engine {
     ) {
         let signal = event.signal();
         self.mark(&conversation_id, &event);
-        let read = core.update(|world, _, now_ms| {
-            self.sessions()
-                .apply_signal(world, &conversation_id, signal, now_ms)
+        let ended = matches!(signal, Signal::Complete(_));
+        let (read, seen) = core.update(|world, is_open, now_ms| {
+            let read = self
+                .sessions()
+                .apply_signal(world, &conversation_id, signal, now_ms);
+            // He is looking and has not marked it unread: the gateway may know that he saw it,
+            // also when the app never gets to close it.
+            let seen = ended
+                && is_open(&conversation_id)
+                && world.conv(&conversation_id).is_some_and(|c| !c.unread);
+            (read, seen)
         });
+        if seen {
+            let order = Order::Mark {
+                conversation_id: conversation_id.clone(),
+                unread: false,
+            };
+            self.order(core, Some(gateway), order);
+        }
         self.change_again(core, gateway, &conversation_id);
         if read {
             self.read(gateway, conversation_id);
@@ -1105,6 +1131,22 @@ impl Engine {
                     self.sessions().stop_failed(world, &conversation_id, now_ms);
                 }),
             },
+            // Not a change of a setting: it is never held for later, because after a turn it
+            // would mark as read a reply that he has not seen.
+            Order::Mark {
+                conversation_id,
+                unread,
+            } => {
+                let (Some(gateway), Some(profile)) = self.reach(gateway, &conversation_id) else {
+                    return;
+                };
+                tokio::spawn(async move {
+                    let change = Change::unread(unread);
+                    if let Err(error) = gateway.mutate(&profile, &conversation_id, &change).await {
+                        log::warn!("the read mark was not written: {error:?}");
+                    }
+                });
+            }
             Order::Change {
                 conversation_id,
                 change,

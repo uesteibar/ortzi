@@ -116,7 +116,13 @@ card. The status line returns when the request is answered or settled.
   `draft(place)` again on each roster.
 - A draft from before the models are listed has an empty `modelId`. `createSession` takes that as
   none, and the bot uses its own.
-- Every intent works. `search`, `places` and unread work on what the core holds.
+- Every intent works. `search` and `places` work on what the core holds.
+- Unread and `firstNewItemId` rest on the gateway's read mark, so they survive a restart and are
+  the same on every device. The core writes the mark when a conversation is closed, when a turn
+  ends in an open one, and for `markRead` and `markUnread`; while offline nothing is written. A
+  session that was never marked counts as read by the gateway: for it the core remembers, until it
+  stops. `firstNewItemId` is the first reply newer than the mark among the loaded items; a reply
+  that he saw begin counts as seen.
 - A reply keeps one id from its first patch until the stored rows replace the live ones.
 - A steer splits the reply at once, on the device that sends it. Another device sees one reply
   until the turn ends. The gateway names no steer while the turn runs.

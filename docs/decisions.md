@@ -253,3 +253,12 @@ Choices made while building, where the documents did not decide. One line of rea
 ## I3 · Android 11
 
 - **Shell-owned pending voice notes live in `OrtziState.pendingVoiceNotes` keyed by target and settle in the same `conversationChanged` frame as the core's matching `voiceSeconds` item.** Keeps pending and failed rows visible across navigation without blocking the composer or flashing duplicate rows.
+
+## I1 · core 9, a page in one patch, older messages, the first unread
+
+- **The first page of a conversation arrives as its opening snapshot**; each later page is one `itemsInserted`, a single new item stays `itemAdded`.
+- **The desktop UI got the two new change cases (and `hasOlder` in one test), so that it still type-checks.**
+- **What he sends behind a voice note shows at once, after what is shown, and keeps its id.** The note comes in above it when it arrives.
+- **"Seen" rests on the gateway's read mark** (`session.mutate` sidebar writes it, the list and the session give it), which replaces "unread is held in memory". A session that was never marked is remembered by the core only.
+- **A turn that ends in an open conversation writes the mark**, so that an app that is quit without closing it does not come back unread.
+- **A reply that he saw begin counts as seen**, so a conversation left in the middle of a reply can be unread with no first new item.

@@ -130,6 +130,26 @@ fn transcript(transcribe: Transcriber) -> Result<String, OrtziError> {
     Ok(text.to_string())
 }
 
+/// The time of the newest thing that the conversation shows, or of its last activity when
+/// its items are not loaded.
+fn newest_ms(conv: &Conv) -> i64 {
+    let newest = conv.items.iter().map(|i| i.time_ms).max();
+    newest.unwrap_or(conv.updated_ms)
+}
+
+/// The first reply that he has not seen. When what he has seen is not known, the last one.
+fn first_new(conv: &Conv) -> Option<String> {
+    let mut replies = conv
+        .items
+        .iter()
+        .filter(|i| matches!(i.body, ItemBody::Reply { .. }));
+    match conv.seen_ms {
+        Some(seen) => replies.find(|i| i.time_ms > seen),
+        None => replies.next_back(),
+    }
+    .map(|i| i.id.clone())
+}
+
 fn session_title(text: &str) -> String {
     let line = text.split_whitespace().collect::<Vec<_>>().join(" ");
     if line.chars().count() <= TITLE_CHARS {
@@ -658,13 +678,7 @@ impl Inner {
                 }
                 // No snapshot yet, or one that patches cannot bring up to date.
                 snapshot => {
-                    let first_new = open.mark_first_new.then(|| {
-                        conv.items
-                            .iter()
-                            .rev()
-                            .find(|i| matches!(i.body, ItemBody::Reply { .. }))
-                            .map(|i| i.id.clone())
-                    });
+                    let first_new = open.mark_first_new.then(|| first_new(conv));
                     let outdated = snapshot.is_some();
                     if let Some(conv) = self.world.conv_mut(id) {
                         if let Some(first_new) = first_new {
@@ -877,6 +891,7 @@ impl OrtziCore {
         self.run(|inner, now_ms| {
             let conv = live(&mut inner.world, &id)?;
             conv.unread = unread;
+            conv.seen_ms = (!unread).then(|| newest_ms(conv));
             if let Some(open) = inner.open.get_mut(&id) {
                 open.keep_unread = unread;
             }
@@ -1028,8 +1043,11 @@ impl OrtziCore {
                 .conv_mut(&conversation_id)
                 .ok_or_else(|| not_found(&conversation_id))?;
             conv.first_new_item_id = None;
-            if !open.keep_unread && conv.unread {
+            // Told each time, not only when it was unread: the gateway's mark is what another
+            // device, and the next start, go by.
+            if !open.keep_unread {
                 conv.unread = false;
+                conv.seen_ms = Some(newest_ms(conv));
                 inner.command(
                     Command::SetUnread {
                         conversation_id,
@@ -1379,6 +1397,7 @@ impl OrtziCore {
                 loaded: true,
                 partial: false,
                 has_older: false,
+                seen_ms: None,
                 held: Vec::new(),
                 held_queued: Vec::new(),
                 stored_preview: String::new(),

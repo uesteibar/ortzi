@@ -299,6 +299,13 @@ async fn http(
                 .filter(|s| all || s["archived"] != true)
                 .collect();
             ("200 OK", String::new(), json!({"sessions": listed}))
+        } else if let Some(one) = request.strip_prefix("get /api/sessions/") {
+            // One session by its id, the hidden ones too.
+            let id = one.split('?').next().unwrap_or_default();
+            match state.sessions.iter().find(|s| s["id"] == id) {
+                Some(session) => ("200 OK", String::new(), session.clone()),
+                None => ("404 Not Found", String::new(), json!({})),
+            }
         } else if request.starts_with("post /api/audio/transcribe") {
             let target = head.split(' ').nth(1).unwrap_or_default();
             let mut params: Value = serde_json::from_str(&sent).unwrap_or_default();
