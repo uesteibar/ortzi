@@ -332,7 +332,27 @@ fn a_steer_splits_the_reply_at_once_and_the_stored_rows_keep_the_split() {
     }
 }
 
-/// A session whose turn runs and has said one paragraph.
+#[test]
+fn a_draft_made_before_the_models_are_listed_can_be_sent() {
+    let mut state = state("slow");
+    state.holding.push("model.options".into());
+    let gateway = FakeGateway::start(state);
+    let harness = online(&gateway);
+    let place = PlaceRef {
+        bot_id: "alpha".into(),
+        project_id: None,
+    };
+    let model_id = harness.core.draft(place.clone()).unwrap().composer.model_id;
+
+    let id = harness
+        .core
+        .create_session(place, "Go.".into(), Some(model_id), None);
+
+    id.expect("the model of its own draft is not refused");
+    // No model is named, so the bot takes its own.
+    assert_eq!(gateway.called("session.create").get("model"), None);
+}
+
 #[test]
 fn a_draft_and_an_open_conversation_learn_the_models_that_are_listed_later() {
     let mut state = state("slow");

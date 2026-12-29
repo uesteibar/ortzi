@@ -965,6 +965,8 @@ impl OrtziCore {
         model_id: Option<String>,
         effort: Option<Effort>,
     ) -> Result<String, OrtziError> {
+        // A draft made before the models were listed names none.
+        let model_id = model_id.filter(|id| !id.is_empty());
         let (text, maker) = self.run(|inner, _| {
             let text = message(&text)?;
             project::place(&inner.world, &place).ok_or_else(|| not_found(&place.bot_id))?;

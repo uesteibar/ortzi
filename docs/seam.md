@@ -75,6 +75,8 @@ card. The status line returns when the request is answered or settled.
 - The models are listed after the first `online`. An open conversation gets its model as a patch. A
   `Draft` is not pushed: a roster arrives when the models do, so a shell that shows a draft asks
   `draft(place)` again on each roster.
+- A draft from before the models are listed has an empty `modelId`. `createSession` takes that as
+  none, and the bot uses its own.
 - Every intent works. `search`, `places` and unread work on what the core holds.
 - A reply keeps one id from its first patch until the stored rows replace the live ones.
 - A steer splits the reply at once, on the device that sends it. Another device sees one reply
