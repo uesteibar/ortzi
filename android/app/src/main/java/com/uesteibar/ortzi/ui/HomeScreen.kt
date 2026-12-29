@@ -8,6 +8,7 @@ import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -24,12 +25,9 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -57,11 +55,11 @@ import androidx.compose.ui.unit.sp
 import com.uesteibar.ortzi.Formatting
 import com.uesteibar.ortzi.OrtziState
 import com.uesteibar.ortzi.R
-import com.uesteibar.ortzi.SnackbarNotice
 import com.uesteibar.ortzi.theme.OrtziColors
 import com.uesteibar.ortzi.theme.OrtziWeights
 import kotlinx.coroutines.delay
 import uniffi.ortzi_core.BotRow
+import uniffi.ortzi_core.ConnectionState
 import uniffi.ortzi_core.Mark
 import uniffi.ortzi_core.NeedsYouRow
 import uniffi.ortzi_core.PlaceRef
@@ -80,19 +78,13 @@ fun HomeScreen(
     modifier: Modifier = Modifier,
 ) {
     val roster = state.roster
-    val snackbar = state.snackbar
     var menuTarget by remember { mutableStateOf<RowMenuTarget?>(null) }
+    var showGatewaySheet by remember { mutableStateOf(false) }
     var nowMs by remember { mutableLongStateOf(System.currentTimeMillis()) }
     LaunchedEffect(Unit) {
         while (true) {
             delay(30_000L)
             nowMs = System.currentTimeMillis()
-        }
-    }
-    LaunchedEffect(snackbar?.id) {
-        if (snackbar != null) {
-            delay(5_000L)
-            state.dismissSnackbar()
         }
     }
 
@@ -106,7 +98,9 @@ fun HomeScreen(
             HomeTopBar(
                 onOpenSearch = onOpenSearch,
                 onOpenPlaceSheet = onOpenPlaceSheet,
+                onTitleLongPress = { showGatewaySheet = true },
             )
+            ConnectionBanner(connection = roster?.connection)
 
             LazyColumn(
                 modifier = Modifier
@@ -132,8 +126,28 @@ fun HomeScreen(
                 }
 
                 if (roster != null) {
-                    item(key = "sec_bots") {
-                        SectionHeading("Bots")
+                    if (roster.bots.isEmpty()) {
+                        item(key = "home_empty_bots") {
+                            val emptyText = if (roster.connection?.state == ConnectionState.CONNECTING) {
+                                "Loading bots…"
+                            } else {
+                                "No bots on this gateway"
+                            }
+                            Text(
+                                text = emptyText,
+                                fontSize = 14.sp,
+                                lineHeight = 20.sp,
+                                color = OrtziColors.Ink3,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 20.dp, vertical = 24.dp)
+                                    .testTag("home_empty_bots"),
+                            )
+                        }
+                    } else {
+                        item(key = "sec_bots") {
+                            SectionHeading("Bots")
+                        }
                     }
 
                     roster.bots.forEach { bot ->
@@ -199,6 +213,21 @@ fun HomeScreen(
                                     botName = bot.name,
                                     onClick = { onOpenDraft(PlaceRef(botId = bot.id, projectId = null)) },
                                 )
+                            }
+
+                            if (bot.projects.isEmpty()) {
+                                item(key = "no_sessions_${bot.id}") {
+                                    Text(
+                                        text = "No sessions yet",
+                                        fontSize = 14.sp,
+                                        lineHeight = 20.sp,
+                                        color = OrtziColors.Ink3,
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(start = 53.dp, end = 20.dp, top = 4.dp, bottom = 6.dp)
+                                            .testTag("no_sessions_${bot.id}"),
+                                    )
+                                }
                             }
 
                             bot.projects.forEach { project ->
@@ -323,17 +352,6 @@ fun HomeScreen(
                 }
             }
         }
-
-        if (snackbar != null) {
-            HomeSnackbar(
-                notice = snackbar,
-                onUndo = { state.undoArchive() },
-                modifier = Modifier
-                    .align(Alignment.BottomCenter)
-                    .navigationBarsPadding()
-                    .padding(start = 12.dp, end = 12.dp, bottom = 10.dp),
-            )
-        }
     }
 
     val activeMenu = menuTarget
@@ -347,84 +365,22 @@ fun HomeScreen(
             onNewSession = onOpenDraft,
         )
     }
-}
 
-@Composable
-private fun HomeSnackbar(
-    notice: SnackbarNotice,
-    onUndo: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    Surface(
-        modifier = modifier
-            .fillMaxWidth()
-            .heightIn(min = 48.dp)
-            .testTag("home_snackbar"),
-        shape = RoundedCornerShape(12.dp),
-        color = OrtziColors.Ink,
-        shadowElevation = 8.dp,
-    ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(start = 16.dp, end = if (notice.undoConversationId != null) 4.dp else 16.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            Row(
-                modifier = Modifier
-                    .weight(1f)
-                    .padding(vertical = 12.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                Text(
-                    text = notice.label,
-                    fontSize = 14.5.sp,
-                    lineHeight = 20.sp,
-                    fontWeight = OrtziWeights.MediumStrong,
-                    color = OrtziColors.Bg,
-                    maxLines = 1,
-                )
-                if (notice.title.isNotEmpty()) {
-                    Text(
-                        text = notice.title,
-                        fontSize = 14.5.sp,
-                        lineHeight = 20.sp,
-                        color = OrtziColors.Bg.copy(alpha = 0.68f),
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
-            }
-            if (notice.undoConversationId != null) {
-                Box(
-                    contentAlignment = Alignment.Center,
-                    modifier = Modifier
-                        .height(48.dp)
-                        .widthIn(min = 64.dp)
-                        .clip(RoundedCornerShape(8.dp))
-                        .clickable(role = Role.Button, onClick = onUndo)
-                        .padding(horizontal = 14.dp)
-                        .testTag("snackbar_undo"),
-                ) {
-                    Text(
-                        text = "Undo",
-                        fontSize = 14.5.sp,
-                        fontWeight = OrtziWeights.SemiBold,
-                        color = OrtziColors.Bg,
-                        maxLines = 1,
-                    )
-                }
-            }
-        }
+    if (showGatewaySheet) {
+        GatewaySheet(
+            mode = state.sessionMode,
+            onDismiss = { showGatewaySheet = false },
+            onDisconnect = { state.disconnect() },
+        )
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun HomeTopBar(
     onOpenSearch: () -> Unit,
     onOpenPlaceSheet: () -> Unit,
+    onTitleLongPress: () -> Unit,
 ) {
     Row(
         modifier = Modifier
@@ -433,15 +389,29 @@ private fun HomeTopBar(
             .padding(start = 20.dp, end = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text(
-            text = "Ortzi",
-            fontSize = 22.sp,
-            lineHeight = 28.sp,
-            fontWeight = OrtziWeights.BoldTitle,
-            letterSpacing = (-0.01).em,
-            color = OrtziColors.Ink,
-            modifier = Modifier.weight(1f),
-        )
+        val titleInteraction = remember { MutableInteractionSource() }
+        Box(
+            contentAlignment = Alignment.CenterStart,
+            modifier = Modifier
+                .weight(1f)
+                .heightIn(min = 48.dp)
+                .combinedClickable(
+                    interactionSource = titleInteraction,
+                    indication = null,
+                    onClick = {},
+                    onLongClick = onTitleLongPress,
+                )
+                .testTag("home_title"),
+        ) {
+            Text(
+                text = "Ortzi",
+                fontSize = 22.sp,
+                lineHeight = 28.sp,
+                fontWeight = OrtziWeights.BoldTitle,
+                letterSpacing = (-0.01).em,
+                color = OrtziColors.Ink,
+            )
+        }
         OrtziIconButton(
             resId = R.drawable.ic_search,
             contentDescription = "Search",
@@ -611,11 +581,12 @@ private fun BotRowItem(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
+                    val previewText = chat.preview.ifBlank { "No messages yet" }
                     Text(
-                        text = chat.preview,
+                        text = previewText,
                         fontSize = 14.sp,
                         lineHeight = 19.sp,
-                        color = if (highlightPreview) OrtziColors.Ink else OrtziColors.Ink3,
+                        color = if (highlightPreview && chat.preview.isNotBlank()) OrtziColors.Ink else OrtziColors.Ink3,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.weight(1f),

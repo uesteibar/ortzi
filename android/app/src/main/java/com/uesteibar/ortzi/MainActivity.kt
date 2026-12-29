@@ -1,5 +1,7 @@
 package com.uesteibar.ortzi
 
+import android.content.Context
+import android.content.Intent
 import android.graphics.Color
 import android.os.Bundle
 import androidx.activity.ComponentActivity
@@ -10,18 +12,47 @@ import androidx.activity.enableEdgeToEdge
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.uesteibar.ortzi.theme.OrtziColors
 import com.uesteibar.ortzi.theme.OrtziTheme
+import com.uesteibar.ortzi.theme.OrtziWeights
 import com.uesteibar.ortzi.ui.ChatScreen
+import com.uesteibar.ortzi.ui.ConnectScreen
+import com.uesteibar.ortzi.ui.ConnectionBanner
 import com.uesteibar.ortzi.ui.DraftScreen
 import com.uesteibar.ortzi.ui.HomeScreen
 import com.uesteibar.ortzi.ui.ModelSheet
+import com.uesteibar.ortzi.ui.OrtziIconButton
 import com.uesteibar.ortzi.ui.PlaceSheet
 import com.uesteibar.ortzi.ui.SearchScreen
+import kotlinx.coroutines.delay
 import uniffi.ortzi_core.PlaceRef
 
 class MainActivity : ComponentActivity() {
@@ -34,6 +65,9 @@ class MainActivity : ComponentActivity() {
             navigationBarStyle = SystemBarStyle.light(Color.TRANSPARENT, Color.TRANSPARENT),
         )
         super.onCreate(savedInstanceState)
+        if (intent?.getBooleanExtra(EXTRA_DEMO_MODE, false) == true) {
+            ortziState.enterDemoModeIfDisconnected()
+        }
         setContent {
             OrtziTheme {
                 OrtziRoot(state = ortziState)
@@ -50,9 +84,17 @@ class MainActivity : ComponentActivity() {
         super.onStop()
         ortziState.onBackground()
     }
+
+    companion object {
+        const val EXTRA_DEMO_MODE = "com.uesteibar.ortzi.DEMO_MODE"
+
+        fun demoIntent(context: Context): Intent =
+            Intent(context, MainActivity::class.java).putExtra(EXTRA_DEMO_MODE, true)
+    }
 }
 
 private sealed interface RootScreen {
+    data object Connect : RootScreen
     data object Home : RootScreen
     data object Search : RootScreen
     data object Draft : RootScreen
@@ -64,89 +106,119 @@ fun OrtziRoot(state: OrtziState) {
     val openId = state.openConversationId
     val draft = state.activeDraft
     val currentScreen: RootScreen = when {
+        state.sessionMode == SessionMode.Disconnected -> RootScreen.Connect
         openId != null -> RootScreen.Chat(openId)
         draft != null -> RootScreen.Draft
         state.searchOpen -> RootScreen.Search
         else -> RootScreen.Home
     }
 
-    BackHandler(enabled = currentScreen != RootScreen.Home) {
+    val snackbar = state.snackbar
+    LaunchedEffect(snackbar?.id) {
+        if (snackbar != null) {
+            delay(5_000L)
+            state.dismissSnackbar()
+        }
+    }
+
+    BackHandler(enabled = currentScreen != RootScreen.Home && currentScreen != RootScreen.Connect) {
         when (currentScreen) {
             is RootScreen.Chat -> state.closeConversation()
             RootScreen.Draft -> state.closeDraft()
             RootScreen.Search -> state.closeSearch()
-            RootScreen.Home -> Unit
+            RootScreen.Home, RootScreen.Connect -> Unit
         }
     }
 
-    Crossfade(
-        targetState = currentScreen,
-        animationSpec = tween(durationMillis = 160),
-        label = "screen_transition",
-    ) { screen ->
-        when (screen) {
-            is RootScreen.Chat -> {
-                val conv = state.conversation
-                if (conv != null && conv.id == screen.conversationId) {
-                    ChatScreen(
-                        conversation = conv,
-                        state = state,
-                        onBack = { state.closeConversation() },
-                        onNewSessionHere = { place ->
-                            state.openDraft(place, returnToConversationId = conv.id)
-                        },
-                        onOpenModelSheet = { state.openModelSheet() },
-                    )
-                } else {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .background(OrtziColors.Bg),
-                    )
+    Box(modifier = Modifier.fillMaxSize()) {
+        Crossfade(
+            targetState = currentScreen,
+            animationSpec = tween(durationMillis = 160),
+            label = "screen_transition",
+        ) { screen ->
+            when (screen) {
+                RootScreen.Connect -> {
+                    ConnectScreen(state = state)
                 }
-            }
 
-            RootScreen.Draft -> {
-                val active = state.activeDraft
-                if (active != null) {
-                    DraftScreen(
-                        activeDraft = active,
-                        state = state,
-                        onBack = { state.closeDraft() },
-                        onOpenPlaceSheet = { state.openPlaceSheet() },
-                        onOpenModelSheet = { state.openModelSheet() },
-                    )
-                } else {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .background(OrtziColors.Bg),
-                    )
-                }
-            }
-
-            RootScreen.Search -> {
-                SearchScreen(
-                    state = state,
-                    onBack = { state.closeSearch() },
-                    onOpenConversation = { id -> state.openConversation(id) },
-                    onOpenPlace = { place ->
-                        state.openDraft(
-                            PlaceRef(botId = place.botId, projectId = place.projectId),
+                is RootScreen.Chat -> {
+                    val conv = state.conversation
+                    if (conv != null && conv.id == screen.conversationId) {
+                        ChatScreen(
+                            conversation = conv,
+                            state = state,
+                            onBack = { state.closeConversation() },
+                            onNewSessionHere = { place ->
+                                state.openDraft(place, returnToConversationId = conv.id)
+                            },
+                            onOpenModelSheet = { state.openModelSheet() },
                         )
-                    },
-                )
-            }
+                    } else {
+                        ChatLoadingScaffold(
+                            state = state,
+                            onBack = { state.closeConversation() },
+                        )
+                    }
+                }
 
-            RootScreen.Home -> {
-                HomeScreen(
-                    state = state,
-                    onOpenConversation = { id -> state.openConversation(id) },
-                    onOpenSearch = { state.openSearch() },
-                    onOpenDraft = { place -> state.openDraft(place) },
-                    onOpenPlaceSheet = { state.openPlaceSheet() },
-                )
+                RootScreen.Draft -> {
+                    val active = state.activeDraft
+                    if (active != null) {
+                        DraftScreen(
+                            activeDraft = active,
+                            state = state,
+                            onBack = { state.closeDraft() },
+                            onOpenPlaceSheet = { state.openPlaceSheet() },
+                            onOpenModelSheet = { state.openModelSheet() },
+                        )
+                    } else {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .background(OrtziColors.Bg),
+                        )
+                    }
+                }
+
+                RootScreen.Search -> {
+                    SearchScreen(
+                        state = state,
+                        onBack = { state.closeSearch() },
+                        onOpenConversation = { id -> state.openConversation(id) },
+                        onOpenPlace = { place ->
+                            state.openDraft(
+                                PlaceRef(botId = place.botId, projectId = place.projectId),
+                            )
+                        },
+                    )
+                }
+
+                RootScreen.Home -> {
+                    HomeScreen(
+                        state = state,
+                        onOpenConversation = { id -> state.openConversation(id) },
+                        onOpenSearch = { state.openSearch() },
+                        onOpenDraft = { place -> state.openDraft(place) },
+                        onOpenPlaceSheet = { state.openPlaceSheet() },
+                    )
+                }
             }
+        }
+
+        if (snackbar != null) {
+            val bottomOffset = when (currentScreen) {
+                is RootScreen.Chat, RootScreen.Draft -> 124.dp
+                else -> 10.dp
+            }
+            OrtziSnackbar(
+                notice = snackbar,
+                onUndo = { state.undoArchive() },
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .navigationBarsPadding()
+                    .imePadding()
+                    .padding(start = 12.dp, end = 12.dp, bottom = bottomOffset),
+            )
         }
     }
 
@@ -172,6 +244,112 @@ fun OrtziRoot(state: OrtziState) {
                 onSelectModel = { model -> state.selectModel(model) },
                 onSelectEffort = { effort -> state.selectEffort(effort) },
             )
+        }
+    }
+}
+
+@Composable
+private fun ChatLoadingScaffold(
+    state: OrtziState,
+    onBack: () -> Unit,
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(OrtziColors.Bg)
+            .statusBarsPadding()
+            .navigationBarsPadding(),
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(64.dp)
+                .padding(horizontal = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            OrtziIconButton(
+                resId = R.drawable.ic_arrow_left,
+                contentDescription = "Back",
+                onClick = onBack,
+                iconSize = 24.dp,
+                tint = OrtziColors.Ink,
+                modifier = Modifier.testTag("chat_up"),
+            )
+        }
+        HorizontalDivider(thickness = 1.dp, color = OrtziColors.Line2)
+        ConnectionBanner(connection = state.roster?.connection)
+    }
+}
+
+@Composable
+private fun OrtziSnackbar(
+    notice: SnackbarNotice,
+    onUndo: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Surface(
+        modifier = modifier
+            .fillMaxWidth()
+            .heightIn(min = 48.dp)
+            .testTag("home_snackbar"),
+        shape = RoundedCornerShape(12.dp),
+        color = OrtziColors.Ink,
+        shadowElevation = 8.dp,
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(start = 16.dp, end = if (notice.undoConversationId != null) 4.dp else 16.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Row(
+                modifier = Modifier
+                    .weight(1f)
+                    .padding(vertical = 12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Text(
+                    text = notice.label,
+                    fontSize = 14.5.sp,
+                    lineHeight = 20.sp,
+                    fontWeight = OrtziWeights.MediumStrong,
+                    color = OrtziColors.Bg,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                if (notice.title.isNotEmpty()) {
+                    Text(
+                        text = notice.title,
+                        fontSize = 14.5.sp,
+                        lineHeight = 20.sp,
+                        color = OrtziColors.Bg.copy(alpha = 0.68f),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+            if (notice.undoConversationId != null) {
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier
+                        .height(48.dp)
+                        .widthIn(min = 64.dp)
+                        .clip(RoundedCornerShape(8.dp))
+                        .clickable(role = Role.Button, onClick = onUndo)
+                        .padding(horizontal = 14.dp)
+                        .testTag("snackbar_undo"),
+                ) {
+                    Text(
+                        text = "Undo",
+                        fontSize = 14.5.sp,
+                        fontWeight = OrtziWeights.SemiBold,
+                        color = OrtziColors.Bg,
+                        maxLines = 1,
+                    )
+                }
+            }
         }
     }
 }

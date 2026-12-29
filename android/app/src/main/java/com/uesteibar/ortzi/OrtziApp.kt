@@ -11,9 +11,13 @@ class OrtziApp : Application() {
             _ortziState ?: OrtziState(this).also { _ortziState = it }
         }
 
-    /** Replaces the in-memory state and core with a fresh instance reading SharedPreferences. */
+    /**
+     * Replaces the in-memory state and core with a fresh instance reading stored credentials and
+     * SharedPreferences, simulating a full app restart.
+     */
     fun recreateStateForRestart() {
         synchronized(this) {
+            _ortziState?.shutdown()
             _ortziState = OrtziState(this)
         }
     }

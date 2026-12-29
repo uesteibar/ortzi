@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.semantics.Role
@@ -64,7 +65,12 @@ fun StatusMark(
 }
 
 @Composable
-fun WorkingSpinner(modifier: Modifier = Modifier) {
+fun WorkingSpinner(
+    modifier: Modifier = Modifier,
+    size: Dp = 11.dp,
+    trackColor: Color = OrtziColors.SpinnerTrack,
+    indicatorColor: Color = OrtziColors.Ink,
+) {
     val transition = rememberInfiniteTransition(label = "working")
     val angle by transition.animateFloat(
         initialValue = 0f,
@@ -77,7 +83,7 @@ fun WorkingSpinner(modifier: Modifier = Modifier) {
     )
     Canvas(
         modifier = modifier
-            .size(11.dp)
+            .size(size)
             .semantics {
                 role = Role.Image
                 contentDescription = "Working"
@@ -85,14 +91,14 @@ fun WorkingSpinner(modifier: Modifier = Modifier) {
     ) {
         val strokeWidth = 1.5.dp.toPx()
         val inset = strokeWidth / 2f
-        val diameter = size.minDimension - strokeWidth
+        val diameter = this.size.minDimension - strokeWidth
         drawCircle(
-            color = OrtziColors.SpinnerTrack,
+            color = trackColor,
             radius = diameter / 2f,
             style = Stroke(width = strokeWidth),
         )
         drawArc(
-            color = OrtziColors.Ink,
+            color = indicatorColor,
             startAngle = angle - 90f,
             sweepAngle = 90f,
             useCenter = false,
