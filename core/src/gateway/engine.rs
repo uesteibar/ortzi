@@ -25,7 +25,10 @@ use crate::view::{Connection, ConnectionState, VoiceNote};
 
 const SESSIONS_PATH: &str = "api/profiles/sessions?profile=all&limit=500&archived=include";
 const TREE_PATH: &str = "api/profiles/projects/tree";
+/// The rows that an opened conversation starts with, and that each older page adds.
 const NEWEST_ROWS: u32 = 200;
+/// The rows that show first: some screens of them, a fraction of the whole page to send.
+const FIRST_ROWS: u32 = 40;
 /// The stored file of a bot that is its picture.
 const AVATAR: &str = "avatar";
 const TICK: Duration = Duration::from_millis(250);
@@ -52,6 +55,9 @@ const TRANSCRIBE_PATH: &str = "api/audio/transcribe";
 /// What the core asks for.
 pub(crate) enum Order {
     Load {
+        conversation_id: String,
+    },
+    LoadOlder {
         conversation_id: String,
     },
     Submit {
@@ -147,8 +153,10 @@ enum Note {
     },
     Listed(Result<Box<Listing>, LinkError>),
     Polled(Option<Statuses>),
-    /// A conversation's rows, and when they were asked for.
-    Read(String, Instant, Result<Transcript, LinkError>),
+    /// A conversation's rows, whether they are a whole page, and when they were asked for.
+    Read(String, bool, Instant, Result<Transcript, LinkError>),
+    /// The rows before the held ones, and the cursor that they were read from.
+    Older(String, String, Result<Transcript, LinkError>),
     Attached {
         conversation_id: String,
         live_id: String,
@@ -372,17 +380,44 @@ impl Gateway {
         Ok(heard.transcript)
     }
 
-    async fn page(&self, profile: &str, id: &str) -> Result<Transcript, LinkError> {
+    async fn page(&self, profile: &str, id: &str, limit: u32) -> Result<Transcript, LinkError> {
+        let params = json!({
+            "profile": profile, "session_id": id, "limit": limit, "order": "latest",
+        });
+        self.rpc.call(Method::Transcript, params).await
+    }
+
+    async fn older(&self, profile: &str, id: &str, cursor: &str) -> Result<Transcript, LinkError> {
         let params = json!({
             "profile": profile, "session_id": id, "limit": NEWEST_ROWS, "order": "latest",
+            "cursor": cursor,
         });
         self.rpc.call(Method::Transcript, params).await
     }
 
     async fn read(&self, profile: &str, id: &str) {
         let asked = Instant::now();
-        let page = self.page(profile, id).await;
-        self.note(Note::Read(id.to_string(), asked, page));
+        let page = self.page(profile, id, NEWEST_ROWS).await;
+        self.note(Note::Read(id.to_string(), true, asked, page));
+    }
+
+    /// The first thing that shows of a conversation: its end, without waiting to take it up.
+    async fn glance(&self, profile: &str, id: &str) {
+        let asked = Instant::now();
+        let page = self.page(profile, id, FIRST_ROWS).await;
+        self.note(Note::Read(id.to_string(), false, asked, page));
+    }
+
+    /// What is new after the row `held`: the newest page, or all of a conversation's start when
+    /// that page does not reach the row.
+    async fn read_since(&self, profile: &str, id: &str, held: i64) {
+        let asked = Instant::now();
+        match self.page(profile, id, FIRST_ROWS).await {
+            Ok(page) if page.first_row_id().is_some_and(|first| first <= held) => {
+                self.note(Note::Read(id.to_string(), false, asked, Ok(page)));
+            }
+            _ => self.read(profile, id).await,
+        }
     }
 
     fn sessions(&self) -> std::sync::MutexGuard<'_, Sessions> {
@@ -660,7 +695,7 @@ impl Gateway {
             };
             let last_ms = chat.last_active.map(map::millis).unwrap_or_default();
             if listed.get(&chat.id).is_none_or(|seen| last_ms > *seen)
-                && let Ok(page) = self.page(&profile.name, &chat.id).await
+                && let Ok(page) = self.page(&profile.name, &chat.id, NEWEST_ROWS).await
             {
                 pages.push((chat.id.clone(), page));
             }
@@ -878,8 +913,20 @@ impl Engine {
         }
         self.joining.insert(conversation_id.clone(), Vec::new());
         let mark = self.marks.get(&conversation_id).cloned();
+        let nothing_held = self.sessions().newest_row(&conversation_id).is_none();
         let gateway = gateway.clone();
-        tokio::spawn(async move { gateway.catch_up(&profile, conversation_id, mark).await });
+        tokio::spawn(async move {
+            let glance = async {
+                if nothing_held {
+                    gateway.glance(&profile, &conversation_id).await;
+                }
+            };
+            // The first in line goes out first: the gateway reads rows without a resume.
+            tokio::join!(
+                glance,
+                gateway.catch_up(&profile, conversation_id.clone(), mark)
+            );
+        });
     }
 
     /// Applies an event of a conversation.
@@ -947,6 +994,19 @@ impl Engine {
                             .settle(world, &conversation_id, Instant::now());
                     }),
                 }
+            }
+            // With no gateway there is nothing to read from: he asks again when he scrolls.
+            Order::LoadOlder { conversation_id } => {
+                let (Some(gateway), Some(profile)) = self.reach(gateway, &conversation_id) else {
+                    return;
+                };
+                let Some(cursor) = self.sessions().read_older(&conversation_id) else {
+                    return;
+                };
+                tokio::spawn(async move {
+                    let page = gateway.older(&profile, &conversation_id, &cursor).await;
+                    gateway.note(Note::Older(conversation_id, cursor, page));
+                });
             }
             Order::Submit {
                 conversation_id,
@@ -1171,6 +1231,17 @@ impl Engine {
         }
     }
 
+    fn read_since(&self, gateway: &Gateway, conversation_id: String, held: i64) {
+        let profile = self
+            .sessions()
+            .profile(&conversation_id)
+            .map(str::to_string);
+        if let Some(profile) = profile {
+            let gateway = gateway.clone();
+            tokio::spawn(async move { gateway.read_since(&profile, &conversation_id, held).await });
+        }
+    }
+
     fn note(&mut self, core: &OrtziCore, gateway: &Gateway, note: Note) {
         match note {
             // Handled by the loop.
@@ -1205,14 +1276,23 @@ impl Engine {
                     self.mark(&conversation_id, event);
                 }
                 let signals = events.iter().map(|(at, e)| (*at, e.signal())).collect();
-                core.update(|world, _, now_ms| {
+                let held = core.update(|world, _, now_ms| {
                     let answer = answer.map(|answer| *answer);
-                    self.sessions()
-                        .catch_up(world, &conversation_id, answer, signals, now_ms)
+                    let mut sessions = self.sessions();
+                    sessions.catch_up(world, &conversation_id, answer, signals, now_ms);
+                    // With the start of it held, only what is new is read.
+                    let whole = world.conv(&conversation_id);
+                    let whole = whole.is_some_and(|conv| conv.loaded && !conv.partial);
+                    whole
+                        .then(|| sessions.newest_row(&conversation_id))
+                        .flatten()
                 });
                 self.change_again(core, gateway, &conversation_id);
                 // After the events, so that the rows are asked for after all that they say.
-                self.read(gateway, conversation_id);
+                match held {
+                    Some(held) => self.read_since(gateway, conversation_id, held),
+                    None => self.read(gateway, conversation_id),
+                }
             }
             Note::Link(Incoming::Event(event)) => {
                 let signal = event.signal();
@@ -1290,12 +1370,15 @@ impl Engine {
                     self.dirty = true;
                 }
             }
-            Note::Read(id, asked, page) => core.update(|world, is_open, _| {
+            Note::Read(id, whole, asked, page) => core.update(|world, is_open, _| {
                 let mut sessions = self.sessions();
                 if let Ok(page) = page {
-                    sessions.apply_page(world, &id, page, asked, is_open);
+                    sessions.apply_page(world, &id, page, whole, asked, is_open);
                 }
                 sessions.settle(world, &id, asked);
+            }),
+            Note::Older(id, cursor, page) => core.update(|world, _, _| {
+                self.sessions().apply_older(world, &id, &cursor, page.ok());
             }),
             Note::Attached {
                 conversation_id,

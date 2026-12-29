@@ -16,6 +16,7 @@ One handle, `OrtziCore`, and one listener, `CoreListener`.
 | `roster()` | `Roster` |
 | `conversation(id)` | `Conversation`, without opening it |
 | `openConversation(id)` / `closeConversation(id)` | starts or stops the snapshot and patches |
+| `loadOlder(id)` | adds the messages before the first one that shows. See "A long conversation" |
 | `send(id, text, voice?)` | message when idle, steer while a turn runs, answer to an open question, queued while an approval waits |
 | `queue(id, text)` | a message for after this turn |
 | `editQueued(id, messageId, text)` / `removeQueued(id, messageId)` | |
@@ -50,6 +51,9 @@ running turn is a steer.
 
 - **It waits.** With a note, `send` and `createSession` may wait for the gateway, at most 30
   seconds. Call them off the thread that draws.
+- **Sends keep the order of the calls:** what is sent while a note is still being transcribed goes
+  after it, whether or not the note is refused (a typed `send` or `queue` returns at once and shows
+  when it goes; a `createSession` for the same place waits and sends into the note's session).
 - A note that cannot be transcribed sends nothing and makes no session. The intent gives `refused`
   with `The gateway could not transcribe the note` (the bot has no speech-to-text, or the gateway
   failed) or `The note has no words`. The shell keeps the recording to try again.
@@ -72,13 +76,24 @@ running turn is a steer.
 | `itemReplaced` | replace the item with the same id |
 | `statusChanged`, `queueChanged`, `requestChanged`, `composerChanged`, `archiveChanged` | replace that field |
 
-A patch never removes or moves an item: when that happens, a new `conversation` snapshot comes
-instead (rule 1). The status line goes below the last item. A roster carries its own `revision`:
-keep the highest. `Conversation::apply` in `core/src/patch.rs` is this in Rust.
+A patch never removes or moves an item, and never adds one above another: when that happens, a new
+`conversation` snapshot comes instead (rule 1). The status line goes below the last item. A
+roster carries its own `revision`: keep the highest. `Conversation::apply` in `core/src/patch.rs`
+is this in Rust.
 
 While a request waits, `status` is null and `composer.turnRunning` stays true: the turn does run.
 A shell looks at `request` before `turnRunning`, and shows neither "Steer" nor Stop next to the
 card. The status line returns when the request is answered or settled.
+
+## A long conversation
+
+- An opened conversation starts with the items of its newest 200 rows (a row is a message or a
+  tool call). On a gateway those of the newest 40 show first, and the rest follow as a new
+  snapshot with items above them: keep what he is reading where it is.
+- `loadOlder(id)` adds up to 200 rows above, again as a new snapshot. Call it when he scrolls near
+  the first item. It returns at once. With nothing older, or while one such read runs, it does
+  nothing; after a failed read the next call asks again.
+- A conversation that was opened before shows at once with all it holds, and only its end is read.
 
 ## On a gateway
 
@@ -88,7 +103,8 @@ card. The status line returns when the request is answered or settled.
   none. None means `online`.
 - A conversation id is the Hermes session id. A bot whose profile has no bot chat yet has one
   with the id `chat:<profile>`; it is empty and a message to it is refused.
-- A conversation whose rows are not read yet comes with no items. They follow as patches.
+- A conversation whose rows are not read yet comes with no items. Its newest messages follow
+  first.
 - The models are listed after the first `online`. An open conversation gets its model as a patch. A
   `Draft` is not pushed: a roster arrives when the models do, so a shell that shows a draft asks
   `draft(place)` again on each roster.

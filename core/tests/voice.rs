@@ -123,6 +123,122 @@ fn a_note_during_a_running_turn_is_a_steer_and_stays_a_note_when_the_rows_come()
     assert_eq!(voices(&harness, "slow"), [None, Some(7)]);
 }
 
+/// A gateway whose transcriptions wait for `release`.
+fn slow_to_transcribe(words: Option<&str>) -> FakeGateway {
+    FakeGateway::start(State {
+        transcript: words.map(Into::into),
+        holding: vec![TRANSCRIBE.into()],
+        ..state("slow")
+    })
+}
+
+fn draft() -> PlaceRef {
+    PlaceRef {
+        bot_id: "alpha".into(),
+        project_id: None,
+    }
+}
+
+/// Long enough for a call that was started on another thread to take its place. A call that only
+/// waits says nothing to the gateway that a test could wait for.
+fn let_it_line_up() {
+    std::thread::sleep(std::time::Duration::from_millis(300));
+}
+
+#[test]
+fn what_he_sends_after_a_note_goes_after_it() {
+    let gateway = slow_to_transcribe(Some(HEARD));
+    let harness = opened(&gateway, CHAT);
+    let core = &harness.core;
+
+    std::thread::scope(|scope| {
+        let first = scope.spawn(|| core.send(CHAT.into(), String::new(), note()));
+        gateway.called(TRANSCRIBE);
+        core.send(CHAT.into(), "Typed.".into(), None).unwrap();
+        core.queue(CHAT.into(), "Later.".into()).unwrap();
+        core.send("slow".into(), "Elsewhere.".into(), None).unwrap();
+        // Another conversation does not wait.
+        assert_eq!(gateway.called("prompt.submit")["text"], "Elsewhere.");
+        // A second note that is transcribed before the first still goes after it.
+        let mut state = gateway.state.lock().unwrap();
+        state.holding.clear();
+        state.transcript = Some("Second note.".into());
+        drop(state);
+        let second = scope.spawn(|| core.send(CHAT.into(), String::new(), note()));
+        gateway.called(TRANSCRIBE);
+        gateway.release();
+        first.join().unwrap().unwrap();
+        second.join().unwrap().unwrap();
+    });
+
+    assert_eq!(gateway.called("prompt.submit")["text"], HEARD);
+    assert_eq!(gateway.called("session.steer")["text"], "Typed.");
+    let queued = gateway.called("prompt.submit");
+    assert_eq!(queued["text"], "Later.");
+    assert_eq!(queued["queued"], true);
+    assert_eq!(gateway.called("session.steer")["text"], "Second note.");
+}
+
+#[test]
+fn a_note_that_is_refused_lets_what_came_after_it_go() {
+    let gateway = slow_to_transcribe(None);
+    let harness = opened(&gateway, CHAT);
+    let core = &harness.core;
+
+    std::thread::scope(|scope| {
+        let refused = scope.spawn(|| core.send(CHAT.into(), String::new(), note()));
+        gateway.called(TRANSCRIBE);
+        core.send(CHAT.into(), "Typed.".into(), None).unwrap();
+        gateway.release();
+        assert!(refused.join().unwrap().is_err());
+    });
+
+    assert_eq!(gateway.called("prompt.submit")["text"], "Typed.");
+}
+
+#[test]
+fn what_he_sends_into_a_draft_after_its_note_goes_into_that_session() {
+    let gateway = slow_to_transcribe(Some(HEARD));
+    let harness = online(&gateway);
+    let core = &harness.core;
+    let make = |text: &str, voice| core.create_session(draft(), text.into(), None, None, voice);
+
+    std::thread::scope(|scope| {
+        let first = scope.spawn(|| make("", note()));
+        gateway.called(TRANSCRIBE);
+        let typed = scope.spawn(|| make("Typed.", None));
+        let_it_line_up();
+        gateway.release();
+        assert_eq!(first.join().unwrap().unwrap(), NEW_SESSION);
+        assert_eq!(typed.join().unwrap().unwrap(), NEW_SESSION);
+    });
+
+    gateway.called("session.create");
+    assert_eq!(gateway.called("prompt.submit")["text"], HEARD);
+    assert_eq!(gateway.called("session.steer")["text"], "Typed.");
+    assert_eq!(gateway.calls("session.create"), 0);
+}
+
+#[test]
+fn a_draft_whose_note_is_refused_is_made_by_what_came_after_it() {
+    let gateway = slow_to_transcribe(None);
+    let harness = online(&gateway);
+    let core = &harness.core;
+    let make = |text: &str, voice| core.create_session(draft(), text.into(), None, None, voice);
+
+    std::thread::scope(|scope| {
+        let refused = scope.spawn(|| make("", note()));
+        gateway.called(TRANSCRIBE);
+        let typed = scope.spawn(|| make("Typed.", None));
+        let_it_line_up();
+        gateway.release();
+        assert!(refused.join().unwrap().is_err());
+        assert_eq!(typed.join().unwrap().unwrap(), NEW_SESSION);
+    });
+
+    assert_eq!(gateway.called("prompt.submit")["text"], "Typed.");
+}
+
 /// Sends a note that is refused, then a message, and says why the note was. That the message is
 /// the first one that the gateway gets shows that the note sent nothing.
 fn refusal(gateway: &FakeGateway) -> String {

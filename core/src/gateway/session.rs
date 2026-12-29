@@ -138,6 +138,9 @@ struct Thread {
     told: Option<Instant>,
     /// When the newest page of rows that is applied was asked for.
     paged: Option<Instant>,
+    /// Where the rows before the held ones are read from, and whether that read is under way.
+    older: Option<String>,
+    reading_older: bool,
     /// The gateway runs a turn.
     busy: bool,
     /// The newest reply he saw, or the last activity at start.
@@ -819,27 +822,77 @@ impl Sessions {
         ended
     }
 
-    /// The newest rows of a conversation, as they were asked for at `asked`.
+    /// The id of the newest row that is held.
+    pub fn newest_row(&self, id: &str) -> Option<i64> {
+        let thread = self.threads.get(id)?;
+        thread.rows.keys().next_back().copied()
+    }
+
+    /// The cursor to the rows before the held ones, when there are some and nobody reads them.
+    pub fn read_older(&mut self, id: &str) -> Option<String> {
+        let thread = self.threads.get_mut(id)?;
+        if thread.reading_older {
+            return None;
+        }
+        let cursor = thread.older.clone()?;
+        thread.reading_older = true;
+        Some(cursor)
+    }
+
+    /// The rows that were read from `cursor`. `None`: the read failed.
+    pub fn apply_older(
+        &mut self,
+        world: &mut World,
+        id: &str,
+        cursor: &str,
+        page: Option<Transcript>,
+    ) {
+        let Some(thread) = self.threads.get_mut(id) else {
+            return;
+        };
+        thread.reading_older = false;
+        // What is held was replaced meanwhile: these rows are not the ones before it.
+        let Some(page) = page.filter(|_| thread.older.as_deref() == Some(cursor)) else {
+            return;
+        };
+        thread.older = page.next_cursor;
+        let first = thread.rows.keys().next().copied();
+        let rows = page.rows.into_iter().filter_map(|r| Some((r.row_id?, r)));
+        let rows = rows.filter(|(row, _)| first.is_none_or(|first| *row < first));
+        thread.rows.extend(rows);
+        self.compose(world, id);
+    }
+
+    /// The newest rows of a conversation, as they were asked for at `asked`. A `whole` page is as
+    /// long as an opened conversation starts; a shorter one is only its end.
     pub fn apply_page(
         &mut self,
         world: &mut World,
         id: &str,
         page: Transcript,
+        whole: bool,
         asked: Instant,
         is_open: &dyn Fn(&str) -> bool,
     ) {
+        let started = Instant::now();
+        let brought = page.rows.len();
         let thread = self.threads.entry(id.to_string()).or_default();
         // An older page does not take away what a newer one brought.
         if thread.paged.is_none_or(|newest| newest <= asked) {
             thread.paged = Some(asked);
-            let rows = page.rows.into_iter().filter_map(|r| Some((r.row_id?, r)));
-            let mut rows = rows.peekable();
-            if page.reset {
+            let first = page.first_row_id();
+            // A page that reaches what is held stands for everything from its first row on: what
+            // is before it stays. One that does not reach it takes its place.
+            let reaches = first.is_some_and(|first| thread.rows.range(first..).next().is_some());
+            if page.reset && !reaches {
                 thread.rows.clear();
-            } else if let Some((first, _)) = rows.peek() {
-                // The page stands for everything from its first row on.
-                thread.rows.split_off(first);
+            } else if let Some(first) = first {
+                thread.rows.split_off(&first);
             }
+            if thread.rows.is_empty() {
+                thread.older = page.next_cursor;
+            }
+            let rows = page.rows.into_iter().filter_map(|r| Some((r.row_id?, r)));
             thread.rows.extend(rows);
             if page.reset {
                 thread.kept.forget_the_gone(&thread.rows);
@@ -872,6 +925,7 @@ impl Sessions {
         let (Some(thread), Some(conv)) = (self.threads.get_mut(id), world.conv_mut(id)) else {
             return;
         };
+        conv.partial = !whole && (conv.partial || !conv.loaded);
         conv.loaded = true;
         let read_at_start = std::mem::take(&mut thread.read_at_start);
         if let Some(newest) = map::last_reply_ms(&thread.rows, thread.live_from()) {
@@ -881,6 +935,10 @@ impl Sessions {
             }
             thread.seen_ms = thread.seen_ms.max(Some(newest));
         }
+        log::debug!(
+            "page applied: {brought} rows in {} us",
+            started.elapsed().as_micros(),
+        );
     }
 
     /// One event of a session. True when its rows are to be read again.
@@ -1274,6 +1332,7 @@ impl Sessions {
                 first_new_item_id: None,
                 revision: 0,
                 loaded: placeholder,
+                partial: false,
                 stored_preview: String::new(),
             });
             // The tree leaves the archived sessions out: theirs is the project they were in.
@@ -1364,7 +1423,7 @@ impl Sessions {
             }
         }
         for (id, page) in listing.pages {
-            self.apply_page(world, &id, page, listing.started, is_open);
+            self.apply_page(world, &id, page, true, listing.started, is_open);
         }
         read
     }

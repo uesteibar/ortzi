@@ -5,7 +5,7 @@
 //! call the core back.
 
 use std::collections::{BTreeMap, HashMap, VecDeque};
-use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -42,7 +42,43 @@ struct Inner {
     created: u64,
     /// Queued message id → the length of the voice note that it came from.
     queued_voices: HashMap<String, u32>,
+    /// What waits behind a voice note that the gateway still transcribes, in the order of the
+    /// calls. The front of a line is always a call: a message behind it goes when it leaves.
+    lines: HashMap<Line, VecDeque<Waiting>>,
+    /// How many calls have taken a place in a line.
+    calls: u64,
     pushes: Vec<Push>,
+}
+
+/// Where what he sends takes effect.
+#[derive(Clone, PartialEq, Eq, Hash)]
+enum Line {
+    Conversation(String),
+    /// A new session that a voice note is making.
+    Draft(PlaceRef),
+}
+
+/// A send that is not in its conversation yet.
+enum Waiting {
+    /// A call that waits for its turn: a voice note, or what followed one into its draft.
+    Call(u64),
+    /// A message that was taken while a call was before it. Its own call has returned.
+    Message { text: String, queued: bool },
+}
+
+/// The place of a call in a line. It is given up when the call is over, however it ends: what
+/// waits behind it then goes.
+struct InLine<'a> {
+    core: &'a OrtziCore,
+    call: u64,
+}
+
+impl Drop for InLine<'_> {
+    fn drop(&mut self) {
+        self.core
+            .run(|inner, now_ms| inner.leave(self.call, now_ms));
+        self.core.turn.notify_all();
+    }
 }
 
 #[derive(Default)]
@@ -54,6 +90,8 @@ struct Outbox {
 #[derive(uniffi::Object)]
 pub struct OrtziCore {
     inner: Mutex<Inner>,
+    /// Signalled when a call leaves its line.
+    turn: Condvar,
     outbox: Mutex<Outbox>,
     listener: Arc<dyn CoreListener>,
     clock: Arc<dyn Clock>,
@@ -288,6 +326,15 @@ impl Inner {
         self.backend.transcriber(&bot_id, voice)
     }
 
+    /// The message of what he sends, if this conversation takes one now.
+    fn taken(&mut self, id: &str, text: &str) -> Result<String, OrtziError> {
+        let text = message(text)?;
+        live(&mut self.world, id)?;
+        let conv = self.world.conv(id).ok_or_else(|| not_found(id))?;
+        self.backend.accepts(&self.world, conv)?;
+        Ok(text)
+    }
+
     fn send(
         &mut self,
         id: &str,
@@ -295,10 +342,42 @@ impl Inner {
         voice_seconds: Option<u32>,
         now_ms: i64,
     ) -> Result<(), OrtziError> {
-        let text = message(text)?;
-        live(&mut self.world, id)?;
-        let conv = self.world.conv(id).ok_or_else(|| not_found(id))?;
-        self.backend.accepts(&self.world, conv)?;
+        let text = self.taken(id, text)?;
+        self.put(id, text, voice_seconds, now_ms)
+    }
+
+    /// Takes a typed message: at once, or behind the voice note that is before it.
+    fn type_in(
+        &mut self,
+        id: &str,
+        text: &str,
+        queued: bool,
+        now_ms: i64,
+    ) -> Result<(), OrtziError> {
+        let text = self.taken(id, text)?;
+        match self.lines.get_mut(&Line::Conversation(id.to_string())) {
+            Some(line) => {
+                line.push_back(Waiting::Message { text, queued });
+                Ok(())
+            }
+            None if queued => {
+                self.put_later(id, text, now_ms);
+                Ok(())
+            }
+            None => self.put(id, text, None, now_ms),
+        }
+    }
+
+    /// Gives a message that was taken its effect. When the connection is gone by now, the
+    /// backend says so on the message.
+    fn put(
+        &mut self,
+        id: &str,
+        text: String,
+        voice_seconds: Option<u32>,
+        now_ms: i64,
+    ) -> Result<(), OrtziError> {
+        let conv = live(&mut self.world, id)?;
         match &conv.request {
             Some(Request::Question { id: request_id, .. }) => {
                 let request_id = request_id.clone();
@@ -329,6 +408,73 @@ impl Inner {
                 self.prompt(id, text, voice_seconds, now_ms);
                 Ok(())
             }
+        }
+    }
+
+    /// A message for after this turn: it waits when something runs, else it is sent.
+    fn put_later(&mut self, id: &str, text: String, now_ms: i64) {
+        let Some(conv) = self.world.conv(id) else {
+            return;
+        };
+        let waits = conv.status.is_some()
+            || conv.request.is_some()
+            || conv.queue.held
+            || self.backend.sends_to_queue(conv);
+        if waits {
+            self.enqueue(id, text, None, now_ms);
+        } else {
+            self.prompt(id, text, None, now_ms);
+        }
+    }
+
+    /// Takes the last place in a line.
+    fn line_up(&mut self, line: Line) -> u64 {
+        self.calls += 1;
+        let call = Waiting::Call(self.calls);
+        self.lines.entry(line).or_default().push_back(call);
+        self.calls
+    }
+
+    /// The line at whose front this call is, once it is at one.
+    fn turn_of(&self, call: u64) -> Option<Line> {
+        let at_front = |line: &VecDeque<Waiting>| matches!(line.front(), Some(Waiting::Call(front)) if *front == call);
+        let found = self.lines.iter().find(|(_, waiting)| at_front(waiting));
+        found.map(|(line, _)| line.clone())
+    }
+
+    /// Gives up the place of a call and gives the messages that are now at the front their
+    /// effect.
+    fn leave(&mut self, call: u64, now_ms: i64) {
+        let its_own = |waiting: &Waiting| matches!(waiting, Waiting::Call(c) if *c == call);
+        let found = self.lines.iter_mut().find(|(_, w)| w.iter().any(its_own));
+        let Some((line, waiting)) = found else {
+            return;
+        };
+        let line = line.clone();
+        waiting.retain(|w| !its_own(w));
+        while let Some(waiting) = self.lines.get_mut(&line)
+            && matches!(waiting.front(), Some(Waiting::Message { .. }))
+            && let Some(Waiting::Message { text, queued }) = waiting.pop_front()
+            && let Line::Conversation(id) = &line
+        {
+            self.publish();
+            if queued {
+                self.put_later(id, text, now_ms);
+            } else {
+                // Refused only when he archived the conversation after sending it.
+                let _ = self.put(id, text, None, now_ms);
+            }
+        }
+        if self.lines.get(&line).is_some_and(VecDeque::is_empty) {
+            self.lines.remove(&line);
+        }
+    }
+
+    /// What waits for a new session waits for its conversation from now on.
+    fn drafted(&mut self, place: PlaceRef, id: &str) {
+        if let Some(mut waiting) = self.lines.remove(&Line::Draft(place)) {
+            let line = Line::Conversation(id.to_string());
+            self.lines.entry(line).or_default().append(&mut waiting);
         }
     }
 
@@ -403,6 +549,7 @@ impl Inner {
             if !conv.loaded {
                 continue;
             }
+            let (started, pushed) = (Instant::now(), self.pushes.len());
             let changes = open
                 .shadow
                 .as_mut()
@@ -449,6 +596,14 @@ impl Inner {
                     }
                 }
             }
+            if self.pushes.len() > pushed {
+                log::debug!(
+                    "conversation pushed: {} items, {} pushes built in {} us",
+                    open.shadow.as_ref().map_or(0, |shadow| shadow.items.len()),
+                    self.pushes.len() - pushed,
+                    started.elapsed().as_micros(),
+                );
+            }
         }
         let mut roster = project::roster(&self.world);
         roster.revision = self.roster.revision;
@@ -488,8 +643,11 @@ impl OrtziCore {
                 models_listed: 0,
                 created: 0,
                 queued_voices: HashMap::new(),
+                lines: HashMap::new(),
+                calls: 0,
                 pushes: Vec::new(),
             }),
+            turn: Condvar::new(),
             outbox: Mutex::default(),
             listener,
             clock,
@@ -553,7 +711,8 @@ impl OrtziCore {
                     .world
                     .conv(conversation_id)
                     .ok_or_else(|| not_found(conversation_id))?;
-                let loaded = conv.loaded;
+                // All that an opened conversation holds, and not only its newest page.
+                let loaded = conv.loaded && !conv.partial;
                 if !loaded && !asked {
                     let conversation_id = conversation_id.to_string();
                     inner.command(Command::Load { conversation_id }, now_ms);
@@ -585,6 +744,20 @@ impl OrtziCore {
         };
         self.deliver();
         result
+    }
+
+    /// Waits until every call before this one in its line is over.
+    fn wait_turn(&self, call: u64) -> Line {
+        let mut inner = lock(&self.inner);
+        loop {
+            if let Some(line) = inner.turn_of(call) {
+                return line;
+            }
+            inner = self
+                .turn
+                .wait(inner)
+                .unwrap_or_else(PoisonError::into_inner);
+        }
     }
 
     /// One thread at a time delivers, without a lock held while the listener runs.
@@ -747,6 +920,19 @@ impl OrtziCore {
         })
     }
 
+    /// Adds the messages before the first one that shows, if there are any: call it when he
+    /// scrolls near the top. They come as a new snapshot of the conversation.
+    pub fn load_older(&self, conversation_id: String) -> Result<(), OrtziError> {
+        self.run(|inner, now_ms| {
+            inner
+                .world
+                .conv(&conversation_id)
+                .ok_or_else(|| not_found(&conversation_id))?;
+            inner.command(Command::LoadOlder { conversation_id }, now_ms);
+            Ok(())
+        })
+    }
+
     /// Stops the patches. What he has seen is read.
     pub fn close_conversation(&self, conversation_id: String) -> Result<(), OrtziError> {
         self.run(|inner, now_ms| {
@@ -782,36 +968,25 @@ impl OrtziCore {
         text: String,
         voice: Option<VoiceNote>,
     ) -> Result<(), OrtziError> {
-        let (text, voice_seconds) = match voice {
-            None => (text, None),
-            Some(voice) => {
-                let seconds = voice.seconds;
-                let transcribe = self.run(|inner, _| inner.transcriber(&conversation_id, voice))?;
-                (transcript(transcribe)?, Some(seconds))
-            }
+        let Some(voice) = voice else {
+            return self.run(|inner, now_ms| inner.type_in(&conversation_id, &text, false, now_ms));
         };
-        self.run(|inner, now_ms| inner.send(&conversation_id, &text, voice_seconds, now_ms))
+        let seconds = voice.seconds;
+        // The place is taken in the same step as the call is accepted: the order of the calls.
+        let (transcribe, call) = self.run(|inner, _| {
+            let transcribe = inner.transcriber(&conversation_id, voice)?;
+            let line = Line::Conversation(conversation_id.clone());
+            Ok::<_, OrtziError>((transcribe, inner.line_up(line)))
+        })?;
+        let _turn = InLine { core: self, call };
+        let text = transcript(transcribe)?;
+        self.wait_turn(call);
+        self.run(|inner, now_ms| inner.send(&conversation_id, &text, Some(seconds), now_ms))
     }
 
     /// A message for after this turn. When nothing runs it is sent at once.
     pub fn queue(&self, conversation_id: String, text: String) -> Result<(), OrtziError> {
-        self.run(|inner, now_ms| {
-            let text = message(&text)?;
-            live(&mut inner.world, &conversation_id)?;
-            let conv = inner.world.conv(&conversation_id);
-            let conv = conv.ok_or_else(|| not_found(&conversation_id))?;
-            inner.backend.accepts(&inner.world, conv)?;
-            let waits = conv.status.is_some()
-                || conv.request.is_some()
-                || conv.queue.held
-                || inner.backend.sends_to_queue(conv);
-            if waits {
-                inner.enqueue(&conversation_id, text, None, now_ms);
-            } else {
-                inner.prompt(&conversation_id, text, None, now_ms);
-            }
-            Ok(())
-        })
+        self.run(|inner, now_ms| inner.type_in(&conversation_id, &text, true, now_ms))
     }
 
     pub fn edit_queued(
@@ -1023,7 +1198,8 @@ impl OrtziCore {
 
     /// Creates the session with its first message, opens it and returns its id. The snapshot
     /// reaches the listener. With a voice note, `text` is ignored and the transcript is the
-    /// message: the call then waits longer, at most 30 seconds.
+    /// message: the call then waits longer, at most 30 seconds. While such a call runs, another
+    /// one for the same place waits for it and sends into the session that it makes.
     #[uniffi::method(default(voice = None))]
     pub fn create_session(
         &self,
@@ -1035,17 +1211,35 @@ impl OrtziCore {
     ) -> Result<String, OrtziError> {
         // A draft made before the models were listed names none.
         let model_id = model_id.filter(|id| !id.is_empty());
-        let (text, voice_seconds) = match voice {
-            None => (text, None),
+        let draft = Line::Draft(place.clone());
+        let (text, voice_seconds, turn) = match voice {
+            None => {
+                // A note may be making this session: this then waits for it.
+                let waits = |inner: &mut Inner, _| {
+                    let waits = inner.lines.contains_key(&draft);
+                    waits.then(|| inner.line_up(draft.clone()))
+                };
+                let turn = self.run(waits).map(|call| InLine { core: self, call });
+                (text, None, turn)
+            }
             Some(voice) => {
                 let seconds = voice.seconds;
-                let transcribe = self.run(|inner, _| {
+                let (transcribe, call) = self.run(|inner, _| {
                     project::place(&inner.world, &place).ok_or_else(|| not_found(&place.bot_id))?;
-                    inner.backend.transcriber(&place.bot_id, voice)
+                    let transcribe = inner.backend.transcriber(&place.bot_id, voice)?;
+                    Ok::<_, OrtziError>((transcribe, inner.line_up(draft.clone())))
                 })?;
-                (transcript(transcribe)?, Some(seconds))
+                let turn = InLine { core: self, call };
+                (transcript(transcribe)?, Some(seconds), Some(turn))
             }
         };
+        if let Some(turn) = &turn
+            && let Line::Conversation(id) = self.wait_turn(turn.call)
+        {
+            // The note before this one made the session: this goes into it.
+            self.run(|inner, now_ms| inner.send(&id, &text, voice_seconds, now_ms))?;
+            return Ok(id);
+        }
         let (text, maker) = self.run(|inner, _| {
             let text = message(&text)?;
             project::place(&inner.world, &place).ok_or_else(|| not_found(&place.bot_id))?;
@@ -1089,11 +1283,13 @@ impl OrtziCore {
                 first_new_item_id: None,
                 revision: 0,
                 loaded: true,
+                partial: false,
                 stored_preview: String::new(),
             });
             remember(&mut inner.world.recent_places, place.clone());
             inner.begin_turn(&id, Some((&text, voice_seconds)), now_ms);
             inner.open(&id)?;
+            inner.drafted(place.clone(), &id);
             inner.command(
                 Command::CreateSession {
                     conversation_id: id.clone(),

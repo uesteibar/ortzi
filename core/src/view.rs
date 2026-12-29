@@ -404,7 +404,7 @@ pub enum Change {
 
 // ---- places, models, search
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS, uniffi::Record)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize, TS, uniffi::Record)]
 #[serde(rename_all = "camelCase")]
 pub struct PlaceRef {
     pub bot_id: String,

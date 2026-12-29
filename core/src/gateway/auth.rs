@@ -190,11 +190,15 @@ async fn send(request: RequestBuilder) -> Result<Response, LinkError> {
 }
 
 pub(crate) async fn read<T: DeserializeOwned>(response: Response) -> Result<T, LinkError> {
+    serde_json::from_slice(body(response).await?.as_ref()).map_err(|_| LinkError::Failed)
+}
+
+/// The body of an answer that says yes.
+pub(crate) async fn body(response: Response) -> Result<impl AsRef<[u8]>, LinkError> {
     if !response.status().is_success() {
         return Err(LinkError::Failed);
     }
-    let body = response.bytes().await.map_err(|_| LinkError::Failed)?;
-    serde_json::from_slice(&body).map_err(|_| LinkError::Failed)
+    response.bytes().await.map_err(|_| LinkError::Failed)
 }
 
 /// What the gateway set to know this sign-in again, as a request gives it back.

@@ -197,6 +197,9 @@ fn a_session_that_the_gateway_names_after_a_note_has_no_name_and_no_preview_of_i
 fn attached(gateway: &FakeGateway) -> Harness {
     let harness = opened(gateway, CHAT);
     gateway.called("session.resume");
+    // The gateway has the call before the core has its answer, and an event of a session that
+    // the core has not joined is dropped. The rows are read once it has.
+    gateway.called("session.transcript");
     harness
 }
 

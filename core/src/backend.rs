@@ -23,6 +23,10 @@ pub(crate) enum Command {
     Load {
         conversation_id: String,
     },
+    /// He scrolled to the first message that shows: have the ones before it.
+    LoadOlder {
+        conversation_id: String,
+    },
     Prompt {
         conversation_id: String,
         /// The id of his bubble, which the core has added.

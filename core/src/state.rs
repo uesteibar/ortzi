@@ -57,6 +57,8 @@ pub(crate) struct Conv {
     pub revision: u64,
     /// `items` is what the conversation holds. Until then there is no snapshot to give.
     pub loaded: bool,
+    /// `items` is only the newest of what it holds: the rest is being read.
+    pub partial: bool,
     /// The preview of a conversation whose items are not loaded.
     pub stored_preview: String,
 }

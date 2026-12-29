@@ -9,6 +9,10 @@ rig-up name ref="" sign_in="":
 rig-down name:
     @/usr/bin/python3 "{{ source_directory() }}/rig.py" down {{ name }}
 
+# A long conversation in a running rig: `alpha`'s bot chat, or a new session with a title.
+rig-long name turns="120" title="":
+    @/usr/bin/python3 "{{ source_directory() }}/rig.py" long {{ name }} {{ turns }} "{{ title }}"
+
 # One line per rig.
 rig-status:
     @/usr/bin/python3 "{{ source_directory() }}/rig.py" status

@@ -1,6 +1,7 @@
 //! `ortzi`: the core in a terminal, and the dev bridge for the desktop UI and for tests.
 
 mod serve;
+mod timing;
 
 use std::path::PathBuf;
 use std::process::ExitCode;
@@ -112,6 +113,20 @@ enum Command {
     /// Send a message and print, one JSON line each, the conversation and its patches until the
     /// turn ends.
     Send { id: String, text: String },
+    /// Open a conversation and print, one JSON line each, when its pushes arrive and how large
+    /// they are. ORTZI_LOG also shows the core's timing lines.
+    Open {
+        id: String,
+        /// Milliseconds to wait before it is opened.
+        #[arg(long, default_value_t = 0)]
+        wait: u64,
+        /// Then ask for the messages before the first one.
+        #[arg(long)]
+        older: bool,
+        /// Close it and open it a second time.
+        #[arg(long)]
+        again: bool,
+    },
     /// Serve the core on a WebSocket on 127.0.0.1.
     Serve {
         /// 0 takes a free port.
@@ -196,7 +211,21 @@ fn send(backend: &Backend, id: String, text: String) -> Result<(), String> {
 #[tokio::main]
 async fn main() -> ExitCode {
     let Cli { backend, command } = Cli::parse();
+    timing::log_if_asked();
     let result = match command {
+        Command::Open {
+            id,
+            wait,
+            older,
+            again,
+        } => {
+            let steps = timing::Steps {
+                wait: Duration::from_millis(wait),
+                older,
+                again,
+            };
+            timing::open(|listener| backend.online(listener), &id, steps, PATIENCE)
+        }
         Command::Roster { .. } => print(&backend, Call::Roster {}),
         Command::Conversation { id, .. } => print(
             &backend,

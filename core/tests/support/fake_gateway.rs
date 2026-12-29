@@ -44,9 +44,11 @@ pub struct State {
     pub starting: u32,
     /// The paths that came with a WebSocket, and the headers of the REST calls.
     pub seen: Vec<String>,
-    /// The methods whose answers wait for `release`.
+    /// The methods whose answers wait for `release`. `TRANSCRIBE` is one: a slow transcription.
     pub holding: Vec<String>,
     pub held: Vec<String>,
+    /// How many times `release` was called: a held transcription answers at the next one.
+    pub releases: u32,
     /// Method → the reason with which its calls are refused.
     pub refusals: HashMap<String, String>,
     /// The revision that every session is at, when a mutation has to name it.
@@ -135,6 +137,7 @@ impl FakeGateway {
         let held = {
             let mut state = self.state.lock().unwrap();
             state.holding.clear();
+            state.releases += 1;
             std::mem::take(&mut state.held)
         };
         for frame in held {
@@ -275,6 +278,8 @@ async fn http(
         return;
     };
     let request = head.to_ascii_lowercase();
+    // Set for a transcription that is held: it answers at the next release.
+    let mut slow = None;
     let (status, headers, body) = {
         let mut state = state.lock().unwrap();
         state.seen.push(request.clone());
@@ -299,6 +304,8 @@ async fn http(
             let mut params: Value = serde_json::from_str(&sent).unwrap_or_default();
             params["profile"] = target.split("profile=").nth(1).into();
             let _ = seen.send((TRANSCRIBE.to_string(), params));
+            let held = state.holding.iter().any(|held| held == TRANSCRIBE);
+            slow = held.then_some(state.releases);
             match &state.transcript {
                 Some(text) => {
                     let body = json!({"ok": true, "transcript": text, "provider": "command"});
@@ -317,6 +324,11 @@ async fn http(
             }
         }
     };
+    if let Some(releases) = slow {
+        while state.lock().unwrap().releases == releases {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    }
     let body = body.to_string();
     let response = format!(
         "HTTP/1.1 {status}\r\n{headers}Content-Type: application/json\r\n\
@@ -324,6 +336,22 @@ async fn http(
         body.len()
     );
     let _ = stream.write_all(response.as_bytes()).await;
+}
+
+/// As the real gateway does, newest first: at most `limit` rows, oldest first among them, and a
+/// cursor to the ones before them. A read without a cursor replaces what was read before.
+fn page(rows: Option<&Value>, params: &Value) -> Value {
+    let all = rows.and_then(Value::as_array).cloned().unwrap_or_default();
+    let cursor = params["cursor"].as_str().and_then(|c| c.parse().ok());
+    let end = cursor.unwrap_or(all.len()).min(all.len());
+    let limit = params["limit"].as_u64().unwrap_or(100) as usize;
+    let start = end.saturating_sub(limit);
+    json!({
+        "session_id": params["session_id"],
+        "reset": cursor.is_none(),
+        "rows": all[start..end],
+        "next_cursor": (start > 0).then(|| start.to_string()),
+    })
 }
 
 fn answer(state: &State, method: &str, params: &Value) -> Value {
@@ -364,12 +392,7 @@ fn answer(state: &State, method: &str, params: &Value) -> Value {
             "execution_generation": 0,
             "info": {"model": "fake-model"},
         }),
-        // As the real gateway does: a read of the newest rows replaces what was read before.
-        "session.transcript" => json!({
-            "session_id": session,
-            "reset": true,
-            "rows": state.rows.get(session).cloned().unwrap_or_else(|| json!([])),
-        }),
+        "session.transcript" => page(state.rows.get(session), params),
         "prompt.submit" | "prompt.replace_queued" => json!({
             "status": "queued",
             "admission_id": format!("adm-{}", params["submission_id"].as_str().unwrap_or_default()),

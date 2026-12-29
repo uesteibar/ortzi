@@ -1,6 +1,7 @@
 //! From the words of the gateway to the words of the view models.
 
 use std::collections::{BTreeMap, HashMap};
+use std::time::{Duration, Instant};
 
 use super::notes::{self, Note, STEER};
 use super::turn::{Turn, not_sent};
@@ -236,6 +237,9 @@ impl Kept {
 /// The items of the stored rows, in row order. The rows from the first live turn on are left
 /// out: the live items stand for them. `running` is the row of its message.
 pub(crate) fn items(rows: &BTreeMap<i64, Row>, running: Option<i64>, kept: &Kept) -> Vec<Item> {
+    let started = Instant::now();
+    // The part of it that reads his words and the notes of the gateway.
+    let mut in_rules = Duration::ZERO;
     let mut items: Vec<Item> = Vec::new();
     let mut said: Vec<&str> = Vec::new();
     let mut reply: Option<(String, i64)> = None;
@@ -281,6 +285,7 @@ pub(crate) fn items(rows: &BTreeMap<i64, Row>, running: Option<i64>, kept: &Kept
             break;
         }
         let stored = row.text.as_deref().unwrap_or_default();
+        let ruled = Instant::now();
         let typed = (row.role == USER).then(|| words(stored));
         let text = typed.as_deref().unwrap_or(stored);
         if text.trim().is_empty() {
@@ -292,6 +297,7 @@ pub(crate) fn items(rows: &BTreeMap<i64, Row>, running: Option<i64>, kept: &Kept
         let note = (row.role == USER && !kept.names.contains_key(row_id))
             .then(|| notes::note(kind, text))
             .flatten();
+        in_rules += ruled.elapsed();
         match row.role.as_str() {
             USER if note == Some(Note::StartsTurn) => {
                 close(&mut said, &mut reply, &mut items);
@@ -340,6 +346,13 @@ pub(crate) fn items(rows: &BTreeMap<i64, Row>, running: Option<i64>, kept: &Kept
     }
     close(&mut said, &mut reply, &mut items);
     items.extend(marks.flat_map(|m| m.items.iter().cloned()));
+    log::debug!(
+        "rows mapped: {} rows to {} items in {} us, {} us of it the word and note rules",
+        rows.len(),
+        items.len(),
+        started.elapsed().as_micros(),
+        in_rules.as_micros(),
+    );
     items
 }
 
