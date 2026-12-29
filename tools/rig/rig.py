@@ -8,8 +8,10 @@ nothing here reads or writes ``~/.hermes``.
 from __future__ import annotations
 
 import argparse
+import base64
 import contextlib
 import fcntl
+import hashlib
 import json
 import os
 import re
@@ -33,6 +35,12 @@ DEFAULT_REF = "1eb1c8f2a3cec6c36792f89a80dffb2ffc00492e"
 LIVE_GATEWAY_PORT = 9119
 TAG_VAR = "ORTZI_RIG_TAG"
 EXTRAS = ("web", "mcp")
+PASSWORD_AUTH = "password"
+TOKEN_AUTH = "session-token"
+USERNAME = "ortzi"
+# The gateway asks for a sign-in on every bind it does not list as loopback, and it compares the
+# spelling. This one it does not list, and it still listens on loopback only.
+GATED_LOOPBACK = "LOCALHOST"
 
 
 # --- processes ------------------------------------------------------------------------------
@@ -270,6 +278,20 @@ telemetry:
 """
 
 
+def basic_auth_yaml(username, password):
+    """``dashboard.basic_auth`` as ``hermes webapp password`` writes it."""
+    salt = secrets.token_bytes(16)
+    derived = hashlib.scrypt(password.encode(), salt=salt, n=2**14, r=8, p=1, dklen=32)
+    password_hash = "$".join(["scrypt", "16384", "8", "1", base64.b64encode(salt).decode(),
+                              base64.b64encode(derived).decode()])
+    return f"""dashboard:
+  basic_auth:
+    username: "{username}"
+    password_hash: "{password_hash}"
+    secret: "{secrets.token_urlsafe(32)}"
+"""
+
+
 def gateway_env(state, tree, python):
     home = Path(state["home"])
     box = home / "os"
@@ -300,6 +322,7 @@ def summary(state):
 
 
 def gateway_version(state):
+    # A public path: a rig with password sign-in refuses the token and answers all the same.
     request = urllib.request.Request(state["http_url"] + "/api/status",
                                      headers={"Authorization": f"Bearer {state['token']}"})
     opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
@@ -307,13 +330,15 @@ def gateway_version(state):
         return json.load(response).get("version") or "unknown"
 
 
-def up(name, ref):
+def up(name, ref, sign_in=""):
     home = home_of(name)
     with locked(f"rig-{name}"):
         old = load(name)
         if alive(old):
             if ref and ref != old["ref"]:
                 raise SystemExit(f"rig: {name} runs {old['ref']}; `down` it before switching to {ref}")
+            if sign_in == PASSWORD_AUTH and old["auth"]["type"] != PASSWORD_AUTH:
+                raise SystemExit(f"rig: {name} runs with a token; `down` it before asking for a password")
             return summary(old)
         if old:
             stop(old)
@@ -336,8 +361,13 @@ def up(name, ref):
                  "python": str(python), "workspace": str(workspace), "ports": [model_port, web_port],
                  "http_url": f"http://127.0.0.1:{web_port}", "ws_url": f"ws://127.0.0.1:{web_port}/api/ws",
                  "token": secrets.token_hex(24), "tag": secrets.token_hex(8), "procs": [], "ready": False}
-        state["auth"] = {"type": "session-token", "token": state["token"],
-                         "http": "Authorization: Bearer <token>", "ws": "?token=<token>"}
+        if sign_in == PASSWORD_AUTH:
+            state["auth"] = {"type": PASSWORD_AUTH, "username": USERNAME, "password": secrets.token_urlsafe(18),
+                             "http": "Authorization: Bearer <access_token of the native sign-in>",
+                             "ws": "subprotocols hermes-gateway-v1, hermes-gateway-ticket.<ticket>"}
+        else:
+            state["auth"] = {"type": TOKEN_AUTH, "token": state["token"],
+                             "http": "Authorization: Bearer <token>", "ws": "?token=<token>"}
         save(state)
         try:
             start(state, tree, python, model_port, web_port)
@@ -352,7 +382,11 @@ def start(state, tree, python, model_port, web_port):
     home, env = Path(state["home"]), gateway_env(state, tree, python)
     logs = home / "rig-logs"
     logs.mkdir()
-    (home / "config.yaml").write_text(config_yaml(model_port, state["workspace"]))
+    config, host = config_yaml(model_port, state["workspace"]), "127.0.0.1"
+    if state["auth"]["type"] == PASSWORD_AUTH:
+        config += basic_auth_yaml(state["auth"]["username"], state["auth"]["password"])
+        host = GATED_LOOPBACK
+    (home / "config.yaml").write_text(config)
     cli = [str(python), "-m", "hermes_cli.main"]
     fake = spawn(state, "fake-model",
                  [str(python), str(TOOLS / "fake_model.py"), str(model_port), str(logs / "model-requests.jsonl")],
@@ -364,7 +398,7 @@ def start(state, tree, python, model_port, web_port):
         (home / "profiles" / bot / "config.yaml").write_text(config_yaml(model_port, state["workspace"]))
     log("starting the gateway")
     spawn(state, "gateway", [*cli, "gateway", "run", "--force"], env, home, logs)
-    serve = spawn(state, "serve", [*cli, "serve", "--isolated", "--skip-build", "--host", "127.0.0.1",
+    serve = spawn(state, "serve", [*cli, "serve", "--isolated", "--skip-build", "--host", host,
                                    "--port", str(web_port)], env, home, logs)
     wait_listening(web_port, serve, 180)
     log("seeding")
@@ -404,11 +438,14 @@ def main():
     up_parser = sub.add_parser("up")
     up_parser.add_argument("name")
     up_parser.add_argument("ref", nargs="?", default="")
+    up_parser.add_argument("sign_in", nargs="?", default="", choices=["", PASSWORD_AUTH])
     sub.add_parser("down").add_argument("name")
     sub.add_parser("status")
     args = parser.parse_args()
     if args.command == "up":
-        print(json.dumps(up(args.name, args.ref)))
+        if args.ref == PASSWORD_AUTH:
+            args.ref, args.sign_in = "", PASSWORD_AUTH
+        print(json.dumps(up(args.name, args.ref, args.sign_in)))
     elif args.command == "down":
         print(json.dumps(down(args.name)))
     else:

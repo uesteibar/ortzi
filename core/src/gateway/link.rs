@@ -6,21 +6,31 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use futures_util::{SinkExt, StreamExt};
-use reqwest::Url;
+use reqwest::{Method as Verb, StatusCode, Url};
+use serde::Deserialize;
 use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
 use tokio::net::TcpStream;
 use tokio::sync::{mpsc, oneshot};
 use tokio::time::timeout;
+use tokio_tungstenite::tungstenite::client::IntoClientRequest;
+use tokio_tungstenite::tungstenite::http::HeaderValue;
+use tokio_tungstenite::tungstenite::http::header::SEC_WEBSOCKET_PROTOCOL;
 use tokio_tungstenite::tungstenite::protocol::CloseFrame;
 use tokio_tungstenite::tungstenite::{Error as SocketError, Message};
 use tokio_tungstenite::{MaybeTlsStream, WebSocketStream, connect_async};
 
+use super::auth::{self, SignIn};
 use super::wire::{EVENT, Event, Frame, Method, RpcError};
 
 const SOCKET_PATH: &str = "api/ws";
 const TOKEN_PARAMETER: &str = "token";
-const TIMEOUT: Duration = Duration::from_secs(30);
+const TICKET_PATH: &str = "api/auth/ws-ticket";
+/// With a ticket, the gateway selects this subprotocol of the two that are offered.
+const PROTOCOL: &str = "hermes-gateway-v1";
+/// Followed by the ticket.
+const TICKET_PROTOCOL: &str = "hermes-gateway-ticket.";
+pub(crate) const TIMEOUT: Duration = Duration::from_secs(30);
 const CLOSE_STARTING: u16 = 4513;
 const CLOSE_UNAUTHORIZED: u16 = 4401;
 /// The host or the origin of the request is not one that the gateway allows.
@@ -31,14 +41,18 @@ const PROBE_PATH: &str = "api/profiles/sessions?limit=1";
 type Socket = WebSocketStream<MaybeTlsStream<TcpStream>>;
 type Waiting = Arc<Mutex<Option<HashMap<u64, oneshot::Sender<Result<Value, LinkError>>>>>>;
 
-/// Why a connection or a call failed. It never carries the address or the token.
+/// Why a connection or a call failed. It never carries the address or a credential.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum LinkError {
     Unreachable,
     /// The gateway is up and not ready yet.
     Starting,
-    /// The token is not taken.
+    /// The token, or the username and the password, are not taken.
     Unauthorized,
+    /// The gateway has no sign-in with a password.
+    NoPassword,
+    /// The gateway takes no sign-in for a while.
+    Busy,
     /// The gateway does not take requests for the name that the address has.
     Address,
     /// The gateway answered with something else than asked for.
@@ -65,27 +79,31 @@ fn refusal(error: RpcError) -> LinkError {
     reason.map_or(LinkError::Failed, |r| LinkError::Refused(r.to_string()))
 }
 
-/// Where the gateway is, and the token for it.
+/// How a gateway is signed in to.
+#[derive(Clone)]
+pub(crate) enum Credential {
+    Token(String),
+    Password(Arc<SignIn>),
+}
+
+/// Where the gateway is, and what signs in to it.
 #[derive(Clone)]
 pub(crate) struct Address {
     base: Url,
-    token: String,
+    credential: Credential,
 }
 
 impl Address {
-    pub fn parse(url: &str, token: &str) -> Option<Self> {
+    pub fn parse(url: &str, credential: Credential) -> Option<Self> {
         let mut base = Url::parse(url).ok()?;
-        if !matches!(base.scheme(), "http" | "https") || base.host().is_none() || token.is_empty() {
+        if !matches!(base.scheme(), "http" | "https") || base.host().is_none() {
             return None;
         }
         // So that joined paths stay under a gateway that is served below a path.
         if !base.path().ends_with('/') {
             base.set_path(&format!("{}/", base.path()));
         }
-        Some(Self {
-            base,
-            token: token.to_string(),
-        })
+        Some(Self { base, credential })
     }
 
     /// Scheme, host and port: what may be shown.
@@ -93,13 +111,15 @@ impl Address {
         self.base.origin().ascii_serialization()
     }
 
-    fn socket_url(&self) -> String {
+    pub fn by_password(&self) -> bool {
+        matches!(self.credential, Credential::Password(_))
+    }
+
+    fn socket_url(&self) -> Url {
         let mut url = self.base.join(SOCKET_PATH).expect("a fixed path");
         let scheme = if url.scheme() == "https" { "wss" } else { "ws" };
         url.set_scheme(scheme).expect("a WebSocket scheme");
-        url.query_pairs_mut()
-            .append_pair(TOKEN_PARAMETER, &self.token);
-        url.into()
+        url
     }
 }
 
@@ -120,26 +140,57 @@ impl Rest {
         Self { client, address }
     }
 
-    async fn ask(&self, path: &str) -> Result<reqwest::Response, LinkError> {
+    /// A call with the bearer. A bearer that has ended is replaced, and the call made again.
+    async fn ask(&self, method: Verb, path: &str) -> Result<reqwest::Response, LinkError> {
         let url = self
             .address
             .base
             .join(path)
             .map_err(|_| LinkError::Failed)?;
-        self.client
-            .get(url)
-            .bearer_auth(&self.address.token)
-            .send()
-            .await
-            .map_err(|_| LinkError::Unreachable)
+        let send = async |bearer: &str| {
+            let request = self.client.request(method.clone(), url.clone());
+            let request = request.bearer_auth(bearer).send().await;
+            request.map_err(|_| LinkError::Unreachable)
+        };
+        match &self.address.credential {
+            Credential::Token(token) => send(token).await,
+            Credential::Password(sign_in) => {
+                let bearer = sign_in.bearer(&self.address.base).await?;
+                let response = send(&bearer).await?;
+                if response.status() != StatusCode::UNAUTHORIZED {
+                    return Ok(response);
+                }
+                sign_in.forget(&bearer).await;
+                let bearer = sign_in.bearer(&self.address.base).await?;
+                let response = send(&bearer).await?;
+                if response.status() == StatusCode::UNAUTHORIZED {
+                    sign_in.hold_off(&bearer).await;
+                }
+                Ok(response)
+            }
+        }
+    }
+
+    /// A ticket for one socket. The gateway takes it once, for a short while.
+    async fn ticket(&self) -> Result<String, LinkError> {
+        #[derive(Deserialize)]
+        struct Ticket {
+            ticket: String,
+        }
+        let response = self.ask(Verb::POST, TICKET_PATH).await?;
+        if response.status() == StatusCode::BAD_REQUEST {
+            return Err(LinkError::Address);
+        }
+        auth::read::<Ticket>(response).await.map(|t| t.ticket)
     }
 
     /// Why the socket was refused. It says only that it was; REST says more.
     async fn why_refused(&self) -> LinkError {
-        match self.ask(PROBE_PATH).await {
+        match self.ask(Verb::GET, PROBE_PATH).await {
             Ok(response) => match response.status().as_u16() {
                 400 => LinkError::Address,
-                401 | 403 => LinkError::Unauthorized,
+                // With a password, a refusal of it comes from signing in, not from here.
+                401 | 403 if !self.address.by_password() => LinkError::Unauthorized,
                 200..300 => LinkError::Refused("socket".to_string()),
                 _ => LinkError::Unreachable,
             },
@@ -148,12 +199,7 @@ impl Rest {
     }
 
     pub async fn get<T: DeserializeOwned>(&self, path: &str) -> Result<T, LinkError> {
-        let response = self.ask(path).await?;
-        if !response.status().is_success() {
-            return Err(LinkError::Failed);
-        }
-        let body = response.bytes().await.map_err(|_| LinkError::Failed)?;
-        serde_json::from_slice(&body).map_err(|_| LinkError::Failed)
+        auth::read(self.ask(Verb::GET, path).await?).await
     }
 }
 
@@ -236,10 +282,30 @@ async fn greet(
 }
 
 async fn open(address: &Address) -> Result<Socket, LinkError> {
-    // No subprotocol: with a token the gateway selects none, and the client library then
-    // rejects a handshake that offered one.
-    let url = address.socket_url();
-    let mut socket = match connect_async(url).await {
+    let mut url = address.socket_url();
+    let mut protocols = None;
+    match &address.credential {
+        // No subprotocol: with a token the gateway selects none, and the client library then
+        // rejects a handshake that offered one.
+        Credential::Token(token) => {
+            url.query_pairs_mut().append_pair(TOKEN_PARAMETER, token);
+        }
+        Credential::Password(_) => {
+            let ticket = Rest::new(address.clone()).ticket().await?;
+            protocols = Some(format!("{PROTOCOL}, {TICKET_PROTOCOL}{ticket}"));
+        }
+    }
+    let mut request = url
+        .as_str()
+        .into_client_request()
+        .map_err(|_| LinkError::Unreachable)?;
+    if let Some(protocols) = protocols {
+        let protocols = HeaderValue::from_str(&protocols).map_err(|_| LinkError::Failed)?;
+        request
+            .headers_mut()
+            .insert(SEC_WEBSOCKET_PROTOCOL, protocols);
+    }
+    let mut socket = match connect_async(request).await {
         Ok((socket, _)) => socket,
         Err(SocketError::Http(response))
             if matches!(response.status().as_u16(), 400 | 401 | 403) =>

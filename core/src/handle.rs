@@ -632,6 +632,18 @@ impl OrtziCore {
         crate::gateway::start(listener, &url, &token)
     }
 
+    /// The same, signed in with a username and a password. The core keeps what the gateway
+    /// gives for them in memory only, and signs in again when that is refused.
+    #[uniffi::constructor]
+    pub fn gateway_with_password(
+        listener: Arc<dyn CoreListener>,
+        url: String,
+        username: String,
+        password: String,
+    ) -> Result<Arc<Self>, OrtziError> {
+        crate::gateway::start_with_password(listener, &url, &username, &password)
+    }
+
     // ---- queries
 
     pub fn roster(&self) -> Roster {
