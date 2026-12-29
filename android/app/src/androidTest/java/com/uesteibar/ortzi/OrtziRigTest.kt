@@ -1040,7 +1040,8 @@ class OrtziRigTest {
         rule.onAllNodes(hasContentDescription("Send as a steer")).assertCountEquals(0)
         rule.onAllNodes(hasTestTag("queue_button")).assertCountEquals(0)
         rule.onNodeWithText(expectedPlaceholder).assertIsDisplayed()
-        rule.onNodeWithContentDescription("Send").assertIsDisplayed()
+        rule.onNodeWithTag("composer_mic").assertIsDisplayed()
+        rule.onAllNodes(hasContentDescription("Send")).assertCountEquals(0)
     }
 
     private fun sendInOpenChat(text: String) {

@@ -85,13 +85,14 @@ class OrtziVoiceTest {
 
         openBotChat("civic")
 
-        val typedText = "Keep this typed draft"
-        rule.onNodeWithTag("composer_input").performTextInput(typedText)
-        Espresso.closeSoftKeyboard()
-
         rule.onNodeWithTag("composer_mic").assertIsDisplayed().performClick()
         rule.waitUntil(5_000) {
             rule.onAllNodes(hasTestTag("voice_recording_bar")).fetchSemanticsNodes().isNotEmpty()
+        }
+        // Keep a draft stored in state to verify discard preserves it without wiping drafts
+        val typedText = "Keep this typed draft"
+        InstrumentationRegistry.getInstrumentation().runOnMainSync {
+            appState().updateDraft("c_civic", typedText)
         }
 
         rule.onNodeWithTag("voice_waveform").assertIsDisplayed()

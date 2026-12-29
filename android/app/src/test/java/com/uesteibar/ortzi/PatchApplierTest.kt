@@ -249,11 +249,70 @@ class PatchApplierTest {
     }
 
     @Test
-    fun composerPolicyStaysCalmUnderWaitingRequestAndReturnsToSteerWhenCleared() {
+    fun composerPolicyFollowsFiveSlotRulesAndStaysCalmUnderWaitingRequest() {
         val approval = Request.Approval("r1", "Orbit wants to run a command", "git push", "Force push", 1000L)
         val question = Request.Question("r2", "Which colour?", listOf("red", "blue"), 1000L)
 
-        // Approval waiting with running turn: normal calm send state, no steer/stop/queue
+        // 1. No turn runs, composer empty: microphone only, no send button
+        val idleEmpty = ComposerPolicy.resolve(
+            botName = "Civic",
+            turnRunning = false,
+            request = null,
+            isEditingQueued = false,
+            hasText = false,
+        )
+        assertEquals(ComposerActionMode.SEND, idleEmpty.mode)
+        assertEquals("Message Civic", idleEmpty.placeholder)
+        assertFalse(idleEmpty.showQueueButton)
+        assertTrue(idleEmpty.showMicButton)
+        assertFalse(idleEmpty.showActionButton)
+        assertFalse(idleEmpty.actionEnabled)
+
+        // 2. No turn runs, text typed: send button in microphone's place, no microphone
+        val idleTyped = ComposerPolicy.resolve(
+            botName = "Civic",
+            turnRunning = false,
+            request = null,
+            isEditingQueued = false,
+            hasText = true,
+        )
+        assertEquals(ComposerActionMode.SEND, idleTyped.mode)
+        assertFalse(idleTyped.showQueueButton)
+        assertFalse(idleTyped.showMicButton)
+        assertTrue(idleTyped.showActionButton)
+        assertTrue(idleTyped.actionEnabled)
+
+        // 3. Turn runs, composer empty: microphone and Stop
+        val steerEmpty = ComposerPolicy.resolve(
+            botName = "Orbit",
+            turnRunning = true,
+            request = null,
+            isEditingQueued = false,
+            hasText = false,
+        )
+        assertEquals(ComposerActionMode.STOP, steerEmpty.mode)
+        assertEquals("Steer Orbit", steerEmpty.placeholder)
+        assertFalse(steerEmpty.showQueueButton)
+        assertTrue(steerEmpty.showMicButton)
+        assertTrue(steerEmpty.showActionButton)
+        assertTrue(steerEmpty.actionEnabled)
+
+        // 4. Turn runs, text typed: Steer and Queue, no microphone
+        val steerTyped = ComposerPolicy.resolve(
+            botName = "Orbit",
+            turnRunning = true,
+            request = null,
+            isEditingQueued = false,
+            hasText = true,
+        )
+        assertEquals(ComposerActionMode.STEER, steerTyped.mode)
+        assertEquals("Steer Orbit", steerTyped.placeholder)
+        assertTrue(steerTyped.showQueueButton)
+        assertFalse(steerTyped.showMicButton)
+        assertTrue(steerTyped.showActionButton)
+        assertTrue(steerTyped.actionEnabled)
+
+        // 5. Waiting approval or question follows rules 1 (empty -> mic, no send) and 2 (typed -> send, no mic)
         val approvalEmpty = ComposerPolicy.resolve(
             botName = "Orbit",
             turnRunning = true,
@@ -265,6 +324,7 @@ class PatchApplierTest {
         assertEquals("Message Orbit", approvalEmpty.placeholder)
         assertFalse(approvalEmpty.showQueueButton)
         assertTrue(approvalEmpty.showMicButton)
+        assertFalse(approvalEmpty.showActionButton)
         assertFalse(approvalEmpty.actionEnabled)
 
         val approvalTyped = ComposerPolicy.resolve(
@@ -276,10 +336,10 @@ class PatchApplierTest {
         )
         assertEquals(ComposerActionMode.SEND, approvalTyped.mode)
         assertFalse(approvalTyped.showQueueButton)
-        assertTrue(approvalTyped.showMicButton)
+        assertFalse(approvalTyped.showMicButton)
+        assertTrue(approvalTyped.showActionButton)
         assertTrue(approvalTyped.actionEnabled)
 
-        // Question waiting with running turn: normal calm send state and placeholder
         val questionEmpty = ComposerPolicy.resolve(
             botName = "Juno",
             turnRunning = true,
@@ -291,6 +351,7 @@ class PatchApplierTest {
         assertEquals("Message Juno", questionEmpty.placeholder)
         assertFalse(questionEmpty.showQueueButton)
         assertTrue(questionEmpty.showMicButton)
+        assertFalse(questionEmpty.showActionButton)
         assertFalse(questionEmpty.actionEnabled)
 
         val questionTyped = ComposerPolicy.resolve(
@@ -303,33 +364,9 @@ class PatchApplierTest {
         assertEquals(ComposerActionMode.SEND, questionTyped.mode)
         assertEquals("Message Juno", questionTyped.placeholder)
         assertFalse(questionTyped.showQueueButton)
+        assertFalse(questionTyped.showMicButton)
+        assertTrue(questionTyped.showActionButton)
         assertTrue(questionTyped.actionEnabled)
-
-        // Request cleared while turn still runs: back to stop / steer
-        val steerEmpty = ComposerPolicy.resolve(
-            botName = "Orbit",
-            turnRunning = true,
-            request = null,
-            isEditingQueued = false,
-            hasText = false,
-        )
-        assertEquals(ComposerActionMode.STOP, steerEmpty.mode)
-        assertEquals("Steer Orbit", steerEmpty.placeholder)
-        assertFalse(steerEmpty.showQueueButton)
-        assertTrue(steerEmpty.actionEnabled)
-
-        val steerTyped = ComposerPolicy.resolve(
-            botName = "Orbit",
-            turnRunning = true,
-            request = null,
-            isEditingQueued = false,
-            hasText = true,
-        )
-        assertEquals(ComposerActionMode.STEER, steerTyped.mode)
-        assertEquals("Steer Orbit", steerTyped.placeholder)
-        assertTrue(steerTyped.showQueueButton)
-        assertFalse(steerTyped.showMicButton)
-        assertTrue(steerTyped.actionEnabled)
 
         // Editing queued message takes precedence even under a waiting request
         val editing = ComposerPolicy.resolve(
@@ -343,6 +380,7 @@ class PatchApplierTest {
         assertEquals("Edit queued message", editing.placeholder)
         assertFalse(editing.showQueueButton)
         assertFalse(editing.showMicButton)
+        assertTrue(editing.showActionButton)
         assertTrue(editing.actionEnabled)
     }
 

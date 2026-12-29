@@ -163,6 +163,7 @@ data class ComposerUiState(
     val placeholder: String,
     val showQueueButton: Boolean,
     val showMicButton: Boolean,
+    val showActionButton: Boolean,
     val actionEnabled: Boolean,
 )
 
@@ -187,12 +188,15 @@ object ComposerPolicy {
             steering -> "Steer $botName"
             else -> "Message $botName"
         }
+        val showActionButton = submitting || mode != ComposerActionMode.SEND || hasText
+        val showMicButton = !submitting && !isEditingQueued && !hasText
         return ComposerUiState(
             mode = mode,
             placeholder = placeholder,
             showQueueButton = steering && hasText,
-            showMicButton = !isEditingQueued && !(steering && hasText),
-            actionEnabled = !submitting && (mode != ComposerActionMode.SEND || hasText),
+            showMicButton = showMicButton,
+            showActionButton = showActionButton,
+            actionEnabled = !submitting && showActionButton,
         )
     }
 }

@@ -1322,12 +1322,14 @@ internal fun ComposerBox(
                     )
                 }
 
-                ComposerActionButton(
-                    mode = ui.mode,
-                    enabled = ui.actionEnabled,
-                    submitting = submitting,
-                    onClick = onSubmit,
-                )
+                if (ui.showActionButton) {
+                    ComposerActionButton(
+                        mode = ui.mode,
+                        enabled = ui.actionEnabled,
+                        submitting = submitting,
+                        onClick = onSubmit,
+                    )
+                }
             }
         }
     }
@@ -1493,11 +1495,15 @@ private fun ComposerActionButton(
         ComposerActionMode.SAVE -> "Save queued message"
         ComposerActionMode.SEND -> "Send"
     }
-    Box(
-        contentAlignment = Alignment.Center,
-        modifier = Modifier
+    val sizeModifier = when (mode) {
+        ComposerActionMode.SEND, ComposerActionMode.STOP -> Modifier.size(48.dp)
+        ComposerActionMode.STEER, ComposerActionMode.SAVE -> Modifier
             .height(48.dp)
             .widthIn(min = 48.dp)
+    }
+    Box(
+        contentAlignment = Alignment.Center,
+        modifier = sizeModifier
             .clip(RoundedCornerShape(24.dp))
             .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
             .semantics { contentDescription = label }

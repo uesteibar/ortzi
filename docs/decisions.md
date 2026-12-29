@@ -207,3 +207,7 @@ Choices made while building, where the documents did not decide. One line of rea
 
 - **The transcript `LazyColumn` uses `reverseLayout = true` with `verticalArrangement = Arrangement.Top`.** Conversations open directly at the newest item above the composer with no top-to-bottom jump, short chats stay top-aligned, and scrolled-up reading is anchored by item key.
 - **The go-to-bottom control wraps its 32 dp white hairline circle (with optional 7 dp ink dot) inside a 48 dp clickable target.** Keeps the compact visual size while preserving the 48 dp Android touch-target rule.
+
+## I3 · Android 9
+
+- **On the phone composer, Send replaces the microphone when text is typed and the model chip yields with a single-line ellipsis inside a weighted slot.** Prevents a long model name from squeezing the round action button and removes the inert disabled Send button on an empty composer.
