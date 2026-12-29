@@ -322,6 +322,8 @@ fn conv(id: &str, bot: &str, kind: ConversationKind, title: &str, updated_ms: i6
         loaded: true,
         partial: false,
         has_older: false,
+        held: Vec::new(),
+        held_queued: Vec::new(),
         stored_preview: String::new(),
     }
 }

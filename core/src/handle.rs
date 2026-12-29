@@ -62,8 +62,9 @@ enum Line {
 enum Waiting {
     /// A call that waits for its turn: a voice note, or what followed one into its draft.
     Call(u64),
-    /// A message that was taken while a call was before it. Its own call has returned.
-    Message { text: String, queued: bool },
+    /// A message that was taken while a call was before it. Its own call has returned, and its
+    /// conversation shows it: in `held`, or in `held_queued` when it was queued.
+    Message { id: String, queued: bool },
 }
 
 /// The place of a call in a line. It is given up when the call is over, however it ends: what
@@ -173,10 +174,10 @@ impl Inner {
         match event {
             Event::SteerAccepted {
                 conversation_id,
+                item_id,
                 text,
                 voice_seconds,
             } => {
-                let item_id = self.world.mint("i");
                 if let Some(conv) = self.world.conv_mut(&conversation_id) {
                     conv.close_reply();
                     conv.push_item(
@@ -245,9 +246,20 @@ impl Inner {
         }
     }
 
+    /// The id for his bubble: the one it shows under already, else a new one.
+    fn bubble_id(&mut self, shown: Option<String>) -> String {
+        shown.unwrap_or_else(|| self.backend.bubble_id(&mut self.world))
+    }
+
     /// His bubble and the status line. The caller tells the backend.
-    fn begin_turn(&mut self, id: &str, said: Option<(&str, Option<u32>)>, now_ms: i64) -> String {
-        let item_id = self.backend.bubble_id(&mut self.world);
+    fn begin_turn(
+        &mut self,
+        id: &str,
+        said: Option<(&str, Option<u32>)>,
+        bubble: Option<String>,
+        now_ms: i64,
+    ) -> String {
+        let item_id = self.bubble_id(bubble);
         let Some(conv) = self.world.conv_mut(id) else {
             return item_id;
         };
@@ -266,8 +278,15 @@ impl Inner {
         item_id
     }
 
-    fn prompt(&mut self, id: &str, text: String, voice_seconds: Option<u32>, now_ms: i64) {
-        let item_id = self.begin_turn(id, Some((&text, voice_seconds)), now_ms);
+    fn prompt(
+        &mut self,
+        id: &str,
+        text: String,
+        voice_seconds: Option<u32>,
+        bubble: Option<String>,
+        now_ms: i64,
+    ) {
+        let item_id = self.begin_turn(id, Some((&text, voice_seconds)), bubble, now_ms);
         self.publish();
         let conversation_id = id.to_string();
         self.command(
@@ -293,11 +312,19 @@ impl Inner {
         let next = conv.queue.messages.remove(0);
         self.publish();
         let voice_seconds = self.queued_voices.remove(&next.id);
-        self.prompt(id, next.text, voice_seconds, now_ms);
+        self.prompt(id, next.text, voice_seconds, None, now_ms);
     }
 
-    fn enqueue(&mut self, id: &str, text: String, voice_seconds: Option<u32>, now_ms: i64) {
-        let message_id = self.backend.queued_id(&mut self.world);
+    /// `shown` is the id that the message shows under in the queue already.
+    fn enqueue(
+        &mut self,
+        id: &str,
+        text: String,
+        voice_seconds: Option<u32>,
+        shown: Option<String>,
+        now_ms: i64,
+    ) {
+        let message_id = shown.unwrap_or_else(|| self.backend.queued_id(&mut self.world));
         if let Some(seconds) = voice_seconds {
             self.queued_voices.insert(message_id.clone(), seconds);
         }
@@ -343,10 +370,11 @@ impl Inner {
         now_ms: i64,
     ) -> Result<(), OrtziError> {
         let text = self.taken(id, text)?;
-        self.put(id, text, voice_seconds, now_ms)
+        self.put(id, text, voice_seconds, None, now_ms)
     }
 
-    /// Takes a typed message: at once, or behind the voice note that is before it.
+    /// Takes a typed message: at once, or behind the voice note that is before it, where it
+    /// shows from now on.
     fn type_in(
         &mut self,
         id: &str,
@@ -355,16 +383,71 @@ impl Inner {
         now_ms: i64,
     ) -> Result<(), OrtziError> {
         let text = self.taken(id, text)?;
-        match self.lines.get_mut(&Line::Conversation(id.to_string())) {
-            Some(line) => {
-                line.push_back(Waiting::Message { text, queued });
-                Ok(())
+        let line = Line::Conversation(id.to_string());
+        if self.lines.contains_key(&line) {
+            self.hold(line, id, text, queued, now_ms);
+            return Ok(());
+        }
+        if queued {
+            self.put_later(id, text, None, now_ms);
+            return Ok(());
+        }
+        self.put(id, text, None, None, now_ms)
+    }
+
+    /// Shows a message that waits, and gives it its place in the line.
+    fn hold(&mut self, line: Line, id: &str, text: String, queued: bool, now_ms: i64) {
+        let message_id = if queued {
+            self.backend.queued_id(&mut self.world)
+        } else {
+            self.backend.bubble_id(&mut self.world)
+        };
+        let Some(conv) = self.world.conv_mut(id) else {
+            return;
+        };
+        if queued {
+            conv.held_queued.push(QueuedMessage {
+                id: message_id.clone(),
+                text,
+            });
+        } else {
+            conv.held.push(Item {
+                id: message_id.clone(),
+                time_ms: now_ms,
+                body: ItemBody::User {
+                    text,
+                    steer: conv.status.is_some(),
+                    voice_seconds: None,
+                },
+            });
+        }
+        let waiting = Waiting::Message {
+            id: message_id,
+            queued,
+        };
+        self.lines.entry(line).or_default().push_back(waiting);
+    }
+
+    /// The turn of a message that was held: it gets its effect, unless he took it out of the
+    /// queue meanwhile.
+    fn unhold(&mut self, id: &str, message_id: String, queued: bool, now_ms: i64) {
+        let Some(conv) = self.world.conv_mut(id) else {
+            return;
+        };
+        if queued {
+            let held = conv.held_queued.iter().position(|m| m.id == message_id);
+            if let Some(at) = held {
+                let message = conv.held_queued.remove(at);
+                self.put_later(id, message.text, Some(message.id), now_ms);
             }
-            None if queued => {
-                self.put_later(id, text, now_ms);
-                Ok(())
-            }
-            None => self.put(id, text, None, now_ms),
+            return;
+        }
+        let held = conv.held.iter().position(|i| i.id == message_id);
+        if let Some(at) = held
+            && let ItemBody::User { text, .. } = conv.held.remove(at).body
+        {
+            // Refused only when he archived the conversation after sending it.
+            let _ = self.put(id, text, None, Some(message_id), now_ms);
         }
     }
 
@@ -375,6 +458,7 @@ impl Inner {
         id: &str,
         text: String,
         voice_seconds: Option<u32>,
+        bubble: Option<String>,
         now_ms: i64,
     ) -> Result<(), OrtziError> {
         let conv = live(&mut self.world, id)?;
@@ -385,18 +469,20 @@ impl Inner {
             }
             // The turn waits for the approval: the message waits for the turn.
             Some(Request::Approval { .. }) => {
-                self.enqueue(id, text, voice_seconds, now_ms);
+                self.enqueue(id, text, voice_seconds, None, now_ms);
                 Ok(())
             }
             None if self.backend.sends_to_queue(conv) => {
-                self.enqueue(id, text, voice_seconds, now_ms);
+                self.enqueue(id, text, voice_seconds, None, now_ms);
                 Ok(())
             }
             None if conv.status.is_some() => {
                 let conversation_id = id.to_string();
+                let item_id = self.bubble_id(bubble);
                 self.command(
                     Command::Steer {
                         conversation_id,
+                        item_id,
                         text,
                         voice_seconds,
                     },
@@ -405,14 +491,14 @@ impl Inner {
                 Ok(())
             }
             None => {
-                self.prompt(id, text, voice_seconds, now_ms);
+                self.prompt(id, text, voice_seconds, bubble, now_ms);
                 Ok(())
             }
         }
     }
 
     /// A message for after this turn: it waits when something runs, else it is sent.
-    fn put_later(&mut self, id: &str, text: String, now_ms: i64) {
+    fn put_later(&mut self, id: &str, text: String, shown: Option<String>, now_ms: i64) {
         let Some(conv) = self.world.conv(id) else {
             return;
         };
@@ -421,9 +507,9 @@ impl Inner {
             || conv.queue.held
             || self.backend.sends_to_queue(conv);
         if waits {
-            self.enqueue(id, text, None, now_ms);
+            self.enqueue(id, text, None, shown, now_ms);
         } else {
-            self.prompt(id, text, None, now_ms);
+            self.prompt(id, text, None, None, now_ms);
         }
     }
 
@@ -454,16 +540,14 @@ impl Inner {
         waiting.retain(|w| !its_own(w));
         while let Some(waiting) = self.lines.get_mut(&line)
             && matches!(waiting.front(), Some(Waiting::Message { .. }))
-            && let Some(Waiting::Message { text, queued }) = waiting.pop_front()
+            && let Some(Waiting::Message {
+                id: message_id,
+                queued,
+            }) = waiting.pop_front()
             && let Line::Conversation(id) = &line
         {
             self.publish();
-            if queued {
-                self.put_later(id, text, now_ms);
-            } else {
-                // Refused only when he archived the conversation after sending it.
-                let _ = self.put(id, text, None, now_ms);
-            }
+            self.unhold(id, message_id, queued, now_ms);
         }
         if self.lines.get(&line).is_some_and(VecDeque::is_empty) {
             self.lines.remove(&line);
@@ -497,7 +581,7 @@ impl Inner {
         }
         conv.request = None;
         conv.push_item(item_id, now_ms, ItemBody::Receipt { text: receipt });
-        self.begin_turn(id, None, now_ms);
+        self.begin_turn(id, None, None, now_ms);
         self.publish();
         Ok(())
     }
@@ -998,6 +1082,11 @@ impl OrtziCore {
         self.run(|inner, now_ms| {
             let text = message(&text)?;
             let conv = live(&mut inner.world, &conversation_id)?;
+            // One that waits behind a voice note is here only.
+            if let Some(held) = conv.held_queued.iter_mut().find(|m| m.id == message_id) {
+                held.text = text;
+                return Ok(());
+            }
             let queued = conv
                 .queue
                 .messages
@@ -1026,6 +1115,11 @@ impl OrtziCore {
     ) -> Result<(), OrtziError> {
         self.run(|inner, now_ms| {
             let conv = live(&mut inner.world, &conversation_id)?;
+            let held = conv.held_queued.len();
+            conv.held_queued.retain(|m| m.id != message_id);
+            if conv.held_queued.len() < held {
+                return Ok(());
+            }
             let before = conv.queue.messages.len();
             conv.queue.messages.retain(|m| m.id != message_id);
             if conv.queue.messages.len() == before {
@@ -1285,10 +1379,12 @@ impl OrtziCore {
                 loaded: true,
                 partial: false,
                 has_older: false,
+                held: Vec::new(),
+                held_queued: Vec::new(),
                 stored_preview: String::new(),
             });
             remember(&mut inner.world.recent_places, place.clone());
-            inner.begin_turn(&id, Some((&text, voice_seconds)), now_ms);
+            inner.begin_turn(&id, Some((&text, voice_seconds)), None, now_ms);
             inner.open(&id)?;
             inner.drafted(place.clone(), &id);
             inner.command(

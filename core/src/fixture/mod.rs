@@ -146,6 +146,7 @@ impl Backend for FixtureBackend {
             }
             Command::Steer {
                 conversation_id,
+                item_id,
                 text,
                 voice_seconds,
             } => {
@@ -153,6 +154,7 @@ impl Backend for FixtureBackend {
                 self.reply(&conversation_id, now_ms + STEER_MS, STEER_REPLY);
                 vec![Event::SteerAccepted {
                     conversation_id,
+                    item_id,
                     text,
                     voice_seconds,
                 }]

@@ -1336,6 +1336,8 @@ impl Sessions {
                 loaded: placeholder,
                 partial: false,
                 has_older: false,
+                held: Vec::new(),
+                held_queued: Vec::new(),
                 stored_preview: String::new(),
             });
             // The tree leaves the archived sessions out: theirs is the project they were in.

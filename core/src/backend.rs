@@ -36,6 +36,7 @@ pub(crate) enum Command {
     },
     Steer {
         conversation_id: String,
+        item_id: String,
         text: String,
         voice_seconds: Option<u32>,
     },
@@ -95,6 +96,7 @@ pub(crate) enum Event {
     /// The running turn took the steer: the reply splits here.
     SteerAccepted {
         conversation_id: String,
+        item_id: String,
         text: String,
         voice_seconds: Option<u32>,
     },

@@ -50,8 +50,6 @@ const BAD_PASSWORD_ADDRESS: &str =
 struct GatewayBackend {
     sessions: Arc<Mutex<Sessions>>,
     orders: mpsc::UnboundedSender<Order>,
-    /// The bubble that waits for its `Prompt`.
-    submission_id: String,
 }
 
 fn lock(sessions: &Mutex<Sessions>) -> MutexGuard<'_, Sessions> {
@@ -145,7 +143,7 @@ impl Backend for GatewayBackend {
                 text,
                 voice_seconds,
             } => {
-                let submission_id = self.submission_id.clone();
+                let submission_id = map::submission_of(&item_id).to_string();
                 {
                     let mut sessions = lock(&self.sessions);
                     sessions.voiced(&conversation_id, &item_id, voice_seconds);
@@ -165,29 +163,30 @@ impl Backend for GatewayBackend {
                 voice_seconds,
                 ..
             } => {
-                let submission_id = self.submission_id.clone();
                 let bubble = world
                     .conv(&conversation_id)
                     .and_then(|c| c.items.last().cloned());
+                // The session was made with his bubble in it.
                 if let Some(bubble) = bubble {
+                    let submission_id = map::submission_of(&bubble.id).to_string();
                     let mut sessions = lock(&self.sessions);
                     sessions.created(&conversation_id, place.bot_id);
                     sessions.voiced(&conversation_id, &bubble.id, voice_seconds);
                     sessions.begin(&conversation_id, &submission_id, bubble);
+                    let _ = self.orders.send(Order::Submit {
+                        conversation_id,
+                        submission_id,
+                        text,
+                    });
                 }
-                let _ = self.orders.send(Order::Submit {
-                    conversation_id,
-                    submission_id,
-                    text,
-                });
             }
             Command::Steer {
                 conversation_id,
+                item_id,
                 text,
                 voice_seconds,
             } => {
-                let submission_id = new_submission();
-                let item_id = map::bubble_id(&submission_id);
+                let submission_id = map::submission_of(&item_id).to_string();
                 let generation = {
                     let mut sessions = lock(&self.sessions);
                     sessions.voiced(&conversation_id, &item_id, voice_seconds);
@@ -347,8 +346,7 @@ impl Backend for GatewayBackend {
     }
 
     fn bubble_id(&mut self, _world: &mut World) -> String {
-        self.submission_id = new_submission();
-        map::bubble_id(&self.submission_id)
+        map::bubble_id(&new_submission())
     }
 
     fn queued_id(&mut self, _world: &mut World) -> String {
@@ -410,7 +408,6 @@ fn connect(
     let backend = GatewayBackend {
         sessions: sessions.clone(),
         orders,
-        submission_id: String::new(),
     };
     let core = OrtziCore::start(listener, Arc::new(SystemClock), Box::new(backend));
     let engine = Engine::new(Arc::downgrade(&core), sessions, address);

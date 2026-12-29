@@ -61,6 +61,10 @@ pub(crate) struct Conv {
     pub partial: bool,
     /// There are older items than the first of `items` to be had.
     pub has_older: bool,
+    /// What he sent that waits behind a voice note: it shows after `items` until its turn.
+    pub held: Vec<Item>,
+    /// The same for what he queued: it shows after the queue.
+    pub held_queued: Vec<QueuedMessage>,
     /// The preview of a conversation whose items are not loaded.
     pub stored_preview: String,
 }

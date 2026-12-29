@@ -108,7 +108,7 @@ pub(crate) fn changes(
     conv: &Conv,
 ) -> Option<Vec<Change>> {
     let mut old = shadow.items.iter().peekable();
-    for item in &conv.items {
+    for item in project::items(conv) {
         old.next_if(|old| old.id == item.id);
     }
     // Not all of what the shell has is still there, in its order.
@@ -119,7 +119,7 @@ pub(crate) fn changes(
     // Only what differs is copied: this runs for every piece of a reply.
     let mut new = Vec::new();
     let mut at = 0;
-    for item in &conv.items {
+    for item in project::items(conv) {
         if shadow.items.get(at).is_none_or(|old| old.id != item.id) {
             new.push(item.clone());
             continue;
@@ -156,7 +156,7 @@ pub(crate) fn changes(
             .map(|status| Change::StatusChanged { status }),
     );
     changes.extend(
-        set(&mut shadow.queue, conv.queue.clone()).map(|queue| Change::QueueChanged { queue }),
+        set(&mut shadow.queue, project::queue(conv)).map(|queue| Change::QueueChanged { queue }),
     );
     changes.extend(
         set(&mut shadow.request, conv.request.clone())
