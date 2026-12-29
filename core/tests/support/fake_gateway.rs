@@ -81,6 +81,8 @@ pub struct State {
 pub const TRANSCRIBE: &str = "transcribe";
 /// The name in `holding` under which the reads of one session by its id wait.
 pub const READ_MARK: &str = "read mark";
+/// The name in `holding` under which the listing of the sessions waits, as it was when asked for.
+pub const LISTING: &str = "listing";
 
 pub struct FakeGateway {
     pub url: String,
@@ -295,6 +297,8 @@ async fn http(
         } else if request.starts_with("get /api/profiles/sessions") {
             // As the real gateway does: the archived ones only when asked for.
             let all = request.contains("archived=include");
+            let held = state.holding.iter().any(|held| held == LISTING);
+            slow = held.then_some(state.releases);
             let listed: Vec<&Value> = state
                 .sessions
                 .iter()

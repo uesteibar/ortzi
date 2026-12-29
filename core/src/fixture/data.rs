@@ -349,12 +349,32 @@ fn reply(markdown: &str) -> ItemBody {
     ItemBody::Reply {
         markdown: markdown.to_string(),
         streaming: false,
+        to: None,
+    }
+}
+
+/// A message that another bot sent.
+fn peer(from: &str, markdown: &str) -> ItemBody {
+    ItemBody::Peer {
+        from: from.to_string(),
+        markdown: markdown.to_string(),
+    }
+}
+
+/// The reply that answers that message.
+fn answer(to: &str, markdown: &str) -> ItemBody {
+    ItemBody::Reply {
+        markdown: markdown.to_string(),
+        streaming: false,
+        to: Some(to.to_string()),
     }
 }
 
 /// Conversation, minutes before the start, item.
 fn transcripts() -> Vec<(&'static str, i64, ItemBody)> {
     vec![
+        ("c_orbit", 31, peer("Juno", "The car inspection is on the 12th. Can the Ortzi review move to the afternoon?")),
+        ("c_orbit", 30, answer("Juno", "Yes. I moved it to 15:00.")),
         ("c_orbit", 20, user("How is the Ortzi research going?")),
         ("c_orbit", 20, reply("Two of four reports are in. The protocol audit and the stack research still run in their own sessions under Ortzi.")),
         ("c_orbit", 19, user("Tell me here when all four are in.")),
@@ -367,6 +387,7 @@ fn transcripts() -> Vec<(&'static str, i64, ItemBody)> {
         ("s_mer378", 1, ItemBody::Reply {
             markdown: "Understood. The old parameters stay and map to an unsaved view, so both paths run the same query.\n\n```http\nGET /api/issues?view=v_41\nGET /api/issues?status=todo&assignee=me   # still answers, same rows\n```\n\nI added a test that compares the rows of both paths.".to_string(),
             streaming: true,
+            to: None,
         }),
         ("s_mer377", 10, user("Rebase MER-377 on main and push it, the branch is behind.")),
         ("s_mer377", 4, reply("The branch is rebased on main with no conflicts. All checks pass on the rebased commits.\n\nThe remote still has the old commits, so the push must replace them.")),

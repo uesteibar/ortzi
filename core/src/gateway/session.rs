@@ -65,6 +65,15 @@ impl Change {
     pub const ARCHIVE: &str = "archive";
     /// What the gateway files next to a session in its list: here, whether it is read.
     pub const SIDEBAR: &str = "sidebar";
+    /// A new title. It is never held for later, and its answer is waited for.
+    pub const RENAME: &str = "rename";
+
+    pub fn rename(title: &str) -> Self {
+        Change {
+            operation: Self::RENAME,
+            payload: json!({"title": title}),
+        }
+    }
 
     pub fn unread(unread: bool) -> Self {
         Change {
@@ -145,6 +154,8 @@ struct Thread {
     began: Option<Instant>,
     /// When the gateway last said what the session runs with and what waits in it.
     told: Option<Instant>,
+    /// When the title was last changed: a listing that was asked before has the old one.
+    renamed: Option<Instant>,
     /// When the newest page of rows that is applied was asked for.
     paged: Option<Instant>,
     /// Where the rows before the held ones are read from, and whether that read is under way.
@@ -1151,6 +1162,10 @@ impl Sessions {
                     }
                 }
             }
+            Signal::Renamed(title) => {
+                thread.renamed = Some(at);
+                conv.title = title;
+            }
             Signal::RosterChanged | Signal::Other => {}
         }
         // He stopped it: nothing that still arrives for it brings the status line back.
@@ -1266,6 +1281,12 @@ impl Sessions {
         if thread.busy {
             thread.held.push(change.clone());
         }
+    }
+
+    /// The gateway has taken a new title of his.
+    pub fn renamed(&mut self, id: &str) {
+        let thread = self.threads.entry(id.to_string()).or_default();
+        thread.renamed = Some(Instant::now());
     }
 
     /// The choices to send again, now that no turn runs.
@@ -1405,7 +1426,9 @@ impl Sessions {
                 thread.heard_archived = Some(wanted.archived);
                 conv.archived = wanted.archived;
             }
-            conv.title = wanted.title;
+            if thread.renamed.is_none_or(|at| at < listing.started) {
+                conv.title = wanted.title;
+            }
             conv.stored_preview = wanted.preview;
             conv.updated_ms = wanted.last_ms;
             if let Some(last) = conv.items.last() {

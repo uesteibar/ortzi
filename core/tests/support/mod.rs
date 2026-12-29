@@ -168,11 +168,17 @@ pub fn transcript(c: &Conversation) -> Vec<String> {
             ItemBody::Reply {
                 markdown,
                 streaming,
+                to,
             } => {
                 let first = markdown.lines().next().unwrap_or_default();
-                format!("{}: {first}", if *streaming { "replying" } else { "reply" })
+                let verb = if *streaming { "replying" } else { "reply" };
+                let whom = to
+                    .as_ref()
+                    .map_or_else(String::new, |to| format!(" to {to}"));
+                format!("{verb}{whom}: {first}")
             }
             ItemBody::Receipt { text } => format!("receipt: {text}"),
+            ItemBody::Peer { from, markdown } => format!("peer {from}: {markdown}"),
         })
         .collect()
 }

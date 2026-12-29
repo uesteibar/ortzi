@@ -33,7 +33,8 @@ fn preview(conv: &Conv) -> String {
     let last = finished.find_map(|item| match &item.body {
         ItemBody::User { text, .. } => Some(text),
         ItemBody::Reply { markdown, .. } => Some(markdown),
-        ItemBody::Receipt { .. } => None,
+        // A message of another bot is not the last word: the answer to it is.
+        ItemBody::Receipt { .. } | ItemBody::Peer { .. } => None,
     });
     let line = last
         .and_then(|text| text.lines().find(|l| !l.trim().is_empty()))

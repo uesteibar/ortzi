@@ -410,6 +410,8 @@ def start(state, tree, python, model_port, web_port):
     for bot, stt in (("alpha", STT_AS_TEXT), ("beta", STT_OFF)):
         run([*cli, "profile", "create", bot, "--no-alias", "--no-skills"], cwd=home, env=env, timeout=120)
         (home / "profiles" / bot / "config.yaml").write_text(config_yaml(model_port, state["workspace"], stt))
+        # The official apps mark their bots so; the gateway then lets a bot chat message another bot.
+        (home / "profiles" / bot / "profile.yaml").write_text("ui_meta:\n  hermes-bots: {}\n")
     log("starting the gateway")
     spawn(state, "gateway", [*cli, "gateway", "run", "--force"], env, home, logs)
     serve = spawn(state, "serve", [*cli, "serve", "--isolated", "--skip-build", "--host", host,

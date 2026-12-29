@@ -4,6 +4,8 @@
 use serde::{Deserialize, Deserializer};
 use serde_json::Value;
 
+use super::session::Change;
+
 /// Every JSON-RPC method the core calls. `contract/` is checked against this list.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Method {
@@ -133,6 +135,8 @@ pub(crate) enum Signal {
     Complete(Complete),
     /// The state of the session: whether it runs, and what it has taken in.
     Info(Info),
+    /// The session has a new title, which somebody gave it.
+    Renamed(String),
     Other,
 }
 
@@ -198,6 +202,14 @@ struct Tool {
     tool_name: Option<String>,
 }
 
+/// What a change of a session, made on any device, says of it.
+#[derive(Debug, Default, Deserialize)]
+#[serde(default)]
+struct Updated {
+    operation: Option<String>,
+    title: Option<String>,
+}
+
 impl Event {
     pub fn signal(&self) -> Signal {
         fn read<T: for<'de> Deserialize<'de> + Default>(payload: &Value) -> T {
@@ -206,6 +218,14 @@ impl Event {
         let kind = self.kind.as_str();
         match kind {
             "sessions.changed" | "projects.changed" => Signal::RosterChanged,
+            "session.updated" => {
+                let updated: Updated = read(&self.payload);
+                let renamed = updated.operation.as_deref() == Some(Change::RENAME);
+                match updated.title.filter(|title| renamed && !title.is_empty()) {
+                    Some(title) => Signal::Renamed(title),
+                    None => Signal::Other,
+                }
+            }
             "message.start" => Signal::TurnStarted {
                 admission_id: self.admission_id.clone(),
                 turn_id: read::<TextPlace>(&self.payload).turn_id,

@@ -1,10 +1,12 @@
 import { Archive } from 'lucide-react';
-import { memo, useLayoutEffect, useRef } from 'react';
+import { memo, useCallback, useLayoutEffect, useRef, useState } from 'react';
 import type { BotChatRow, SessionRow } from '../../core/types';
 import { archiveSession, arrive } from '../archive';
 import { useCore, useCoreStore } from '../core';
 import { when } from '../format';
 import { Mark, MARK_CLASS } from '../Mark';
+import { type At, Menu } from '../Menu';
+import { RenameField } from '../RenameField';
 import { useNow } from '../useNow';
 
 /** Room a sticky project header takes at the top of the list. */
@@ -24,6 +26,7 @@ function useRow(conversationId: string) {
   }, [selected]);
   return {
     selected,
+    element,
     props: {
       type: 'button' as const,
       ref: element,
@@ -59,25 +62,67 @@ export const BotChatEntry = memo(function BotChatEntry({ chat }: { chat: BotChat
 
 export const SessionEntry = memo(function SessionEntry({ row }: { row: SessionRow }) {
   const store = useCoreStore();
-  const { selected, props } = useRow(row.conversationId);
+  const { selected, element, props } = useRow(row.conversationId);
   const time = useNow((now) => when(row.timeMs, now));
-  const { allowed } = row.archive;
+  const [menu, setMenu] = useState<At | null>(null);
+  const closeMenu = useCallback(() => setMenu(null), []);
+  const [renaming, setRenaming] = useState(false);
+  /** The field had the focus when it closed: the row takes it back. */
+  const refocus = useRef(false);
+  useLayoutEffect(() => {
+    if (renaming || !refocus.current) return;
+    refocus.current = false;
+    element.current?.focus();
+  }, [renaming, element]);
+  const allowed = row.archive.allowed && !renaming;
+  const className = `navrow srow${selected ? ' on' : ''}`;
   return (
     <div
       className={`srw${allowed ? ' can' : ''}`}
       ref={(box) => arrive(box, row.conversationId)}
+      onContextMenu={(e) => {
+        // In the field, the menu is the system's own, to copy and paste.
+        if (renaming) return;
+        e.preventDefault();
+        setMenu({ x: e.clientX, y: e.clientY });
+      }}
     >
-      <button
-        {...props}
-        className={`navrow srow${selected ? ' on' : ''}`}
-        data-mark={MARK_CLASS[row.mark]}
-        data-session={row.conversationId}
-        onClick={() => store.open(row.conversationId)}
-      >
-        <Mark mark={row.mark} />
-        <span className="st cut">{row.title}</span>
-        <span className="sat">{time}</span>
-      </button>
+      {renaming ? (
+        <div className={className} data-mark={MARK_CLASS[row.mark]}>
+          <Mark mark={row.mark} />
+          <RenameField
+            conversationId={row.conversationId}
+            title={row.title}
+            onDone={(focused) => {
+              refocus.current = focused;
+              setRenaming(false);
+            }}
+          />
+        </div>
+      ) : (
+        <button
+          {...props}
+          className={className}
+          data-mark={MARK_CLASS[row.mark]}
+          data-session={row.conversationId}
+          onClick={() => store.open(row.conversationId)}
+        >
+          <Mark mark={row.mark} />
+          <span className="st cut">{row.title}</span>
+          <span className="sat">{time}</span>
+        </button>
+      )}
+      {menu && (
+        <Menu
+          at={menu}
+          onClose={closeMenu}
+          items={[
+            { label: 'Rename', run: () => setRenaming(true) },
+            // Offered always: where it is not allowed, it says why, as `E` does.
+            { label: 'Archive', run: () => void archiveSession(store, row.conversationId) },
+          ]}
+        />
+      )}
       {allowed && (
         // For the mouse. The keyboard has E on the row itself.
         <button

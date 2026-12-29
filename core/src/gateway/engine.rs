@@ -107,6 +107,12 @@ pub(crate) enum Order {
         /// Takes the id of the new session, or nothing.
         reply: Sender<Option<String>>,
     },
+    Rename {
+        conversation_id: String,
+        change: Change,
+        /// Takes whether the gateway took the title.
+        reply: Sender<bool>,
+    },
     Transcribe {
         /// The bot whose speech-to-text hears the note.
         profile: String,
@@ -1230,6 +1236,21 @@ impl Engine {
                     self.sessions()
                         .changed(world, &conversation_id, operation, false);
                 }),
+            },
+            Order::Rename {
+                conversation_id,
+                change,
+                reply,
+            } => match self.reach(gateway, &conversation_id) {
+                (Some(gateway), Some(profile)) => {
+                    tokio::spawn(async move {
+                        let done = gateway.mutate(&profile, &conversation_id, &change).await;
+                        let _ = reply.send(done.is_ok());
+                    });
+                }
+                _ => {
+                    let _ = reply.send(false);
+                }
             },
             Order::Create { params, reply } => match gateway {
                 Some(gateway) => {

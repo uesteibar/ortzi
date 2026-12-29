@@ -8,6 +8,7 @@ use std::path::PathBuf;
 use std::process::{Child, Command, Stdio};
 use std::sync::mpsc::{self, Receiver};
 use std::thread;
+use std::time::Duration;
 
 use ortzi_core::{
     BotRow, Change, Conversation, ItemBody, Mark, ProjectRow, Push, Roster, SessionRow,
@@ -220,6 +221,7 @@ fn answer(conversation: &Conversation) -> (&str, Vec<&str>) {
             ItemBody::Reply {
                 markdown,
                 streaming: false,
+                ..
             } => markdown.as_str(),
             other => panic!("not a settled reply: {other:?}"),
         })
@@ -359,6 +361,87 @@ async fn the_note_of_a_background_process_is_no_message_of_his_on_a_rig_gateway(
     );
     assert!(live[3].starts_with("reply: rig: done."), "{}", live[3]);
     assert_eq!(support::shell::lines(&rig.conversation(&id)), live);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "needs a rig: just core-rig-test"]
+async fn a_bot_of_a_rig_gateway_messages_another_one() {
+    let rig = Rig::up();
+    let mut shell = Shell::start(&rig.url, &rig.token).await;
+    shell.bot_chats_work = true;
+    let chat = |s: &Shell, bot: &str| s.bot(bot).chat.conversation_id.clone();
+    let (alpha, beta) = (chat(&shell, "alpha"), chat(&shell, "beta"));
+    shell.open(&beta).await;
+    shell.open(&alpha).await;
+
+    let text = "[[dm beta|Can you check the plan?]] [[say I asked beta.]]";
+    shell.intent("send", &alpha, json!({"text": text})).await;
+    let message = "peer alpha: Can you check the plan?";
+    shell
+        .until("the message and its answer", |s| {
+            let lines = s.lines(&beta);
+            let asked = lines.iter().position(|line| line == message);
+            asked.is_some_and(|at| lines.len() > at + 1) && over(s.conversation(&beta))
+        })
+        .await;
+    let live = shell.lines(&beta);
+    println!("live: {live:?}");
+
+    let answered = |conversation: &Conversation| {
+        let last = conversation.items.last().map(|i| i.body.clone());
+        matches!(last, Some(ItemBody::Reply { to: Some(to), .. }) if to == "alpha")
+    };
+    assert!(answered(shell.conversation(&beta)));
+    let stored = rig.conversation(&beta);
+    assert!(answered(&stored));
+    assert_eq!(support::shell::lines(&stored), live);
+
+    // The other tests read these chats: the sender hears of the delivery later, and both are
+    // left read.
+    let delivered = "receipt: Background process finished";
+    shell
+        .until("the end of the delivery", |s| {
+            let lines = s.lines(&alpha);
+            let ended = lines.iter().position(|line| line == delivered);
+            ended.is_some_and(|at| lines.len() > at + 1) && over(s.conversation(&alpha))
+        })
+        .await;
+    for chat in [&alpha, &beta] {
+        shell.intent("closeConversation", chat, json!({})).await;
+    }
+    shell.listen(Duration::from_secs(3)).await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "needs a rig: just core-rig-test"]
+async fn a_session_of_a_rig_gateway_is_renamed() {
+    let rig = Rig::up();
+    let mut shell = Shell::start(&rig.url, &rig.token).await;
+    let place = json!({"botId": "alpha", "projectId": null});
+    let first = shell.new_session(&place, "[[say One.]]").await;
+    let second = shell.new_session(&place, "[[say Two.]]").await;
+    shell
+        .until("both turns to end", |s| {
+            over(s.conversation(&first)) && over(s.conversation(&second))
+        })
+        .await;
+
+    let name = json!({"title": "Named on a rig"});
+    shell.intent("renameSession", &first, name.clone()).await;
+    shell
+        .until("the new name", |s| {
+            s.conversation(&first).title == "Named on a rig"
+        })
+        .await;
+    assert_eq!(rig.conversation(&first).title, "Named on a rig");
+
+    // Another session has the name now.
+    let taken = json!({"conversationId": second, "title": "Named on a rig"});
+    let refused = shell.ask("renameSession", taken).await;
+    let refused = refused.expect_err("a refusal").to_string();
+    println!("taken: {refused}");
+    assert!(refused.contains("The gateway did not take that name"));
+    assert_ne!(rig.conversation(&second).title, "Named on a rig");
 }
 
 #[tokio::test(flavor = "multi_thread")]
