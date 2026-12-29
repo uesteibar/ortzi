@@ -471,6 +471,37 @@ fn a_working_session_shows_at_the_session_and_leaves_the_bot_chat_alone() {
     assert_eq!(alpha.chat, chat_before);
 }
 
+/// The gateway lists a session with a queued message and no turn as "starting", for as long as
+/// the queue is held.
+#[test]
+fn a_session_with_a_held_queue_is_not_working() {
+    let mut state = state("slow");
+    state.active.insert(
+        "alpha".into(),
+        vec![json!({"id": "atlas-1", "session_key": "atlas-1", "status": "starting"})],
+    );
+    let waits = json!({
+        "admission_id": "a1", "input_id": "i1", "text": "Later.",
+        "status": "queued", "steering": false,
+    });
+    state.answers.insert(
+        "session.resume".into(),
+        json!({
+            "session_id": "atlas-1", "running": false,
+            "queue_held": true, "pending": [waits],
+        }),
+    );
+    let gateway = FakeGateway::start(state);
+    let harness = online(&gateway);
+
+    let session = harness.session("alpha", "atlas-1").expect("listed");
+    assert_eq!(session.mark, Mark::None);
+    wait_for("the held queue", || {
+        harness.conversation("atlas-1").queue.held
+    });
+    assert_eq!(harness.conversation("atlas-1").status, None);
+}
+
 #[test]
 fn a_waiting_session_needs_him_and_says_what_it_asks() {
     let mut state = state("slow");

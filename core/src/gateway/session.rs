@@ -21,8 +21,11 @@ const KEPT_SOURCES: [&str; 6] = ["local", "desktop", "gui", "tui", "cli", "acp"]
 const PLACEHOLDER_CHAT: &str = "chat:";
 const BOT_CHAT: &str = "Bot chat";
 const UNTITLED: &str = "Untitled";
-const WAITING: &str = "waiting";
-const BUSY: [&str; 2] = ["working", "starting"];
+pub(super) const WAITING: &str = "waiting";
+/// The status of a session with a message that waits to run and no turn yet. A held queue keeps
+/// it for as long as it is held.
+pub(super) const ABOUT_TO_START: &str = "starting";
+const BUSY: [&str; 2] = ["working", ABOUT_TO_START];
 /// The status of a pending input that the running turn answers.
 const STARTED: &str = "started";
 
@@ -38,6 +41,8 @@ pub(crate) struct Listing {
     pub statuses: Statuses,
     /// What the waiting sessions ask, by conversation id.
     pub prompts: HashMap<String, Vec<PendingPrompt>>,
+    /// The conversations that are listed as starting only because their queue is held.
+    pub held: HashSet<String>,
     /// The newest rows of the bot chats that changed, by conversation id.
     pub pages: Vec<(String, Transcript)>,
     /// When the reading began.
@@ -1167,7 +1172,7 @@ impl Sessions {
                 conv.model_id = world.default_model(&wanted.profile).to_string();
             }
 
-            let busy = BUSY.contains(&status);
+            let busy = BUSY.contains(&status) && !listing.held.contains(&id);
             // A listing can be older than his answer: what is settled does not come back.
             let listed = listing.prompts.get(&id).map_or(&[][..], Vec::as_slice);
             let open = listed

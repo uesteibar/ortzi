@@ -14,7 +14,7 @@ use uuid::Uuid;
 use super::link::{self, Address, Incoming, LinkError, Rest, Rpc};
 use super::map;
 use super::queue::Replacement;
-use super::session::{Change, Listing, Sessions, Statuses};
+use super::session::{ABOUT_TO_START, Change, Listing, Sessions, Statuses, WAITING};
 use super::wire::{
     ActiveSessions, Event, Info, Method, ModelOptions, Profile, Profiles, ProjectTree, Replay,
     Resumed, SessionList, Signal, Submitted, Transcript,
@@ -585,14 +585,19 @@ impl Gateway {
         let statuses = self.statuses(&names).await?;
 
         let mut prompts = HashMap::new();
+        let mut held = HashSet::new();
         for (key, status) in &statuses {
-            if status != "waiting" {
+            if status != WAITING && status != ABOUT_TO_START {
                 continue;
             }
             if let Some((profile, id)) = owner(key, &profiles, &sessions)
                 && let Ok(resumed) = self.attach(&profile, &id).await
             {
-                prompts.insert(id, resumed.prompts);
+                if status == WAITING {
+                    prompts.insert(id, resumed.prompts);
+                } else if resumed.state.queue_held == Some(true) {
+                    held.insert(id);
+                }
             }
         }
         let mut pages = Vec::new();
@@ -613,6 +618,7 @@ impl Gateway {
             tree,
             statuses,
             prompts,
+            held,
             pages,
             started,
         })
