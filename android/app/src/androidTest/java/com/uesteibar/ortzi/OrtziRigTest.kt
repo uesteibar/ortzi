@@ -475,6 +475,7 @@ class OrtziRigTest {
         rule.onNodeWithText("rm -rf ./ortzi-rig-scratch-tag", substring = true).assertIsDisplayed()
         rule.onNodeWithText("Deny").assertIsDisplayed()
         rule.onNodeWithText("Allow once").assertIsDisplayed()
+        assertCalmComposer(expectedPlaceholder = "Message alpha")
 
         // Home shows the session under Needs you with the magenta mark
         rule.onNodeWithTag("chat_up").performClick()
@@ -536,6 +537,7 @@ class OrtziRigTest {
         }
         rule.onNodeWithText("Which colour?").assertIsDisplayed()
         rule.onNodeWithText("red (Recommended)").assertIsDisplayed()
+        assertCalmComposer(expectedPlaceholder = "Answer…")
         rule.onNodeWithText("blue").assertIsDisplayed().performClick()
 
         waitUntilOrExplain(45_000, "question card to clear, turn to end, and 'Answered: blue' receipt on screen") {
@@ -554,6 +556,86 @@ class OrtziRigTest {
                     .fetchSemanticsNodes().isNotEmpty()
         }
         rule.onNodeWithText("Answered: blue ·", substring = true).assertIsDisplayed()
+    }
+
+    @Test
+    fun question_typedAnswerInComposerIsAcceptedAndShowsReceipt() {
+        val (url, token) = rigArgs()
+        skipInStopPhase()
+        connectToRig(url, token)
+
+        val appState = appState()
+        createAtlasSession(appState, "[[say Ready.]]", expectedReply = "Ready.")
+
+        sendInOpenChat("[[ask Which colour? | red | blue]]")
+        waitUntilOrExplain(45_000, "question request card to appear for typed answer") {
+            appState.conversation?.request is Request.Question &&
+                rule.onAllNodes(hasTestTag("request_card")).fetchSemanticsNodes().isNotEmpty()
+        }
+        rule.onNodeWithText("Which colour?").assertIsDisplayed()
+        assertCalmComposer(expectedPlaceholder = "Answer…")
+
+        // Type "green" in the composer and send
+        rule.onNodeWithTag("composer_input").performTextInput("green")
+        Espresso.closeSoftKeyboard()
+        rule.onAllNodes(hasText("Steer", substring = true)).assertCountEquals(0)
+        rule.onAllNodes(hasContentDescription("Send as a steer")).assertCountEquals(0)
+        rule.onAllNodes(hasTestTag("queue_button")).assertCountEquals(0)
+        rule.onNodeWithContentDescription("Send").assertIsDisplayed().performClick()
+
+        waitUntilOrExplain(45_000, "question card to clear, turn to end, and 'Answered: green' receipt on screen") {
+            val conv = appState.conversation
+            val hasReceipt = conv?.items?.any { item ->
+                val b = item.body
+                b is ItemBody.Receipt && b.text == "Answered: green"
+            } == true
+            conv != null &&
+                conv.request == null &&
+                conv.status == null &&
+                !conv.composer.turnRunning &&
+                hasReceipt &&
+                rule.onAllNodes(hasTestTag("request_card")).fetchSemanticsNodes().isEmpty() &&
+                rule.onAllNodes(hasText("Answered: green ·", substring = true))
+                    .fetchSemanticsNodes().isNotEmpty()
+        }
+        rule.onNodeWithText("Answered: green ·", substring = true).assertIsDisplayed()
+    }
+
+    @Test
+    fun approvalDeny_turnContinuesAndComposerReturnsToSteer() {
+        val (url, token) = rigArgs()
+        skipInStopPhase()
+        connectToRig(url, token)
+
+        val appState = appState()
+        createAtlasSession(appState, "[[say Ready.]]", expectedReply = "Ready.")
+
+        sendInOpenChat("[[run tag | About to clean.]] [[stream 20 0.3]]")
+        waitUntilOrExplain(45_000, "approval request card to appear before streaming continuation") {
+            appState.conversation?.request is Request.Approval &&
+                rule.onAllNodes(hasTestTag("request_card")).fetchSemanticsNodes().isNotEmpty()
+        }
+        assertCalmComposer(expectedPlaceholder = "Message alpha")
+
+        rule.onNodeWithText("Deny").performClick()
+
+        // After Deny, the card clears and the turn streams on: composer returns to steer/stop state
+        waitUntilOrExplain(30_000, "composer to return to steer/stop state while stream runs after Deny") {
+            val conv = appState.conversation
+            conv != null &&
+                conv.request == null &&
+                conv.composer.turnRunning &&
+                rule.onAllNodes(hasTestTag("request_card")).fetchSemanticsNodes().isEmpty() &&
+                rule.onAllNodes(hasContentDescription("Stop the turn")).fetchSemanticsNodes().isNotEmpty() &&
+                rule.onAllNodes(hasText("Steer alpha")).fetchSemanticsNodes().isNotEmpty()
+        }
+        rule.onNodeWithContentDescription("Stop the turn").assertIsDisplayed()
+        rule.onNodeWithText("Steer alpha").assertIsDisplayed()
+        rule.onNodeWithTag("status_line").assertIsDisplayed()
+
+        // Let the streamed continuation finish cleanly
+        waitTurnEnded(appState, expectedReplySubstring = "part20", timeoutMs = 45_000)
+        rule.onNodeWithText("Denied ·", substring = true).assertIsDisplayed()
     }
 
     @Test
@@ -798,6 +880,16 @@ class OrtziRigTest {
             waitTurnEnded(state, expectedReplySubstring = expectedReply)
         }
         return id
+    }
+
+    private fun assertCalmComposer(expectedPlaceholder: String) {
+        rule.onAllNodes(hasTestTag("status_line")).assertCountEquals(0)
+        rule.onAllNodes(hasText("Steer", substring = true)).assertCountEquals(0)
+        rule.onAllNodes(hasContentDescription("Stop the turn")).assertCountEquals(0)
+        rule.onAllNodes(hasContentDescription("Send as a steer")).assertCountEquals(0)
+        rule.onAllNodes(hasTestTag("queue_button")).assertCountEquals(0)
+        rule.onNodeWithText(expectedPlaceholder).assertIsDisplayed()
+        rule.onNodeWithContentDescription("Send").assertIsDisplayed()
     }
 
     private fun sendInOpenChat(text: String) {

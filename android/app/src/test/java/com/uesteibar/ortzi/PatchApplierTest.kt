@@ -245,4 +245,101 @@ class PatchApplierTest {
             ),
         )
     }
+
+    @Test
+    fun composerPolicyStaysCalmUnderWaitingRequestAndReturnsToSteerWhenCleared() {
+        val approval = Request.Approval("r1", "Orbit wants to run a command", "git push", "Force push", 1000L)
+        val question = Request.Question("r2", "Which colour?", listOf("red", "blue"), 1000L)
+
+        // Approval waiting with running turn: normal calm send state, no steer/stop/queue
+        val approvalEmpty = ComposerPolicy.resolve(
+            botName = "Orbit",
+            turnRunning = true,
+            request = approval,
+            isEditingQueued = false,
+            hasText = false,
+        )
+        assertEquals(ComposerActionMode.SEND, approvalEmpty.mode)
+        assertEquals("Message Orbit", approvalEmpty.placeholder)
+        assertFalse(approvalEmpty.showQueueButton)
+        assertTrue(approvalEmpty.showMicButton)
+        assertFalse(approvalEmpty.actionEnabled)
+
+        val approvalTyped = ComposerPolicy.resolve(
+            botName = "Orbit",
+            turnRunning = true,
+            request = approval,
+            isEditingQueued = false,
+            hasText = true,
+        )
+        assertEquals(ComposerActionMode.SEND, approvalTyped.mode)
+        assertFalse(approvalTyped.showQueueButton)
+        assertFalse(approvalTyped.showMicButton)
+        assertTrue(approvalTyped.actionEnabled)
+
+        // Question waiting with running turn: answer placeholder, calm send state
+        val questionEmpty = ComposerPolicy.resolve(
+            botName = "Juno",
+            turnRunning = true,
+            request = question,
+            isEditingQueued = false,
+            hasText = false,
+        )
+        assertEquals(ComposerActionMode.SEND, questionEmpty.mode)
+        assertEquals("Answer…", questionEmpty.placeholder)
+        assertFalse(questionEmpty.showQueueButton)
+        assertTrue(questionEmpty.showMicButton)
+        assertFalse(questionEmpty.actionEnabled)
+
+        val questionTyped = ComposerPolicy.resolve(
+            botName = "Juno",
+            turnRunning = true,
+            request = question,
+            isEditingQueued = false,
+            hasText = true,
+        )
+        assertEquals(ComposerActionMode.SEND, questionTyped.mode)
+        assertEquals("Answer…", questionTyped.placeholder)
+        assertFalse(questionTyped.showQueueButton)
+        assertTrue(questionTyped.actionEnabled)
+
+        // Request cleared while turn still runs: back to stop / steer
+        val steerEmpty = ComposerPolicy.resolve(
+            botName = "Orbit",
+            turnRunning = true,
+            request = null,
+            isEditingQueued = false,
+            hasText = false,
+        )
+        assertEquals(ComposerActionMode.STOP, steerEmpty.mode)
+        assertEquals("Steer Orbit", steerEmpty.placeholder)
+        assertFalse(steerEmpty.showQueueButton)
+        assertTrue(steerEmpty.actionEnabled)
+
+        val steerTyped = ComposerPolicy.resolve(
+            botName = "Orbit",
+            turnRunning = true,
+            request = null,
+            isEditingQueued = false,
+            hasText = true,
+        )
+        assertEquals(ComposerActionMode.STEER, steerTyped.mode)
+        assertEquals("Steer Orbit", steerTyped.placeholder)
+        assertTrue(steerTyped.showQueueButton)
+        assertTrue(steerTyped.actionEnabled)
+
+        // Editing queued message takes precedence even under a waiting request
+        val editing = ComposerPolicy.resolve(
+            botName = "Orbit",
+            turnRunning = true,
+            request = approval,
+            isEditingQueued = true,
+            hasText = true,
+        )
+        assertEquals(ComposerActionMode.SAVE, editing.mode)
+        assertEquals("Edit queued message", editing.placeholder)
+        assertFalse(editing.showQueueButton)
+        assertFalse(editing.showMicButton)
+        assertTrue(editing.actionEnabled)
+    }
 }

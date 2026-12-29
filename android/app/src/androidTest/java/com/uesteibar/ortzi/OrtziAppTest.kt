@@ -202,6 +202,72 @@ class OrtziAppTest {
     }
 
     @Test
+    fun approvalWaiting_composerIsCalmAndSendingTextQueuesIt() {
+        rule.onNodeWithTag("need_s_mer377").performClick()
+        rule.waitUntil(5_000) {
+            rule.onAllNodes(hasTestTag("request_card")).fetchSemanticsNodes().isNotEmpty()
+        }
+
+        // Calm composer: no status line, no Steer wording, no Stop button, no Queue button
+        rule.onAllNodes(hasTestTag("status_line")).assertCountEquals(0)
+        rule.onAllNodes(hasText("Steer", substring = true)).assertCountEquals(0)
+        rule.onAllNodes(hasContentDescription("Stop the turn")).assertCountEquals(0)
+        rule.onAllNodes(hasContentDescription("Send as a steer")).assertCountEquals(0)
+        rule.onAllNodes(hasTestTag("queue_button")).assertCountEquals(0)
+        rule.onNodeWithText("Message Orbit").assertIsDisplayed()
+        rule.onNodeWithContentDescription("Send").assertIsDisplayed()
+
+        // Typing stays calm (no Steer/Queue) and sending queues the message while the approval waits
+        val queuedText = "Check the changelog next"
+        rule.onNodeWithTag("composer_input").performTextInput(queuedText)
+        rule.onAllNodes(hasText("Steer", substring = true)).assertCountEquals(0)
+        rule.onAllNodes(hasContentDescription("Send as a steer")).assertCountEquals(0)
+        rule.onAllNodes(hasTestTag("queue_button")).assertCountEquals(0)
+        rule.onNodeWithContentDescription("Send").performClick()
+
+        rule.waitUntil(5_000) {
+            rule.onAllNodes(hasTestTag("queue_tray")).fetchSemanticsNodes().isNotEmpty()
+        }
+        rule.onNodeWithTag("queue_tray").assertIsDisplayed()
+        rule.onNodeWithText(queuedText).assertIsDisplayed()
+        rule.onNodeWithTag("request_card").assertIsDisplayed()
+    }
+
+    @Test
+    fun questionWaiting_composerShowsAnswerPlaceholderAndSendingTextAnswersWithReceipt() {
+        rule.onNodeWithTag("need_c_juno").performClick()
+        rule.waitUntil(5_000) {
+            rule.onAllNodes(hasTestTag("request_card")).fetchSemanticsNodes().isNotEmpty()
+        }
+
+        // Calm composer with Answer placeholder: no status line, no Steer wording, no Stop
+        rule.onAllNodes(hasTestTag("status_line")).assertCountEquals(0)
+        rule.onAllNodes(hasText("Steer", substring = true)).assertCountEquals(0)
+        rule.onAllNodes(hasContentDescription("Stop the turn")).assertCountEquals(0)
+        rule.onAllNodes(hasContentDescription("Send as a steer")).assertCountEquals(0)
+        rule.onAllNodes(hasTestTag("queue_button")).assertCountEquals(0)
+        rule.onNodeWithText("Answer…").assertIsDisplayed()
+        rule.onNodeWithContentDescription("Send").assertIsDisplayed()
+
+        // Typing and sending in the composer answers the question and shows the receipt
+        val answer = "Tuesday morning at 9"
+        rule.onNodeWithTag("composer_input").performTextInput(answer)
+        rule.onAllNodes(hasText("Steer", substring = true)).assertCountEquals(0)
+        rule.onAllNodes(hasTestTag("queue_button")).assertCountEquals(0)
+        rule.onNodeWithContentDescription("Send").performClick()
+
+        rule.waitUntil(5_000) {
+            rule.onAllNodes(hasTestTag("request_card")).fetchSemanticsNodes().isEmpty()
+        }
+        rule.onNodeWithText("Answered: $answer ·", substring = true).assertIsDisplayed()
+
+        // The turn continues after the answer, so the composer returns to steer/stop state
+        rule.onNodeWithTag("status_line").assertIsDisplayed()
+        rule.onNodeWithContentDescription("Stop the turn").assertIsDisplayed()
+        rule.onNodeWithText("Steer Juno").assertIsDisplayed()
+    }
+
+    @Test
     fun systemBack_returnsFromConversationToHome() {
         rule.onNodeWithTag("bot_hit_orbit").performClick()
         rule.waitUntil(5_000) {

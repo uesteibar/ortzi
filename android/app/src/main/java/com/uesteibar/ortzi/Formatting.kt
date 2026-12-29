@@ -1,6 +1,7 @@
 package com.uesteibar.ortzi
 
 import uniffi.ortzi_core.Effort
+import uniffi.ortzi_core.Request
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
@@ -108,5 +109,53 @@ object TranscriptEmptyPolicy {
         if (itemCount > 0 || hasStatus) return TranscriptEmptyState.NONE
         if (!isGateway || conversationId.startsWith("chat:")) return TranscriptEmptyState.EMPTY
         return if (settledEmpty) TranscriptEmptyState.EMPTY else TranscriptEmptyState.LOADING
+    }
+}
+
+enum class ComposerActionMode {
+    SEND,
+    STEER,
+    STOP,
+    SAVE,
+}
+
+data class ComposerUiState(
+    val mode: ComposerActionMode,
+    val placeholder: String,
+    val showQueueButton: Boolean,
+    val showMicButton: Boolean,
+    val actionEnabled: Boolean,
+)
+
+object ComposerPolicy {
+    fun resolve(
+        botName: String,
+        turnRunning: Boolean,
+        request: Request?,
+        isEditingQueued: Boolean,
+        hasText: Boolean,
+        submitting: Boolean = false,
+    ): ComposerUiState {
+        val steering = !isEditingQueued && request == null && turnRunning
+        val mode = when {
+            isEditingQueued -> ComposerActionMode.SAVE
+            steering && hasText -> ComposerActionMode.STEER
+            steering -> ComposerActionMode.STOP
+            else -> ComposerActionMode.SEND
+        }
+        val placeholder = when {
+            isEditingQueued -> "Edit queued message"
+            request is Request.Question -> "Answer…"
+            request is Request.Approval -> "Message $botName"
+            turnRunning -> "Steer $botName"
+            else -> "Message $botName"
+        }
+        return ComposerUiState(
+            mode = mode,
+            placeholder = placeholder,
+            showQueueButton = steering && hasText,
+            showMicButton = !isEditingQueued && !hasText,
+            actionEnabled = !submitting && (mode != ComposerActionMode.SEND || hasText),
+        )
     }
 }

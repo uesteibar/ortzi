@@ -135,3 +135,7 @@ Choices made while building, where the documents did not decide. One line of rea
 - **A roster is pushed when the models are listed, also when nothing in it changed.** A `Draft` is not pushed, and this needs no new public type.
 - **The fixture's waiting chats have a running turn.** On a gateway a request always belongs to one, so both backends show no status line and `turnRunning` true.
 - **`createSession` takes an empty model id as none.** A draft made before the models are listed holds one, and the core does not refuse its own draft.
+
+## I3 · Android 5
+
+- **While a question waits, the composer is the only free-text field (placeholder `"Answer…"`), removing the duplicate `"Another answer"` field inside the question card.** Keeps the card focused on choices and avoids two stacked answer inputs on a phone screen.

@@ -765,9 +765,10 @@ class OrtziState(
             }
             return
         }
-        val running = conversation?.composer?.turnRunning == true
+        val conv = conversation
+        val steering = conv?.request == null && conv?.composer?.turnRunning == true
         if (text.isEmpty()) {
-            if (running) {
+            if (steering) {
                 runIntent { active.stop(conversationId) }
             }
             return
