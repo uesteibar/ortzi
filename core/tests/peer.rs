@@ -54,6 +54,14 @@ fn a_message_of_another_bot_is_a_quiet_item_and_the_answer_names_it() {
         row(10, "assistant", "Again?"),
         // His own words, though they begin alike.
         row(11, "user", "Message from the bank: pay by Friday."),
+        row(12, "assistant", "I will."),
+        // The older form, which histories still hold.
+        row(
+            13,
+            "user",
+            "[Message from agent 'Lyra'] The build is green.",
+        ),
+        row(14, "assistant", "Thanks, Lyra."),
     ]);
     stored(&gateway, rows);
 
@@ -69,6 +77,9 @@ fn a_message_of_another_bot_is_a_quiet_item_and_the_answer_names_it() {
         SHOWN,
         "reply to Juno: Again?",
         "user: Message from the bank: pay by Friday.",
+        "reply: I will.",
+        "peer Lyra: The build is green.",
+        "reply to Lyra: Thanks, Lyra.",
     ];
     assert_eq!(
         transcript(&harness.conversation(CHAT)),
