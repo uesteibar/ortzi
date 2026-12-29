@@ -311,6 +311,8 @@ class OrtziAndroid15Test {
         rule.waitUntil(5_000) {
             rule.onAllNodes(hasTestTag("peer_body_${peerItem.id}")).fetchSemanticsNodes().isNotEmpty()
         }
+        rule.waitForIdle()
+        captureShot("ortzi-i3-15-chat-type.png")
         val peerMarkdown = (peerItem.body as ItemBody.Peer).markdown
         InstrumentationRegistry.getInstrumentation().runOnMainSync {
             clipboard.setPrimaryClip(ClipData.newPlainText("clear", ""))

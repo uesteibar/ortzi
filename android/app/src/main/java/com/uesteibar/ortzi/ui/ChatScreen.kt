@@ -106,6 +106,8 @@ import com.uesteibar.ortzi.VoiceRecordingMath
 import com.uesteibar.ortzi.VoiceRecordingPhase
 import com.uesteibar.ortzi.VoiceRecordingUiState
 import com.uesteibar.ortzi.VoiceTarget
+import com.uesteibar.ortzi.theme.AlloChatFontFamily
+import com.uesteibar.ortzi.theme.AlloFontFamily
 import com.uesteibar.ortzi.theme.OrtziBaseTextStyle
 import com.uesteibar.ortzi.theme.OrtziColors
 import com.uesteibar.ortzi.theme.OrtziWeights
@@ -881,6 +883,7 @@ private fun TranscriptRow(
                                 SelectionContainer {
                                     Text(
                                         text = formatted,
+                                        fontFamily = AlloChatFontFamily,
                                         fontSize = 16.sp,
                                         lineHeight = 24.sp,
                                         color = OrtziColors.Ink,
@@ -1595,6 +1598,7 @@ internal fun PendingVoiceRow(
                         seconds = note.seconds,
                         transcript = if (isTranscribing) "Transcribing…" else "",
                         transcriptColor = if (isTranscribing) OrtziColors.Ink2 else OrtziColors.Ink,
+                        transcriptFontFamily = AlloFontFamily,
                     )
                 }
             }
@@ -1639,6 +1643,7 @@ private fun VoiceBubbleContent(
     seconds: Int,
     transcript: String,
     transcriptColor: Color = OrtziColors.Ink,
+    transcriptFontFamily: FontFamily = AlloChatFontFamily,
 ) {
     val durationLabel = VoiceRecordingMath.formatDuration(seconds)
     val bars = remember { VoiceRecordingMath.bubbleBarHeightsDp(22) }
@@ -1686,6 +1691,7 @@ private fun VoiceBubbleContent(
         if (transcript.isNotBlank()) {
             Text(
                 text = formatInlineMarkdown(transcript, OrtziColors.BubbleInlineCodeBg),
+                fontFamily = transcriptFontFamily,
                 fontSize = 16.sp,
                 lineHeight = 24.sp,
                 color = transcriptColor,

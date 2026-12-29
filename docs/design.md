@@ -38,6 +38,7 @@ Take every value from `mocks/r3/shared/tokens.css`. The main ones:
 - Needs you: `--att #c000b8`. Errors and Deny: `--bad #c43a1f`.
 - Radius: 6, 10 (rows, inputs), 14 (cards), 20 (composer, sheets).
 - Type: Allo variable for everything, system mono for code. Desktop base 14 px, phone base 16 px. Tabular numerals.
+- Chat reading type: Allo variable with roundness (`ROND`) at 100 for message text in the transcript (his bubbles, bot replies and opened peer blocks); everything else keeps `ROND` at 30, and code stays mono.
 - Icons: Lucide only. 16 px in rows, 18 px in bars.
 
 ## Marks and faces

@@ -31,6 +31,7 @@ import androidx.compose.ui.text.withLink
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.uesteibar.ortzi.theme.AlloChatFontFamily
 import com.uesteibar.ortzi.theme.OrtziColors
 import com.uesteibar.ortzi.theme.OrtziWeights
 
@@ -291,6 +292,7 @@ fun MarkdownReply(
                     is ParsedMarkdownBlock.Paragraph -> {
                         Text(
                             text = block.text,
+                            fontFamily = AlloChatFontFamily,
                             fontSize = 16.sp,
                             lineHeight = 25.sp,
                             color = OrtziColors.Ink,
@@ -311,6 +313,7 @@ fun MarkdownReply(
                                     }
                                     Text(
                                         text = item,
+                                        fontFamily = AlloChatFontFamily,
                                         fontSize = 16.sp,
                                         lineHeight = 25.sp,
                                         color = OrtziColors.Ink,
