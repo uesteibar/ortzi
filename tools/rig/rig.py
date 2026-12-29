@@ -182,8 +182,8 @@ def locked(name):
         yield
 
 
-def checkout(ref):
-    """(tree, sha) of our own checkout of upstream at *ref*."""
+def resolve(ref):
+    """(repo, sha): our clone of upstream, fetched as far as *ref* needs."""
     repo = RIG / "src" / "repo"
     with locked("src"):
         if not repo.exists():
@@ -196,6 +196,13 @@ def checkout(ref):
             log(f"fetching {ref}")
             run(["git", "-C", repo, "fetch", "--quiet", "--tags", "origin"])
             sha = run(["git", "-C", repo, "rev-parse", "--verify", f"{ref}^{{commit}}"])
+    return repo, sha
+
+
+def checkout(ref):
+    """(tree, sha) of our own checkout of upstream at *ref*."""
+    repo, sha = resolve(ref)
+    with locked("src"):
         tree = RIG / "src" / sha[:12]
         if not (tree / ".git").exists():
             log(f"checking out {ref} ({sha[:12]})")

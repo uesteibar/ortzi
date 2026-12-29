@@ -298,3 +298,11 @@ Choices made while building, where the documents did not decide. One line of rea
 - **Session rename lives in the existing long-press `RowMenuSheet` alongside Open, Mark unread and Archive, and opens a monochrome `Dialog` with the current title pre-selected.** Keeps row actions in one sheet on the phone without adding a second menu style, and never offers Rename on a bot chat.
 - **The rename dialog keeps its "Rename" button enabled on empty input so the core's refusal reason (`"A session needs a name"`) surfaces in the snackbar.** Keeps validation in the core and matches archive refusal feedback.
 - **A peer message toggle row uses a centred 48 dp target with an animated right-to-down chevron (`180 ms`) and expands into a full-width `--sunk` (`14 dp` radius) markdown block.** Matches `docs/design.md` touch-target and monochrome surface tokens while clearly separating peer messages from user bubbles.
+
+## I0 · drift 1
+
+- **What Ortzi uses is read from `core/src/gateway/wire.rs`** (`Method::name` and `Event::signal`), so there is no second list; the check fails loudly if the file changes shape.
+- **A method or event counts as used by its name**, so any change of its shape, an added optional field too, gives "changed and used"; the field lines say whether it matters.
+- **A release is a `vN.N.N` tag, the highest number winning**; upstream's older date tags are left out.
+- **The scheduled run adds the core's live suite to the contract diff, within 20 minutes; the desktop suite stays local** (it needs the Tauri libraries and a browser).
+- **The weekly run is red only for a release with no committed result in `docs/drift/`**, so that it does not stay red while the gateway stays behind; a committed "a fix first" passes too, because somebody has seen it.

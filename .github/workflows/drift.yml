@@ -1,0 +1,27 @@
+name: drift
+
+# Does Ortzi still work with the newest Hermes release? Red only for a release that nobody has
+# looked at: one with no result in docs/drift/. See docs/upgrade.md.
+on:
+  schedule:
+    - cron: "17 6 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  newest-release:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v5
+      - uses: extractions/setup-just@v3
+      - run: just drift-test
+      - name: Install the Rust of rust-toolchain.toml
+        run: rustup toolchain install
+      - uses: Swatinem/rust-cache@v2
+      # A release with a committed result ends here with its verdict in one line. Else the contract
+      # diff is printed, and the core's live suite runs on a rig at that release. The desktop suite
+      # needs a browser and the Tauri libraries: `just drift` runs it.
+      - run: just drift --weekly --suites core
