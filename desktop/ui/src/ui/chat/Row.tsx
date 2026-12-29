@@ -1,5 +1,5 @@
 // One item of the transcript. It draws again only when its item changes.
-import { Check, CornerDownRight, Play } from 'lucide-react';
+import { Check, CornerDownRight, Mic } from 'lucide-react';
 import { memo, useMemo } from 'react';
 import type { Item } from '../../core/types';
 import { clock, duration } from '../format';
@@ -26,7 +26,7 @@ function VoiceBubble({ seconds, text }: { seconds: number; text: string }) {
   return (
     <div className="bubble" role="group" aria-label={`Voice note, ${length}`}>
       <div className="vnote">
-        <Play size={14} />
+        <Mic size={14} />
         <span className="vbars" aria-hidden="true">
           {VOICE_BARS.map((height, i) => (
             <i key={i} style={{ height }} />

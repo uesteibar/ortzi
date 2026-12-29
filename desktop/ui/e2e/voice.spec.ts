@@ -137,6 +137,9 @@ test('send hands the note to the core and shows it as a voice note', async ({ ap
 
   await expect(bubble(app)).toContainText(TRANSCRIPT);
   await expect(bubble(app)).toContainText('0:01');
+  // No audio is kept, so nothing in the bubble looks like it plays.
+  await expect(bubble(app).locator('svg.lucide-mic')).toHaveCount(1);
+  await expect(bubble(app).locator('svg.lucide-play')).toHaveCount(0);
   await expect(recording(app)).toHaveCount(0);
   await expect(field(app)).toHaveValue(TYPED);
   expect(wire.notes).toEqual([

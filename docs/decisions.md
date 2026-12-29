@@ -185,7 +185,7 @@ Choices made while building, where the documents did not decide. One line of rea
 
 - **Leaving the conversation stops a recording and keeps it; Esc does not discard one.** Nothing records unseen, and one key cannot lose a note.
 - **In the app, a call with a voice note has its own command, off the main thread.** The core can take 30 s, and the window must not freeze.
-- **A voice bubble shows the transcript under the mock's row, and its play mark plays nothing.** The core keeps the words and the length, no audio.
+- **A voice bubble shows the transcript under the mock's row, with the composer's mic where the mock has a play mark.** The core keeps the words and the length, no audio, and nothing should look like it plays.
 - **The bundle asks for `com.apple.security.device.audio-input`.** A signed app runs hardened and gets no microphone without it.
 
 ## I2 · desktop 8
