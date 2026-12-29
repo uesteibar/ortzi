@@ -89,7 +89,7 @@ fn an_ended_bearer_signs_in_again_and_the_conversation_goes_on() {
     });
     harness
         .core
-        .send(CHAT.into(), "Still there?".into())
+        .send(CHAT.into(), "Still there?".into(), None)
         .unwrap();
 
     assert_eq!(gateway.called("prompt.submit")["text"], "Still there?");

@@ -3,8 +3,9 @@
 //! The core owns every rule: what a send means, where a steer splits, what the queue does.
 
 use crate::OrtziError;
+use crate::handle::{NOT_BUILT, refused};
 use crate::state::{Conv, World};
-use crate::view::{ApprovalDecision, Effort, PlaceRef};
+use crate::view::{ApprovalDecision, Effort, PlaceRef, VoiceNote};
 
 /// What the user did, for the gateway to carry out. A backend reads only some of the fields.
 #[allow(dead_code)]
@@ -15,6 +16,8 @@ pub(crate) enum Command {
         text: String,
         model_id: String,
         effort: Effort,
+        /// Set when `text` is the transcript of a voice note.
+        voice_seconds: Option<u32>,
     },
     /// Somebody looks at this conversation: have its items.
     Load {
@@ -25,10 +28,12 @@ pub(crate) enum Command {
         /// The id of his bubble, which the core has added.
         item_id: String,
         text: String,
+        voice_seconds: Option<u32>,
     },
     Steer {
         conversation_id: String,
         text: String,
+        voice_seconds: Option<u32>,
     },
     Stop {
         conversation_id: String,
@@ -48,6 +53,7 @@ pub(crate) enum Command {
         conversation_id: String,
         message_id: String,
         text: String,
+        voice_seconds: Option<u32>,
     },
     EditQueued {
         conversation_id: String,
@@ -86,6 +92,7 @@ pub(crate) enum Event {
     SteerAccepted {
         conversation_id: String,
         text: String,
+        voice_seconds: Option<u32>,
     },
     /// What the running turn does now.
     Status {
@@ -109,7 +116,16 @@ pub(crate) enum Event {
 /// Makes a session and returns its id.
 pub(crate) type SessionMaker = Box<dyn FnOnce() -> Result<String, OrtziError> + Send>;
 
+/// Turns one voice note into its transcript.
+pub(crate) type Transcriber = Box<dyn FnOnce() -> Result<String, OrtziError> + Send>;
+
 pub(crate) trait Backend: Send {
+    /// How a voice note for this bot becomes text. The core calls the transcriber without a lock
+    /// held, as it may wait for the gateway.
+    fn transcriber(&mut self, _bot_id: &str, _voice: VoiceNote) -> Result<Transcriber, OrtziError> {
+        Err(refused(NOT_BUILT))
+    }
+
     /// What exists when the core starts.
     fn load(&mut self, now_ms: i64) -> World;
 

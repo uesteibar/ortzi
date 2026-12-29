@@ -118,7 +118,10 @@ impl Reconnect {
         let harness = opened(&gateway, &session);
         let asked = first.calls("prompt.submit")[0].clone();
         let text = asked["text"].as_str().unwrap().to_string();
-        harness.core.send(session.clone(), text.clone()).unwrap();
+        harness
+            .core
+            .send(session.clone(), text.clone(), None)
+            .unwrap();
         let sent = gateway.called("prompt.submit");
         first.rename(
             asked["submission_id"].as_str().unwrap(),
@@ -314,7 +317,10 @@ fn a_turn_whose_start_was_not_heard_is_replayed_from_its_start() {
 fn a_turn_that_ended_unheard_does_not_stay_open_beside_the_next() {
     let gateway = FakeGateway::start(state("slow"));
     let harness = opened(&gateway, "slow");
-    harness.core.send("slow".into(), "Go.".into()).unwrap();
+    harness
+        .core
+        .send("slow".into(), "Go.".into(), None)
+        .unwrap();
     let sent = gateway.called("prompt.submit");
     gateway.event(Some("slow"), "message.start", json!({}));
     gateway.event(Some("slow"), "message.delta", json!({"text": "Do"}));
@@ -357,7 +363,10 @@ fn a_turn_that_ended_unheard_does_not_stay_open_beside_the_next() {
 fn a_catch_up_before_a_message_has_started_does_not_give_it_an_earlier_reply() {
     let gateway = FakeGateway::start(state("slow"));
     let harness = opened(&gateway, "slow");
-    harness.core.send("slow".into(), "Go.".into()).unwrap();
+    harness
+        .core
+        .send("slow".into(), "Go.".into(), None)
+        .unwrap();
     let sent = gateway.called("prompt.submit");
     let input = sent["submission_id"].as_str().unwrap();
     let pending = json!([{"admission_id": format!("adm-{input}"), "input_id": input,
@@ -392,7 +401,10 @@ fn a_message_whose_answer_was_lost_is_not_called_unsent_when_the_store_has_it() 
     let gateway = FakeGateway::start(state("slow"));
     let harness = opened(&gateway, "slow");
     gateway.state.lock().unwrap().unanswered = vec!["prompt.submit".to_string()];
-    harness.core.send("slow".into(), "Go.".into()).unwrap();
+    harness
+        .core
+        .send("slow".into(), "Go.".into(), None)
+        .unwrap();
     let sent = gateway.called("prompt.submit");
 
     cut(&gateway, &harness);

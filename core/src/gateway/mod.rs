@@ -133,6 +133,7 @@ impl Backend for GatewayBackend {
                 conversation_id,
                 item_id,
                 text,
+                ..
             } => {
                 let submission_id = self.submission_id.clone();
                 lock(&self.sessions).begin(
@@ -170,6 +171,7 @@ impl Backend for GatewayBackend {
             Command::Steer {
                 conversation_id,
                 text,
+                ..
             } => {
                 let submission_id = new_submission();
                 let item_id = map::bubble_id(&submission_id);
@@ -199,6 +201,7 @@ impl Backend for GatewayBackend {
                 conversation_id,
                 message_id,
                 text,
+                ..
             } => {
                 lock(&self.sessions).queue(
                     world,

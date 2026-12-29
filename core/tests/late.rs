@@ -75,7 +75,10 @@ fn attach_late(gateway: &FakeGateway, answer: Value) {
 fn an_answer_from_before_a_turn_does_not_end_it() {
     let gateway = FakeGateway::start(state(SESSION));
     let harness = opened(&gateway, SESSION);
-    harness.core.send(SESSION.into(), "Go.".into()).unwrap();
+    harness
+        .core
+        .send(SESSION.into(), "Go.".into(), None)
+        .unwrap();
     gateway.called("prompt.submit");
 
     attach_late(&gateway, resumed(false));
@@ -89,7 +92,10 @@ fn an_answer_from_before_a_turn_does_not_end_it() {
     let lines = ["user: Go.", "replying: First. Second."];
     wait_for_lines(&harness, SESSION, &lines);
     assert!(status(&harness, SESSION).is_some());
-    harness.core.send(SESSION.into(), "Also.".into()).unwrap();
+    harness
+        .core
+        .send(SESSION.into(), "Also.".into(), None)
+        .unwrap();
     let lines = ["user: Go.", "reply: First. Second.", "steer: Also."];
     wait_for_lines(&harness, SESSION, &lines);
 }
@@ -108,7 +114,10 @@ fn an_answer_from_before_a_turn_does_not_end_it_when_the_session_is_taken_up_aga
     gateway.drop_clients();
     held(&gateway, 1);
     wait_for("a message taken", || {
-        harness.core.send(SESSION.into(), "Go.".into()).is_ok()
+        harness
+            .core
+            .send(SESSION.into(), "Go.".into(), None)
+            .is_ok()
     });
     gateway.called("prompt.submit");
 

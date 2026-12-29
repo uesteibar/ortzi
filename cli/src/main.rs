@@ -187,7 +187,7 @@ fn send(backend: &Backend, id: String, text: String) -> Result<(), String> {
     let run = || {
         core.wait_loaded(&id, PATIENCE)?;
         core.open_conversation(id.clone())?;
-        core.send(id.clone(), text)
+        core.send(id.clone(), text, None)
     };
     run().map_err(|e| e.to_string())?;
     end.recv().map_err(|e| e.to_string())
