@@ -81,3 +81,4 @@ Choices made while building, where the documents did not decide. One line of rea
 - **A model or an effort that he chooses during a turn is sent again when the turn ends.** The gateway says it will apply it later, and on 1.0.5 it was seen not to.
 - **A change that the gateway refuses goes back without a message.** The seam has no place for one, and the composer shows what is true.
 - **A session that names no effort shows High.** The gateway does not say what the effort of the bot is.
+- **A bot that has no Bot Chat yet takes no message.** Making the first chat is not an intent of this brief.

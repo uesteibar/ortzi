@@ -22,7 +22,7 @@ use super::wire::{
 use crate::OrtziCore;
 use crate::view::{Connection, ConnectionState};
 
-const SESSIONS_PATH: &str = "api/profiles/sessions?profile=all&limit=500";
+const SESSIONS_PATH: &str = "api/profiles/sessions?profile=all&limit=500&archived=include";
 const TREE_PATH: &str = "api/profiles/projects/tree";
 const NEWEST_ROWS: u32 = 200;
 const TICK: Duration = Duration::from_millis(250);
@@ -1003,10 +1003,14 @@ impl Engine {
                 conversation_id,
                 operation,
                 done,
-            } => core.update(|world, _, _| {
-                self.sessions()
-                    .changed(world, &conversation_id, operation, done);
-            }),
+            } => {
+                // Which project an archived or restored session is in, the roster says.
+                self.dirty |= operation == Change::ARCHIVE;
+                core.update(|world, _, _| {
+                    self.sessions()
+                        .changed(world, &conversation_id, operation, done);
+                });
+            }
             Note::QueueFailed {
                 conversation_id,
                 submission_id,

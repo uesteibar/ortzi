@@ -162,7 +162,14 @@ async fn rest(mut stream: TcpStream, state: Arc<Mutex<State>>) {
         if !signed_in {
             ("401 Unauthorized", json!({}))
         } else if request.starts_with("get /api/profiles/sessions") {
-            ("200 OK", json!({"sessions": state.sessions}))
+            // As the real gateway does: the archived ones only when asked for.
+            let all = request.contains("archived=include");
+            let listed: Vec<&Value> = state
+                .sessions
+                .iter()
+                .filter(|s| all || s["archived"] != true)
+                .collect();
+            ("200 OK", json!({"sessions": listed}))
         } else {
             match &state.projects {
                 Some(projects) => ("200 OK", json!({"projects": projects})),

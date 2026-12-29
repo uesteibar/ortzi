@@ -109,15 +109,6 @@ impl Inner {
         live(&mut self.world, id)
     }
 
-    /// Refuses an intent that the backend does not carry out yet.
-    fn built(&self) -> Result<(), OrtziError> {
-        if self.backend.complete() {
-            Ok(())
-        } else {
-            Err(refused(NOT_BUILT))
-        }
-    }
-
     fn apply(&mut self, events: Vec<Event>, now_ms: i64) {
         for event in events {
             self.apply_one(event, now_ms);
@@ -904,8 +895,7 @@ impl OrtziCore {
     /// Only an idle session. The refusal says why.
     pub fn archive(&self, conversation_id: String) -> Result<(), OrtziError> {
         self.run(|inner, now_ms| {
-            inner.built()?;
-            let conv = live(&mut inner.world, &conversation_id)?;
+            let conv = inner.reachable(&conversation_id)?;
             if let Some(reason) = conv.archive_state().reason {
                 return Err(refused(reason));
             }
@@ -925,14 +915,18 @@ impl OrtziCore {
 
     pub fn restore(&self, conversation_id: String) -> Result<(), OrtziError> {
         self.run(|inner, now_ms| {
-            inner.built()?;
             let conv = inner
                 .world
-                .conv_mut(&conversation_id)
+                .conv(&conversation_id)
                 .ok_or_else(|| not_found(&conversation_id))?;
             if !conv.archived {
                 return Ok(());
             }
+            inner.backend.accepts(&inner.world, conv)?;
+            let conv = inner
+                .world
+                .conv_mut(&conversation_id)
+                .ok_or_else(|| not_found(&conversation_id))?;
             conv.archived = false;
             conv.unread = conv.unread_before_archive;
             inner.command(

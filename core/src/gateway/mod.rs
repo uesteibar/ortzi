@@ -180,7 +180,11 @@ impl Backend for GatewayBackend {
                 conversation_id,
                 effort,
             } => self.change(conversation_id, session::Change::effort(effort)),
-            // Unread is kept here only. The core refuses the other intents before they come.
+            Command::SetArchived {
+                conversation_id,
+                archived,
+            } => self.change(conversation_id, session::Change::archived(archived)),
+            // Unread is kept here only.
             Command::Queue {
                 conversation_id,
                 message_id,
@@ -319,10 +323,6 @@ impl Backend for GatewayBackend {
             return Err(refused(NOT_BUILT));
         }
         Ok(())
-    }
-
-    fn complete(&self) -> bool {
-        false
     }
 }
 

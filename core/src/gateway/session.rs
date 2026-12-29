@@ -53,6 +53,14 @@ pub(crate) struct Change {
 
 impl Change {
     pub const MODEL: &str = "model";
+    pub const ARCHIVE: &str = "archive";
+
+    pub fn archived(archived: bool) -> Self {
+        Change {
+            operation: Self::ARCHIVE,
+            payload: json!({"archived": archived}),
+        }
+    }
 
     /// To a model that is named as [`model_id`] names it.
     pub fn model(id: &str) -> Self {
@@ -119,6 +127,7 @@ struct Thread {
     heard_model: Option<String>,
     heard_provider: Option<String>,
     heard_effort: Option<String>,
+    heard_archived: Option<bool>,
     /// The changes of settings that the gateway has not answered.
     changing: usize,
     /// The choices that he made during a turn, to send again when it ends.
@@ -319,6 +328,7 @@ struct Wanted {
     preview: String,
     last_ms: i64,
     model: Option<String>,
+    archived: bool,
 }
 
 fn one_line(text: &str) -> String {
@@ -903,6 +913,10 @@ impl Sessions {
     pub fn choose(&mut self, id: &str, change: &Change) {
         let thread = self.threads.entry(id.to_string()).or_default();
         thread.changing += 1;
+        if let Some(archived) = change.payload["archived"].as_bool() {
+            // A listing that still says what it was is from before this.
+            thread.heard_archived = Some(!archived);
+        }
         thread
             .held
             .retain(|held| held.operation != change.operation);
@@ -933,7 +947,12 @@ impl Sessions {
         let Some(conv) = world.convs.iter_mut().find(|c| c.id == id) else {
             return;
         };
-        if operation == Change::MODEL {
+        if operation == Change::ARCHIVE {
+            if let Some(archived) = thread.heard_archived {
+                conv.archived = archived;
+                conv.unread = !archived && conv.unread_before_archive;
+            }
+        } else if operation == Change::MODEL {
             if let Some(model) = &thread.heard_model {
                 conv.model_id = listed(&world.models, model, thread.heard_provider.as_deref());
             }
@@ -1020,7 +1039,15 @@ impl Sessions {
                 loaded: placeholder,
                 stored_preview: String::new(),
             });
-            conv.project_id = wanted.project_id;
+            // The tree leaves the archived sessions out: theirs is the project they were in.
+            if wanted.project_id.is_some() || !wanted.archived {
+                conv.project_id = wanted.project_id;
+            }
+            // A listing can be from before his change: only news moves it.
+            if thread.heard_archived != Some(wanted.archived) {
+                thread.heard_archived = Some(wanted.archived);
+                conv.archived = wanted.archived;
+            }
             conv.title = wanted.title;
             conv.stored_preview = wanted.preview;
             conv.updated_ms = wanted.last_ms;
@@ -1138,6 +1165,7 @@ fn wanted(listing: &Listing) -> (Vec<Bot>, Vec<Project>, Vec<Wanted>) {
                 .map(map::millis)
                 .unwrap_or_default(),
             model: None,
+            archived: false,
         });
 
         let is_chat =
@@ -1145,7 +1173,6 @@ fn wanted(listing: &Listing) -> (Vec<Bot>, Vec<Project>, Vec<Wanted>) {
         let sessions = listing.sessions.iter().filter(|s| {
             s.profile == name
                 && !s.hidden
-                && !s.archived
                 && !is_chat(&s.id)
                 && s.source
                     .as_deref()
@@ -1158,7 +1185,9 @@ fn wanted(listing: &Listing) -> (Vec<Bot>, Vec<Project>, Vec<Wanted>) {
                     && (p.session_ids.contains(&session.id)
                         || p.preview_sessions.iter().any(|s| s.id == session.id))
             });
-            used.extend(project.map(|p| p.id.as_str()));
+            if !session.archived {
+                used.extend(project.map(|p| p.id.as_str()));
+            }
             let title = [&session.title, &session.preview]
                 .into_iter()
                 .flatten()
@@ -1174,6 +1203,7 @@ fn wanted(listing: &Listing) -> (Vec<Bot>, Vec<Project>, Vec<Wanted>) {
                 preview: one_line(session.preview.as_deref().unwrap_or_default()),
                 last_ms: session.last_active.map(map::millis).unwrap_or_default(),
                 model: session.model.clone(),
+                archived: session.archived,
             });
         }
         projects.extend(

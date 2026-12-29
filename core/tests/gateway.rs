@@ -547,29 +547,16 @@ fn what_is_there_at_start_is_read() {
 }
 
 #[test]
-fn what_is_not_built_yet_is_refused() {
-    let mut state = state("slow");
-    state.active.insert(
-        "alpha".into(),
-        vec![json!({"id": "atlas-1", "session_key": "atlas-1", "status": "working"})],
-    );
-    let gateway = FakeGateway::start(state);
+fn a_bot_with_no_chat_yet_takes_no_message() {
+    let gateway = FakeGateway::start(state("slow"));
     let harness = online(&gateway);
-    let core = &harness.core;
-    let id = || "atlas-1".to_string();
-    let not_built = Err(OrtziError::Refused {
+
+    let sent = harness.core.send("chat:default".into(), "Hello.".into());
+
+    let not_built = OrtziError::Refused {
         reason: "Not built yet".into(),
-    });
-
-    let intents = [
-        core.archive(id()),
-        core.restore(id()),
-        core.send("chat:default".into(), "Hello.".into()),
-    ];
-
-    for (number, result) in intents.into_iter().enumerate() {
-        assert_eq!(result, not_built, "intent {number}");
-    }
+    };
+    assert_eq!(sent, Err(not_built));
 }
 
 #[test]

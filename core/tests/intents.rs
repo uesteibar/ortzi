@@ -813,3 +813,58 @@ fn a_session_that_the_gateway_does_not_make_is_refused_and_leaves_nothing() {
     assert!(made.is_err());
     assert_eq!(in_atlas(&harness), before);
 }
+
+fn set_archived(gateway: &FakeGateway, id: &str, archived: bool) {
+    let mut state = gateway.state.lock().unwrap();
+    let session = state.sessions.iter_mut().find(|s| s["id"] == id);
+    session.expect("a session")["archived"] = archived.into();
+}
+
+#[test]
+fn a_session_is_archived_on_the_gateway_and_restore_puts_it_back() {
+    let gateway = FakeGateway::start(state("slow"));
+    set_archived(&gateway, "atlas-2", true);
+    let harness = online(&gateway);
+    assert!(harness.session("alpha", "atlas-2").is_none());
+    let more = harness.core.search("Draw the atlas".into()).more;
+    assert_eq!(more[0].reason, "Archived");
+
+    harness.core.restore("atlas-2".into()).unwrap();
+    let restore = gateway.called("session.mutate");
+    assert_eq!(restore["session_id"], "atlas-2");
+    assert_eq!(restore["operation"], "archive");
+    assert_eq!(restore["payload"], json!({"archived": false}));
+    set_archived(&gateway, "atlas-2", false);
+    wait_for("its project", || {
+        harness.session("alpha", "atlas-2").is_some()
+    });
+
+    harness.core.archive("atlas-1".into()).unwrap();
+    let archive = gateway.called("session.mutate");
+    assert_eq!(archive["session_id"], "atlas-1");
+    assert_eq!(archive["payload"], json!({"archived": true}));
+    assert!(harness.session("alpha", "atlas-1").is_none());
+    set_archived(&gateway, "atlas-1", true);
+    gateway.event(Some("slow"), "session.info", json!({"running": false}));
+    std::thread::sleep(std::time::Duration::from_millis(1500));
+    assert!(harness.session("alpha", "atlas-1").is_none());
+}
+
+#[test]
+fn an_archive_that_the_gateway_refuses_is_taken_back() {
+    let gateway = FakeGateway::start(state("slow"));
+    gateway
+        .state
+        .lock()
+        .unwrap()
+        .refusals
+        .insert("session.mutate".into(), "not_allowed".into());
+    let harness = online(&gateway);
+
+    harness.core.archive("atlas-1".into()).unwrap();
+
+    gateway.called("session.mutate");
+    wait_for("the session again", || {
+        harness.session("alpha", "atlas-1").is_some()
+    });
+}

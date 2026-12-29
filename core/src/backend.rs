@@ -159,9 +159,4 @@ pub(crate) trait Backend: Send {
     fn accepts(&self, _world: &World, _conv: &Conv) -> Result<(), OrtziError> {
         Ok(())
     }
-
-    /// Whether every intent works. A backend that is not complete yet takes messages only.
-    fn complete(&self) -> bool {
-        true
-    }
 }
