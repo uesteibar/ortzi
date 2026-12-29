@@ -446,6 +446,16 @@ def status():
               f"pids={','.join(str(r['pid']) for r in state['procs'] if is_ours(r)) or '-'}")
 
 
+def long(name, turns, title):
+    """A long conversation in a running rig (``long.py``)."""
+    with locked(f"rig-{name}"):
+        state = load(name)
+        if not alive(state):
+            raise SystemExit(f"rig: {name} is not up")
+        return run([state["python"], TOOLS / "long.py", name, turns, *([title] if title else [])],
+                   env=tool_env(), timeout=3600)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     sub = parser.add_subparsers(dest="command", required=True)
@@ -455,6 +465,10 @@ def main():
     up_parser.add_argument("sign_in", nargs="?", default="", choices=["", PASSWORD_AUTH])
     sub.add_parser("down").add_argument("name")
     sub.add_parser("status")
+    long_parser = sub.add_parser("long")
+    long_parser.add_argument("name")
+    long_parser.add_argument("turns", nargs="?", type=int, default=120)
+    long_parser.add_argument("title", nargs="?", default="")
     args = parser.parse_args()
     if args.command == "up":
         if args.ref == PASSWORD_AUTH:
@@ -462,6 +476,8 @@ def main():
         print(json.dumps(up(args.name, args.ref, args.sign_in)))
     elif args.command == "down":
         print(json.dumps(down(args.name)))
+    elif args.command == "long":
+        print(long(args.name, args.turns, args.title))
     else:
         status()
 

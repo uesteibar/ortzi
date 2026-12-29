@@ -16,6 +16,7 @@ ortzi-core.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 clap = { version = "4", features = ["derive"] }
+log = { version = "0.4", features = ["std"] }
 futures-util = { version = "0.3", features = ["sink"] }
 tokio = { version = "1", features = ["macros", "rt-multi-thread", "net", "sync"] }
 tokio-tungstenite = "0.30"

@@ -403,6 +403,7 @@ impl Inner {
             if !conv.loaded {
                 continue;
             }
+            let (started, pushed) = (Instant::now(), self.pushes.len());
             let changes = open
                 .shadow
                 .as_mut()
@@ -448,6 +449,14 @@ impl Inner {
                         open.shadow = Some(shadow);
                     }
                 }
+            }
+            if self.pushes.len() > pushed {
+                log::debug!(
+                    "conversation pushed: {} items, {} pushes built in {} us",
+                    open.shadow.as_ref().map_or(0, |shadow| shadow.items.len()),
+                    self.pushes.len() - pushed,
+                    started.elapsed().as_micros(),
+                );
             }
         }
         let mut roster = project::roster(&self.world);
@@ -553,7 +562,8 @@ impl OrtziCore {
                     .world
                     .conv(conversation_id)
                     .ok_or_else(|| not_found(conversation_id))?;
-                let loaded = conv.loaded;
+                // All that an opened conversation holds, and not only its newest page.
+                let loaded = conv.loaded && !conv.partial;
                 if !loaded && !asked {
                     let conversation_id = conversation_id.to_string();
                     inner.command(Command::Load { conversation_id }, now_ms);
@@ -743,6 +753,19 @@ impl OrtziCore {
             inner.open(&conversation_id)?;
             inner.publish();
             inner.command(Command::Load { conversation_id }, now_ms);
+            Ok(())
+        })
+    }
+
+    /// Adds the messages before the first one that shows, if there are any: call it when he
+    /// scrolls near the top. They come as a new snapshot of the conversation.
+    pub fn load_older(&self, conversation_id: String) -> Result<(), OrtziError> {
+        self.run(|inner, now_ms| {
+            inner
+                .world
+                .conv(&conversation_id)
+                .ok_or_else(|| not_found(&conversation_id))?;
+            inner.command(Command::LoadOlder { conversation_id }, now_ms);
             Ok(())
         })
     }
@@ -1089,6 +1112,7 @@ impl OrtziCore {
                 first_new_item_id: None,
                 revision: 0,
                 loaded: true,
+                partial: false,
                 stored_preview: String::new(),
             });
             remember(&mut inner.world.recent_places, place.clone());

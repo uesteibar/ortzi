@@ -353,6 +353,16 @@ pub(crate) struct Transcript {
     /// The page replaces what was read before.
     #[serde(default)]
     pub reset: bool,
+    /// Where the rows before these are read from. `None`: there are none.
+    #[serde(default)]
+    pub next_cursor: Option<String>,
+}
+
+impl Transcript {
+    /// The id of its first row that has one.
+    pub fn first_row_id(&self) -> Option<i64> {
+        self.rows.iter().find_map(|row| row.row_id)
+    }
 }
 
 #[derive(Debug, Clone, Deserialize)]

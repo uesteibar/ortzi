@@ -232,3 +232,10 @@ Choices made while building, where the documents did not decide. One line of rea
 ## I3 · Android 10
 
 - **A bot's `face.image` renders cover-fit and centred in a rounded square of the face's full size (using the squircle corner ratio `11/40`, independent of `face.shape`), falling back safely to `paths` or shape if decoding fails; `http`/`https` linkification lives in `formatInlineMarkdown`.** Preserves real avatar pictures without mangling them to fallback shapes and gives user bubbles and replies identical monochrome links.
+
+## I1 · core 8, opening a conversation is fast
+
+- **An opened conversation shows its newest 40 rows first, read beside the resume, then starts with its newest 200 as before.** The first view waits for one read.
+- **A conversation that is held is read again from its end (40 rows), and in full only when that end does not reach what is held.**
+- **`load_older` is a new intent: before it nothing above the newest 200 rows could be reached.** The view model does not say whether there is more; a call with nothing older does nothing.
+- **Rows that are held stay held when newer pages are read**, so what the gateway deletes above its newest page shows until the core restarts.

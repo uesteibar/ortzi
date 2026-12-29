@@ -13,6 +13,7 @@ to clone Hermes and install its locked dependencies.
 just -f tools/rig/rig.just rig-up <name> [ref]      # start; prints one JSON line
 just -f tools/rig/rig.just rig-up <name> [ref] password   # start with a username and a password
 just -f tools/rig/rig.just rig-smoke <name> [a b …] # run the scenarios, all by default
+just -f tools/rig/rig.just rig-long <name> [turns] [title] # a long conversation; prints its id
 just -f tools/rig/rig.just rig-status               # one line per rig
 just -f tools/rig/rig.just rig-down <name>          # stop what rig-up started
 just -f tools/rig/rig.just rig-prove                # two rigs share nothing
@@ -36,6 +37,11 @@ Once the root `justfile` imports `rig.just`, drop the `-f tools/rig/rig.just`.
 - `rig-down` keeps the home for its logs (`logs/` for Hermes, `rig-logs/` for the processes and the
   model's requests). The next `rig-up` of that name deletes it and starts clean.
 - `rig-smoke` **rewrites** `fixtures/<gateway version>/`. Record from a fresh rig.
+- `rig-long` drives a running rig: 120 turns by default (some 500 rows), each with 4 KB of tool
+  output, in `alpha`'s bot chat, or with a title in a new session. It takes about a minute. To time
+  an opening of it, build the CLI with `--release` and run
+  `ORTZI_LOG=1 ortzi --gateway <http_url> --token-file <file> open <id> [--wait ms] [--older] [--again]`.
+  It prints a JSON line per push, and the core's timing lines on stderr.
 
 ### What a rig holds
 
@@ -58,6 +64,7 @@ markers run in order.
 | Marker | The model call |
 | --- | --- |
 | `[[say TEXT]]` | Replies `TEXT`. |
+| `[[print KB \| TEXT]]` | Says `TEXT`, then calls `terminal` with a command that prints about `KB` kilobytes (at most 40). |
 | `[[stream N D]]` | Streams `N` chunks (`part1 `, `part2 `, …), `D` seconds apart. At most 400 chunks and 5 s. |
 | `[[tool SECONDS \| TEXT]]` | Says `TEXT`, then calls `terminal` with `sleep SECONDS` (at most 60). A steer can arrive meanwhile. |
 | `[[later SECONDS]]` | Calls `terminal` with a background `sleep SECONDS` that notifies. When it ends, the gateway writes its note into the conversation and the model answers it. |

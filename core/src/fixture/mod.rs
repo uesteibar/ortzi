@@ -120,7 +120,7 @@ impl Backend for FixtureBackend {
                 self.reply(&conversation_id, now_ms + THINKING_MS, PROMPT_REPLY);
                 Vec::new()
             }
-            Command::Load { .. } => Vec::new(),
+            Command::Load { .. } | Command::LoadOlder { .. } => Vec::new(),
             Command::Steer {
                 conversation_id,
                 text,

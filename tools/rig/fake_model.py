@@ -14,12 +14,14 @@ import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 MODEL = "fake-model"
-STEP = re.compile(r"\[\[(say|stream|tool|later|run|ask)\b([^\]]*)\]\]")
+STEP = re.compile(r"\[\[(say|stream|tool|later|run|ask|print)\b([^\]]*)\]\]")
 STEER_LEAD = "[OUT-OF-BAND USER MESSAGE"
 CHUNK_CHARS = 8
 MAX_STREAM_CHUNKS = 400
 MAX_DELAY_SECONDS = 5.0
 MAX_TOOL_SECONDS = 60.0
+MAX_PRINT_KB = 40
+PRINT_LINE_BYTES = 36
 TOOL_EXCERPT_CHARS = 300
 
 
@@ -56,7 +58,12 @@ def plan(messages):
         count, delay = rest.split()
         chunks = [f"part{i} " for i in range(1, min(int(count), MAX_STREAM_CHUNKS) + 1)]
         return {"chunks": chunks, "delay": min(float(delay), MAX_DELAY_SECONDS)}
-    text = split(args[1]) if kind in ("tool", "run") and len(args) > 1 else []
+    text = split(args[1]) if kind in ("tool", "run", "print") and len(args) > 1 else []
+    if kind == "print":
+        # A tool with output of about this many kilobytes.
+        lines = min(int(args[0]), MAX_PRINT_KB) * 1024 // PRINT_LINE_BYTES
+        command = f"seq -f 'line %06g of the rig tool output' 1 {lines}"
+        return {"chunks": text, "delay": 0.0, "tool": ("terminal", {"command": command})}
     if kind == "tool":
         seconds = min(float(args[0]), MAX_TOOL_SECONDS)
         command = f"sleep {seconds:g} && echo rig-tool-finished"

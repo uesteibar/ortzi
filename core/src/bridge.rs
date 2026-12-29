@@ -39,6 +39,9 @@ pub enum Call {
     CloseConversation {
         conversation_id: String,
     },
+    LoadOlder {
+        conversation_id: String,
+    },
     Send {
         conversation_id: String,
         text: String,
@@ -139,6 +142,7 @@ impl Call {
             Call::CloseConversation { conversation_id } => {
                 done(core.close_conversation(conversation_id))
             }
+            Call::LoadOlder { conversation_id } => done(core.load_older(conversation_id)),
             Call::Send {
                 conversation_id,
                 text,

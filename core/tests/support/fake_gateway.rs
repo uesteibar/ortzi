@@ -326,6 +326,22 @@ async fn http(
     let _ = stream.write_all(response.as_bytes()).await;
 }
 
+/// As the real gateway does, newest first: at most `limit` rows, oldest first among them, and a
+/// cursor to the ones before them. A read without a cursor replaces what was read before.
+fn page(rows: Option<&Value>, params: &Value) -> Value {
+    let all = rows.and_then(Value::as_array).cloned().unwrap_or_default();
+    let cursor = params["cursor"].as_str().and_then(|c| c.parse().ok());
+    let end = cursor.unwrap_or(all.len()).min(all.len());
+    let limit = params["limit"].as_u64().unwrap_or(100) as usize;
+    let start = end.saturating_sub(limit);
+    json!({
+        "session_id": params["session_id"],
+        "reset": cursor.is_none(),
+        "rows": all[start..end],
+        "next_cursor": (start > 0).then(|| start.to_string()),
+    })
+}
+
 fn answer(state: &State, method: &str, params: &Value) -> Value {
     let session = params["session_id"].as_str().unwrap_or_default();
     if let Some(answer) = state.answers.get(method) {
@@ -364,12 +380,7 @@ fn answer(state: &State, method: &str, params: &Value) -> Value {
             "execution_generation": 0,
             "info": {"model": "fake-model"},
         }),
-        // As the real gateway does: a read of the newest rows replaces what was read before.
-        "session.transcript" => json!({
-            "session_id": session,
-            "reset": true,
-            "rows": state.rows.get(session).cloned().unwrap_or_else(|| json!([])),
-        }),
+        "session.transcript" => page(state.rows.get(session), params),
         "prompt.submit" | "prompt.replace_queued" => json!({
             "status": "queued",
             "admission_id": format!("adm-{}", params["submission_id"].as_str().unwrap_or_default()),

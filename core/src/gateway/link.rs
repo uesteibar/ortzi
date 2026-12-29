@@ -3,7 +3,7 @@
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use futures_util::{SinkExt, StreamExt};
 use reqwest::header::CONTENT_TYPE;
@@ -40,7 +40,14 @@ const CLOSE_ADDRESS: u16 = 4403;
 const PROBE_PATH: &str = "api/profiles/sessions?limit=1";
 
 type Socket = WebSocketStream<MaybeTlsStream<TcpStream>>;
-type Waiting = Arc<Mutex<Option<HashMap<u64, oneshot::Sender<Result<Value, LinkError>>>>>>;
+type Waiting = Arc<Mutex<Option<HashMap<u64, oneshot::Sender<Answer>>>>>;
+
+/// What came back for a call, and what it took to read, for the log.
+struct Answer {
+    result: Result<Value, LinkError>,
+    bytes: usize,
+    parsed_in: Duration,
+}
 
 /// Why a connection or a call failed. It never carries the address or a credential.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -212,7 +219,19 @@ impl Rest {
     }
 
     pub async fn get<T: DeserializeOwned>(&self, path: &str) -> Result<T, LinkError> {
-        auth::read(self.ask(Verb::GET, path).await?).await
+        let asked = Instant::now();
+        let body = auth::body(self.ask(Verb::GET, path).await?).await?;
+        let waited = asked.elapsed();
+        let read = Instant::now();
+        let answer = serde_json::from_slice(body.as_ref()).map_err(|_| LinkError::Failed);
+        log::debug!(
+            "gateway GET {}: waited {} ms, answer {} bytes, read in {} ms",
+            path.split('?').next().unwrap_or_default(),
+            waited.as_millis(),
+            body.as_ref().len(),
+            read.elapsed().as_millis(),
+        );
+        answer
     }
 
     /// Posts JSON. `path` has no query of its own.
@@ -250,14 +269,26 @@ impl Rpc {
             .as_mut()
             .ok_or(LinkError::Unreachable)?
             .insert(id, answer);
+        let asked = Instant::now();
         self.frames
             .send(request(id, method, params))
             .map_err(|_| LinkError::Unreachable)?;
-        let value = timeout(TIMEOUT, response)
+        let answer = timeout(TIMEOUT, response)
             .await
             .map_err(|_| LinkError::Failed)?
-            .map_err(|_| LinkError::Unreachable)??;
-        serde_json::from_value(value).map_err(|_| LinkError::Failed)
+            .map_err(|_| LinkError::Unreachable)?;
+        let waited = asked.elapsed().saturating_sub(answer.parsed_in);
+        let read = Instant::now();
+        let value = answer.result?;
+        let decoded = serde_json::from_value(value).map_err(|_| LinkError::Failed);
+        log::debug!(
+            "gateway {}: waited {} ms, answer {} bytes, read in {} ms",
+            method.name(),
+            waited.as_millis(),
+            answer.bytes,
+            (answer.parsed_in + read.elapsed()).as_millis(),
+        );
+        decoded
     }
 }
 
@@ -393,9 +424,11 @@ pub(crate) async fn connect(
             let Message::Text(text) = message else {
                 continue;
             };
+            let received = Instant::now();
             let Ok(frame) = serde_json::from_str::<Frame>(&text) else {
                 continue;
             };
+            let parsed_in = received.elapsed();
             match (frame.method, frame.id) {
                 (Some(method), None) if method == EVENT => {
                     let event = frame.params.and_then(|p| serde_json::from_value(p).ok());
@@ -415,7 +448,11 @@ pub(crate) async fn connect(
                             None => Ok(frame.result.unwrap_or_default()),
                             Some(error) => Err(refusal(error)),
                         };
-                        let _ = answer.send(result);
+                        let _ = answer.send(Answer {
+                            result,
+                            bytes: text.len(),
+                            parsed_in,
+                        });
                     }
                 }
                 // A request of the gateway. It stays unanswered until Ortzi can ask him.

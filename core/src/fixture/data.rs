@@ -320,6 +320,7 @@ fn conv(id: &str, bot: &str, kind: ConversationKind, title: &str, updated_ms: i6
         first_new_item_id: None,
         revision: 0,
         loaded: true,
+        partial: false,
         stored_preview: String::new(),
     }
 }

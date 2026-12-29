@@ -136,6 +136,9 @@ impl Backend for GatewayBackend {
             Command::Load { conversation_id } => {
                 let _ = self.orders.send(Order::Load { conversation_id });
             }
+            Command::LoadOlder { conversation_id } => {
+                let _ = self.orders.send(Order::LoadOlder { conversation_id });
+            }
             Command::Prompt {
                 conversation_id,
                 item_id,
