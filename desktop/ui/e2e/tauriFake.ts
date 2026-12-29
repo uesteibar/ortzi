@@ -64,6 +64,9 @@ export function installTauri(page: Page, app: FakeApp) {
           if (!/^https?:\/\/./.test(address)) {
             throw 'A gateway needs an http or https address and a token';
           }
+          // A test names another way for the gateway to fail, as the core words it.
+          const { connectFailure } = window as { connectFailure?: string };
+          if (connectFailure) throw connectFailure;
           if (token !== accepted) throw 'The gateway refused the token';
           return become({ mode: 'gateway', address });
         },

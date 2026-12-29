@@ -63,12 +63,42 @@ test('a bad address shows why and keeps what he typed', async ({ first: page }) 
   await expect(token(page)).toHaveValue(TOKEN);
 });
 
-test('a refused token shows the message of the core', async ({ first: page }) => {
-  await fill(page, ADDRESS, UNUSED);
-  await connect(page).click();
-  await expect(page.getByRole('alert')).toHaveText('The gateway refused the token');
-  await expect(token(page)).toHaveValue(UNUSED);
-});
+// Long, with nowhere to break: the message that names it has to stay inside the form.
+const LONG_ADDRESS = 'http://averylonggatewayhostnamebehindaproxysomewhereelse.example.test:9119';
+
+// The four ways a connection fails, in the words of the core. The stand-in refuses the wrong token
+// by itself; the others are told to it.
+const FAILURES = [
+  { name: 'a wrong token', secret: UNUSED, message: 'The gateway refused the token' },
+  {
+    name: 'an address that the gateway does not accept',
+    message: `The gateway does not accept the address ${LONG_ADDRESS}`,
+    told: true,
+  },
+  { name: 'an unreachable gateway', message: 'The gateway cannot be reached', told: true },
+  { name: 'a starting gateway', message: 'The gateway is starting', told: true },
+];
+
+for (const { name, message, secret = TOKEN, told } of FAILURES) {
+  test(`${name} is said under the fields`, async ({ first: page }) => {
+    if (told) await page.evaluate((said) => Object.assign(window, { connectFailure: said }), message);
+    await fill(page, ADDRESS, secret);
+    await connect(page).click();
+
+    const alert = page.getByRole('alert');
+    await expect(alert).toHaveText(message);
+    const [field, said, button] = await Promise.all(
+      [token(page), alert, connect(page)].map(async (part) => (await part.boundingBox())!),
+    );
+    expect(said.y).toBeGreaterThanOrEqual(field.y + field.height);
+    expect(said.y + said.height).toBeLessThanOrEqual(button.y);
+    expect(await alert.evaluate((node) => node.scrollWidth - node.clientWidth)).toBe(0);
+    // What he typed is still there, for another try.
+    await expect(address(page)).toHaveValue(ADDRESS);
+    await expect(token(page)).toHaveValue(secret);
+    await expect(connect(page)).toBeEnabled();
+  });
+}
 
 test('while it connects, the button shows it and the fields are locked', async ({
   first: page,
