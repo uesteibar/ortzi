@@ -1,8 +1,7 @@
 //! Ortzi for the desktop: a window on the UI, with `ortzi-core` in the same process.
 //!
-//! The IPC carries the JSON of `docs/seam.md`: commands for calls (a voice note has its own, off
-//! the main thread), one event for pushes. The `session_` commands open and close the core; they
-//! are not part of that protocol.
+//! The IPC carries the JSON of `docs/seam.md`: one command for calls, one event for pushes. The
+//! `session_` commands open and close the core; they are not part of that protocol.
 
 pub mod links;
 pub mod session;
@@ -11,7 +10,9 @@ pub mod vault;
 use std::sync::Arc;
 
 use ortzi_core::OrtziError;
+use ortzi_core::bridge::Begun;
 use serde_json::Value;
+use tauri::ipc::{Invoke, InvokeBody, InvokeError};
 use tauri::{AppHandle, Builder, Emitter, Manager, Runtime, State};
 
 use crate::links::Browser;
@@ -21,25 +22,34 @@ use crate::vault::{Keychain, SignIn, Vault};
 /// Its payload is a `Push`.
 pub const PUSH_EVENT: &str = "core-push";
 
-/// It runs on the main thread, so that calls run in the order the window made them. None of
-/// them waits for the gateway: a call with a voice note does, and goes to `core_voice_call`.
-#[tauri::command]
-fn core_call(session: State<'_, Arc<Session>>, call: Value) -> Result<Value, OrtziError> {
-    session.call(&call)
-}
+/// The command of the calls of the core. Its argument is `call`.
+const CALL_COMMAND: &str = "core_call";
 
-/// A call with a voice note waits for its transcript, up to 30 seconds: off the main thread.
-#[tauri::command]
-async fn core_voice_call(
-    session: State<'_, Arc<Session>>,
-    call: Value,
-) -> Result<Value, OrtziError> {
-    let session = session.inner().clone();
-    tauri::async_runtime::spawn_blocking(move || session.call(&call))
-        .await
-        .map_err(|error| OrtziError::Refused {
-            reason: error.to_string(),
-        })?
+/// Runs on the main thread, and the core takes the call there, so calls reach it in the order in
+/// which the window made them. What can wait for the gateway is waited for off the main thread.
+///
+/// Not a `tauri::command`: a command runs on the one thread or on the other, as a whole.
+fn core_call<R: Runtime>(invoke: Invoke<R>) {
+    let Invoke {
+        message, resolver, ..
+    } = invoke;
+    let call = match message.payload() {
+        InvokeBody::Json(arguments) => &arguments["call"],
+        InvokeBody::Raw(_) => &Value::Null,
+    };
+    match message.webview_ref().state::<Arc<Session>>().take(call) {
+        Begun::Done(answer) => resolver.respond(answer.map_err(InvokeError::from)),
+        Begun::Waits(rest) => resolver.respond_async(async move {
+            let answer = tauri::async_runtime::spawn_blocking(rest).await;
+            answer
+                .unwrap_or_else(|error| {
+                    Err(OrtziError::Refused {
+                        reason: error.to_string(),
+                    })
+                })
+                .map_err(InvokeError::from)
+        }),
+    }
 }
 
 #[tauri::command]
@@ -102,16 +112,21 @@ fn emitter<R: Runtime>(app: AppHandle<R>) -> Emit {
 
 /// The commands of the window.
 fn commands<R: Runtime>(builder: Builder<R>) -> Builder<R> {
-    builder.invoke_handler(tauri::generate_handler![
-        core_call,
-        core_voice_call,
+    let others: Box<dyn Fn(Invoke<R>) -> bool + Send + Sync> = Box::new(tauri::generate_handler![
         session_status,
         session_connect,
         session_connect_password,
         session_demo,
         session_leave,
         links::open_link
-    ])
+    ]);
+    builder.invoke_handler(move |invoke| {
+        if invoke.message.command() != CALL_COMMAND {
+            return others(invoke);
+        }
+        core_call(invoke);
+        true
+    })
 }
 
 pub fn run() -> tauri::Result<()> {
@@ -131,12 +146,13 @@ pub fn run() -> tauri::Result<()> {
 
 #[cfg(test)]
 mod tests {
-    use std::sync::mpsc::{Receiver, channel};
+    use std::sync::Mutex;
+    use std::sync::mpsc::{Receiver, Sender, channel};
     use std::time::Duration;
 
     use ortzi_core::bridge::Call;
     use serde_json::{Value, json};
-    use tauri::ipc::{CallbackFn, InvokeBody};
+    use tauri::ipc::{CallbackFn, InvokeBody, InvokeResponse};
     use tauri::test::{
         INVOKE_KEY, MockRuntime, get_ipc_response, mock_builder, mock_context, noop_assets,
     };
@@ -148,6 +164,48 @@ mod tests {
     use crate::vault::tests::{Fake, folder};
 
     const CHAT: &str = "c_juno";
+    const PATIENCE: Duration = Duration::from_secs(10);
+    /// How long a held push waits for its release: a test that waits on it fails, and ends.
+    const HELD: Duration = Duration::from_secs(5);
+
+    /// Holds the pushes of the core back.
+    #[derive(Clone, Default)]
+    struct Slow(Arc<Mutex<Option<Receiver<()>>>>);
+
+    impl Slow {
+        /// No push gets through until what this gives is dropped.
+        fn hold(&self) -> Sender<()> {
+            let (release, held) = channel();
+            *self.0.lock().unwrap() = Some(held);
+            release
+        }
+
+        fn pass(&self) {
+            if let Some(held) = &*self.0.lock().unwrap() {
+                let _ = held.recv_timeout(HELD);
+            }
+        }
+    }
+
+    /// Keeps busy the threads that run what is not on the main thread, until what this gives is
+    /// dropped.
+    fn hold_the_other_threads() -> Sender<()> {
+        let (release, held) = channel::<()>();
+        let held = Arc::new(Mutex::new(held));
+        let (started, starts) = channel();
+        let threads = std::thread::available_parallelism().unwrap().get();
+        for _ in 0..threads {
+            let (held, started) = (held.clone(), started.clone());
+            tauri::async_runtime::spawn(async move {
+                let _ = started.send(());
+                let _ = held.lock().unwrap().recv_timeout(HELD);
+            });
+        }
+        for _ in 0..threads {
+            starts.recv_timeout(PATIENCE).expect("a busy thread");
+        }
+        release
+    }
 
     struct Window {
         app: App<MockRuntime>,
@@ -159,11 +217,27 @@ mod tests {
 
     impl Window {
         fn new() -> Self {
+            Self::with(Slow::default())
+        }
+
+        fn demo_that_can_be_slow() -> (Self, Slow) {
+            let slow = Slow::default();
+            let window = Self::with(slow.clone());
+            window.invoke("session_demo", json!({})).unwrap();
+            (window, slow)
+        }
+
+        fn with(slow: Slow) -> Self {
             let app = commands(mock_builder())
                 .build(mock_context(noop_assets()))
                 .unwrap();
             let vault = Vault::new(folder(), Box::new(Fake::working()));
-            app.manage(Arc::new(Session::new(vault, emitter(app.handle().clone()))));
+            let emit = emitter(app.handle().clone());
+            let emit: Emit = Arc::new(move |push| {
+                slow.pass();
+                emit(push);
+            });
+            app.manage(Arc::new(Session::new(vault, emit)));
             let (show, opened) = channel();
             app.manage(Browser::new(move |url| {
                 let _ = show.send(url.to_string());
@@ -190,8 +264,8 @@ mod tests {
             window
         }
 
-        fn invoke(&self, command: &str, arguments: Value) -> Result<Value, Value> {
-            let request = InvokeRequest {
+        fn request(command: &str, arguments: Value) -> InvokeRequest {
+            InvokeRequest {
                 cmd: command.into(),
                 callback: CallbackFn(0),
                 error: CallbackFn(1),
@@ -199,8 +273,28 @@ mod tests {
                 body: InvokeBody::Json(arguments),
                 headers: Default::default(),
                 invoke_key: INVOKE_KEY.to_string(),
-            };
+            }
+        }
+
+        fn invoke(&self, command: &str, arguments: Value) -> Result<Value, Value> {
+            let request = Self::request(command, arguments);
             get_ipc_response(&self.webview, request).map(|body| body.deserialize().unwrap())
+        }
+
+        /// Hands the call to the window as the IPC does, on this thread, which stands for the
+        /// main thread. It returns when the main thread is free again, answered or not.
+        fn post(&self, call: &Value) -> Receiver<Result<Value, Value>> {
+            let (answer, answers) = channel();
+            self.webview.as_ref().clone().on_message(
+                Self::request("core_call", json!({ "call": call })),
+                Box::new(move |_, _, response, _, _| {
+                    let _ = answer.send(match response {
+                        InvokeResponse::Ok(body) => Ok(body.deserialize().unwrap()),
+                        InvokeResponse::Err(error) => Err(error.0),
+                    });
+                }),
+            );
+            answers
         }
 
         fn call(&self, call: &Value) -> Result<Value, Value> {
@@ -246,18 +340,66 @@ mod tests {
         }
     }
 
-    #[test]
-    fn a_voice_note_is_sent_by_its_own_command() {
-        let window = Window::demo();
-        let voice = json!({"audioBase64": "c291bmQ=", "mimeType": "audio/mp4", "seconds": 7});
-        let create = json!({
-            "method": "createSession",
-            "params": {"place": {"botId": "juno", "projectId": null}, "text": "", "voice": voice},
-        });
+    fn voice() -> Value {
+        json!({"audioBase64": "c291bmQ=", "mimeType": "audio/mp4", "seconds": 7})
+    }
 
-        let id = window
-            .invoke("core_voice_call", json!({ "call": create }))
-            .unwrap();
+    fn create(text: &str, voice: Value) -> Value {
+        let place = json!({"botId": "juno", "projectId": null});
+        json!({"method": "createSession", "params": {"place": place, "text": text, "voice": voice}})
+    }
+
+    #[test]
+    fn a_slow_call_does_not_hold_up_the_next_one() {
+        let (window, slow) = Window::demo_that_can_be_slow();
+        // The core's next push does not get through, so the call that makes it takes long.
+        let release = slow.hold();
+
+        let made = window.post(&create("Start.", Value::Null));
+
+        assert!(made.try_recv().is_err(), "the main thread waited");
+        window.call(&json!({"method": "roster"})).unwrap();
+        drop(release);
+        let id = made.recv_timeout(PATIENCE).expect("an answer").unwrap();
+        assert!(id.is_string(), "{id}");
+    }
+
+    #[test]
+    fn what_is_typed_after_a_voice_note_reaches_the_core_after_it() {
+        let window = Window::demo();
+        let session = window.call(&create("Start.", Value::Null)).unwrap();
+        let send = |text: &str, voice: Value| {
+            let params = json!({"conversationId": session, "text": text, "voice": voice});
+            window.post(&json!({"method": "send", "params": params}))
+        };
+
+        // Nothing gets done off this thread until both are posted: the worst that can happen.
+        let release = hold_the_other_threads();
+        let note = send("", voice());
+        let typed = send("After the note.", Value::Null);
+        drop(release);
+
+        for answer in [note, typed] {
+            answer.recv_timeout(PATIENCE).expect("an answer").unwrap();
+        }
+        let read = json!({"method": "conversation", "params": {"conversationId": session}});
+        let conversation = window.call(&read).unwrap();
+        let items = conversation["items"].as_array().unwrap();
+        let spoken = items.iter().position(|i| i["body"]["voiceSeconds"] == 7);
+        let typed = items
+            .iter()
+            .position(|i| i["body"]["text"] == "After the note.");
+        assert!(
+            spoken.is_some() && typed.is_some() && spoken < typed,
+            "{conversation}"
+        );
+    }
+
+    #[test]
+    fn a_voice_note_makes_a_session() {
+        let window = Window::demo();
+
+        let id = window.call(&create("", voice())).unwrap();
 
         let read = json!({"method": "conversation", "params": {"conversationId": id}});
         let conversation = window.call(&read).unwrap();

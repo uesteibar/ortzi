@@ -22,6 +22,8 @@ export interface CoreState {
   openId: string | null;
   /** The empty new session on screen. Then no conversation is open. */
   draft: Draft | null;
+  /** The drafts whose session is being made, by `draftKey`. */
+  making: ReadonlySet<string>;
 }
 
 export type CoreStore = ReturnType<typeof createCoreStore>;
@@ -32,7 +34,13 @@ type Choice = Partial<Pick<Composer, 'modelId' | 'modelName' | 'effort'>>;
 export const draftKey = ({ botId, projectId }: PlaceRef) => `new|${botId}|${projectId ?? ''}`;
 
 export function createCoreStore(transport: CoreTransport) {
-  let state: CoreState = { roster: null, conversation: null, openId: null, draft: null };
+  let state: CoreState = {
+    roster: null,
+    conversation: null,
+    openId: null,
+    draft: null,
+    making: new Set(),
+  };
   let online = false;
   let rosterRevision = -1;
   /** How many rosters have come, so that an answer can tell whether one came after it was asked. */
@@ -235,11 +243,14 @@ export function createCoreStore(transport: CoreTransport) {
       if (!draft) return { reason: 'No new session is open' };
       const { botId, projectId } = draft.place;
       const { modelId, effort } = draft.composer;
+      const key = draftKey(draft.place);
+      set({ making: new Set(state.making).add(key) });
       const answer = await attempt<string>({
         method: 'createSession',
         // A gateway may not have said its models yet: then the bot takes its own.
         params: { place: { botId, projectId }, text, modelId: modelId || undefined, effort, voice },
       });
+      set({ making: new Set([...state.making].filter((other) => other !== key)) });
       if ('reason' in answer) {
         if (!voice) announce(answer.reason);
         return answer;

@@ -2,7 +2,7 @@
 // nothing typed the send button is Stop. Under a card that waits for him, Enter only sends: the
 // core then queues the text, or takes it as the answer to a question.
 import { ArrowUp, ChevronDown, ListPlus, Mic, Paperclip, Square } from 'lucide-react';
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { draftKey } from '../../core/store';
 import type { Effort, QueuedMessage } from '../../core/types';
 import { showToast } from '../archive';
@@ -42,8 +42,10 @@ export function Composer({ conversationId, editing, onEdited }: Props) {
   const place = useCore((s) => s.draft?.place);
   const textKey = conversationId ?? (place ? draftKey(place) : '');
   const sent = useSent(textKey);
-  // A draft makes one session: while its first note is on its way, what comes after it waits.
-  const held = !conversationId && sent.some((note) => note.reason === null);
+  const making = useCore((s) => !conversationId && s.making.has(textKey));
+  // A draft makes one session: while its first message or note is on its way, what comes after it
+  // waits.
+  const held = making || (!conversationId && sent.some((note) => note.reason === null));
   /** The model chip, while its popover is open. */
   const [picker, setPicker] = useState<HTMLElement | null>(null);
 
@@ -55,7 +57,7 @@ export function Composer({ conversationId, editing, onEdited }: Props) {
     if (effort) void store.send({ method: 'setEffort', params: { conversationId, effort } });
   };
 
-  const [draft, setDraft] = useState(() => drafts.get(textKey) ?? '');
+  const draft = useSyncExternalStore(drafts.subscribe, () => drafts.get(textKey) ?? '');
   const [edit, setEdit] = useState({ id: editing?.id, text: editing?.text ?? '' });
   // Editing takes the field over. The draft waits underneath.
   if (edit.id !== editing?.id) setEdit({ id: editing?.id, text: editing?.text ?? '' });
@@ -75,7 +77,6 @@ export function Composer({ conversationId, editing, onEdited }: Props) {
   const write = (value: string) => {
     if (editing) return setEdit({ id: editing.id, text: value });
     drafts.set(textKey, value);
-    setDraft(value);
   };
 
   useEscape(editing !== null, onEdited);
@@ -243,6 +244,7 @@ export function Composer({ conversationId, editing, onEdited }: Props) {
           className={`send${stops ? ' stop' : ''}`}
           aria-label={label}
           title={stops ? label : `${label} (↵)`}
+          aria-busy={making || undefined}
           disabled={!stops && (!has || held)}
           onClick={() => {
             void submit();
@@ -250,7 +252,13 @@ export function Composer({ conversationId, editing, onEdited }: Props) {
           }}
         >
           <span className="send-c">
-            {stops ? <Square size={12} strokeWidth={2} /> : <ArrowUp size={17} strokeWidth={2} />}
+            {making ? (
+              <span className="mk mk-work" aria-hidden="true" />
+            ) : stops ? (
+              <Square size={12} strokeWidth={2} />
+            ) : (
+              <ArrowUp size={17} strokeWidth={2} />
+            )}
           </span>
         </button>
       </div>

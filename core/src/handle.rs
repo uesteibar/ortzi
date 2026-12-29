@@ -69,6 +69,9 @@ enum Waiting {
     Message { id: String, queued: bool },
 }
 
+/// What is left of a call that the core has taken: the part that can wait for the gateway.
+pub(crate) type Rest<T> = Box<dyn FnOnce(&OrtziCore) -> Result<T, OrtziError> + Send>;
+
 /// The place of a call in a line. It is given up when the call is over, however it ends: what
 /// waits behind it then goes.
 struct InLine<'a> {
@@ -1077,17 +1080,7 @@ impl OrtziCore {
         let Some(voice) = voice else {
             return self.run(|inner, now_ms| inner.type_in(&conversation_id, &text, false, now_ms));
         };
-        let seconds = voice.seconds;
-        // The place is taken in the same step as the call is accepted: the order of the calls.
-        let (transcribe, call) = self.run(|inner, _| {
-            let transcribe = inner.transcriber(&conversation_id, voice)?;
-            let line = Line::Conversation(conversation_id.clone());
-            Ok::<_, OrtziError>((transcribe, inner.line_up(line)))
-        })?;
-        let _turn = InLine { core: self, call };
-        let text = transcript(transcribe)?;
-        self.wait_turn(call);
-        self.run(|inner, now_ms| inner.send(&conversation_id, &text, Some(seconds), now_ms))
+        self.begin_voice(conversation_id, voice)?(self)
     }
 
     /// A message for after this turn. When nothing runs it is sent at once.
@@ -1306,27 +1299,7 @@ impl OrtziCore {
 
     /// Gives a session a new title. A refusal says why, and then the title stays.
     pub fn rename_session(&self, conversation_id: String, title: String) -> Result<(), OrtziError> {
-        let title = title.trim().to_string();
-        let rename = self.run(|inner, _| {
-            let conv = inner
-                .world
-                .conv(&conversation_id)
-                .ok_or_else(|| not_found(&conversation_id))?;
-            if conv.kind == ConversationKind::BotChat {
-                return Err(refused(BOT_CHAT_UNNAMED));
-            }
-            if title.is_empty() {
-                return Err(refused(EMPTY_TITLE));
-            }
-            inner.backend.renamer(&inner.world, conv, &title)
-        })?;
-        rename.map_or(Ok(()), |rename| rename())?;
-        self.run(|inner, _| {
-            if let Some(conv) = inner.world.conv_mut(&conversation_id) {
-                conv.title = title;
-            }
-            Ok(())
-        })
+        self.begin_rename(conversation_id, title)?(self)
     }
 
     pub fn mark_unread(&self, conversation_id: String) -> Result<(), OrtziError> {
@@ -1353,18 +1326,53 @@ impl OrtziCore {
         effort: Option<Effort>,
         voice: Option<VoiceNote>,
     ) -> Result<String, OrtziError> {
+        self.begin_session(place, text, model_id, effort, voice)?(self)
+    }
+}
+
+/// The calls that can wait for the gateway, in two parts. The first takes the call at once, in
+/// the order of the calls. The `Rest` that it gives may wait, and has to be run: a voice note
+/// holds its place in the line until then.
+impl OrtziCore {
+    pub(crate) fn begin_voice(
+        &self,
+        conversation_id: String,
+        voice: VoiceNote,
+    ) -> Result<Rest<()>, OrtziError> {
+        let seconds = voice.seconds;
+        // The place is taken in the same step as the call is accepted: the order of the calls.
+        let (transcribe, call) = self.run(|inner, _| {
+            let transcribe = inner.transcriber(&conversation_id, voice)?;
+            let line = Line::Conversation(conversation_id.clone());
+            Ok::<_, OrtziError>((transcribe, inner.line_up(line)))
+        })?;
+        Ok(Box::new(move |core| {
+            let _turn = InLine { core, call };
+            let text = transcript(transcribe)?;
+            core.wait_turn(call);
+            core.run(|inner, now_ms| inner.send(&conversation_id, &text, Some(seconds), now_ms))
+        }))
+    }
+
+    pub(crate) fn begin_session(
+        &self,
+        place: PlaceRef,
+        text: String,
+        model_id: Option<String>,
+        effort: Option<Effort>,
+        voice: Option<VoiceNote>,
+    ) -> Result<Rest<String>, OrtziError> {
         // A draft made before the models were listed names none.
         let model_id = model_id.filter(|id| !id.is_empty());
         let draft = Line::Draft(place.clone());
-        let (text, voice_seconds, turn) = match voice {
+        let (words, voice_seconds, call): (Transcriber, _, _) = match voice {
             None => {
                 // A note may be making this session: this then waits for it.
-                let waits = |inner: &mut Inner, _| {
+                let call = self.run(|inner, _| {
                     let waits = inner.lines.contains_key(&draft);
                     waits.then(|| inner.line_up(draft.clone()))
-                };
-                let turn = self.run(waits).map(|call| InLine { core: self, call });
-                (text, None, turn)
+                });
+                (Box::new(move || Ok(text)), None, call)
             }
             Some(voice) => {
                 let seconds = voice.seconds;
@@ -1373,17 +1381,63 @@ impl OrtziCore {
                     let transcribe = inner.backend.transcriber(&place.bot_id, voice)?;
                     Ok::<_, OrtziError>((transcribe, inner.line_up(draft.clone())))
                 })?;
-                let turn = InLine { core: self, call };
-                (transcript(transcribe)?, Some(seconds), Some(turn))
+                let words: Transcriber = Box::new(move || transcript(transcribe));
+                (words, Some(seconds), Some(call))
             }
         };
-        if let Some(turn) = &turn
-            && let Line::Conversation(id) = self.wait_turn(turn.call)
-        {
-            // The note before this one made the session: this goes into it.
-            self.run(|inner, now_ms| inner.send(&id, &text, voice_seconds, now_ms))?;
-            return Ok(id);
-        }
+        Ok(Box::new(move |core| {
+            let turn = call.map(|call| InLine { core, call });
+            let text = words()?;
+            if let Some(turn) = &turn
+                && let Line::Conversation(id) = core.wait_turn(turn.call)
+            {
+                // The note before this one made the session: this goes into it.
+                core.run(|inner, now_ms| inner.send(&id, &text, voice_seconds, now_ms))?;
+                return Ok(id);
+            }
+            core.make_session(place, text, model_id, effort, voice_seconds)
+        }))
+    }
+
+    pub(crate) fn begin_rename(
+        &self,
+        conversation_id: String,
+        title: String,
+    ) -> Result<Rest<()>, OrtziError> {
+        let title = title.trim().to_string();
+        let rename = self.run(|inner, _| {
+            let conv = inner
+                .world
+                .conv(&conversation_id)
+                .ok_or_else(|| not_found(&conversation_id))?;
+            if conv.kind == ConversationKind::BotChat {
+                return Err(refused(BOT_CHAT_UNNAMED));
+            }
+            if title.is_empty() {
+                return Err(refused(EMPTY_TITLE));
+            }
+            inner.backend.renamer(&inner.world, conv, &title)
+        })?;
+        Ok(Box::new(move |core| {
+            rename.map_or(Ok(()), |rename| rename())?;
+            core.run(|inner, _| {
+                if let Some(conv) = inner.world.conv_mut(&conversation_id) {
+                    conv.title = title;
+                }
+                Ok(())
+            })
+        }))
+    }
+
+    /// The session of a draft, once it is the turn of the call that makes it.
+    fn make_session(
+        &self,
+        place: PlaceRef,
+        text: String,
+        model_id: Option<String>,
+        effort: Option<Effort>,
+        voice_seconds: Option<u32>,
+    ) -> Result<String, OrtziError> {
         let (text, maker) = self.run(|inner, _| {
             let text = message(&text)?;
             project::place(&inner.world, &place).ok_or_else(|| not_found(&place.bot_id))?;

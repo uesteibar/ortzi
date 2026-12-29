@@ -135,3 +135,85 @@ test('a first session makes the sessions column come in', async ({ app }) => {
   await expect(sessions(app).getByRole('heading', { name: 'Civic' })).toBeVisible();
   await expect(sessions(app).getByRole('button', { name: /Plan the week/ })).toBeVisible();
 });
+
+const REASON = 'The gateway did not create the session';
+
+const send = (page: Page) => page.getByRole('main').getByRole('button', { name: 'Send', exact: true });
+const working = (page: Page) => page.getByRole('main').locator('.send .mk-work');
+const newSession = (page: Page) => page.getByRole('button', { name: 'New session', exact: true });
+
+/** A draft of Civic whose core makes no session until the test says how that ends. */
+async function slowSession(page: Page, site: string, core: string) {
+  const wire = { asked: 0, release: () => {}, refuse: () => {} };
+  await page.routeWebSocket(core, (socket) => {
+    const server = socket.connectToServer();
+    socket.onMessage((message) => {
+      const { id, method } = JSON.parse(String(message)) as { id: number; method: string };
+      if (method !== 'createSession') return server.send(message);
+      const error = { type: 'refused', reason: REASON };
+      wire.asked++;
+      wire.release = () => server.send(message);
+      wire.refuse = () => socket.send(JSON.stringify({ id, error }));
+    });
+  });
+  await page.goto(`${site}/?bridge=${encodeURIComponent(core)}`);
+  await botRow(page, 'Civic').click();
+  await newSession(page).click();
+  await drafting(page, 'Civic');
+  await field(page).fill('Plan the week');
+  await page.keyboard.press('Enter');
+  await expect.poll(() => wire.asked).toBe(1);
+  return wire;
+}
+
+test('while its session is being made, a draft says so and stays usable', async ({
+  page,
+  site,
+  core,
+  problems,
+}) => {
+  void problems;
+  const wire = await slowSession(page, site, core);
+  await expect(field(page)).toHaveValue('');
+  await expect(send(page)).toHaveAttribute('aria-busy', 'true');
+  await expect(working(page)).toBeVisible();
+
+  // The field takes what he types next, and Enter makes no second session.
+  await field(page).fill('And one more thing');
+  await page.keyboard.press('Enter');
+  await expect(send(page)).toBeDisabled();
+  await expect(field(page)).toHaveValue('And one more thing');
+
+  await botRow(page, 'Orbit').click();
+  await expect(title(page)).toHaveText('Orbit');
+  await expect(working(page)).toHaveCount(0);
+  await botRow(page, 'Civic').click();
+  await newSession(page).click();
+  await expect(working(page)).toBeVisible();
+  await expect(field(page)).toHaveValue('And one more thing');
+  expect(wire.asked).toBe(1);
+
+  wire.release();
+  await expect(title(page)).toHaveText('Plan the week');
+  await expect(field(page)).toHaveValue('And one more thing');
+  await expect(working(page)).toHaveCount(0);
+});
+
+test('a refused first message comes back, also after he left the draft and returned', async ({
+  page,
+  site,
+  core,
+  problems,
+}) => {
+  void problems;
+  const wire = await slowSession(page, site, core);
+  await leave(page, 'Civic');
+  await newSession(page).click();
+  await drafting(page, 'Civic');
+  await field(page).fill('Soon');
+
+  wire.refuse();
+  await expect(field(page)).toHaveValue('Plan the week\nSoon');
+  await expect(working(page)).toHaveCount(0);
+  await expect(send(page)).toBeEnabled();
+});
