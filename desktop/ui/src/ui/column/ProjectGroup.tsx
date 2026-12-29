@@ -1,7 +1,9 @@
 import { ChevronRight, Plus } from 'lucide-react';
 import { memo, useLayoutEffect, useRef } from 'react';
 import type { ProjectRow } from '../../core/types';
+import { useCore, useCoreStore } from '../core';
 import { Mark } from '../Mark';
+import { newSessionTip } from '../newSession';
 import { foldKey, setPrefs, usePrefs } from '../prefs';
 import { SessionEntry } from './Rows';
 
@@ -44,6 +46,10 @@ interface Props {
 }
 
 export const ProjectGroup = memo(function ProjectGroup({ botId, botName, project, query }: Props) {
+  const store = useCoreStore();
+  const here = useCore(
+    (s) => s.conversation?.botId === botId && s.conversation.projectId === project.id,
+  );
   const key = foldKey(botId, project.id);
   const folded = usePrefs((p) => !!p.folded[key]);
   const shut = !query && folded;
@@ -71,7 +77,13 @@ export const ProjectGroup = memo(function ProjectGroup({ botId, botName, project
           <span className="gcount">{project.count}</span>
           {shut && project.mark !== 'none' && <Mark mark={project.mark} />}
         </button>
-        <button type="button" className="gplus" aria-label={`New session in ${place}`} disabled>
+        <button
+          type="button"
+          className="gplus"
+          aria-label={`New session in ${place}`}
+          title={newSessionTip(place, here)}
+          onClick={() => void store.startDraft({ botId, projectId: project.id })}
+        >
           <Plus size={15} />
         </button>
       </div>

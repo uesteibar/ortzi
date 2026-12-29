@@ -1,8 +1,9 @@
 // Column 2: the selected bot, its bot chat, a filter, then every project and session.
 import { Funnel, Plus } from 'lucide-react';
 import { useRef, useState } from 'react';
-import { useCore } from '../core';
+import { useCore, useCoreStore } from '../core';
 import { Face } from '../Face';
+import { newSessionTip } from '../newSession';
 import { useEscape } from '../useEscape';
 import { Jump } from './Jump';
 import { ProjectGroup } from './ProjectGroup';
@@ -10,7 +11,11 @@ import { BotChatEntry } from './Rows';
 import { useColumn } from './useColumn';
 
 function Panel({ botId }: { botId: string }) {
+  const store = useCoreStore();
   const bot = useCore((s) => s.roster?.bots.find((b) => b.id === botId));
+  const here = useCore(
+    (s) => s.conversation?.botId === botId && s.conversation.projectId === null,
+  );
   const [filter, setFilter] = useState('');
   const list = useRef<HTMLDivElement>(null);
   const query = filter.trim().toLowerCase();
@@ -29,7 +34,13 @@ function Panel({ botId }: { botId: string }) {
       <div className="c2head">
         <Face face={bot.face} size={28} />
         <h2 className="cut">{bot.name}</h2>
-        <button type="button" className="ib" aria-label={`New session in ${bot.name}`} disabled>
+        <button
+          type="button"
+          className="ib"
+          aria-label={`New session in ${bot.name}`}
+          title={newSessionTip(bot.name, here)}
+          onClick={() => void store.startDraft({ botId, projectId: null })}
+        >
           <Plus size={18} />
         </button>
       </div>

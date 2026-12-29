@@ -2,16 +2,21 @@
 // nothing typed the send button is Stop.
 import { ArrowUp, ChevronDown, ListPlus, Mic, Paperclip, Square } from 'lucide-react';
 import { useLayoutEffect, useRef, useState } from 'react';
-import type { QueuedMessage } from '../../core/types';
+import { draftKey } from '../../core/store';
+import type { Effort, QueuedMessage } from '../../core/types';
 import { useCore, useCoreStore } from '../core';
 import { chord } from '../keys';
+import { unfold } from '../prefs';
 import { useEscape } from '../useEscape';
 import { drafts } from './drafts';
+import { EFFORT_LABEL } from './effort';
+import { ModelPicker } from './ModelPicker';
 
 const MAX_PX = 180;
 
 interface Props {
-  conversationId: string;
+  /** `null` in the draft of a new session: the first message creates it. */
+  conversationId: string | null;
   /** The queued message whose text is in the field, if he edits one. */
   editing: QueuedMessage | null;
   onEdited(): void;
@@ -19,13 +24,27 @@ interface Props {
 
 export function Composer({ conversationId, editing, onEdited }: Props) {
   const store = useCoreStore();
-  const botName = useCore((s) => s.conversation!.botName);
-  const turn = useCore((s) => s.conversation!.composer.turnRunning);
-  const model = useCore((s) => s.conversation!.composer.modelName);
-  const effort = useCore((s) => s.conversation!.composer.effort);
-  const question = useCore((s) => s.conversation!.request?.type === 'question');
+  // The draft of a new session, else the open conversation.
+  const botName = useCore((s) => (s.draft ? s.draft.place.botName : s.conversation?.botName));
+  const turn = useCore((s) => !!(s.draft ?? s.conversation)?.composer.turnRunning);
+  const model = useCore((s) => (s.draft ?? s.conversation)?.composer.modelName);
+  const effort = useCore((s) => (s.draft ?? s.conversation)?.composer.effort ?? 'high');
+  const modelId = useCore((s) => (s.draft ?? s.conversation)?.composer.modelId ?? '');
+  const question = useCore((s) => s.conversation?.request?.type === 'question');
+  const place = useCore((s) => s.draft?.place);
+  const textKey = conversationId ?? (place ? draftKey(place) : '');
+  /** The model chip, while its popover is open. */
+  const [picker, setPicker] = useState<HTMLElement | null>(null);
 
-  const [draft, setDraft] = useState(() => drafts.get(conversationId) ?? '');
+  /** A draft keeps the choice for its first message. A session takes it at once. */
+  const choose = (choice: { modelId?: string; modelName?: string; effort?: Effort }) => {
+    if (!conversationId) return store.pickForDraft(choice);
+    const { modelId, effort } = choice;
+    if (modelId) void store.send({ method: 'setModel', params: { conversationId, modelId } });
+    if (effort) void store.send({ method: 'setEffort', params: { conversationId, effort } });
+  };
+
+  const [draft, setDraft] = useState(() => drafts.get(textKey) ?? '');
   const [edit, setEdit] = useState({ id: editing?.id, text: editing?.text ?? '' });
   // Editing takes the field over. The draft waits underneath.
   if (edit.id !== editing?.id) setEdit({ id: editing?.id, text: editing?.text ?? '' });
@@ -35,7 +54,7 @@ export function Composer({ conversationId, editing, onEdited }: Props) {
 
   const write = (value: string) => {
     if (editing) return setEdit({ id: editing.id, text: value });
-    drafts.set(conversationId, value);
+    drafts.set(textKey, value);
     setDraft(value);
   };
 
@@ -52,21 +71,35 @@ export function Composer({ conversationId, editing, onEdited }: Props) {
     if (editing || free) field.current!.focus();
   }, [editing]);
 
+  // A cursor in the field of each draft that he opens.
+  useLayoutEffect(() => {
+    if (place) field.current!.focus();
+  }, [place]);
+
+  async function start(value: string) {
+    if (!place) return false;
+    const started = await store.startSession(value);
+    if (started) unfold(place.botId, place.projectId);
+    return started;
+  }
+
   /** The field empties at once. What the core refuses comes back into it. */
   const give = async (method: 'send' | 'queue') => {
     const value = text.trim();
     write('');
-    const taken = await store.send({ method, params: { conversationId, text: value } });
+    const taken = conversationId
+      ? await store.send({ method, params: { conversationId, text: value } })
+      : await start(value);
     if (!taken) write(value);
   };
 
   const submit = async () => {
-    if (editing) {
+    if (editing && conversationId) {
       if (!has) return;
       const params = { conversationId, messageId: editing.id, text: text.trim() };
       if (await store.send({ method: 'editQueued', params })) onEdited();
     } else if (has) await give('send');
-    else if (turn) await store.send({ method: 'stop', params: { conversationId } });
+    else if (turn && conversationId) await store.send({ method: 'stop', params: { conversationId } });
   };
 
   const stops = turn && !has && !editing;
@@ -102,19 +135,39 @@ export function Composer({ conversationId, editing, onEdited }: Props) {
         }}
       />
       <div className="crow">
-        {/* Files, voice and the model picker come in later tasks. Their places are drawn. */}
+        {/* Files and voice come in a later task. Their places are drawn. */}
         <button type="button" className="ib" aria-label="Attach a file" disabled>
           <Paperclip size={17} />
         </button>
         <button type="button" className="ib" aria-label="Record a voice note" disabled>
           <Mic size={17} />
         </button>
-        <button type="button" className="chip" title="Model and effort" disabled>
+        <button
+          type="button"
+          className="chip"
+          title="Model and effort"
+          aria-haspopup="dialog"
+          aria-expanded={picker !== null}
+          onClick={(e) => setPicker(e.currentTarget)}
+        >
           <span className="cut">
-            {model} · {effort.charAt(0).toUpperCase() + effort.slice(1)}
+            {model} · {EFFORT_LABEL[effort]}
           </span>
           <ChevronDown size={13} />
         </button>
+        {picker && (
+          <ModelPicker
+            anchor={picker}
+            modelId={modelId}
+            effort={effort}
+            onModel={({ id, name }) => choose({ modelId: id, modelName: name })}
+            onEffort={(level) => choose({ effort: level })}
+            onClose={() => {
+              setPicker(null);
+              field.current!.focus();
+            }}
+          />
+        )}
         <span className="grow" />
         <span className="khint">{hint}</span>
         {turn && !editing && (

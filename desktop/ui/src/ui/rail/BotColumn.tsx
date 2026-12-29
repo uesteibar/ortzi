@@ -1,8 +1,9 @@
 // Column 1: a rail of faces (default) or a list of tall bot rows. It never holds sessions.
 import { Menu, Plus, Search } from 'lucide-react';
 import { useCore } from '../core';
-import { chord } from '../keys';
+import { chord, shiftChord } from '../keys';
 import { setPrefs, usePrefs } from '../prefs';
+import { finder } from '../screen';
 import { BotRow } from './BotRow';
 import { NeedsYou } from './NeedsYou';
 import { RailCard } from './RailCard';
@@ -31,13 +32,25 @@ export function BotColumn() {
         >
           <Menu size={18} />
         </button>
-        {/* The finder and the new session come in a later task. Their places are drawn. */}
-        <button type="button" className="searchbtn" aria-label="Search" disabled>
+        <button
+          type="button"
+          className="searchbtn"
+          aria-label="Search"
+          title={`Search (${chord('K')})`}
+          onClick={() => finder.set({ mode: 'search' })}
+        >
           <Search size={rail ? 18 : 15} />
           <span>Search</span>
           <kbd>{chord('K')}</kbd>
         </button>
-        <button type="button" className="ib" aria-label="New session in a place you pick" disabled>
+        <button
+          type="button"
+          className="ib"
+          aria-haspopup="dialog"
+          aria-label="New session in a place you pick"
+          title={`New session in… (${shiftChord('N')})`}
+          onClick={() => finder.set({ mode: 'places' })}
+        >
           <Plus size={18} />
         </button>
       </div>

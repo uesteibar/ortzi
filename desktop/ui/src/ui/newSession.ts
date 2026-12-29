@@ -1,0 +1,28 @@
+// The ways into a draft and out of it. docs/design.md, "New session".
+import { draftKey, type CoreStore } from '../core/store';
+import { drafts } from './chat/drafts';
+import { chord } from './keys';
+
+export const composerField = () => document.querySelector<HTMLElement>('[data-composer]');
+
+/** The tooltip of a "+". ⌘N is named where it would open the same place. */
+export const newSessionTip = (label: string, here: boolean) =>
+  `New session in ${label}${here ? ` (${chord('N')})` : ''}`;
+
+/** ⌘N: the place of what is on screen. */
+export function newHere(store: CoreStore) {
+  const { draft, conversation } = store.getState();
+  if (draft) composerField()?.focus();
+  else if (conversation) {
+    const { botId, projectId } = conversation;
+    void store.startDraft({ botId, projectId });
+  }
+}
+
+/** Esc leaves a draft that holds no text. */
+export function leaveEmptyDraft(store: CoreStore): boolean {
+  const { draft } = store.getState();
+  if (!draft || drafts.get(draftKey(draft.place))?.trim()) return false;
+  store.leaveDraft();
+  return true;
+}
