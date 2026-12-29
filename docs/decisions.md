@@ -142,3 +142,7 @@ Choices made while building, where the documents did not decide. One line of rea
 - **The composer under a card has no Queue button, and `Ctrl+Enter` there does not queue a second way.** It is the composer of a resting conversation, and `Enter` already queues under an approval.
 - **A draft asked again takes only the new composer, under what he picked.** His text and his place are the shell's, and a change of the place object would move the focus.
 - **A failed re-ask of a draft says nothing.** The draft on screen still works, and the next roster asks again.
+
+## I3 · Android 5
+
+- **Under a waiting request (approval or question), the composer stays calm with its normal `"Message <bot>"` placeholder while the question card keeps its own `"Another answer"` field.** Matches the approved phone mock, while text sent from the composer during a question still reaches `core.send` and answers it.

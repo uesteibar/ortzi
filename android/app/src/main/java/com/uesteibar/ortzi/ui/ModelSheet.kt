@@ -62,7 +62,7 @@ fun ModelSheet(
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     var query by remember { mutableStateOf("") }
     val trimmed = query.trim()
-    val modelList = remember(query, currentModelId) { state.models(query) }
+    val modelList = remember(query, currentModelId, state.roster?.revision) { state.models(query) }
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,

@@ -205,12 +205,15 @@ android-rig-test ref="": android-lib android-emulator
     }
 
     run_rig_case "connectReadSendRestartAndDisconnect" "false"
+    run_rig_case "draft_openedAtOnceAfterConnectLearnsModelAndKeepsTypedText" "false"
     run_rig_case "newSession_fromProjectDraftCreatesSessionAndBackShowsItOnHome" "false"
     run_rig_case "steer_showsAtOnceBelowReplyAndSettlesInOrderWithoutDoubles" "false"
     run_rig_case "queue_twoMessagesEditFirstRemoveSecondRunsEditedOnly" "false"
     run_rig_case "stopAndResume_holdsQueueThenResumesIt" "false"
     run_rig_case "approval_showsCardAndNeedsYouThenDenyClearsBoth" "false"
+    run_rig_case "approvalDeny_turnContinuesAndComposerReturnsToSteer" "false"
     run_rig_case "question_showsChoicesTapBlueAnswersAndShowsReceipt" "false"
+    run_rig_case "question_typedAnswerInCardIsAcceptedAndShowsReceipt" "false"
     run_rig_case "archive_swipeIdleArchivesAndUndoRestores_workingRefusesWithReason" "false"
     run_rig_case "effort_modelSheetChangesEffortAndSurvivesAppRestart" "false"
     run_rig_case "wrongToken_showsMessageAndStaysOnConnect" "false"

@@ -67,6 +67,8 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
+import com.uesteibar.ortzi.ComposerActionMode
+import com.uesteibar.ortzi.ComposerPolicy
 import com.uesteibar.ortzi.Formatting
 import com.uesteibar.ortzi.OrtziState
 import com.uesteibar.ortzi.R
@@ -263,6 +265,7 @@ fun ChatScreen(
             ComposerBox(
                 botName = conversation.botName,
                 composer = conversation.composer,
+                request = conversation.request,
                 draft = state.draftFor(conversation.id),
                 isEditingQueued = state.editingQueuedId != null,
                 onDraftChange = { state.updateDraft(conversation.id, it) },
@@ -744,49 +747,49 @@ private fun RequestCard(
                             .padding(start = 14.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                    BasicTextField(
-                        value = freeAnswer,
-                        onValueChange = { freeAnswer = it },
-                        singleLine = true,
-                        textStyle = OrtziBaseTextStyle.copy(
-                            fontSize = 16.sp,
-                            color = OrtziColors.Ink,
-                        ),
-                        cursorBrush = SolidColor(OrtziColors.Ink),
-                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
-                        keyboardActions = KeyboardActions(
-                            onSend = {
-                                if (freeAnswer.isNotBlank()) {
-                                    val text = freeAnswer
-                                    if (onQuestionAnswer(text)) {
-                                        freeAnswer = ""
+                        BasicTextField(
+                            value = freeAnswer,
+                            onValueChange = { freeAnswer = it },
+                            singleLine = true,
+                            textStyle = OrtziBaseTextStyle.copy(
+                                fontSize = 16.sp,
+                                color = OrtziColors.Ink,
+                            ),
+                            cursorBrush = SolidColor(OrtziColors.Ink),
+                            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
+                            keyboardActions = KeyboardActions(
+                                onSend = {
+                                    if (freeAnswer.isNotBlank()) {
+                                        val text = freeAnswer
+                                        if (onQuestionAnswer(text)) {
+                                            freeAnswer = ""
+                                        }
                                     }
+                                },
+                            ),
+                            decorationBox = { innerTextField ->
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .heightIn(min = 48.dp),
+                                    contentAlignment = Alignment.CenterStart,
+                                ) {
+                                    if (freeAnswer.isEmpty()) {
+                                        Text(
+                                            text = "Another answer",
+                                            fontSize = 16.sp,
+                                            color = OrtziColors.Ink3,
+                                        )
+                                    }
+                                    innerTextField()
                                 }
                             },
-                        ),
-                        decorationBox = { innerTextField ->
-                            Box(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .heightIn(min = 48.dp),
-                                contentAlignment = Alignment.CenterStart,
-                            ) {
-                                if (freeAnswer.isEmpty()) {
-                                    Text(
-                                        text = "Another answer",
-                                        fontSize = 16.sp,
-                                        color = OrtziColors.Ink3,
-                                    )
-                                }
-                                innerTextField()
-                            }
-                        },
-                        modifier = Modifier
-                            .weight(1f)
-                            .heightIn(min = 48.dp)
-                            .onFocusChanged { inputFocused = it.isFocused }
-                            .testTag("question_input"),
-                    )
+                            modifier = Modifier
+                                .weight(1f)
+                                .heightIn(min = 48.dp)
+                                .onFocusChanged { inputFocused = it.isFocused }
+                                .testTag("question_input"),
+                        )
                         Box(
                             contentAlignment = Alignment.Center,
                             modifier = Modifier
@@ -921,24 +924,21 @@ internal fun ComposerBox(
     onQueue: () -> Unit,
     onCancelEdit: () -> Unit,
     onOpenModelSheet: () -> Unit = {},
+    request: Request? = null,
     submitting: Boolean = false,
     focusRequester: FocusRequester? = null,
     modifier: Modifier = Modifier,
 ) {
     var focused by remember { mutableStateOf(false) }
     val hasText = draft.trim().isNotEmpty()
-    val turnRunning = composer.turnRunning
-    val mode = when {
-        isEditingQueued -> "save"
-        turnRunning && hasText -> "steer"
-        turnRunning -> "stop"
-        else -> "send"
-    }
-    val placeholder = when {
-        isEditingQueued -> "Edit queued message"
-        turnRunning -> "Steer $botName"
-        else -> "Message $botName"
-    }
+    val ui = ComposerPolicy.resolve(
+        botName = botName,
+        turnRunning = composer.turnRunning,
+        request = request,
+        isEditingQueued = isEditingQueued,
+        hasText = hasText,
+        submitting = submitting,
+    )
 
     Surface(
         modifier = modifier
@@ -972,7 +972,7 @@ internal fun ComposerBox(
                     ) {
                         if (draft.isEmpty()) {
                             Text(
-                                text = placeholder,
+                                text = ui.placeholder,
                                 fontSize = 16.sp,
                                 lineHeight = 24.sp,
                                 color = OrtziColors.Ink3,
@@ -1043,14 +1043,14 @@ internal fun ComposerBox(
                         onClick = onCancelEdit,
                         horizontalPadding = 12.dp,
                     )
-                } else if (turnRunning && hasText) {
+                } else if (ui.showQueueButton) {
                     QuietButton(
                         label = "Queue",
                         onClick = onQueue,
                         horizontalPadding = 12.dp,
                         modifier = Modifier.testTag("queue_button"),
                     )
-                } else if (!hasText) {
+                } else if (ui.showMicButton) {
                     OrtziIconButton(
                         resId = R.drawable.ic_mic,
                         contentDescription = "Record a voice note",
@@ -1061,8 +1061,8 @@ internal fun ComposerBox(
                 }
 
                 ComposerActionButton(
-                    mode = mode,
-                    enabled = !submitting && (mode != "send" || hasText),
+                    mode = ui.mode,
+                    enabled = ui.actionEnabled,
                     submitting = submitting,
                     onClick = onSubmit,
                 )
@@ -1073,16 +1073,16 @@ internal fun ComposerBox(
 
 @Composable
 private fun ComposerActionButton(
-    mode: String,
+    mode: ComposerActionMode,
     enabled: Boolean,
     submitting: Boolean = false,
     onClick: () -> Unit,
 ) {
     val label = when (mode) {
-        "stop" -> "Stop the turn"
-        "steer" -> "Send as a steer"
-        "save" -> "Save queued message"
-        else -> "Send"
+        ComposerActionMode.STOP -> "Stop the turn"
+        ComposerActionMode.STEER -> "Send as a steer"
+        ComposerActionMode.SAVE -> "Save queued message"
+        ComposerActionMode.SEND -> "Send"
     }
     Box(
         contentAlignment = Alignment.Center,
@@ -1095,7 +1095,7 @@ private fun ComposerActionButton(
             .testTag("composer_action"),
     ) {
         when (mode) {
-            "steer", "save" -> {
+            ComposerActionMode.STEER, ComposerActionMode.SAVE -> {
                 Box(
                     contentAlignment = Alignment.Center,
                     modifier = Modifier
@@ -1105,7 +1105,7 @@ private fun ComposerActionButton(
                         .padding(horizontal = 16.dp),
                 ) {
                     Text(
-                        text = if (mode == "steer") "Steer" else "Save",
+                        text = if (mode == ComposerActionMode.STEER) "Steer" else "Save",
                         fontSize = 15.sp,
                         fontWeight = OrtziWeights.MediumStrong,
                         color = OrtziColors.Bg,
@@ -1113,7 +1113,7 @@ private fun ComposerActionButton(
                 }
             }
 
-            "stop" -> {
+            ComposerActionMode.STOP -> {
                 Box(
                     contentAlignment = Alignment.Center,
                     modifier = Modifier
@@ -1130,7 +1130,7 @@ private fun ComposerActionButton(
                 }
             }
 
-            else -> {
+            ComposerActionMode.SEND -> {
                 Box(
                     contentAlignment = Alignment.Center,
                     modifier = Modifier

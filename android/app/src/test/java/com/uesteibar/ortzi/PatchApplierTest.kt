@@ -11,11 +11,13 @@ import uniffi.ortzi_core.Composer
 import uniffi.ortzi_core.Conversation
 import uniffi.ortzi_core.ConversationKind
 import uniffi.ortzi_core.ConversationPatch
+import uniffi.ortzi_core.Draft
 import uniffi.ortzi_core.Effort
 import uniffi.ortzi_core.Face
 import uniffi.ortzi_core.FaceShape
 import uniffi.ortzi_core.Item
 import uniffi.ortzi_core.ItemBody
+import uniffi.ortzi_core.Place
 import uniffi.ortzi_core.Queue
 import uniffi.ortzi_core.QueuedMessage
 import uniffi.ortzi_core.Request
@@ -244,5 +246,167 @@ class PatchApplierTest {
                 settledEmpty = true,
             ),
         )
+    }
+
+    @Test
+    fun composerPolicyStaysCalmUnderWaitingRequestAndReturnsToSteerWhenCleared() {
+        val approval = Request.Approval("r1", "Orbit wants to run a command", "git push", "Force push", 1000L)
+        val question = Request.Question("r2", "Which colour?", listOf("red", "blue"), 1000L)
+
+        // Approval waiting with running turn: normal calm send state, no steer/stop/queue
+        val approvalEmpty = ComposerPolicy.resolve(
+            botName = "Orbit",
+            turnRunning = true,
+            request = approval,
+            isEditingQueued = false,
+            hasText = false,
+        )
+        assertEquals(ComposerActionMode.SEND, approvalEmpty.mode)
+        assertEquals("Message Orbit", approvalEmpty.placeholder)
+        assertFalse(approvalEmpty.showQueueButton)
+        assertTrue(approvalEmpty.showMicButton)
+        assertFalse(approvalEmpty.actionEnabled)
+
+        val approvalTyped = ComposerPolicy.resolve(
+            botName = "Orbit",
+            turnRunning = true,
+            request = approval,
+            isEditingQueued = false,
+            hasText = true,
+        )
+        assertEquals(ComposerActionMode.SEND, approvalTyped.mode)
+        assertFalse(approvalTyped.showQueueButton)
+        assertFalse(approvalTyped.showMicButton)
+        assertTrue(approvalTyped.actionEnabled)
+
+        // Question waiting with running turn: normal calm send state and placeholder
+        val questionEmpty = ComposerPolicy.resolve(
+            botName = "Juno",
+            turnRunning = true,
+            request = question,
+            isEditingQueued = false,
+            hasText = false,
+        )
+        assertEquals(ComposerActionMode.SEND, questionEmpty.mode)
+        assertEquals("Message Juno", questionEmpty.placeholder)
+        assertFalse(questionEmpty.showQueueButton)
+        assertTrue(questionEmpty.showMicButton)
+        assertFalse(questionEmpty.actionEnabled)
+
+        val questionTyped = ComposerPolicy.resolve(
+            botName = "Juno",
+            turnRunning = true,
+            request = question,
+            isEditingQueued = false,
+            hasText = true,
+        )
+        assertEquals(ComposerActionMode.SEND, questionTyped.mode)
+        assertEquals("Message Juno", questionTyped.placeholder)
+        assertFalse(questionTyped.showQueueButton)
+        assertTrue(questionTyped.actionEnabled)
+
+        // Request cleared while turn still runs: back to stop / steer
+        val steerEmpty = ComposerPolicy.resolve(
+            botName = "Orbit",
+            turnRunning = true,
+            request = null,
+            isEditingQueued = false,
+            hasText = false,
+        )
+        assertEquals(ComposerActionMode.STOP, steerEmpty.mode)
+        assertEquals("Steer Orbit", steerEmpty.placeholder)
+        assertFalse(steerEmpty.showQueueButton)
+        assertTrue(steerEmpty.actionEnabled)
+
+        val steerTyped = ComposerPolicy.resolve(
+            botName = "Orbit",
+            turnRunning = true,
+            request = null,
+            isEditingQueued = false,
+            hasText = true,
+        )
+        assertEquals(ComposerActionMode.STEER, steerTyped.mode)
+        assertEquals("Steer Orbit", steerTyped.placeholder)
+        assertTrue(steerTyped.showQueueButton)
+        assertTrue(steerTyped.actionEnabled)
+
+        // Editing queued message takes precedence even under a waiting request
+        val editing = ComposerPolicy.resolve(
+            botName = "Orbit",
+            turnRunning = true,
+            request = approval,
+            isEditingQueued = true,
+            hasText = true,
+        )
+        assertEquals(ComposerActionMode.SAVE, editing.mode)
+        assertEquals("Edit queued message", editing.placeholder)
+        assertFalse(editing.showQueueButton)
+        assertFalse(editing.showMicButton)
+        assertTrue(editing.actionEnabled)
+    }
+
+    @Test
+    fun draftRefreshPolicyLearnsListedModelAndPreservesUserChoices() {
+        val place = Place(
+            botId = "alpha",
+            botName = "alpha",
+            face = Face(FaceShape.CIRCLE, "#7a5af5"),
+            projectId = "p-atlas",
+            projectName = "Atlas",
+            label = "alpha › Atlas",
+        )
+        val beforeModels = Draft(
+            place = place,
+            composer = Composer(modelId = "", modelName = "", effort = Effort.HIGH, turnRunning = false),
+        )
+        val afterModels = Draft(
+            place = place,
+            composer = Composer(
+                modelId = "custom/fake-model",
+                modelName = "fake-model",
+                effort = Effort.HIGH,
+                turnRunning = false,
+            ),
+        )
+
+        // 1. Draft opened before models were listed learns the model when roster arrives
+        val initial = ActiveDraft(
+            draft = beforeModels,
+            modelId = "",
+            modelName = "",
+            effort = Effort.HIGH,
+            returnToConversationId = "s_prev",
+        )
+        val learned = DraftRefreshPolicy.merge(initial, afterModels)
+        assertEquals("custom/fake-model", learned.modelId)
+        assertEquals("fake-model", learned.modelName)
+        assertEquals(Effort.HIGH, learned.effort)
+        assertEquals("s_prev", learned.returnToConversationId)
+        assertFalse(learned.modelPicked)
+        assertFalse(learned.effortPicked)
+
+        // 2. If the user already picked an effort before models arrived, the model is learned and effort stays
+        val pickedEffort = initial.copy(effort = Effort.LOW, effortPicked = true)
+        val learnedWithEffort = DraftRefreshPolicy.merge(pickedEffort, afterModels)
+        assertEquals("custom/fake-model", learnedWithEffort.modelId)
+        assertEquals("fake-model", learnedWithEffort.modelName)
+        assertEquals(Effort.LOW, learnedWithEffort.effort)
+        assertTrue(learnedWithEffort.effortPicked)
+
+        // 3. If the user already picked a model, a later roster refresh does not overwrite it
+        val pickedModel = learned.copy(
+            modelId = "anthropic/sonnet-5.6",
+            modelName = "Sonnet 5.6",
+            modelPicked = true,
+        )
+        val keptModel = DraftRefreshPolicy.merge(pickedModel, afterModels)
+        assertEquals("anthropic/sonnet-5.6", keptModel.modelId)
+        assertEquals("Sonnet 5.6", keptModel.modelName)
+        assertTrue(keptModel.modelPicked)
+
+        // 4. A refresh with an empty model does not erase an already known model
+        val keptOnEmpty = DraftRefreshPolicy.merge(learned, beforeModels)
+        assertEquals("custom/fake-model", keptOnEmpty.modelId)
+        assertEquals("fake-model", keptOnEmpty.modelName)
     }
 }
