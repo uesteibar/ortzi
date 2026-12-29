@@ -5,7 +5,14 @@
 use crate::OrtziError;
 use crate::handle::{NOT_BUILT, refused};
 use crate::state::{Conv, World};
-use crate::view::{ApprovalDecision, Effort, PlaceRef, VoiceNote};
+use crate::view::{ApprovalDecision, Attachment, Effort, FileRef, PlaceRef, VoiceNote};
+
+/// The files of one message, ready to go with it.
+#[derive(Debug, Clone, Default)]
+pub(crate) struct Attached {
+    /// As his item shows them.
+    pub files: Vec<FileRef>,
+}
 
 /// What the user did, for the gateway to carry out. A backend reads only some of the fields.
 #[allow(dead_code)]
@@ -18,6 +25,7 @@ pub(crate) enum Command {
         effort: Effort,
         /// Set when `text` is the transcript of a voice note.
         voice_seconds: Option<u32>,
+        attached: Attached,
     },
     /// Somebody looks at this conversation: have its items.
     Load {
@@ -33,6 +41,7 @@ pub(crate) enum Command {
         item_id: String,
         text: String,
         voice_seconds: Option<u32>,
+        attached: Attached,
     },
     Steer {
         conversation_id: String,
@@ -59,6 +68,7 @@ pub(crate) enum Command {
         message_id: String,
         text: String,
         voice_seconds: Option<u32>,
+        attached: Attached,
     },
     EditQueued {
         conversation_id: String,
@@ -130,6 +140,9 @@ pub(crate) type SessionMaker = Box<dyn FnOnce() -> Result<String, OrtziError> + 
 /// Turns one voice note into its transcript.
 pub(crate) type Transcriber = Box<dyn FnOnce() -> Result<String, OrtziError> + Send>;
 
+/// Takes the files of one message to the gateway, or says why it is refused.
+pub(crate) type Stager = Box<dyn FnOnce() -> Result<Attached, OrtziError> + Send>;
+
 /// Gives a session its new title, or says why it is refused.
 pub(crate) type Renamer = Box<dyn FnOnce() -> Result<(), OrtziError> + Send>;
 
@@ -137,6 +150,12 @@ pub(crate) trait Backend: Send {
     /// How a voice note for this bot becomes text. The core calls the transcriber without a lock
     /// held, as it may wait for the gateway.
     fn transcriber(&mut self, _bot_id: &str, _voice: VoiceNote) -> Result<Transcriber, OrtziError> {
+        Err(refused(NOT_BUILT))
+    }
+
+    /// How the files of a message to this bot get to the gateway. The core calls the stager
+    /// without a lock held, as it may wait for the gateway.
+    fn stager(&mut self, _bot_id: &str, _files: Vec<Attachment>) -> Result<Stager, OrtziError> {
         Err(refused(NOT_BUILT))
     }
 

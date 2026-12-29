@@ -1,6 +1,8 @@
 //! The messages of the gateway that Ortzi uses, written by hand. Every type takes unknown fields
 //! and missing optional ones: the gateway grows.
 
+use std::collections::HashMap;
+
 use serde::{Deserialize, Deserializer};
 use serde_json::Value;
 
@@ -366,6 +368,19 @@ pub(crate) struct ProviderModels {
     pub slug: String,
     pub name: String,
     pub models: Vec<String>,
+    /// Per model name. A model with no entry has nothing said about it.
+    pub capabilities: HashMap<String, Capability>,
+}
+
+#[derive(Debug, Default, Deserialize)]
+#[serde(default)]
+pub(crate) struct Capability {
+    /// Whether it has an effort setting. Absent means it has.
+    pub reasoning: Option<bool>,
+    /// The levels that the model declares.
+    pub reasoning_efforts: Option<Vec<String>>,
+    pub persistent_reasoning: Option<bool>,
+    pub can_disable_reasoning: Option<bool>,
 }
 
 /// What a waiting session asks.

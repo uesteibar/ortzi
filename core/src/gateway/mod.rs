@@ -151,6 +151,7 @@ impl Backend for GatewayBackend {
                 item_id,
                 text,
                 voice_seconds,
+                attached: _,
             } => {
                 let submission_id = map::submission_of(&item_id).to_string();
                 {
@@ -235,6 +236,7 @@ impl Backend for GatewayBackend {
                 message_id,
                 text,
                 voice_seconds,
+                attached: _,
             } => {
                 {
                     let mut sessions = lock(&self.sessions);

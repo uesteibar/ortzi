@@ -9,6 +9,7 @@ use ts_rs::TS;
 mod backend;
 pub mod bridge;
 mod clock;
+mod files;
 mod fixture;
 mod gateway;
 mod handle;

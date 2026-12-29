@@ -326,11 +326,13 @@ pub(crate) fn models(world: &World, query: &str) -> ModelList {
         name: m.name.clone(),
         provider: m.provider.clone(),
         recent: world.recent_model_ids.contains(&m.id),
+        efforts: m.efforts.clone(),
     };
     let mut list = ModelList {
         recent: Vec::new(),
         groups: Vec::new(),
         matches: Vec::new(),
+        efforts: Effort::ALL.to_vec(),
     };
     if !query.trim().is_empty() {
         list.matches = world
@@ -348,13 +350,10 @@ pub(crate) fn models(world: &World, query: &str) -> ModelList {
         .map(option)
         .collect();
     for model in &world.models {
-        match list
-            .groups
-            .iter_mut()
-            .find(|g| g.provider == model.provider)
-        {
+        match list.groups.iter_mut().find(|g| g.id == model.group) {
             Some(group) => group.models.push(option(model)),
             None => list.groups.push(ModelGroup {
+                id: model.group.clone(),
                 provider: model.provider.clone(),
                 models: vec![option(model)],
             }),

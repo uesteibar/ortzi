@@ -250,12 +250,8 @@ fn listed(models: &[Model], name: &str, provider: Option<&str>) -> String {
 
 /// A session that names no effort has the one of its bot, which the gateway does not tell.
 fn effort_named(name: &str) -> Option<Effort> {
-    match name {
-        "" => None,
-        "none" | "minimal" | "low" => Some(Effort::Low),
-        "medium" => Some(Effort::Medium),
-        _ => Some(Effort::High),
-    }
+    // A level that a later gateway adds is shown as high.
+    (!name.is_empty()).then(|| Effort::named(name).unwrap_or(Effort::High))
 }
 
 impl Thread {
@@ -1251,8 +1247,13 @@ impl Sessions {
                 for name in provider.models {
                     let id = model_id(&provider.slug, &name);
                     if world.model(&id).is_none() {
-                        let provider = provider.name.clone();
-                        world.models.push(Model { id, name, provider });
+                        world.models.push(Model {
+                            id,
+                            name,
+                            provider: provider.name.clone(),
+                            group: provider.slug.clone(),
+                            efforts: Effort::ALL.to_vec(),
+                        });
                     }
                 }
             }

@@ -252,8 +252,8 @@ fn long_session(now_ms: i64) -> Conv {
     long
 }
 
-/// Provider and model names.
-const MODELS: [(&str, &[&str]); 7] = [
+/// Provider and model names. The last group is a route with many models.
+const MODELS: [(&str, &[&str]); 3] = [
     (
         "Anthropic",
         &[
@@ -268,23 +268,60 @@ const MODELS: [(&str, &[&str]); 7] = [
         "OpenAI",
         &["GPT-6.2 Sol", "GPT-6.2 Luna", "GPT-5.6 Sol", "GPT-5.6 Tera"],
     ),
-    ("xAI", &["Grok 4.6", "Grok Build 4.6"]),
-    ("Google", &["Gemini 3.5 Pro", "Gemini 3.5 Flash"]),
-    (
-        "OpenCode Go",
-        &["GLM 5.3", "Kimi K3", "Qwen 4 Coder", "DeepSeek V4"],
-    ),
     (
         "OpenRouter",
         &[
+            "Grok 4.6",
+            "Grok Build 4.6",
+            "Gemini 3.5 Pro",
+            "Gemini 3.5 Flash",
+            "Gemma 4 27B",
+            "GLM 5.3",
+            "GLM 5.3 Air",
+            "Kimi K3",
+            "Kimi K3 Turbo",
+            "Qwen 4 Coder",
+            "Qwen 4 Max",
+            "Qwen 4 32B",
+            "DeepSeek V4",
+            "DeepSeek R3",
             "Llama 5 405B",
+            "Llama 5 70B",
+            "Llama 5 8B",
             "Mistral Large 3",
+            "Mistral Medium 4",
+            "Codestral 3",
             "Command R7",
+            "Command A2",
             "Nova Pro 2",
+            "Nova Lite 2",
+            "Hermes 5 405B",
             "Hermes 5 70B",
+            "Phi 5",
+            "Granite 4",
+            "Jamba 2",
+            "Step 4",
+            "MiniMax M3",
+            "Ernie 5",
         ],
     ),
-    ("Ollama", &["Qwen 4 32B (local)", "Gemma 4 27B (local)"]),
+];
+/// The other models of the list offer every level.
+const SOME_LEVELS: [&str; 6] = [
+    "Haiku 5.5",
+    "GPT-5.6 Sol",
+    "GPT-5.6 Tera",
+    "Grok 4.6",
+    "Gemini 3.5 Flash",
+    "DeepSeek R3",
+];
+const NO_LEVELS: [&str; 6] = [
+    "Gemma 4 27B",
+    "Llama 5 8B",
+    "Codestral 3",
+    "Nova Lite 2",
+    "Phi 5",
+    "Granite 4",
 ];
 const RECENT_MODELS: [&str; 3] = [DEFAULT_MODEL, "Fable 5.2", "GPT-6.2 Sol"];
 
@@ -300,6 +337,16 @@ fn model_id(name: &str) -> String {
         .find(|(_, names)| names.contains(&name))
         .map_or("", |(provider, _)| provider);
     format!("{}/{}", slug(provider), slug(name))
+}
+
+fn efforts(name: &str) -> Vec<Effort> {
+    if NO_LEVELS.contains(&name) {
+        Vec::new()
+    } else if SOME_LEVELS.contains(&name) {
+        vec![Effort::Low, Effort::Medium, Effort::High]
+    } else {
+        Effort::ALL.to_vec()
+    }
 }
 
 fn conv(id: &str, bot: &str, kind: ConversationKind, title: &str, updated_ms: i64) -> Conv {
@@ -337,11 +384,36 @@ fn conv(id: &str, bot: &str, kind: ConversationKind, title: &str, updated_ms: i6
 }
 
 fn user(text: &str) -> ItemBody {
+    user_with_files(text, Vec::new())
+}
+
+fn user_with_files(text: &str, files: Vec<FileRef>) -> ItemBody {
     ItemBody::User {
         text: text.to_string(),
         steer: false,
         voice_seconds: None,
+        files,
     }
+}
+
+/// One picture and one file.
+fn sample_files() -> Vec<FileRef> {
+    vec![
+        FileRef {
+            name: "layout.png".to_string(),
+            mime_type: "image/png".to_string(),
+            kind: FileKind::Image,
+            size_bytes: Some(1_204),
+            image: Some(PICTURE.to_string()),
+        },
+        FileRef {
+            name: "requirements.md".to_string(),
+            mime_type: "text/markdown".to_string(),
+            kind: FileKind::File,
+            size_bytes: Some(3_460),
+            image: None,
+        },
+    ]
 }
 
 fn steer(text: &str) -> ItemBody {
@@ -349,6 +421,7 @@ fn steer(text: &str) -> ItemBody {
         text: text.to_string(),
         steer: true,
         voice_seconds: None,
+        files: Vec::new(),
     }
 }
 
@@ -402,7 +475,7 @@ fn transcripts() -> Vec<(&'static str, i64, ItemBody)> {
         ("c_juno", 6, reply("The station has two morning slots in that range.")),
         ("c_sentinel", 3, user("Check last night's backup of the home server.")),
         ("s_ortzi_audit", 4, user("Audit the gateway protocol against the wishlist. Sources only, no changes.")),
-        ("s_ortzi_stack", 50, user("Which UI stack fits a Rust core on desktop and Android?")),
+        ("s_ortzi_stack", 50, user_with_files("Which UI stack fits a Rust core on desktop and Android?", sample_files())),
         ("s_ortzi_stack", 25, reply("Pure-Rust UI is not ready on Android for a text-heavy chat. Use native Compose there.\n\nOn desktop the report ranks two options: a native Rust UI, or a web UI in a Tauri shell. The second is the one you already ship.")),
     ]
 }
@@ -554,6 +627,8 @@ pub(super) fn world(now_ms: i64) -> World {
                     id: model_id(name),
                     name: name.to_string(),
                     provider: provider.to_string(),
+                    group: slug(provider),
+                    efforts: efforts(name),
                 })
             })
             .collect(),

@@ -22,6 +22,20 @@ pub(crate) struct Model {
     pub id: String,
     pub name: String,
     pub provider: String,
+    /// The id of its provider as the gateway groups them.
+    pub group: String,
+    /// The levels it offers, from the least to the most. Empty: it has no effort setting.
+    pub efforts: Vec<Effort>,
+}
+
+impl Model {
+    /// The level a new session starts with: high where the model offers it, else the nearest
+    /// below it, else the least it offers.
+    pub fn usual_effort(&self) -> Effort {
+        let below = self.efforts.iter().rev().find(|e| **e <= Effort::High);
+        let nearest = below.or_else(|| self.efforts.first());
+        nearest.copied().unwrap_or(Effort::High)
+    }
 }
 
 /// A finder result outside the lists, such as a session archived long ago.

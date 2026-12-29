@@ -129,6 +129,7 @@ pub(crate) fn user_item(id: String, time_ms: i64, text: &str, steer: bool) -> It
             text: words(text),
             steer,
             voice_seconds: None,
+            files: Vec::new(),
         },
     }
 }

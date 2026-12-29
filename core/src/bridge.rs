@@ -8,7 +8,7 @@ use serde_json::{Value, json};
 use ts_rs::TS;
 
 use crate::handle::Rest;
-use crate::{ApprovalDecision, Effort, OrtziCore, OrtziError, PlaceRef, VoiceNote};
+use crate::{ApprovalDecision, Attachment, Effort, OrtziCore, OrtziError, PlaceRef, VoiceNote};
 
 #[derive(Debug, Clone, Serialize, Deserialize, TS)]
 #[serde(
@@ -48,6 +48,8 @@ pub enum Call {
         text: String,
         #[ts(optional = nullable)]
         voice: Option<VoiceNote>,
+        #[ts(optional = nullable)]
+        attachments: Option<Vec<Attachment>>,
     },
     Queue {
         conversation_id: String,
@@ -114,6 +116,8 @@ pub enum Call {
         effort: Option<Effort>,
         #[ts(optional = nullable)]
         voice: Option<VoiceNote>,
+        #[ts(optional = nullable)]
+        attachments: Option<Vec<Attachment>>,
     },
 }
 
@@ -162,9 +166,16 @@ impl Call {
         match self {
             Call::Send {
                 conversation_id,
-                voice: Some(voice),
-                ..
-            } => waits(core, core.begin_voice(conversation_id, voice)),
+                text,
+                voice,
+                attachments,
+            } if voice.is_some() || attachments.as_ref().is_some_and(|a| !a.is_empty()) => {
+                let attachments = attachments.unwrap_or_default();
+                waits(
+                    core,
+                    core.begin_send(conversation_id, text, voice, attachments),
+                )
+            }
             Call::RenameSession {
                 conversation_id,
                 title,
@@ -175,10 +186,14 @@ impl Call {
                 model_id,
                 effort,
                 voice,
-            } => waits(
-                core,
-                core.begin_session(place, text, model_id, effort, voice),
-            ),
+                attachments,
+            } => {
+                let attachments = attachments.unwrap_or_default();
+                waits(
+                    core,
+                    core.begin_session(place, text, model_id, effort, voice, attachments),
+                )
+            }
             // No other call waits for the gateway.
             call => Begun::Done(call.run(core)),
         }
@@ -212,7 +227,11 @@ impl Call {
                 conversation_id,
                 text,
                 voice,
-            } => done(core.send(conversation_id, text, voice)),
+                attachments,
+            } => {
+                let attachments = attachments.unwrap_or_default();
+                done(core.send_with_files(conversation_id, text, voice, attachments))
+            }
             Call::Queue {
                 conversation_id,
                 text,
@@ -261,7 +280,15 @@ impl Call {
                 model_id,
                 effort,
                 voice,
-            } => value(core.create_session(place, text, model_id, effort, voice)?),
+                attachments,
+            } => value(core.create_session_with_files(
+                place,
+                text,
+                model_id,
+                effort,
+                voice,
+                attachments.unwrap_or_default(),
+            )?),
         }
     }
 }
