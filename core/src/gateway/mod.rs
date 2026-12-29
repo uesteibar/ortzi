@@ -5,6 +5,7 @@ mod auth;
 mod engine;
 mod link;
 mod map;
+mod notes;
 mod queue;
 #[cfg(test)]
 mod recorded;

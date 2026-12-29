@@ -7,6 +7,7 @@ use std::time::Instant;
 use serde_json::{Value, json};
 
 use super::map::{self, Kept, WORKING, WRITING};
+use super::notes;
 use super::queue::{Replacement, Waiting};
 use super::turn::Turn;
 use super::wire::{
@@ -308,7 +309,9 @@ impl Thread {
                 let text = input.text.clone().or(queued).unwrap_or_default();
                 let bubble = map::user_item(map::bubble_id(&id), now_ms, &text, false);
                 self.retire_the_over();
-                self.turns.push(Turn::new(bubble, id.clone()));
+                let mut turn = Turn::new(bubble, id.clone());
+                turn.unsaid = !notes::is_his(input);
+                self.turns.push(turn);
                 self.turns.len() - 1
             }
         };
@@ -374,6 +377,16 @@ fn one_line(text: &str) -> String {
         .unwrap_or_default()
         .trim()
         .to_string()
+}
+
+/// The first line of a preview or a name of the gateway, which it may have cut from a note.
+fn listed_line(text: Option<&str>) -> String {
+    let line = one_line(text.unwrap_or_default());
+    if notes::opens_note(&line) {
+        String::new()
+    } else {
+        line
+    }
 }
 
 fn request(
@@ -1367,7 +1380,7 @@ fn wanted(listing: &Listing) -> (Vec<Bot>, Vec<Project>, Vec<Wanted>) {
             kind: ConversationKind::BotChat,
             project_id: None,
             title: BOT_CHAT.to_string(),
-            preview: one_line(chat.and_then(|c| c.preview.as_deref()).unwrap_or_default()),
+            preview: listed_line(chat.and_then(|c| c.preview.as_deref())),
             last_ms: chat
                 .and_then(|c| c.last_active)
                 .map(map::millis)
@@ -1399,7 +1412,7 @@ fn wanted(listing: &Listing) -> (Vec<Bot>, Vec<Project>, Vec<Wanted>) {
             let title = [&session.title, &session.preview]
                 .into_iter()
                 .flatten()
-                .map(|t| one_line(t))
+                .map(|t| listed_line(Some(t)))
                 .find(|t| !t.is_empty());
             wanted.push(Wanted {
                 id: session.id.clone(),
@@ -1408,7 +1421,7 @@ fn wanted(listing: &Listing) -> (Vec<Bot>, Vec<Project>, Vec<Wanted>) {
                 kind: ConversationKind::Session,
                 project_id: project.map(|p| p.id.clone()),
                 title: title.unwrap_or_else(|| UNTITLED.to_string()),
-                preview: one_line(session.preview.as_deref().unwrap_or_default()),
+                preview: listed_line(session.preview.as_deref()),
                 last_ms: session.last_active.map(map::millis).unwrap_or_default(),
                 model: session.model.clone(),
                 archived: session.archived,

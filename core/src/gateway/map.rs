@@ -2,6 +2,7 @@
 
 use std::collections::{BTreeMap, HashMap};
 
+use super::notes::{self, Note, STEER};
 use super::turn::{Turn, not_sent};
 use super::wire::Row;
 use crate::view::{Face, FaceShape, Item, ItemBody};
@@ -24,9 +25,6 @@ const COLORS: [&str; 8] = [
 
 const USER: &str = "user";
 const ASSISTANT: &str = "assistant";
-const STEER: &str = "steer";
-/// A user row of another kind is a note that the gateway wrote in his name.
-const HIS_KINDS: [&str; 2] = [STEER, "skill_invocation"];
 const UNSHOWN_KINDS: [&str; 3] = ["hidden", "internal_notification", "failed_turn"];
 
 /// What the status line says while a tool runs.
@@ -285,8 +283,19 @@ pub(crate) fn items(rows: &BTreeMap<i64, Row>, running: Option<&str>, kept: &Kep
         }
         let kind = row.display_kind.as_deref();
         let time_ms = row.timestamp.map(millis).unwrap_or_default();
+        // A kept name is that of a steer of this device, whatever the row says.
+        let note = (row.role == USER && !kept.names.contains_key(row_id))
+            .then(|| notes::note(kind, text))
+            .flatten();
         match row.role.as_str() {
-            USER if kind.is_none_or(|k| HIS_KINDS.contains(&k)) => {
+            USER if note == Some(Note::StartsTurn) => {
+                close(&mut said, &mut reply, &mut items);
+                // Named as the live reply to it was, when this device saw it.
+                last_user = submission(row)
+                    .map(bubble_id)
+                    .filter(|id| items.iter().all(|i: &Item| i.id != reply_id(id)));
+            }
+            USER if note.is_none() => {
                 close(&mut said, &mut reply, &mut items);
                 // Kept names are those of steers: a steer may be stored as any other message.
                 let steer = kind == Some(STEER) || kept.names.contains_key(row_id);

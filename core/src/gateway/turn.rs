@@ -48,6 +48,8 @@ impl Cut {
 
 pub(super) struct Turn {
     pub bubble: Item,
+    /// The gateway started it with a note of its own: its bubble only names the reply.
+    pub unsaid: bool,
     pub submission_id: String,
     pub started: bool,
     pub turn_id: Option<String>,
@@ -69,6 +71,7 @@ impl Turn {
     pub fn new(bubble: Item, submission_id: String) -> Self {
         Self {
             bubble,
+            unsaid: false,
             submission_id,
             started: false,
             turn_id: None,
@@ -120,7 +123,10 @@ impl Turn {
     }
 
     pub fn items(&self) -> Vec<Item> {
-        let mut items = vec![self.bubble.clone()];
+        let mut items: Vec<Item> = (!self.unsaid)
+            .then(|| self.bubble.clone())
+            .into_iter()
+            .collect();
         let mut from = (0, 0);
         let mut after = self.bubble.id.as_str();
         let mut time_ms = self.reply_ms;
@@ -150,7 +156,7 @@ impl Turn {
             let streaming = !self.over && !self.stopped;
             items.push(reply(after, time_ms, markdown, streaming));
         }
-        if self.failed {
+        if self.failed && !self.unsaid {
             items.push(not_sent(&self.bubble));
         }
         items

@@ -157,6 +157,9 @@ pub(crate) struct PendingInput {
     /// The submission id that it was sent with.
     pub input_id: Option<String>,
     pub text: Option<String>,
+    /// The gateway sent it of its own accord.
+    pub automation: bool,
+    pub display_kind: Option<String>,
     pub status: String,
     pub steering: bool,
 }
