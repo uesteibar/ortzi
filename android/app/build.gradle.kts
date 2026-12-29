@@ -3,6 +3,19 @@ plugins {
     alias(libs.plugins.kotlin.compose)
 }
 
+// Each build of a newer commit must install as an update over the one before it, and "App info"
+// must say which build is installed. So the version code is the count of commits, and the version
+// name carries the short commit. Without git (a source archive), both fall back.
+fun git(vararg args: String): String = runCatching {
+    providers.exec {
+        commandLine("git", *args)
+        isIgnoreExitValue = true
+    }.standardOutput.asText.get().trim()
+}.getOrDefault("")
+
+val commitCount = git("rev-list", "--count", "HEAD").toIntOrNull() ?: 1
+val commitName = git("rev-parse", "--short", "HEAD")
+
 android {
     namespace = "com.uesteibar.ortzi"
     compileSdk = 37
@@ -11,8 +24,8 @@ android {
         applicationId = "com.uesteibar.ortzi"
         minSdk = 28
         targetSdk = 37
-        versionCode = 1
-        versionName = "0.1.0"
+        versionCode = commitCount
+        versionName = if (commitName.isEmpty()) "0.1.0" else "0.1.0 ($commitName)"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         testInstrumentationRunnerArguments["clearPackageData"] = "true"
     }
