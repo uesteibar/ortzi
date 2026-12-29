@@ -1,6 +1,8 @@
+import { isTauri } from '@tauri-apps/api/core';
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { createCoreStore } from './core/store';
+import { tauriTransport } from './core/tauriTransport';
 import { webSocketTransport } from './core/webSocketTransport';
 import './styles/tokens.css';
 import './styles/app.css';
@@ -12,10 +14,13 @@ const bridge =
   new URLSearchParams(location.search).get('bridge') ??
   (import.meta.env.VITE_ORTZI_BRIDGE as string | undefined);
 
+// Inside the app the core is in the same process. A browser has the dev bridge.
+const transport = isTauri() ? tauriTransport() : bridge ? webSocketTransport(bridge) : null;
+
 const root = createRoot(document.getElementById('root')!);
 
-if (bridge) {
-  const store = createCoreStore(webSocketTransport(bridge));
+if (transport) {
+  const store = createCoreStore(transport);
   root.render(
     <StrictMode>
       <CoreContext.Provider value={store}>
