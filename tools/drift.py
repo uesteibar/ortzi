@@ -1,7 +1,7 @@
 """Does Ortzi still work with a release of Hermes? `just drift [ref]`, described in docs/upgrade.md.
 
 Exit code 0: nothing that Ortzi uses changed and every suite that ran passed. 1: it did not.
-2: the check could not be made.
+2: the check could not be made. With --weekly, a release with a committed result is also 0.
 """
 
 import argparse
@@ -96,9 +96,24 @@ def summary(version, sha, pin, verdict, suites):
     return "\n".join(lines)
 
 
-def check(ref, which):
-    pin, old = pinned()
+def recorded(ref):
+    """One line about the result that somebody committed for the release *ref*, or None."""
+    path = RESULTS / f"{ref.removeprefix('v')}.md"
+    if not (RELEASE_TAG.fullmatch(ref) and path.exists()):
+        return None
+    found = dict(re.findall(r"^- (Contract|Result): (.+)$", path.read_text(), re.M))
+    return (f"Hermes {ref} was looked at ({path.relative_to(REPO)}): "
+            f"contract {found.get('Contract', 'not recorded')}; "
+            f"{found.get('Result', 'no result recorded')}")
+
+
+def check(ref, which, weekly=False):
+    """*weekly*: the scheduled run, which only asks about a release that nobody has looked at."""
     ref = ref or newest_release()
+    if weekly and (line := recorded(ref)):
+        print(line)
+        return 0
+    pin, old = pinned()
     # A tag names the result file. Anything else is named by its commit.
     sha, content = contract_at(ref)
     version = ref.removeprefix("v") if RELEASE_TAG.fullmatch(ref) else sha[:12]
@@ -119,7 +134,10 @@ def check(ref, which):
         path.write_text(f"# Hermes {version}\n\nChecked on {date.today().isoformat()}.\n\n"
                         f"{block}\n\n## Contract against the pin\n\n{report}\n")
         print(f"\nWritten to {path.relative_to(REPO)}")
-    return 1 if result.verdict == diff.USED_CHANGED or FAILED in suites.values() else 0
+    red = result.verdict == diff.USED_CHANGED or FAILED in suites.values()
+    if red and weekly:
+        print(f"\nNobody has looked at Hermes {ref}: run `just drift {ref}` and commit the result.")
+    return 1 if red else 0
 
 
 def main():
@@ -128,6 +146,8 @@ def main():
                         "(default: the newest release)")
     parser.add_argument("--suites", choices=CHOICES, default="all",
                         help="which live suites to run (none: the contract only)")
+    parser.add_argument("--weekly", action="store_true",
+                        help="pass a release whose result is already in docs/drift/")
     parser.add_argument("--pin", action="store_true",
                         help="write the contract of <ref> as the new pin, and check nothing")
     args = parser.parse_args()
@@ -137,7 +157,7 @@ def main():
         if args.pin:
             move_pin(args.ref)
             return 0
-        return check(args.ref, args.suites)
+        return check(args.ref, args.suites, args.weekly)
     except (diff.DriftError, OSError, ValueError, KeyError) as error:
         print(f"drift: {error}", file=sys.stderr)
     except SystemExit as error:  # what the rig raises when a command fails

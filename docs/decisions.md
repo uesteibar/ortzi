@@ -299,3 +299,4 @@ Choices made while building, where the documents did not decide. One line of rea
 - **A method or event counts as used by its name**, so any change of its shape, an added optional field too, gives "changed and used"; the field lines say whether it matters.
 - **A release is a `vN.N.N` tag, the highest number winning**; upstream's older date tags are left out.
 - **The scheduled run adds the core's live suite to the contract diff, within 20 minutes; the desktop suite stays local** (it needs the Tauri libraries and a browser).
+- **The weekly run is red only for a release with no committed result in `docs/drift/`**, so that it does not stay red while the gateway stays behind; a committed "a fix first" passes too, because somebody has seen it.

@@ -1,6 +1,7 @@
 name: drift
 
-# Does Ortzi still work with the newest Hermes release? A red run means: see docs/upgrade.md.
+# Does Ortzi still work with the newest Hermes release? Red only for a release that nobody has
+# looked at: one with no result in docs/drift/. See docs/upgrade.md.
 on:
   schedule:
     - cron: "17 6 * * 1"
@@ -20,6 +21,7 @@ jobs:
       - name: Install the Rust of rust-toolchain.toml
         run: rustup toolchain install
       - uses: Swatinem/rust-cache@v2
-      # The contract diff is printed first. The core's live suite then runs on a rig at that
-      # release. The desktop suite needs a browser and the Tauri libraries: run `just drift` for it.
-      - run: just drift --suites core
+      # A release with a committed result ends here with its verdict in one line. Else the contract
+      # diff is printed, and the core's live suite runs on a rig at that release. The desktop suite
+      # needs a browser and the Tauri libraries: `just drift` runs it.
+      - run: just drift --weekly --suites core

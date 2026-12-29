@@ -11,8 +11,11 @@ upgrade the gateway: the check changes no installed app and uses only throwaway 
 - It compares the release's gateway contract with the pinned one (`contract/`), then runs
   `just core-rig-test` and `just desktop-rig-e2e` on rigs at that release.
 - It writes `docs/drift/<version>.md`. Commit it.
-- A scheduled workflow (`drift`) runs the contract part and the core suite every week. A red run
-  means: do these steps.
+- A scheduled workflow (`drift`) looks at the newest release every week. It is red only for a
+  release that nobody has looked at: it has no `docs/drift/<version>.md`, and something Ortzi uses
+  changed or the core suite failed. A red run means: run `just drift <tag>` and commit the result.
+- Once that file is committed, the weekly run passes for that release and prints the recorded
+  verdict, whatever it is. A release that changes nothing Ortzi uses passes without a file.
 
 ## 2. Read the summary
 

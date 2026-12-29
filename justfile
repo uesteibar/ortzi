@@ -35,9 +35,9 @@ core-rig-test ref="":
 drift *args:
     /usr/bin/python3 -B tools/drift.py {{args}}
 
-# The tests of the contract diff that `just drift` stands on.
+# The tests of `just drift`: the contract diff and what the weekly run fails on.
 drift-test:
-    /usr/bin/python3 -B contract/test_diff.py
+    /usr/bin/python3 -B -m unittest discover -s contract
 
 # A new branch in its own worktree.
 worktree name:
