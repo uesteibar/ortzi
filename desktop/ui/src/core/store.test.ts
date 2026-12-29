@@ -221,4 +221,17 @@ describe('a new session', () => {
     });
     expect(core.store.getState()).toMatchObject({ openId: 's_new', draft: null });
   });
+
+  it('names no model when the draft knows none, so that the bot takes its own', async () => {
+    const core = opened([]);
+    const composer = { ...draft.composer, modelId: '', modelName: '' };
+    core.answers.draft = { ...draft, composer };
+    await core.store.startDraft(meridian);
+    core.answers.createSession = 's_new';
+    core.calls.length = 0;
+
+    await core.store.startSession('Hello');
+
+    expect(core.calls[0]!.params).not.toHaveProperty('modelId', '');
+  });
 });

@@ -24,6 +24,8 @@ python3 -m http.server --bind 127.0.0.1 --directory docs/mocks
 - 📱 Phone: `/r3/a/index.html` in a window of phone width
 - 🗂️ Every screen on one page: `/r3/index.html`
 
+To build from source you need Rust 1.99.1 from [rustup](https://rustup.rs), which takes the version from `rust-toolchain.toml` by itself.
+
 ## Documents
 
 - [Product](docs/product.md): what Ortzi is, its rules and the v1 cut

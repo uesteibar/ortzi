@@ -7,6 +7,8 @@ export interface FakeApp {
   /** The one token that the pretend gateway takes. */
   token: string;
   keychain: boolean;
+  /** The system has nothing to show a web page with, and `open_link` says this. */
+  noBrowser?: string;
 }
 
 /** `session_connect` waits for `window.answerConnect()` when the address holds this. */
@@ -14,7 +16,7 @@ export const SLOW_HOST = 'slow.gateway.test';
 
 export function installTauri(page: Page, app: FakeApp) {
   return page.addInitScript(
-    ({ bridge, token: accepted, keychain, slow }) => {
+    ({ bridge, token: accepted, keychain, noBrowser, slow }) => {
       const KEY = 'fake.session';
       interface Kept {
         mode: 'connect' | 'demo' | 'gateway';
@@ -62,6 +64,9 @@ export function installTauri(page: Page, app: FakeApp) {
           if (!/^https?:\/\/./.test(address)) {
             throw 'A gateway needs an http or https address and a token';
           }
+          // A test names another way for the gateway to fail, as the core words it.
+          const { connectFailure } = window as { connectFailure?: string };
+          if (connectFailure) throw connectFailure;
           if (token !== accepted) throw 'The gateway refused the token';
           return become({ mode: 'gateway', address });
         },
@@ -69,6 +74,13 @@ export function installTauri(page: Page, app: FakeApp) {
         session_leave: () => {
           const { mode, address } = read();
           return become({ mode: 'connect', address: mode === 'gateway' ? null : address });
+        },
+        // What the app would show in the system's browser is kept for the test to read.
+        open_link: ({ url }) => {
+          if (noBrowser) throw noBrowser;
+          const kept = window as { opened?: string[] };
+          (kept.opened ??= []).push(url);
+          return null;
         },
         'plugin:event|listen': ({ handler }) => {
           listeners.push(handler);

@@ -1,11 +1,20 @@
 // The live proof: the UI, the dev bridge and a rig gateway. `just desktop-rig-e2e` runs it and
 // stops the rig also when a step fails. The bridge takes the rig's token from ORTZI_TOKEN.
+//
+// The tests share one rig and run in the order of this file. Each works in a session of its own
+// where it can, and the last one stops the rig.
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import type { Page } from '@playwright/test';
-import { botRow, expect, startCore, test } from './harness';
+import type { Locator, Page } from '@playwright/test';
+import { botRow, expect, startCore, test as base } from './harness';
 
 const ROOT = fileURLToPath(new URL('../../..', import.meta.url));
+/** Longer than a scripted turn with a tool call takes. */
+const TURN = { timeout: 30_000 };
+/** Longer than the two seconds between the core's listings of the gateway. */
+const PAST_A_LISTING_MS = 3000;
+/** A folder for pictures of the screens, when a run is to leave some. */
+const SHOTS = process.env.ORTZI_SHOTS;
 
 function fromRecipe(name: string) {
   const value = process.env[name];
@@ -13,9 +22,62 @@ function fromRecipe(name: string) {
   return value;
 }
 
+/** The page on a core of its own on the rig, with the bot `alpha` open. */
+const test = base.extend<{ live: Page }>({
+  live: async ({ page, site, problems }, use) => {
+    void problems;
+    const core = await startCore(['--gateway', fromRecipe('ORTZI_GATEWAY')]);
+    try {
+      await page.goto(`${site}/?bridge=${encodeURIComponent(core.address)}`);
+      for (const bot of ['alpha', 'beta', 'default']) await expect(botRow(page, bot)).toBeVisible();
+      await botRow(page, 'alpha').click();
+      await expect(project(page, 'Atlas')).toBeVisible();
+      await use(page);
+    } finally {
+      await core.stop();
+    }
+  },
+});
+
+test.describe.configure({ timeout: 120_000 });
+
 const main = (page: Page) => page.getByRole('main');
 const field = (page: Page) => main(page).getByRole('textbox', { name: 'Message' });
 const statusLine = (page: Page) => page.locator('button.status');
+const sessions = (page: Page) => page.getByRole('complementary', { name: 'Sessions' });
+const project = (page: Page, name: string) => sessions(page).getByRole('region', { name });
+/** The row of the conversation on screen. */
+const openRow = (within: Locator) => within.locator('.srow[aria-current="page"]');
+const said = (page: Page, text: string) => main(page).getByText(text, { exact: true });
+const chip = (page: Page) => main(page).getByTitle('Model and effort');
+const stopButton = (page: Page) => main(page).getByRole('button', { name: 'Stop', exact: true });
+const needsButton = (page: Page) => page.getByRole('button', { name: /^Needs you:/ });
+/** A gateway may take a while to end a turn that has said its last word. */
+const turnOver = (page: Page) => expect(statusLine(page)).toBeHidden(TURN);
+
+async function picture(page: Page, name: string) {
+  if (SHOTS) await page.screenshot({ path: `${SHOTS}/${name}.png`, animations: 'disabled' });
+}
+
+/** Types into the composer and presses Enter, or another key. */
+async function type(page: Page, text: string, key = 'Enter') {
+  await field(page).click();
+  await field(page).fill(text);
+  await field(page).press(key);
+}
+
+/** A new session of a project, from the "+" of its header, with one short turn that has ended. */
+async function newSession(page: Page, name: string, first: string) {
+  await project(page, name).locator('.gh').hover();
+  await project(page, name)
+    .getByRole('button', { name: `New session in alpha › ${name}` })
+    .click();
+  await expect(main(page).getByRole('heading', { name: 'New session' })).toBeVisible();
+  await type(page, `[[say ${first}]]`);
+  await expect(said(page, first)).toBeVisible(TURN);
+  await turnOver(page);
+  await expect(openRow(project(page, name))).toBeVisible();
+}
 
 /** Keeps every text the status line shows: a short turn's line is gone before a poll sees it. */
 async function recordStatus(page: Page) {
@@ -29,71 +91,214 @@ async function recordStatus(page: Page) {
   return () => page.evaluate(() => (window as { statuses?: string[] }).statuses ?? []);
 }
 
-test('the UI reads a rig gateway, talks to it, and says when it is gone', async ({
-  page,
-  site,
-  problems,
-}) => {
-  void problems;
-  test.setTimeout(120_000);
-  const gateway = fromRecipe('ORTZI_GATEWAY');
-  const rig = fromRecipe('ORTZI_RIG');
-  const core = await startCore(['--gateway', gateway]);
-  try {
-    await page.goto(`${site}/?bridge=${encodeURIComponent(core.address)}`);
-    for (const bot of ['alpha', 'beta', 'default']) await expect(botRow(page, bot)).toBeVisible();
-    await expect(page.getByRole('status', { name: 'Connection' })).toBeHidden();
+test('the UI reads a rig gateway and talks to it', async ({ live: page }) => {
+  await expect(page.getByRole('status', { name: 'Connection' })).toBeHidden();
+  const atlas = project(page, 'Atlas');
+  await expect(atlas.locator('.gcount')).toHaveText('2');
+  await expect(project(page, 'Borealis').locator('.gcount')).toHaveText('1');
 
-    await botRow(page, 'alpha').click();
-    const sessions = page.getByRole('complementary', { name: 'Sessions' });
-    const atlas = sessions.getByRole('region', { name: 'Atlas' });
-    await expect(atlas.locator('.gcount')).toHaveText('2');
-    await expect(
-      sessions.getByRole('region', { name: 'Borealis' }).locator('.gcount'),
-    ).toHaveText('1');
+  await atlas.getByRole('button', { name: /Plan the atlas index/ }).click();
+  await expect(main(page).getByText('[[say Noted: Plan the atlas index]]')).toBeVisible();
+  await expect(said(page, 'Noted: Plan the atlas index')).toBeVisible();
 
-    await atlas.getByRole('button', { name: /Plan the atlas index/ }).click();
-    await expect(main(page).getByText('[[say Noted: Plan the atlas index]]')).toBeVisible();
-    await expect(main(page).getByText('Noted: Plan the atlas index', { exact: true })).toBeVisible();
+  const statuses = await recordStatus(page);
+  await type(page, '[[say Hello from the rig.]]');
+  await expect(main(page).getByText('[[say Hello from the rig.]]')).toBeVisible();
+  await expect(said(page, 'Hello from the rig.')).toBeVisible(TURN);
+  await turnOver(page);
+  expect(await statuses()).not.toEqual([]);
 
-    const statuses = await recordStatus(page);
-    await field(page).fill('[[say Hello from the rig.]]');
-    await field(page).press('Enter');
-    await expect(main(page).getByText('[[say Hello from the rig.]]')).toBeVisible();
-    await expect(main(page).getByText('Hello from the rig.', { exact: true })).toBeVisible();
-    await expect(statusLine(page)).toBeHidden();
-    expect(await statuses()).not.toEqual([]);
+  // A steer during a tool call shows at once, and the turn ends with the reply below it.
+  await type(page, '[[tool 8 | Running the tool first.]] [[say Done with the tool.]]');
+  await expect(statusLine(page)).toContainText('Running a command', TURN);
+  await type(page, 'Name the file atlas.md.');
+  const steer = main(page).locator('.row.me.steer').filter({ hasText: 'Name the file atlas.md.' });
+  await expect(steer).toBeVisible();
+  await expect(statusLine(page)).toContainText('Running a command');
+  await expect(field(page)).toHaveValue('');
+  const reply = said(page, 'Done with the tool.');
+  await expect(reply).toBeVisible(TURN);
+  await turnOver(page);
+  expect((await steer.boundingBox())!.y).toBeLessThan((await reply.boundingBox())!.y);
 
-    // A steer during a tool call shows at once, and the turn ends with the reply below it.
-    await field(page).fill('[[tool 8 | Running the tool first.]] [[say Done with the tool.]]');
-    await field(page).press('Enter');
-    await expect(statusLine(page)).toContainText('Running a command');
-    await field(page).fill('Name the file atlas.md.');
-    await field(page).press('Enter');
-    const steer = main(page).locator('.row.me.steer').filter({ hasText: 'Name the file atlas.md.' });
-    await expect(steer).toBeVisible();
-    await expect(statusLine(page)).toContainText('Running a command');
-    await expect(field(page)).toHaveValue('');
-    const reply = main(page).getByText('Done with the tool.', { exact: true });
-    await expect(reply).toBeVisible({ timeout: 30_000 });
-    await expect(statusLine(page)).toBeHidden();
-    expect((await steer.boundingBox())!.y).toBeLessThan((await reply.boundingBox())!.y);
+  // Stop ends a running turn, long before its reply is through.
+  await type(page, '[[stream 60 0.5]]');
+  await expect(main(page).getByText(/part1 part2/)).toBeVisible(TURN);
+  await stopButton(page).click();
+  await expect(stopButton(page)).toBeHidden();
+  await expect(statusLine(page)).toBeHidden();
+  await expect(main(page).getByText(/part60/)).toHaveCount(0);
+});
 
-    // Stop ends a running turn, long before its reply is through.
-    await field(page).fill('[[stream 60 0.5]]');
-    await field(page).press('Enter');
-    await expect(main(page).getByText(/part1 part2/)).toBeVisible();
-    const stop = main(page).getByRole('button', { name: 'Stop', exact: true });
-    await stop.click();
-    await expect(stop).toBeHidden();
-    await expect(statusLine(page)).toBeHidden();
-    await expect(main(page).getByText(/part60/)).toHaveCount(0);
+test('a new session starts in the project that it was asked for', async ({ live: page }) => {
+  const atlas = project(page, 'Atlas');
+  const before = Number(await atlas.locator('.gcount').innerText());
+  await newSession(page, 'Atlas', 'Made from the header.');
+  await expect(atlas.locator('.gcount')).toHaveText(String(before + 1));
+  await expect(atlas.locator('.srow').first()).toHaveAttribute('aria-current', 'page');
 
-    execFileSync('just', ['rig-down', rig], { cwd: ROOT, stdio: 'ignore' });
-    const line = page.getByRole('status', { name: 'Connection' });
-    await expect(line).toContainText('Offline', { timeout: 30_000 });
-    for (const bot of ['alpha', 'beta', 'default']) await expect(botRow(page, bot)).toBeVisible();
-  } finally {
-    await core.stop();
-  }
+  // The shortcut takes the place of what is on screen.
+  const borealis = project(page, 'Borealis');
+  const rows = Number(await borealis.locator('.gcount').innerText());
+  await borealis.locator('.srow').first().click();
+  await expect(borealis.locator('.srow').first()).toHaveAttribute('aria-current', 'page');
+  await expect(main(page).getByRole('heading', { level: 1 })).toHaveText(
+    await borealis.locator('.srow .st').first().innerText(),
+  );
+  await page.keyboard.press('Control+n');
+  await expect(main(page).getByRole('button', { name: /^Starts in alpha › Borealis/ })).toBeVisible();
+  await type(page, '[[say Made from the keyboard.]]');
+  await expect(said(page, 'Made from the keyboard.')).toBeVisible(TURN);
+  await expect(openRow(borealis)).toBeVisible();
+  await expect(borealis.locator('.gcount')).toHaveText(String(rows + 1));
+});
+
+test('queued messages can be edited and removed, and then run', async ({ live: page }) => {
+  await newSession(page, 'Atlas', 'Ready to queue.');
+  await type(page, '[[tool 10 | Checking.]] [[say First done.]]');
+  await expect(statusLine(page)).toContainText('Running a command', TURN);
+
+  const tray = main(page).getByRole('group', { name: 'Queued messages' });
+  await type(page, '[[say Second.]]', 'Control+Enter');
+  await expect(tray.locator('.qi')).toHaveCount(1);
+  await field(page).fill('[[say Dropped.]]');
+  await main(page).getByRole('button', { name: 'Queue', exact: true }).click();
+  await expect(tray.locator('.qt')).toHaveText(['[[say Second.]]', '[[say Dropped.]]']);
+  await picture(page, 'queue');
+
+  const first = tray.locator('.qi').filter({ hasText: 'Second' });
+  await first.getByRole('button', { name: 'Edit the queued message' }).click();
+  await expect(field(page)).toHaveValue('[[say Second.]]');
+  await field(page).fill('[[say Second, edited.]]');
+  await field(page).press('Enter');
+  await expect(tray.locator('.qt').filter({ hasText: 'Second, edited.' })).toBeVisible();
+  await expect(field(page)).toHaveValue('');
+
+  const second = tray.locator('.qi').filter({ hasText: 'Dropped' });
+  await second.getByRole('button', { name: 'Remove the queued message' }).click();
+  await expect(tray.locator('.qt')).toHaveText(['[[say Second, edited.]]']);
+
+  await expect(said(page, 'Second, edited.')).toBeVisible(TURN);
+  await expect(tray).toBeHidden();
+  await turnOver(page);
+  await expect(main(page).locator('.row.me .bubble')).toHaveText([
+    '[[say Ready to queue.]]',
+    '[[tool 10 | Checking.]] [[say First done.]]',
+    '[[say Second, edited.]]',
+  ]);
+  await expect(main(page).getByText(/Dropped/)).toHaveCount(0);
+});
+
+test('Stop holds the queue, and Resume runs it', async ({ live: page }) => {
+  await newSession(page, 'Atlas', 'Ready to stop.');
+  await type(page, '[[stream 40 0.25]]');
+  await expect(main(page).getByText(/part1 part2/)).toBeVisible(TURN);
+  await type(page, '[[say Later.]]', 'Control+Enter');
+  await expect(main(page).getByRole('group', { name: 'Queued messages' })).toBeVisible();
+
+  await stopButton(page).click();
+  const held = main(page).getByRole('group', { name: 'Queue held' });
+  await expect(held).toContainText('[[say Later.]]');
+  await expect(stopButton(page)).toBeHidden();
+  await expect(statusLine(page)).toBeHidden();
+  // The gateway lists a session with a held queue as starting: it must not look as if it works.
+  await page.waitForTimeout(PAST_A_LISTING_MS);
+  await expect(statusLine(page)).toBeHidden();
+  await expect(stopButton(page)).toBeHidden();
+  await expect(openRow(sessions(page))).toHaveAttribute('data-mark', 'none');
+  await expect(main(page).getByText(/part40/)).toHaveCount(0);
+  await expect(said(page, 'Later.')).toHaveCount(0);
+  await picture(page, 'held-queue');
+
+  await held.getByRole('button', { name: 'Resume' }).click();
+  await expect(said(page, 'Later.')).toBeVisible(TURN);
+  await expect(held).toBeHidden();
+  await turnOver(page);
+});
+
+test('an approval shows its command, needs him, and can be denied', async ({ live: page }) => {
+  await newSession(page, 'Atlas', 'Ready to clean.');
+  await type(page, '[[run e2e | About to clean.]]');
+
+  const card = main(page).getByRole('group', { name: 'Approval waiting for you' });
+  await expect(card.locator('.req-cmd')).toContainText('rm -rf ./ortzi-rig-scratch-e2e', TURN);
+  await expect(needsButton(page)).toHaveAccessibleName('Needs you: 1');
+  const row = openRow(sessions(page));
+  await expect(row.getByRole('img', { name: 'Needs you' })).toBeVisible();
+  await picture(page, 'approval');
+  await needsButton(page).click();
+  await expect(page.getByRole('dialog', { name: 'Needs you' })).toContainText('alpha');
+  await page.keyboard.press('Escape');
+
+  await card.getByRole('button', { name: 'Deny' }).click();
+  await expect(card).toBeHidden();
+  await expect(needsButton(page)).toHaveCount(0);
+  await expect(row.getByRole('img', { name: 'Needs you' })).toHaveCount(0);
+  await expect(main(page).locator('.row.receipt')).toContainText('Denied');
+  await expect(main(page).getByText(/rig: done\./)).toBeVisible(TURN);
+  await turnOver(page);
+});
+
+test('a question shows its choices, and a click answers it', async ({ live: page }) => {
+  await newSession(page, 'Atlas', 'Ready to choose.');
+  await type(page, '[[ask Which colour? | red | blue]]');
+
+  const card = main(page).getByRole('group', { name: 'Question waiting for you' });
+  await expect(card.getByRole('heading', { name: 'Which colour?' })).toBeVisible(TURN);
+  // Hermes marks the first choice as the one that the bot recommends.
+  await expect(card.getByRole('button')).toHaveText([/^red/, 'blue']);
+  await expect(needsButton(page)).toHaveAccessibleName('Needs you: 1');
+  await picture(page, 'question');
+
+  await card.getByRole('button', { name: 'blue', exact: true }).click();
+  await expect(card).toBeHidden();
+  await expect(needsButton(page)).toHaveCount(0);
+  await expect(main(page).locator('.row.receipt')).toContainText('Answered: blue');
+  await expect(main(page).getByText(/rig: done\./)).toBeVisible(TURN);
+  await turnOver(page);
+});
+
+test('an idle session can be archived and brought back', async ({ live: page }) => {
+  await newSession(page, 'Borealis', 'Ready to leave.');
+  const borealis = project(page, 'Borealis');
+  const row = openRow(borealis);
+  const id = await row.getAttribute('data-session');
+  const same = borealis.locator(`.srow[data-session="${id}"]`);
+  const title = await same.locator('.st').innerText();
+
+  await same.hover();
+  await borealis.getByRole('button', { name: `Archive ${title}`, exact: true }).click();
+  await expect(same).toHaveCount(0);
+  const toast = page.getByRole('status').filter({ hasText: 'Archived' });
+  await expect(toast).toContainText(title);
+  // Past a listing: it is gone on the gateway too, not only on screen.
+  await page.waitForTimeout(PAST_A_LISTING_MS);
+  await expect(same).toHaveCount(0);
+
+  await toast.getByRole('button', { name: 'Undo' }).click();
+  await expect(same).toBeVisible();
+  await page.waitForTimeout(PAST_A_LISTING_MS);
+  await expect(same).toBeVisible();
+});
+
+test('a change of effort is kept', async ({ live: page }) => {
+  await newSession(page, 'Atlas', 'Ready to think.');
+  await expect(chip(page)).toHaveText('fake-model · High');
+  await chip(page).click();
+  const picker = page.getByRole('dialog', { name: 'Model and effort' });
+  await picker.getByRole('button', { name: 'Low' }).click();
+  await expect(picker.getByRole('button', { name: 'Low' })).toHaveAttribute('aria-pressed', 'true');
+  await page.keyboard.press('Escape');
+  await expect(chip(page)).toHaveText('fake-model · Low');
+
+  await page.reload();
+  await expect(said(page, 'Ready to think.')).toBeVisible();
+  await expect(chip(page)).toHaveText('fake-model · Low');
+});
+
+test('the UI says when the gateway is gone, and keeps the bots', async ({ live: page }) => {
+  execFileSync('just', ['rig-down', fromRecipe('ORTZI_RIG')], { cwd: ROOT, stdio: 'ignore' });
+  const line = page.getByRole('status', { name: 'Connection' });
+  await expect(line).toContainText('Offline', { timeout: 30_000 });
+  for (const bot of ['alpha', 'beta', 'default']) await expect(botRow(page, bot)).toBeVisible();
 });

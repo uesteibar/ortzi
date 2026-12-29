@@ -2,13 +2,21 @@
 import DOMPurify from 'dompurify';
 import { marked } from 'marked';
 
+/** A reply links to web pages only. Any other address is dropped, and its words stay. */
+const WEB_PAGE = /^https?:\/\//i;
+
 let purify: typeof DOMPurify | undefined;
 
 function cleaner() {
   if (!purify) {
     purify = DOMPurify(window);
     purify.addHook('afterSanitizeAttributes', (node) => {
-      if (!node.hasAttribute('href')) return;
+      const address = node.getAttribute('href');
+      if (address === null) return;
+      if (!WEB_PAGE.test(address)) {
+        node.removeAttribute('href');
+        return;
+      }
       node.setAttribute('target', '_blank');
       node.setAttribute('rel', 'noopener noreferrer');
     });
@@ -19,6 +27,7 @@ function cleaner() {
 export function renderMarkdown(markdown: string): string {
   return cleaner().sanitize(marked.parse(markdown, { async: false }), {
     FORBID_TAGS: ['form', 'input', 'style'],
-    FORBID_ATTR: ['style'],
+    // A drawing's own kind of link would pass by the rule above.
+    FORBID_ATTR: ['style', 'xlink:href'],
   });
 }

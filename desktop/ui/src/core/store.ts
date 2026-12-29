@@ -156,7 +156,8 @@ export function createCoreStore(transport: CoreTransport) {
       const { modelId, effort } = draft.composer;
       const answer = await ask<string>({
         method: 'createSession',
-        params: { place: { botId, projectId }, text, modelId, effort },
+        // A gateway may not have said its models yet: then the bot takes its own.
+        params: { place: { botId, projectId }, text, modelId: modelId || undefined, effort },
       });
       if (!answer) return false;
       choices.delete(draftKey(draft.place));
