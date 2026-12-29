@@ -177,12 +177,14 @@ android-rig-test ref="": android-lib android-emulator
 
     rig_json="$(just rig-up "$name" "{{ref}}" | tail -n 1)"
     readarray -t rig_info < <(
-        RIG_JSON="$rig_json" /usr/bin/python3 -c 'import json, os; from urllib.parse import urlparse; d = json.loads(os.environ["RIG_JSON"]); u = urlparse(d["http_url"]); print(d["http_url"]); print(str(u.port or "")); print(d["auth"]["token"]); print("rig " + d["name"] + ": Hermes " + str(d["version"]) + " at " + str(d["sha"]))'
+        RIG_JSON="$rig_json" /usr/bin/python3 -c 'import json, os; from urllib.parse import urlparse; d = json.loads(os.environ["RIG_JSON"]); u = urlparse(d["http_url"]); auth = d.get("auth") or {}; print(d["http_url"]); print(str(u.port or "")); print(auth.get("token", "")); print(auth.get("username", "")); print(auth.get("password", "")); print("rig " + d["name"] + ": Hermes " + str(d["version"]) + " at " + str(d["sha"]))'
     )
     emu_url="${rig_info[0]}"
     rig_port="${rig_info[1]}"
     rig_token="${rig_info[2]}"
-    echo "${rig_info[3]}"
+    rig_username="${rig_info[3]}"
+    rig_password="${rig_info[4]}"
+    echo "${rig_info[5]}"
     "$ADB" -s "$SERIAL" reverse "tcp:$rig_port" "tcp:$rig_port" >/dev/null
     echo "emulator gateway url: $emu_url (via adb reverse tcp:$rig_port)"
 
@@ -192,11 +194,16 @@ android-rig-test ref="": android-lib android-emulator
         echo "=== $method ==="
         "$ADB" -s "$SERIAL" shell pm clear com.uesteibar.ortzi.debug >/dev/null
         local out
+        local extra_args=()
+        if [ -n "$rig_username" ] && [ -n "$rig_password" ]; then
+            extra_args+=(-e ortzi_rig_username "'$rig_username'" -e ortzi_rig_password "'$rig_password'")
+        fi
         out="$("$ADB" -s "$SERIAL" shell am instrument -w \
             -e class "com.uesteibar.ortzi.OrtziRigTest#$method" \
             -e ortzi_rig_url "'$emu_url'" \
             -e ortzi_rig_token "'$rig_token'" \
             -e ortzi_rig_stop_phase "$stop_phase" \
+            "${extra_args[@]}" \
             com.uesteibar.ortzi.debug.test/androidx.test.runner.AndroidJUnitRunner 2>&1)"
         echo "$out"
         if ! printf '%s\n' "$out" | grep -q '^OK (1 test)'; then
@@ -205,6 +212,9 @@ android-rig-test ref="": android-lib android-emulator
         fi
     }
 
+    if [ -n "$rig_username" ] && [ -n "$rig_password" ]; then
+        run_rig_case "connectWithPassword_refusedThenSignsInRestartsAndDisconnects" "false"
+    fi
     run_rig_case "connectReadSendRestartAndDisconnect" "false"
     run_rig_case "draft_openedAtOnceAfterConnectLearnsModelAndKeepsTypedText" "false"
     run_rig_case "newSession_fromProjectDraftCreatesSessionAndBackShowsItOnHome" "false"

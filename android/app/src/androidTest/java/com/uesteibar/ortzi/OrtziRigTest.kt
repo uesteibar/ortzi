@@ -49,6 +49,97 @@ class OrtziRigTest {
         return url!! to token!!
     }
 
+    private fun rigPasswordArgs(): Triple<String, String, String> {
+        val args = InstrumentationRegistry.getArguments()
+        val url = args.getString(ARG_URL)
+        val username = args.getString(ARG_USERNAME)
+        val password = args.getString(ARG_PASSWORD)
+        assumeTrue(
+            "Skipped without rig password instrumentation arguments",
+            !url.isNullOrBlank() && !username.isNullOrBlank() && !password.isNullOrBlank(),
+        )
+        return Triple(url!!, username!!, password!!)
+    }
+
+    @Test
+    fun connectWithPassword_refusedThenSignsInRestartsAndDisconnects() {
+        val (url, username, password) = rigPasswordArgs()
+        skipInStopPhase()
+
+        // 1. Refused password shows the core's message, keeps address & username, empties password
+        rule.onNodeWithTag("connect_screen").assertIsDisplayed()
+        rule.onNodeWithTag("connect_address_input").performTextInput(url)
+        rule.onNodeWithTag("connect_username_input").performTextInput(username)
+        rule.onNodeWithTag("connect_password_input").performTextInput("wrong-password-for-test")
+        Espresso.closeSoftKeyboard()
+        rule.onNodeWithTag("connect_button").performClick()
+
+        waitUntilOrExplain(10_000, "refused password error on Connect") {
+            rule.onAllNodes(hasTestTag("connect_error")).fetchSemanticsNodes().isNotEmpty()
+        }
+        rule.onNodeWithTag("connect_screen").assertIsDisplayed()
+        rule.onNodeWithText("The gateway refused the username or the password").assertIsDisplayed()
+        rule.onNodeWithText(url).assertIsDisplayed()
+        rule.onNodeWithText(username).assertIsDisplayed()
+        assertEquals(
+            "Password field must be emptied after a refused sign-in",
+            "",
+            appState().connectState.password,
+        )
+
+        // 2. Valid password signs in and opens Home
+        rule.onNodeWithTag("connect_password_input").performTextInput(password)
+        Espresso.closeSoftKeyboard()
+        rule.onNodeWithTag("connect_button").performClick()
+
+        waitUntilOrExplain(45_000, "home to open after password sign-in") {
+            val state = appState()
+            if (state.connectError != null) {
+                throw AssertionError(
+                    "Password sign-in failed with error=${state.connectError}, mode=${state.sessionMode}",
+                )
+            }
+            rule.onAllNodes(hasTestTag("home_list")).fetchSemanticsNodes().isNotEmpty() &&
+                rule.onAllNodes(hasTestTag("bot_row_alpha")).fetchSemanticsNodes().isNotEmpty() &&
+                rule.onAllNodes(hasTestTag("bot_row_beta")).fetchSemanticsNodes().isNotEmpty() &&
+                rule.onAllNodes(hasTestTag("bot_row_default")).fetchSemanticsNodes().isNotEmpty()
+        }
+        rule.onAllNodes(hasTestTag("connection_bar")).assertCountEquals(0)
+
+        // 3. Restart signs in again with stored password credentials without showing Connect
+        InstrumentationRegistry.getInstrumentation().runOnMainSync {
+            (rule.activity.application as OrtziApp).recreateStateForRestart()
+        }
+        rule.activityRule.scenario.recreate()
+        rule.waitForIdle()
+
+        rule.onAllNodes(hasTestTag("connect_screen")).assertCountEquals(0)
+        rule.onNodeWithTag("home_list").assertIsDisplayed()
+        waitUntilOrExplain(30_000, "bots to reconnect with stored password after restart") {
+            rule.onAllNodes(hasTestTag("bot_row_alpha")).fetchSemanticsNodes().isNotEmpty() &&
+                rule.onAllNodes(hasTestTag("bot_row_beta")).fetchSemanticsNodes().isNotEmpty() &&
+                rule.onAllNodes(hasTestTag("bot_row_default")).fetchSemanticsNodes().isNotEmpty() &&
+                rule.onAllNodes(hasTestTag("connection_bar")).fetchSemanticsNodes().isEmpty()
+        }
+
+        // 4. Disconnect removes stored credentials and returns to Connect
+        rule.onNodeWithTag("home_title").performTouchInput { longClick() }
+        waitUntilOrExplain(5_000, "gateway sheet to open on long press") {
+            rule.onAllNodes(hasTestTag("gateway_sheet")).fetchSemanticsNodes().isNotEmpty()
+        }
+        rule.onNodeWithTag("gateway_disconnect").performClick()
+        waitUntilOrExplain(5_000, "connect screen after disconnect") {
+            rule.onAllNodes(hasTestTag("connect_screen")).fetchSemanticsNodes().isNotEmpty()
+        }
+
+        InstrumentationRegistry.getInstrumentation().runOnMainSync {
+            (rule.activity.application as OrtziApp).recreateStateForRestart()
+        }
+        rule.activityRule.scenario.recreate()
+        rule.waitForIdle()
+        rule.onNodeWithTag("connect_screen").assertIsDisplayed()
+    }
+
     @Test
     fun connectReadSendRestartAndDisconnect() {
         val (url, token) = rigArgs()
@@ -251,6 +342,7 @@ class OrtziRigTest {
 
         val appState = appState()
         rule.onNodeWithTag("connect_screen").assertIsDisplayed()
+        rule.onNodeWithTag("connect_swap_method").performClick()
         rule.onNodeWithTag("connect_address_input").performTextInput(url)
         rule.onNodeWithTag("connect_token_input").performTextInput(token)
         Espresso.closeSoftKeyboard()
@@ -827,6 +919,7 @@ class OrtziRigTest {
         )
 
         rule.onNodeWithTag("connect_screen").assertIsDisplayed()
+        rule.onNodeWithTag("connect_swap_method").performClick()
         rule.onNodeWithTag("connect_address_input").performTextInput(url)
         rule.onNodeWithTag("connect_token_input").performTextInput("wrong-token-for-test")
         Espresso.closeSoftKeyboard()
@@ -1044,6 +1137,7 @@ class OrtziRigTest {
 
     private fun connectToRig(url: String, token: String) {
         rule.onNodeWithTag("connect_screen").assertIsDisplayed()
+        rule.onNodeWithTag("connect_swap_method").performClick()
         rule.onNodeWithTag("connect_address_input").performTextInput(url)
         rule.onNodeWithTag("connect_token_input").performTextInput(token)
         Espresso.closeSoftKeyboard()
@@ -1075,6 +1169,8 @@ class OrtziRigTest {
     companion object {
         const val ARG_URL = "ortzi_rig_url"
         const val ARG_TOKEN = "ortzi_rig_token"
+        const val ARG_USERNAME = "ortzi_rig_username"
+        const val ARG_PASSWORD = "ortzi_rig_password"
         const val ARG_STOP_PHASE = "ortzi_rig_stop_phase"
         const val LOG_TAG = "OrtziRigTest"
         const val READY_FOR_STOP = "READY_FOR_STOP"

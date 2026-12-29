@@ -92,20 +92,17 @@ class OrtziState(
     var sessionMode: SessionMode by mutableStateOf(SessionMode.Disconnected)
         private set
 
-    var connectAddress: String by mutableStateOf("")
+    var connectState: ConnectState by mutableStateOf(ConnectState())
         private set
 
-    var connectToken: String by mutableStateOf("")
-        private set
+    val connectInProgress: Boolean
+        get() = connectState.inProgress
 
-    var connectInProgress: Boolean by mutableStateOf(false)
-        private set
+    val connectError: String?
+        get() = connectState.error
 
-    var connectError: String? by mutableStateOf(null)
-        private set
-
-    var connectProgressMessage: String? by mutableStateOf(null)
-        private set
+    val connectProgressMessage: String?
+        get() = connectState.progressMessage
 
     var roster: Roster? by mutableStateOf(null)
         private set
@@ -165,10 +162,26 @@ class OrtziState(
         }
     }
 
+    private fun createGatewayCore(listener: CoreListener, gateway: StoredGateway): OrtziCore =
+        when (val auth = gateway.auth) {
+            is GatewayAuth.Password -> OrtziCore.gatewayWithPassword(
+                listener,
+                gateway.address,
+                auth.username,
+                auth.password,
+            )
+
+            is GatewayAuth.Token -> OrtziCore.gateway(
+                listener,
+                gateway.address,
+                auth.token,
+            )
+        }
+
     private fun startStoredGateway(stored: StoredGateway) {
         val gen = ++coreGeneration
         val created = try {
-            OrtziCore.gateway(listenerFor(gen), stored.address, stored.token)
+            createGatewayCore(listenerFor(gen), stored)
         } catch (_: OrtziException) {
             credentialsStore.clear()
             sessionMode = SessionMode.Disconnected
@@ -185,41 +198,46 @@ class OrtziState(
     }
 
     fun updateConnectAddress(value: String) {
-        if (connectInProgress) return
-        connectAddress = value
-        if (connectError != null) connectError = null
+        connectState = connectState.withAddress(value)
+    }
+
+    fun updateConnectUsername(value: String) {
+        connectState = connectState.withUsername(value)
+    }
+
+    fun updateConnectPassword(value: String) {
+        connectState = connectState.withPassword(value)
     }
 
     fun updateConnectToken(value: String) {
-        if (connectInProgress) return
-        connectToken = value
-        if (connectError != null) connectError = null
+        connectState = connectState.withToken(value)
+    }
+
+    fun toggleConnectMethod() {
+        connectState = connectState.toggleMethod()
     }
 
     fun connectGateway() {
-        if (connectInProgress) return
-        when (val check = GatewayValidator.validate(connectAddress, connectToken)) {
+        if (connectState.inProgress) return
+        when (val check = connectState.validate()) {
             is ValidationResult.Invalid -> {
-                connectError = check.message
+                connectState = connectState.withValidationError(check.message)
                 return
             }
 
             is ValidationResult.Valid -> {
                 val gateway = check.gateway
-                connectError = null
-                connectProgressMessage = null
-                connectInProgress = true
+                connectState = connectState.connecting()
 
                 closeCoreQuietly(pendingCore)
                 pendingCore = null
                 pendingGateway = gateway
                 val gen = ++coreGeneration
                 val candidate = try {
-                    OrtziCore.gateway(listenerFor(gen), gateway.address, gateway.token)
+                    createGatewayCore(listenerFor(gen), gateway)
                 } catch (e: OrtziException) {
                     pendingGateway = null
-                    connectInProgress = false
-                    connectError = exceptionMessage(e)
+                    connectState = connectState.failed(exceptionMessage(e))
                     return
                 }
                 pendingCore = candidate
@@ -237,15 +255,14 @@ class OrtziState(
     }
 
     fun enterDemoMode() {
-        if (connectInProgress) return
+        if (connectState.inProgress) return
         resetSessionUi()
         closeActiveCores()
         val gen = ++coreGeneration
         val created = OrtziCore.fixture(listenerFor(gen))
         core = created
         sessionMode = SessionMode.Demo
-        connectError = null
-        connectProgressMessage = null
+        connectState = connectState.clearNotices()
         safeCore {
             val initial = created.roster()
             if (PatchApplier.shouldAcceptRoster(roster, initial)) {
@@ -255,7 +272,7 @@ class OrtziState(
     }
 
     fun enterDemoModeIfDisconnected() {
-        if (sessionMode == SessionMode.Disconnected && !connectInProgress) {
+        if (sessionMode == SessionMode.Disconnected && !connectState.inProgress) {
             enterDemoMode()
         }
     }
@@ -264,11 +281,7 @@ class OrtziState(
         credentialsStore.clear()
         closeActiveCores()
         resetSessionUi()
-        connectAddress = ""
-        connectToken = ""
-        connectInProgress = false
-        connectError = null
-        connectProgressMessage = null
+        connectState = connectState.reset()
         sessionMode = SessionMode.Disconnected
     }
 
@@ -371,10 +384,7 @@ class OrtziState(
                 pendingCore = null
                 pendingGateway = null
                 resetSessionUi()
-                connectInProgress = false
-                connectError = null
-                connectProgressMessage = null
-                connectToken = ""
+                connectState = connectState.connected()
                 roster = incoming
                 sessionMode = SessionMode.Gateway(gateway.address)
             }
@@ -384,14 +394,11 @@ class OrtziState(
                 closeCoreQuietly(pendingCore)
                 pendingCore = null
                 pendingGateway = null
-                connectInProgress = false
-                connectProgressMessage = null
-                connectError = conn.message?.takeIf { it.isNotBlank() }
-                    ?: "Could not connect to the gateway"
+                connectState = connectState.failed(conn.message)
             }
 
             ConnectionState.CONNECTING -> {
-                connectProgressMessage = conn.message?.takeIf { it.isNotBlank() }
+                connectState = connectState.withProgress(conn.message)
             }
         }
     }

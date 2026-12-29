@@ -50,6 +50,7 @@ import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
+import com.uesteibar.ortzi.ConnectMethod
 import com.uesteibar.ortzi.OrtziState
 import com.uesteibar.ortzi.R
 import com.uesteibar.ortzi.theme.OrtziBaseTextStyle
@@ -62,13 +63,24 @@ fun ConnectScreen(
     modifier: Modifier = Modifier,
 ) {
     val focusManager = LocalFocusManager.current
+    var showPassword by remember { mutableStateOf(false) }
     var showToken by remember { mutableStateOf(false) }
     var addressFocused by remember { mutableStateOf(false) }
+    var usernameFocused by remember { mutableStateOf(false) }
+    var passwordFocused by remember { mutableStateOf(false) }
     var tokenFocused by remember { mutableStateOf(false) }
 
-    val connecting = state.connectInProgress
-    val error = state.connectError
-    val progressMessage = state.connectProgressMessage
+    val connect = state.connectState
+    val connecting = connect.inProgress
+    val error = connect.error
+    val progressMessage = connect.progressMessage
+
+    fun submitConnect() {
+        focusManager.clearFocus()
+        showPassword = false
+        showToken = false
+        state.connectGateway()
+    }
 
     Column(
         modifier = modifier
@@ -101,13 +113,7 @@ fun ConnectScreen(
 
         Spacer(modifier = Modifier.height(28.dp))
 
-        Text(
-            text = "Gateway address",
-            fontSize = 13.5.sp,
-            lineHeight = 18.sp,
-            fontWeight = OrtziWeights.MediumStrong,
-            color = OrtziColors.Ink2,
-        )
+        FieldLabel("Gateway address")
         Spacer(modifier = Modifier.height(6.dp))
         Box(
             modifier = Modifier
@@ -124,7 +130,7 @@ fun ConnectScreen(
             contentAlignment = Alignment.CenterStart,
         ) {
             BasicTextField(
-                value = state.connectAddress,
+                value = connect.address,
                 onValueChange = { state.updateConnectAddress(it) },
                 enabled = !connecting,
                 singleLine = true,
@@ -143,22 +149,11 @@ fun ConnectScreen(
                     onNext = { focusManager.moveFocus(FocusDirection.Down) },
                 ),
                 decorationBox = { innerTextField ->
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .heightIn(min = 48.dp),
-                        contentAlignment = Alignment.CenterStart,
-                    ) {
-                        if (state.connectAddress.isEmpty()) {
-                            Text(
-                                text = "http://host:9119",
-                                fontSize = 16.sp,
-                                lineHeight = 22.sp,
-                                color = OrtziColors.Ink3,
-                            )
-                        }
-                        innerTextField()
-                    }
+                    FieldPlaceholderBox(
+                        isEmpty = connect.address.isEmpty(),
+                        placeholder = "http://host:9119",
+                        innerTextField = innerTextField,
+                    )
                 },
                 modifier = Modifier
                     .fillMaxWidth()
@@ -169,101 +164,91 @@ fun ConnectScreen(
 
         Spacer(modifier = Modifier.height(16.dp))
 
-        Text(
-            text = "Session token",
-            fontSize = 13.5.sp,
-            lineHeight = 18.sp,
-            fontWeight = OrtziWeights.MediumStrong,
-            color = OrtziColors.Ink2,
-        )
-        Spacer(modifier = Modifier.height(6.dp))
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .heightIn(min = 50.dp)
-                .clip(RoundedCornerShape(10.dp))
-                .background(if (connecting) OrtziColors.Sunk else OrtziColors.Bg)
-                .border(
-                    width = 1.dp,
-                    color = if (tokenFocused && !connecting) OrtziColors.Ink4 else OrtziColors.Line,
-                    shape = RoundedCornerShape(10.dp),
-                )
-                .padding(start = 14.dp, end = 2.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            BasicTextField(
-                value = state.connectToken,
-                onValueChange = { state.updateConnectToken(it) },
-                enabled = !connecting,
-                singleLine = true,
-                visualTransformation = if (showToken) {
-                    VisualTransformation.None
-                } else {
-                    PasswordVisualTransformation()
-                },
-                textStyle = OrtziBaseTextStyle.copy(
-                    fontSize = 16.sp,
-                    lineHeight = 22.sp,
-                    color = if (connecting) OrtziColors.Ink2 else OrtziColors.Ink,
-                ),
-                cursorBrush = SolidColor(OrtziColors.Ink),
-                keyboardOptions = KeyboardOptions(
-                    keyboardType = KeyboardType.Password,
-                    imeAction = ImeAction.Done,
-                    autoCorrectEnabled = false,
-                ),
-                keyboardActions = KeyboardActions(
-                    onDone = {
-                        focusManager.clearFocus()
-                        state.connectGateway()
-                    },
-                ),
-                decorationBox = { innerTextField ->
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .heightIn(min = 48.dp),
-                        contentAlignment = Alignment.CenterStart,
-                    ) {
-                        if (state.connectToken.isEmpty()) {
-                            Text(
-                                text = "Paste session token",
-                                fontSize = 16.sp,
-                                lineHeight = 22.sp,
-                                color = OrtziColors.Ink3,
-                            )
-                        }
-                        innerTextField()
-                    }
-                },
-                modifier = Modifier
-                    .weight(1f)
-                    .onFocusChanged { tokenFocused = it.isFocused }
-                    .testTag("connect_token_input"),
-            )
-
+        if (connect.method == ConnectMethod.PASSWORD) {
+            FieldLabel("Username")
+            Spacer(modifier = Modifier.height(6.dp))
             Box(
-                contentAlignment = Alignment.Center,
                 modifier = Modifier
-                    .size(48.dp)
-                    .clip(CircleShape)
-                    .clickable(
-                        enabled = !connecting,
-                        role = Role.Button,
-                        onClick = { showToken = !showToken },
+                    .fillMaxWidth()
+                    .heightIn(min = 50.dp)
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(if (connecting) OrtziColors.Sunk else OrtziColors.Bg)
+                    .border(
+                        width = 1.dp,
+                        color = if (usernameFocused && !connecting) OrtziColors.Ink4 else OrtziColors.Line,
+                        shape = RoundedCornerShape(10.dp),
                     )
-                    .semantics {
-                        contentDescription = if (showToken) "Hide token" else "Show token"
-                    }
-                    .testTag("connect_toggle_token"),
+                    .padding(horizontal = 14.dp),
+                contentAlignment = Alignment.CenterStart,
             ) {
-                OrtziIcon(
-                    resId = if (showToken) R.drawable.ic_eye_off else R.drawable.ic_eye,
-                    contentDescription = null,
-                    size = 18.dp,
-                    tint = if (connecting) OrtziColors.Ink4 else OrtziColors.Ink2,
+                BasicTextField(
+                    value = connect.username,
+                    onValueChange = { state.updateConnectUsername(it) },
+                    enabled = !connecting,
+                    singleLine = true,
+                    textStyle = OrtziBaseTextStyle.copy(
+                        fontSize = 16.sp,
+                        lineHeight = 22.sp,
+                        color = if (connecting) OrtziColors.Ink2 else OrtziColors.Ink,
+                    ),
+                    cursorBrush = SolidColor(OrtziColors.Ink),
+                    keyboardOptions = KeyboardOptions(
+                        keyboardType = KeyboardType.Text,
+                        imeAction = ImeAction.Next,
+                        autoCorrectEnabled = false,
+                    ),
+                    keyboardActions = KeyboardActions(
+                        onNext = { focusManager.moveFocus(FocusDirection.Down) },
+                    ),
+                    decorationBox = { innerTextField ->
+                        FieldPlaceholderBox(
+                            isEmpty = connect.username.isEmpty(),
+                            placeholder = "Username",
+                            innerTextField = innerTextField,
+                        )
+                    },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .onFocusChanged { usernameFocused = it.isFocused }
+                        .testTag("connect_username_input"),
                 )
             }
+
+            Spacer(modifier = Modifier.height(16.dp))
+
+            FieldLabel("Password")
+            Spacer(modifier = Modifier.height(6.dp))
+            SecretFieldRow(
+                value = connect.password,
+                onValueChange = { state.updateConnectPassword(it) },
+                placeholder = "Password",
+                revealed = showPassword,
+                onToggleReveal = { showPassword = !showPassword },
+                revealContentDescription = if (showPassword) "Hide password" else "Show password",
+                focused = passwordFocused,
+                onFocusChanged = { passwordFocused = it },
+                connecting = connecting,
+                onDone = ::submitConnect,
+                inputTag = "connect_password_input",
+                toggleTag = "connect_toggle_password",
+            )
+        } else {
+            FieldLabel("Session token")
+            Spacer(modifier = Modifier.height(6.dp))
+            SecretFieldRow(
+                value = connect.token,
+                onValueChange = { state.updateConnectToken(it) },
+                placeholder = "Paste session token",
+                revealed = showToken,
+                onToggleReveal = { showToken = !showToken },
+                revealContentDescription = if (showToken) "Hide token" else "Show token",
+                focused = tokenFocused,
+                onFocusChanged = { tokenFocused = it },
+                connecting = connecting,
+                onDone = ::submitConnect,
+                inputTag = "connect_token_input",
+                toggleTag = "connect_toggle_token",
+            )
         }
 
         if (!error.isNullOrBlank()) {
@@ -298,10 +283,7 @@ fun ConnectScreen(
                 .clickable(
                     enabled = !connecting,
                     role = Role.Button,
-                    onClick = {
-                        focusManager.clearFocus()
-                        state.connectGateway()
-                    },
+                    onClick = ::submitConnect,
                 )
                 .testTag("connect_button"),
         ) {
@@ -346,6 +328,39 @@ fun ConnectScreen(
                     role = Role.Button,
                     onClick = {
                         focusManager.clearFocus()
+                        showPassword = false
+                        showToken = false
+                        state.toggleConnectMethod()
+                    },
+                )
+                .alpha(if (connecting) 0.45f else 1f)
+                .testTag("connect_swap_method"),
+        ) {
+            Text(
+                text = if (connect.method == ConnectMethod.PASSWORD) {
+                    "Use a session token instead"
+                } else {
+                    "Use a password instead"
+                },
+                fontSize = 14.5.sp,
+                fontWeight = OrtziWeights.Medium,
+                color = OrtziColors.Ink2,
+            )
+        }
+
+        Spacer(modifier = Modifier.height(2.dp))
+
+        Box(
+            contentAlignment = Alignment.Center,
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(48.dp)
+                .clip(RoundedCornerShape(12.dp))
+                .clickable(
+                    enabled = !connecting,
+                    role = Role.Button,
+                    onClick = {
+                        focusManager.clearFocus()
                         state.enterDemoMode()
                     },
                 )
@@ -357,6 +372,132 @@ fun ConnectScreen(
                 fontSize = 15.sp,
                 fontWeight = OrtziWeights.Medium,
                 color = OrtziColors.Ink2,
+            )
+        }
+    }
+}
+
+@Composable
+private fun FieldLabel(text: String) {
+    Text(
+        text = text,
+        fontSize = 13.5.sp,
+        lineHeight = 18.sp,
+        fontWeight = OrtziWeights.MediumStrong,
+        color = OrtziColors.Ink2,
+    )
+}
+
+@Composable
+private fun FieldPlaceholderBox(
+    isEmpty: Boolean,
+    placeholder: String,
+    innerTextField: @Composable () -> Unit,
+) {
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = 48.dp),
+        contentAlignment = Alignment.CenterStart,
+    ) {
+        if (isEmpty) {
+            Text(
+                text = placeholder,
+                fontSize = 16.sp,
+                lineHeight = 22.sp,
+                color = OrtziColors.Ink3,
+            )
+        }
+        innerTextField()
+    }
+}
+
+@Composable
+private fun SecretFieldRow(
+    value: String,
+    onValueChange: (String) -> Unit,
+    placeholder: String,
+    revealed: Boolean,
+    onToggleReveal: () -> Unit,
+    revealContentDescription: String,
+    focused: Boolean,
+    onFocusChanged: (Boolean) -> Unit,
+    connecting: Boolean,
+    onDone: () -> Unit,
+    inputTag: String,
+    toggleTag: String,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = 50.dp)
+            .clip(RoundedCornerShape(10.dp))
+            .background(if (connecting) OrtziColors.Sunk else OrtziColors.Bg)
+            .border(
+                width = 1.dp,
+                color = if (focused && !connecting) OrtziColors.Ink4 else OrtziColors.Line,
+                shape = RoundedCornerShape(10.dp),
+            )
+            .padding(start = 14.dp, end = 2.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        BasicTextField(
+            value = value,
+            onValueChange = onValueChange,
+            enabled = !connecting,
+            singleLine = true,
+            visualTransformation = if (revealed) {
+                VisualTransformation.None
+            } else {
+                PasswordVisualTransformation()
+            },
+            textStyle = OrtziBaseTextStyle.copy(
+                fontSize = 16.sp,
+                lineHeight = 22.sp,
+                color = if (connecting) OrtziColors.Ink2 else OrtziColors.Ink,
+            ),
+            cursorBrush = SolidColor(OrtziColors.Ink),
+            keyboardOptions = KeyboardOptions(
+                keyboardType = KeyboardType.Password,
+                imeAction = ImeAction.Done,
+                autoCorrectEnabled = false,
+            ),
+            keyboardActions = KeyboardActions(
+                onDone = { onDone() },
+            ),
+            decorationBox = { innerTextField ->
+                FieldPlaceholderBox(
+                    isEmpty = value.isEmpty(),
+                    placeholder = placeholder,
+                    innerTextField = innerTextField,
+                )
+            },
+            modifier = Modifier
+                .weight(1f)
+                .onFocusChanged { onFocusChanged(it.isFocused) }
+                .testTag(inputTag),
+        )
+
+        Box(
+            contentAlignment = Alignment.Center,
+            modifier = Modifier
+                .size(48.dp)
+                .clip(CircleShape)
+                .clickable(
+                    enabled = !connecting,
+                    role = Role.Button,
+                    onClick = onToggleReveal,
+                )
+                .semantics {
+                    contentDescription = revealContentDescription
+                }
+                .testTag(toggleTag),
+        ) {
+            OrtziIcon(
+                resId = if (revealed) R.drawable.ic_eye_off else R.drawable.ic_eye,
+                contentDescription = null,
+                size = 18.dp,
+                tint = if (connecting) OrtziColors.Ink4 else OrtziColors.Ink2,
             )
         }
     }

@@ -161,3 +161,8 @@ Choices made while building, where the documents did not decide. One line of rea
 - **Any failed password sign-in empties the password, not only a refused one.** The shell gets a message and no reason, and it does not read the words of one.
 - **The password field has the show and hide button of the token field, and the link to the other sign-in sits between Connect and "Try the demo".** Neither is in a mock.
 - **The keychain keeps one entry for either sign-in: a token as it is, a username and password as JSON.** A token kept by an earlier build still opens, and Disconnect has one thing to remove.
+
+## I3 · Android 6
+
+- **Password credentials use a versioned payload inside the existing Keystore AES-256-GCM blob, keeping backward compatibility with stored tokens.** Keeps all credentials encrypted in the backup-excluded preference without a second store.
+- **Toggling between password and session token keeps the gateway address and clears any error; a refused password sign-in empties only the password field.** Avoids retyping the address and username while clearing the rejected secret.
