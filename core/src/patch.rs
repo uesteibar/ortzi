@@ -109,7 +109,8 @@ pub(crate) fn changes(
         }
     }
     changes.extend(
-        set(&mut shadow.status, conv.status.clone()).map(|status| Change::StatusChanged { status }),
+        set(&mut shadow.status, project::status(conv))
+            .map(|status| Change::StatusChanged { status }),
     );
     changes.extend(
         set(&mut shadow.queue, conv.queue.clone()).map(|queue| Change::QueueChanged { queue }),

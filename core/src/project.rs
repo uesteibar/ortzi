@@ -193,6 +193,11 @@ pub(crate) fn composer(world: &World, conv: &Conv) -> Composer {
     }
 }
 
+/// While a request waits there is no status line, though its turn still runs.
+pub(crate) fn status(conv: &Conv) -> Option<StatusLine> {
+    conv.status.clone().filter(|_| conv.request.is_none())
+}
+
 fn model_name(world: &World, id: &str) -> String {
     world
         .model(id)
@@ -218,7 +223,7 @@ pub(crate) fn conversation(world: &World, conv: &Conv) -> Conversation {
         path: path(world, bot, conv.project_id.as_deref()),
         items: conv.items.clone(),
         first_new_item_id: conv.first_new_item_id.clone(),
-        status: conv.status.clone(),
+        status: status(conv),
         queue: conv.queue.clone(),
         request: conv.request.clone(),
         composer: composer(world, conv),

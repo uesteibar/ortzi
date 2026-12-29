@@ -332,17 +332,81 @@ fn a_steer_splits_the_reply_at_once_and_the_stored_rows_keep_the_split() {
     }
 }
 
-/// A session whose turn runs and has said one paragraph.
-fn mid_turn(gateway: &FakeGateway, id: &str) -> Harness {
-    let harness = opened(gateway, id);
-    harness.core.send(id.into(), "Go.".into()).unwrap();
-    gateway.called("prompt.submit");
-    let say = |kind, payload| gateway.event(Some(id), kind, payload);
-    say("message.start", json!({"turn_id": "t1"}));
-    let delta = json!({"text": "First.", "turn_id": "t1", "segment": 0, "offset": 0});
-    say("message.delta", delta);
-    wait_for_lines(&harness, id, &["user: Go.", "replying: First."]);
-    harness
+#[test]
+fn a_draft_made_before_the_models_are_listed_can_be_sent() {
+    let mut state = state("slow");
+    state.holding.push("model.options".into());
+    let gateway = FakeGateway::start(state);
+    let harness = online(&gateway);
+    let place = PlaceRef {
+        bot_id: "alpha".into(),
+        project_id: None,
+    };
+    let model_id = harness.core.draft(place.clone()).unwrap().composer.model_id;
+
+    let id = harness
+        .core
+        .create_session(place, "Go.".into(), Some(model_id), None);
+
+    id.expect("the model of its own draft is not refused");
+    // No model is named, so the bot takes its own.
+    assert_eq!(gateway.called("session.create").get("model"), None);
+}
+
+#[test]
+fn a_draft_and_an_open_conversation_learn_the_models_that_are_listed_later() {
+    let mut state = state("slow");
+    state.holding.push("model.options".into());
+    let gateway = FakeGateway::start(state);
+    let harness = opened(&gateway, "slow");
+    wait_for("the models asked for", || {
+        !gateway.state.lock().unwrap().held.is_empty()
+    });
+    let place = PlaceRef {
+        bot_id: "alpha".into(),
+        project_id: None,
+    };
+    let draft = || harness.core.draft(place.clone()).unwrap().composer;
+    assert_eq!(draft().model_id, "");
+    let pushed = harness.roster_pushes();
+
+    gateway.release();
+
+    // A draft is not pushed: the shell asks for it again when a roster arrives.
+    wait_for("a roster", || harness.roster_pushes() > pushed);
+    assert_eq!(draft().model_id, "custom/fake-model");
+    assert_eq!(draft().model_name, "fake-model");
+    let open = harness.replay("slow").0.composer;
+    assert_eq!(open.model_id, "custom/fake-model");
+    assert_eq!(open.model_name, "fake-model");
+}
+
+#[test]
+fn a_turn_that_waits_for_him_shows_no_status_line() {
+    let approval = json!({"kind": "approval", "prompt_id": "p1", "command": "rm x"});
+    let question = json!({"kind": "clarify", "prompt_id": "p2", "question": "Which one?"});
+    for (kind, prompt) in [("approval", approval), ("clarify", question)] {
+        let gateway = FakeGateway::start(state("slow"));
+        let harness = mid_turn(&gateway, "slow");
+        let prompt_id = prompt["prompt_id"].clone();
+
+        gateway.event(Some("slow"), &format!("{kind}.request"), prompt);
+        wait_for("the request", || {
+            harness.conversation("slow").request.is_some()
+        });
+
+        let waiting = harness.conversation("slow");
+        assert_eq!(waiting.status, None, "{kind}");
+        assert!(waiting.composer.turn_running, "the turn still runs: {kind}");
+        assert_eq!(harness.replay("slow").0, waiting, "{kind}");
+
+        let settled = json!({"prompt_id": prompt_id});
+        gateway.event(Some("slow"), &format!("{kind}.settled"), settled);
+        wait_for("the status line again", || {
+            status(&harness, "slow").is_some()
+        });
+        assert_eq!(harness.replay("slow").0, harness.conversation("slow"));
+    }
 }
 
 #[test]

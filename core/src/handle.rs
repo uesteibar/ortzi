@@ -36,6 +36,8 @@ struct Inner {
     backend: Box<dyn Backend>,
     open: BTreeMap<String, Open>,
     roster: Roster,
+    /// `World::models_listed` as of the last roster.
+    models_listed: u64,
     created: u64,
     pushes: Vec<Push>,
 }
@@ -416,7 +418,10 @@ impl Inner {
         }
         let mut roster = project::roster(&self.world);
         roster.revision = self.roster.revision;
-        if roster != self.roster {
+        // A draft is not pushed: a roster tells a shell to ask for it again.
+        let listed = self.world.models_listed != self.models_listed;
+        if roster != self.roster || listed {
+            self.models_listed = self.world.models_listed;
             roster.revision += 1;
             self.roster = roster.clone();
             self.pushes.push(Push::Roster(roster));
@@ -446,6 +451,7 @@ impl OrtziCore {
                 backend,
                 open: BTreeMap::new(),
                 roster,
+                models_listed: 0,
                 created: 0,
                 pushes: Vec::new(),
             }),
@@ -959,6 +965,8 @@ impl OrtziCore {
         model_id: Option<String>,
         effort: Option<Effort>,
     ) -> Result<String, OrtziError> {
+        // A draft made before the models were listed names none.
+        let model_id = model_id.filter(|id| !id.is_empty());
         let (text, maker) = self.run(|inner, _| {
             let text = message(&text)?;
             project::place(&inner.world, &place).ok_or_else(|| not_found(&place.bot_id))?;

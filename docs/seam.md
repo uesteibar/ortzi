@@ -59,6 +59,10 @@ A patch never removes or moves an item: when that happens, a new `conversation` 
 instead (rule 1). The status line goes below the last item. A roster carries its own `revision`:
 keep the highest. `Conversation::apply` in `core/src/patch.rs` is this in Rust.
 
+While a request waits, `status` is null and `composer.turnRunning` stays true: the turn does run.
+A shell looks at `request` before `turnRunning`, and shows neither "Steer" nor Stop next to the
+card. The status line returns when the request is answered or settled.
+
 ## On a gateway
 
 - `Roster.connection` is `connecting`, `online` or `offline`, with a short message that can be
@@ -68,6 +72,11 @@ keep the highest. `Conversation::apply` in `core/src/patch.rs` is this in Rust.
 - A conversation id is the Hermes session id. A bot whose profile has no bot chat yet has one
   with the id `chat:<profile>`; it is empty and a message to it is refused.
 - A conversation whose rows are not read yet comes with no items. They follow as patches.
+- The models are listed after the first `online`. An open conversation gets its model as a patch. A
+  `Draft` is not pushed: a roster arrives when the models do, so a shell that shows a draft asks
+  `draft(place)` again on each roster.
+- A draft from before the models are listed has an empty `modelId`. `createSession` takes that as
+  none, and the bot uses its own.
 - Every intent works. `search`, `places` and unread work on what the core holds.
 - A reply keeps one id from its first patch until the stored rows replace the live ones.
 - A steer splits the reply at once, on the device that sends it. Another device sees one reply
@@ -116,7 +125,8 @@ moment it starts. Nothing is kept: a restart gives the same content again.
 
 - `s_mer378`, `s_ortzi_audit` and `c_sentinel` run until you do something to them. `s_mer378`
   has a queued message.
-- `s_mer377` waits for an approval and `c_juno` for an answer to a question.
+- `s_mer377` waits for an approval and `c_juno` for an answer to a question. Their turns run, so
+  they show no status line until you answer.
 - `c_orbit` and `s_ortzi_stack` are unread.
 - A message to an idle conversation starts a turn: a status line, then a reply in word chunks,
   then the turn ends. A steer closes the reply and a new one follows it.
