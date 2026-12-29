@@ -49,13 +49,26 @@ pub enum FaceShape {
     Drop,
 }
 
-/// A bot's face. The shell draws the eyes (see `docs/mocks/r3/shared/avatars.js`).
+/// One filled outline of a face that the core draws.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS, uniffi::Record)]
+#[serde(rename_all = "camelCase")]
+pub struct FacePath {
+    /// SVG path data in a square of 0 to 100.
+    pub d: String,
+    /// `#rrggbb`
+    pub fill: String,
+}
+
+/// A bot's face.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS, uniffi::Record)]
 #[serde(rename_all = "camelCase")]
 pub struct Face {
     pub shape: FaceShape,
     /// `#rrggbb`
     pub color: String,
+    /// Empty: the shell draws `shape` in `color`, with the eyes of
+    /// `docs/mocks/r3/shared/avatars.js`. Else it draws these paths, in order, and nothing else.
+    pub paths: Vec<FacePath>,
 }
 
 /// Whether a conversation is archived, and whether it can be. `reason` says why not.

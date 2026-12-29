@@ -21,6 +21,29 @@ const BOTS: [(&str, &str, FaceShape, &str); 8] = [
     ("tinker", "Tinker", FaceShape::Circle, "#f2701d"),
 ];
 
+/// The bot whose face comes as paths, so that a shell can draw one without a gateway.
+const DRAWN_BOT: &str = "tinker";
+
+/// Its body and its two eyes: path data and fill.
+const DRAWN_FACE: [(&str, &str); 3] = [
+    (
+        "M50 6C74 4 94 24 94 49C95 75 77 95 51 94C25 95 5 77 6 51C5 26 25 8 50 6Z",
+        "#f2701d",
+    ),
+    ("M34 43a6 8 0 1 0 12 0a6 8 0 1 0 -12 0Z", "#ffffff"),
+    ("M54 43a6 8 0 1 0 12 0a6 8 0 1 0 -12 0Z", "#ffffff"),
+];
+
+fn drawn(bot: &str) -> Vec<FacePath> {
+    let paths = DRAWN_FACE.iter().filter(|_| bot == DRAWN_BOT);
+    paths
+        .map(|(d, fill)| FacePath {
+            d: d.to_string(),
+            fill: fill.to_string(),
+        })
+        .collect()
+}
+
 const PROJECTS: [(&str, &str, &str); 8] = [
     ("p_meridian", "orbit", "Meridian"),
     ("p_ortzi", "orbit", "Ortzi"),
@@ -393,6 +416,7 @@ pub(super) fn world(now_ms: i64) -> World {
             face: Face {
                 shape: *shape,
                 color: color.to_string(),
+                paths: drawn(id),
             },
             chat_id: format!("c_{id}"),
         })

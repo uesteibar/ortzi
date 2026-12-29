@@ -34,6 +34,7 @@ fn face(shape: FaceShape, color: &str) -> Face {
     Face {
         shape,
         color: color.to_string(),
+        paths: Vec::new(),
     }
 }
 

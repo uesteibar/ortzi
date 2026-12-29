@@ -31,6 +31,7 @@ pub(super) fn face(name: &str, ui_meta: Option<&Value>) -> Face {
     let first = name.trim() == FIRST_PROFILE;
     if first && picked("custom").and_then(Value::as_bool) != Some(true) {
         return Face {
+            paths: Vec::new(),
             shape: FIRST_SHAPE,
             color: FIRST_COLOR.to_string(),
         };
@@ -50,7 +51,11 @@ pub(super) fn face(name: &str, ui_meta: Option<&Value>) -> Face {
             true => FIRST_COLOR.to_string(),
             false => from_hsl(f64::from(hash % 360), SATURATION, LIGHTNESS),
         });
-    Face { shape, color }
+    Face {
+        shape,
+        color,
+        paths: Vec::new(),
+    }
 }
 
 /// `#rrggbb` of a colour as the official apps save one: that, or `hsl(h s% l%)`.
