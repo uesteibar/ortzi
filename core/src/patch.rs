@@ -51,6 +51,7 @@ impl Conversation {
             Change::RequestChanged { request } => self.request = request.clone(),
             Change::ComposerChanged { composer } => self.composer = composer.clone(),
             Change::ArchiveChanged { archive } => self.archive = archive.clone(),
+            Change::TitleChanged { title } => self.title = title.clone(),
         }
         self.revision = patch.revision;
         true
@@ -63,16 +64,18 @@ fn appended(old: &Item, new: &Item) -> Option<String> {
         ItemBody::Reply {
             markdown: before,
             streaming: was,
+            to: whom,
         },
         ItemBody::Reply {
             markdown: after,
             streaming: is,
+            to,
         },
     ) = (&old.body, &new.body)
     else {
         return None;
     };
-    if old.id != new.id || old.time_ms != new.time_ms || was != is {
+    if old.id != new.id || old.time_ms != new.time_ms || was != is || whom != to {
         return None;
     }
     after.strip_prefix(before.as_str()).map(str::to_string)
@@ -147,6 +150,9 @@ pub(crate) fn changes(
         shadow.items.extend(new.iter().cloned());
         changes.push(inserted(new, None));
     }
+    changes.extend(
+        set(&mut shadow.title, conv.title.clone()).map(|title| Change::TitleChanged { title }),
+    );
     changes.extend(
         set(&mut shadow.has_older, conv.has_older)
             .map(|has_older| Change::OlderChanged { has_older }),

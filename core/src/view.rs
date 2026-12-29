@@ -252,9 +252,20 @@ pub enum ItemBody {
         voice_seconds: Option<u32>,
     },
     /// The bot's reply.
-    Reply { markdown: String, streaming: bool },
+    Reply {
+        markdown: String,
+        streaming: bool,
+        /// The display name of the bot that this reply answers. Without one, it answers him.
+        to: Option<String>,
+    },
     /// What is left of an answered request, such as "Allowed once".
     Receipt { text: String },
+    /// A message that another bot sent to this one.
+    Peer {
+        /// The display name of that bot.
+        from: String,
+        markdown: String,
+    },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS, uniffi::Record)]
@@ -409,6 +420,9 @@ pub enum Change {
     },
     ArchiveChanged {
         archive: Archive,
+    },
+    TitleChanged {
+        title: String,
     },
 }
 

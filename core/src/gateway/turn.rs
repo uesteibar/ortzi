@@ -168,6 +168,7 @@ impl Turn {
             body: ItemBody::Reply {
                 markdown,
                 streaming,
+                to: None,
             },
         };
         for cut in &self.cuts {

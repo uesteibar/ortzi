@@ -21,6 +21,8 @@ const TITLE_CHARS: usize = 44;
 pub(crate) const NOT_BUILT: &str = "Not built yet";
 const NO_ANSWER: &str = "The gateway did not answer";
 const NO_WORDS: &str = "The note has no words";
+const BOT_CHAT_UNNAMED: &str = "A bot chat has no name of its own";
+const EMPTY_TITLE: &str = "A session needs a name";
 
 /// An open conversation.
 struct Open {
@@ -236,6 +238,7 @@ impl Inner {
                             ItemBody::Reply {
                                 markdown,
                                 streaming: true,
+                                ..
                             },
                         ..
                     }) => markdown.push_str(&text),
@@ -245,6 +248,7 @@ impl Inner {
                         ItemBody::Reply {
                             markdown: text,
                             streaming: true,
+                            to: None,
                         },
                     ),
                 }
@@ -1296,6 +1300,31 @@ impl OrtziCore {
                 },
                 now_ms,
             );
+            Ok(())
+        })
+    }
+
+    /// Gives a session a new title. A refusal says why, and then the title stays.
+    pub fn rename_session(&self, conversation_id: String, title: String) -> Result<(), OrtziError> {
+        let title = title.trim().to_string();
+        let rename = self.run(|inner, _| {
+            let conv = inner
+                .world
+                .conv(&conversation_id)
+                .ok_or_else(|| not_found(&conversation_id))?;
+            if conv.kind == ConversationKind::BotChat {
+                return Err(refused(BOT_CHAT_UNNAMED));
+            }
+            if title.is_empty() {
+                return Err(refused(EMPTY_TITLE));
+            }
+            inner.backend.renamer(&inner.world, conv, &title)
+        })?;
+        rename.map_or(Ok(()), |rename| rename())?;
+        self.run(|inner, _| {
+            if let Some(conv) = inner.world.conv_mut(&conversation_id) {
+                conv.title = title;
+            }
             Ok(())
         })
     }

@@ -4,4 +4,12 @@ export type ItemBody = { "type": "user", text: string, steer: boolean,
 /**
  * Set for a voice note: its length. `text` is then the transcript.
  */
-voiceSeconds: number | null, } | { "type": "reply", markdown: string, streaming: boolean, } | { "type": "receipt", text: string, };
+voiceSeconds: number | null, } | { "type": "reply", markdown: string, streaming: boolean, 
+/**
+ * The display name of the bot that this reply answers. Without one, it answers him.
+ */
+to: string | null, } | { "type": "receipt", text: string, } | { "type": "peer", 
+/**
+ * The display name of that bot.
+ */
+from: string, markdown: string, };

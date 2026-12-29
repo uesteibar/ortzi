@@ -220,6 +220,7 @@ fn answer(conversation: &Conversation) -> (&str, Vec<&str>) {
             ItemBody::Reply {
                 markdown,
                 streaming: false,
+                ..
             } => markdown.as_str(),
             other => panic!("not a settled reply: {other:?}"),
         })

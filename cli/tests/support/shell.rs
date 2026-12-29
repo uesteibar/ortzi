@@ -190,11 +190,13 @@ pub fn lines(conversation: &Conversation) -> Vec<String> {
         ItemBody::Reply {
             markdown,
             streaming,
+            ..
         } => {
             let verb = if *streaming { "replying" } else { "reply" };
             format!("{verb}: {}", markdown.trim())
         }
         ItemBody::Receipt { text } => format!("receipt: {text}"),
+        ItemBody::Peer { from, markdown } => format!("peer {from}: {markdown}"),
     };
     conversation.items.iter().map(|i| line(&i.body)).collect()
 }

@@ -125,6 +125,9 @@ pub(crate) type SessionMaker = Box<dyn FnOnce() -> Result<String, OrtziError> + 
 /// Turns one voice note into its transcript.
 pub(crate) type Transcriber = Box<dyn FnOnce() -> Result<String, OrtziError> + Send>;
 
+/// Gives a session its new title, or says why it is refused.
+pub(crate) type Renamer = Box<dyn FnOnce() -> Result<(), OrtziError> + Send>;
+
 pub(crate) trait Backend: Send {
     /// How a voice note for this bot becomes text. The core calls the transcriber without a lock
     /// held, as it may wait for the gateway.
@@ -158,6 +161,17 @@ pub(crate) trait Backend: Send {
         _model_id: Option<&str>,
         _effort: Option<Effort>,
     ) -> Result<Option<SessionMaker>, OrtziError> {
+        Ok(None)
+    }
+
+    /// How a session gets a new title, for a backend that does not leave that to the core. The
+    /// core calls the renamer without a lock held, as it may wait for the gateway.
+    fn renamer(
+        &mut self,
+        _world: &World,
+        _conv: &Conv,
+        _title: &str,
+    ) -> Result<Option<Renamer>, OrtziError> {
         Ok(None)
     }
 

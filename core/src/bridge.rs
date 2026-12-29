@@ -97,6 +97,10 @@ pub enum Call {
     MarkRead {
         conversation_id: String,
     },
+    RenameSession {
+        conversation_id: String,
+        title: String,
+    },
     CreateSession {
         place: PlaceRef,
         text: String,
@@ -185,6 +189,10 @@ impl Call {
             Call::Restore { conversation_id } => done(core.restore(conversation_id)),
             Call::MarkUnread { conversation_id } => done(core.mark_unread(conversation_id)),
             Call::MarkRead { conversation_id } => done(core.mark_read(conversation_id)),
+            Call::RenameSession {
+                conversation_id,
+                title,
+            } => done(core.rename_session(conversation_id, title)),
             Call::CreateSession {
                 place,
                 text,

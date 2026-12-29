@@ -268,6 +268,7 @@ pub(crate) fn items(rows: &BTreeMap<i64, Row>, running: Option<i64>, kept: &Kept
                 body: ItemBody::Reply {
                     markdown: paragraphs(said.drain(..)),
                     streaming: false,
+                    to: None,
                 },
             });
         }
@@ -393,6 +394,7 @@ mod tests {
                 }
                 ItemBody::Reply { markdown, .. } => format!("reply: {markdown}"),
                 ItemBody::Receipt { text } => format!("receipt: {text}"),
+                ItemBody::Peer { from, markdown } => format!("peer {from}: {markdown}"),
             })
             .collect()
     }
