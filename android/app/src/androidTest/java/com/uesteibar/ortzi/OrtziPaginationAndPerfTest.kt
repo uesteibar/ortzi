@@ -362,6 +362,7 @@ class OrtziPaginationAndPerfTest {
                 ItemBody.Reply(
                     markdown = longMarkdownReply(i),
                     streaming = false,
+                    to = null,
                 )
             }
             patches.add(
@@ -471,7 +472,7 @@ class OrtziPaginationAndPerfTest {
                         Item(
                             id = "perf_stream",
                             timeMs = 1_700_001_000_000L,
-                            body = ItemBody.Reply("Starting live migration check:\n\n", streaming = true),
+                            body = ItemBody.Reply("Starting live migration check:\n\n", streaming = true, to = null),
                         ),
                     ),
                 ),

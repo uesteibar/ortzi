@@ -286,3 +286,9 @@ Choices made while building, where the documents did not decide. One line of rea
 - **Rename is offered on the sessions column and the header title only.** The desktop has no home screen, and the Needs-you rows show the request, not the title.
 - **"Archive" stays in the menu of a session that cannot be archived** and says why, as the key `E` does.
 - **Opening a message from another bot leaves the newest message** when the message is long, so that the line stays under his pointer. In a chat shorter than the view, the rows rise as the block grows.
+
+## I3 · Android 13
+
+- **Session rename lives in the existing long-press `RowMenuSheet` alongside Open, Mark unread and Archive, and opens a monochrome `Dialog` with the current title pre-selected.** Keeps row actions in one sheet on the phone without adding a second menu style, and never offers Rename on a bot chat.
+- **The rename dialog keeps its "Rename" button enabled on empty input so the core's refusal reason (`"A session needs a name"`) surfaces in the snackbar.** Keeps validation in the core and matches archive refusal feedback.
+- **A peer message toggle row uses a centred 48 dp target with an animated right-to-down chevron (`180 ms`) and expands into a full-width `--sunk` (`14 dp` radius) markdown block.** Matches `docs/design.md` touch-target and monochrome surface tokens while clearly separating peer messages from user bubbles.

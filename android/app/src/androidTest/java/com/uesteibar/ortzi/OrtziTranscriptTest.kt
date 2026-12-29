@@ -71,6 +71,7 @@ class OrtziTranscriptTest {
                             "- Detail item B for reply #$i\n\n" +
                             "Closing sentence for reply #$i.",
                         streaming = false,
+                        to = null,
                     )
                 }
                 patches.add(
@@ -181,7 +182,7 @@ class OrtziTranscriptTest {
                             Item(
                                 id = "stream_pinned",
                                 timeMs = 1_700_000_100_000L,
-                                body = ItemBody.Reply("Start of streaming reply.", streaming = true),
+                                body = ItemBody.Reply("Start of streaming reply.", streaming = true, to = null),
                             ),
                         ),
                     ),
@@ -238,7 +239,7 @@ class OrtziTranscriptTest {
                             Item(
                                 id = "below_while_reading",
                                 timeMs = 1_700_000_200_000L,
-                                body = ItemBody.Reply("Brand new reply below while scrolled up.", streaming = false),
+                                body = ItemBody.Reply("Brand new reply below while scrolled up.", streaming = false, to = null),
                             ),
                         ),
                     ),
@@ -294,7 +295,7 @@ class OrtziTranscriptTest {
                             Item(
                                 id = "arrived_below",
                                 timeMs = 1_700_000_300_000L,
-                                body = ItemBody.Reply("Arrived while you were reading above.", streaming = false),
+                                body = ItemBody.Reply("Arrived while you were reading above.", streaming = false, to = null),
                             ),
                         ),
                     ),
@@ -377,7 +378,7 @@ class OrtziTranscriptTest {
                             Item(
                                 id = existingId,
                                 timeMs = conv.items.first().timeMs,
-                                body = ItemBody.Reply("$tallParagraphs\n\n$codeBlock", streaming = false),
+                                body = ItemBody.Reply("$tallParagraphs\n\n$codeBlock", streaming = false, to = null),
                             ),
                         ),
                     ),
@@ -388,7 +389,7 @@ class OrtziTranscriptTest {
                             Item(
                                 id = "aftershow_reply",
                                 timeMs = 1_700_000_401_000L,
-                                body = ItemBody.Reply("Initial short line.", streaming = true),
+                                body = ItemBody.Reply("Initial short line.", streaming = true, to = null),
                             ),
                         ),
                     ),
