@@ -21,6 +21,7 @@ export type { Roster } from '@bindings/Roster';
 export type { SessionCounts } from '@bindings/SessionCounts';
 export type { SessionRow } from '@bindings/SessionRow';
 export type { StatusLine } from '@bindings/StatusLine';
+export type { Task } from '@bindings/Task';
 export type { Step } from '@bindings/Step';
 export type { QueuedMessage } from '@bindings/QueuedMessage';
 export type { Draft } from '@bindings/Draft';
