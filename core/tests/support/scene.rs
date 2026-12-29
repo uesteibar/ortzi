@@ -66,7 +66,7 @@ pub fn session(id: &str, profile: &str, title: &str, minutes: f64) -> Value {
 pub fn project(id: &str, label: &str, sessions: &[&str]) -> Value {
     json!({
         "id": id, "label": label, "path": format!("/work/{label}"), "isNoProject": false,
-        "sessionIds": sessions,
+        "sessionIds": sessions, "profile": "alpha",
     })
 }
 

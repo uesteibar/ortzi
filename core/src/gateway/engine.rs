@@ -6,6 +6,7 @@ use std::sync::mpsc::Sender;
 use std::sync::{Arc, Mutex, Weak};
 use std::time::{Duration, Instant};
 
+use futures_util::future::join_all;
 use serde::Deserialize;
 use serde_json::{Value, json};
 use tokio::sync::mpsc;
@@ -680,9 +681,19 @@ impl Gateway {
         let started = Instant::now();
         let profiles: Profiles = self.rpc.call(Method::Profiles, json!({})).await?;
         let sessions: SessionList = self.rest.get(SESSIONS_PATH).await?;
-        let tree: Option<ProjectTree> = self.rest.get(TREE_PATH).await.ok();
         let profiles = profiles.profiles;
         let names: Vec<String> = profiles.iter().map(|p| p.name.clone()).collect();
+        // The tree of all profiles at once folds equal folders into one project, so an empty
+        // project has no owner in it and only one bot's sessions keep their ids: ask each bot.
+        let trees = join_all(names.iter().map(|name| async move {
+            let path = format!("{TREE_PATH}?profile={name}");
+            let tree: ProjectTree = self.rest.get(&path).await.ok()?;
+            Some((name.clone(), tree.projects))
+        }))
+        .await
+        .into_iter()
+        .flatten()
+        .collect();
         let statuses = self.statuses(&names).await?;
 
         let mut prompts = HashMap::new();
@@ -716,7 +727,7 @@ impl Gateway {
         Ok(Listing {
             profiles,
             sessions: sessions.sessions,
-            tree,
+            trees,
             statuses,
             prompts,
             held,

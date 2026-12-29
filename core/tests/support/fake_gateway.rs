@@ -333,8 +333,17 @@ async fn http(
                 ),
             }
         } else {
+            // The tree of one profile: its own projects, as the gateway reads them.
+            let target = head.split(' ').nth(1).unwrap_or_default();
+            let profile = target.split("profile=").nth(1);
             match &state.projects {
-                Some(projects) => ("200 OK", String::new(), json!({"projects": projects})),
+                Some(projects) => {
+                    let own: Vec<&Value> = projects
+                        .iter()
+                        .filter(|p| profile.is_none_or(|name| p["profile"] == name))
+                        .collect();
+                    ("200 OK", String::new(), json!({"projects": own}))
+                }
                 None => ("500 Internal Server Error", String::new(), json!({})),
             }
         }

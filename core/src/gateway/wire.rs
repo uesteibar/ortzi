@@ -489,6 +489,9 @@ pub(crate) struct TreeProject {
     pub path: Option<String>,
     #[serde(default)]
     pub is_no_project: bool,
+    /// Made from the folder of a session: nobody created it.
+    #[serde(default)]
+    pub is_auto: bool,
     #[serde(default)]
     pub session_ids: Vec<String>,
     #[serde(default)]

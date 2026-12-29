@@ -39,7 +39,10 @@ fn session(id: &str, profile: &str, title: &str, minutes: f64) -> Value {
 }
 
 fn project(id: &str, label: &str, sessions: &[&str]) -> Value {
-    json!({"id": id, "label": label, "isNoProject": false, "sessionIds": sessions})
+    json!({
+        "id": id, "label": label, "path": format!("/work/{label}"), "isNoProject": false,
+        "sessionIds": sessions, "profile": "alpha",
+    })
 }
 
 fn row(id: u32, role: &str, text: &str) -> Value {
@@ -183,6 +186,34 @@ fn the_roster_has_the_bots_with_their_sessions_by_project() {
         ))
     );
     assert_eq!(harness.bot("default").projects, []);
+}
+
+#[test]
+fn an_empty_project_shows_under_its_bot_and_a_session_starts_in_it() {
+    let mut state = state("slow");
+    let tree = state.projects.as_mut().expect("a tree");
+    // The gateway lists by latest activity, so a project without a session comes last.
+    tree.push(project("p-empty", "Empty", &[]));
+    let gateway = FakeGateway::start(state);
+
+    let harness = online(&gateway);
+
+    let names: Vec<String> = projects(&harness.bot("alpha"))
+        .into_iter()
+        .map(|(name, _)| name)
+        .collect();
+    assert_eq!(names, ["Atlas", "Borealis", "Empty", "No project"]);
+    assert_eq!(harness.bot("beta").projects, []);
+
+    let place = PlaceRef {
+        bot_id: "alpha".into(),
+        project_id: Some("p-empty".into()),
+    };
+    harness
+        .core
+        .create_session(place, "Go.".into(), None, None, None)
+        .unwrap();
+    assert_eq!(gateway.called("session.create")["cwd"], "/work/Empty");
 }
 
 #[test]
