@@ -53,6 +53,14 @@ const ALLOW_SESSION: &str = "session";
 const ALLOW_ONCE: &str = "once";
 
 impl GatewayBackend {
+    fn change(&self, conversation_id: String, change: session::Change) {
+        lock(&self.sessions).choose(&conversation_id, &change);
+        let _ = self.orders.send(Order::Change {
+            conversation_id,
+            change,
+        });
+    }
+
     /// The core has closed the request and written the receipt, which now takes its place.
     fn answer(
         &mut self,
@@ -98,6 +106,7 @@ impl Backend for GatewayBackend {
             models: Vec::new(),
             recent_model_ids: Vec::new(),
             default_model_id: String::new(),
+            bot_model_ids: Default::default(),
             recent_places: Vec::new(),
             other_results: Vec::new(),
             next_id: 0,
@@ -163,6 +172,14 @@ impl Backend for GatewayBackend {
                     generation,
                 });
             }
+            Command::SetModel {
+                conversation_id,
+                model_id,
+            } => self.change(conversation_id, session::Change::model(&model_id)),
+            Command::SetEffort {
+                conversation_id,
+                effort,
+            } => self.change(conversation_id, session::Change::effort(effort)),
             // Unread is kept here only. The core refuses the other intents before they come.
             Command::Queue {
                 conversation_id,
@@ -293,7 +310,7 @@ impl Backend for GatewayBackend {
         lock(&self.sessions).sends_to_queue(&conv.id)
     }
 
-    fn accepts_send(&self, world: &World, conv: &Conv) -> Result<(), OrtziError> {
+    fn accepts(&self, world: &World, conv: &Conv) -> Result<(), OrtziError> {
         if world.connection.state != ConnectionState::Online {
             return Err(refused(NOT_CONNECTED));
         }

@@ -9,14 +9,15 @@ use std::time::{Duration, Instant};
 use serde_json::{Value, json};
 use tokio::sync::mpsc;
 use tokio::time::{interval, sleep};
+use uuid::Uuid;
 
 use super::link::{self, Address, Incoming, LinkError, Rest, Rpc};
 use super::map;
 use super::queue::Replacement;
-use super::session::{Listing, Sessions, Statuses};
+use super::session::{Change, Listing, Sessions, Statuses};
 use super::wire::{
-    ActiveSessions, Info, Method, Profile, Profiles, ProjectTree, Resumed, SessionList, Signal,
-    Submitted, Transcript,
+    ActiveSessions, Info, Method, ModelOptions, Profile, Profiles, ProjectTree, Resumed,
+    SessionList, Signal, Submitted, Transcript,
 };
 use crate::OrtziCore;
 use crate::view::{Connection, ConnectionState};
@@ -76,6 +77,10 @@ pub(crate) enum Order {
         conversation_id: String,
         generation: Option<u64>,
     },
+    Change {
+        conversation_id: String,
+        change: Change,
+    },
     Create {
         params: Value,
         /// Takes the id of the new session, or nothing.
@@ -100,6 +105,12 @@ pub(crate) enum Answer {
 /// The reason with which the gateway refuses to steer a turn that is over.
 const STALE: &str = "stale_generation";
 
+fn too_late(error: &LinkError) -> bool {
+    // A refusal that names the present run is about a run that has passed.
+    matches!(error, LinkError::Moved { .. })
+        || matches!(error, LinkError::Refused(reason) if reason == STALE)
+}
+
 /// What a task reports.
 enum Note {
     Link(Incoming),
@@ -110,9 +121,14 @@ enum Note {
     Attached {
         conversation_id: String,
         live_id: String,
-        model: Option<String>,
         /// What runs and what waits at the moment of attaching.
         state: Box<Info>,
+    },
+    Models(Vec<(String, ModelOptions)>),
+    Changed {
+        conversation_id: String,
+        operation: &'static str,
+        done: bool,
     },
     QueueFailed {
         conversation_id: String,
@@ -177,10 +193,48 @@ impl Gateway {
         self.note(Note::Attached {
             conversation_id: id.to_string(),
             live_id: resumed.session_id.clone(),
-            model: resumed.info.as_ref().and_then(|i| i.model.clone()),
-            state: Box::new(resumed.state.clone()),
+            state: Box::new(resumed.whole_state()),
         });
         Ok(resumed)
+    }
+
+    /// Changes a setting of a session, naming the state that it is in.
+    async fn mutate(&self, profile: &str, id: &str, change: &Change) -> Result<(), LinkError> {
+        let resumed = self.attach(profile, id).await?;
+        let mut fences = (
+            resumed.state.revision.unwrap_or_default(),
+            resumed.state.execution_generation.unwrap_or_default(),
+        );
+        let request_id = Uuid::new_v4().to_string();
+        let mut moved = false;
+        loop {
+            let params = json!({
+                "profile": profile, "session_id": id, "request_id": request_id,
+                "expected_revision": fences.0, "expected_generation": fences.1,
+                "operation": change.operation, "payload": change.payload,
+            });
+            match self.rpc.call::<Value>(Method::Mutate, params).await {
+                Err(LinkError::Moved {
+                    revision,
+                    generation,
+                }) if !moved => {
+                    moved = true;
+                    fences = (revision, generation);
+                }
+                result => return result.map(|_| ()),
+            }
+        }
+    }
+
+    async fn model_options(&self, profiles: &[String]) -> Vec<(String, ModelOptions)> {
+        let mut options = Vec::new();
+        for profile in profiles {
+            let params = json!({"profile": profile});
+            if let Ok(found) = self.rpc.call(Method::ModelOptions, params).await {
+                options.push((profile.clone(), found));
+            }
+        }
+        options
     }
 
     /// Makes a session and returns its id. The gateway attaches its maker to it.
@@ -189,9 +243,8 @@ impl Gateway {
         let id = made.session_id.clone();
         self.note(Note::Attached {
             conversation_id: id.clone(),
-            live_id: made.session_id,
-            model: made.info.and_then(|i| i.model),
-            state: Box::new(made.state),
+            live_id: id.clone(),
+            state: Box::new(made.whole_state()),
         });
         Ok(id)
     }
@@ -392,7 +445,7 @@ impl Gateway {
         let conversation_id = id.to_string();
         match sent.await {
             Ok(_) => {}
-            Err(LinkError::Refused(reason)) if reason == STALE => {
+            Err(error) if too_late(&error) => {
                 self.note(Note::SteerTooLate {
                     conversation_id,
                     submission_id,
@@ -491,6 +544,8 @@ pub(crate) struct Engine {
     dirty: bool,
     refreshing: bool,
     polling: bool,
+    /// The models of the bots are asked for.
+    models_read: bool,
     refreshed: Instant,
     polled: Instant,
 }
@@ -508,6 +563,7 @@ impl Engine {
             dirty: true,
             refreshing: false,
             polling: false,
+            models_read: false,
             refreshed: now.checked_sub(REFRESH_GAP).unwrap_or(now),
             polled: now,
         }
@@ -575,9 +631,10 @@ impl Engine {
             let (state, message) = match error {
                 LinkError::Starting => (ConnectionState::Connecting, STARTING),
                 LinkError::Unauthorized => (ConnectionState::Offline, UNAUTHORIZED),
-                LinkError::Unreachable | LinkError::Failed | LinkError::Refused(_) => {
-                    (ConnectionState::Offline, UNREACHABLE)
-                }
+                LinkError::Unreachable
+                | LinkError::Failed
+                | LinkError::Refused(_)
+                | LinkError::Moved { .. } => (ConnectionState::Offline, UNREACHABLE),
             };
             self.connection(&*self.core.upgrade()?, state, Some(message));
             let delay = wait;
@@ -733,6 +790,26 @@ impl Engine {
                     self.sessions().stop_failed(world, &conversation_id, now_ms);
                 }),
             },
+            Order::Change {
+                conversation_id,
+                change,
+            } => match self.reach(gateway, &conversation_id) {
+                (Some(gateway), Some(profile)) => {
+                    tokio::spawn(async move {
+                        let done = gateway.mutate(&profile, &conversation_id, &change).await;
+                        gateway.note(Note::Changed {
+                            conversation_id,
+                            operation: change.operation,
+                            done: done.is_ok(),
+                        });
+                    });
+                }
+                _ => core.update(|world, _, _| {
+                    let operation = change.operation;
+                    self.sessions()
+                        .changed(world, &conversation_id, operation, false);
+                }),
+            },
             Order::Create { params, reply } => match gateway {
                 Some(gateway) => {
                     let gateway = gateway.clone();
@@ -791,6 +868,19 @@ impl Engine {
     }
 
     /// What a call about a conversation needs.
+    /// A choice that he made during a turn goes again once the session is idle: the gateway
+    /// does not always keep it for the next turn.
+    fn change_again(&mut self, core: &OrtziCore, gateway: &Gateway, conversation_id: &str) {
+        let changes = self.sessions().held_changes(conversation_id);
+        for change in changes {
+            let order = Order::Change {
+                conversation_id: conversation_id.to_string(),
+                change,
+            };
+            self.order(core, Some(gateway), order);
+        }
+    }
+
     fn reach(
         &self,
         gateway: Option<&Gateway>,
@@ -833,6 +923,7 @@ impl Engine {
                 let read = core.update(|world, _, now_ms| {
                     self.sessions().apply_signal(world, &id, signal, now_ms)
                 });
+                self.change_again(core, gateway, &id);
                 if read {
                     self.read(gateway, id);
                 }
@@ -853,6 +944,15 @@ impl Engine {
                 });
                 for id in read {
                     self.read(gateway, id);
+                }
+                if !self.models_read {
+                    self.models_read = true;
+                    let gateway = gateway.clone();
+                    let profiles = self.profiles.clone();
+                    tokio::spawn(async move {
+                        let options = gateway.model_options(&profiles).await;
+                        gateway.note(Note::Models(options));
+                    });
                 }
             }
             Note::Listed(Err(_)) => {
@@ -883,15 +983,9 @@ impl Engine {
             Note::Attached {
                 conversation_id,
                 live_id,
-                model,
                 state,
             } => {
                 let read = core.update(|world, _, now_ms| {
-                    if let Some(model) = model
-                        && let Some(conv) = world.conv_mut(&conversation_id)
-                    {
-                        conv.model_id = model;
-                    }
                     let state = Signal::Info(*state);
                     self.sessions()
                         .apply_signal(world, &conversation_id, state, now_ms)
@@ -899,8 +993,20 @@ impl Engine {
                 if read {
                     self.read(gateway, conversation_id.clone());
                 }
+                self.change_again(core, gateway, &conversation_id);
                 self.attached.insert(live_id, conversation_id);
             }
+            Note::Models(options) => {
+                core.update(|world, _, _| self.sessions().apply_models(world, options));
+            }
+            Note::Changed {
+                conversation_id,
+                operation,
+                done,
+            } => core.update(|world, _, _| {
+                self.sessions()
+                    .changed(world, &conversation_id, operation, done);
+            }),
             Note::QueueFailed {
                 conversation_id,
                 submission_id,

@@ -78,3 +78,6 @@ Choices made while building, where the documents did not decide. One line of rea
 - **A steer that a stop makes the gateway drop keeps its bubble with the "Not sent" line.** Sending it again would lift the hold on the queue.
 - **The row in which the gateway notes that a turn did not complete is not shown.** He stopped it, and the reply he saw stays.
 - **`createSession` waits for the gateway, at most four seconds.** The gateway chooses the id, and the call has to return it; a second name for the session would cost much more.
+- **A model or an effort that he chooses during a turn is sent again when the turn ends.** The gateway says it will apply it later, and on 1.0.5 it was seen not to.
+- **A change that the gateway refuses goes back without a message.** The seam has no place for one, and the composer shows what is true.
+- **A session that names no effort shows High.** The gateway does not say what the effort of the bot is.

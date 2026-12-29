@@ -155,8 +155,8 @@ pub(crate) trait Backend: Send {
         false
     }
 
-    /// Refuses a send that this backend cannot carry out.
-    fn accepts_send(&self, _world: &World, _conv: &Conv) -> Result<(), OrtziError> {
+    /// Refuses an intent about a conversation that this backend cannot carry out now.
+    fn accepts(&self, _world: &World, _conv: &Conv) -> Result<(), OrtziError> {
         Ok(())
     }
 

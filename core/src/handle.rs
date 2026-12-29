@@ -101,6 +101,14 @@ impl Inner {
         self.apply(events, now_ms);
     }
 
+    /// A conversation that is not archived and that the backend can change now.
+    fn reachable(&mut self, id: &str) -> Result<&mut Conv, OrtziError> {
+        live(&mut self.world, id)?;
+        let conv = self.world.conv(id).ok_or_else(|| not_found(id))?;
+        self.backend.accepts(&self.world, conv)?;
+        live(&mut self.world, id)
+    }
+
     /// Refuses an intent that the backend does not carry out yet.
     fn built(&self) -> Result<(), OrtziError> {
         if self.backend.complete() {
@@ -264,7 +272,7 @@ impl Inner {
         let text = message(text)?;
         live(&mut self.world, id)?;
         let conv = self.world.conv(id).ok_or_else(|| not_found(id))?;
-        self.backend.accepts_send(&self.world, conv)?;
+        self.backend.accepts(&self.world, conv)?;
         match &conv.request {
             Some(Request::Question { id: request_id, .. }) => {
                 let request_id = request_id.clone();
@@ -664,14 +672,15 @@ impl OrtziCore {
         self.run(|inner, _| {
             let world = &inner.world;
             let found = project::place(world, &place).ok_or_else(|| not_found(&place.bot_id))?;
+            let model_id = world.default_model(&place.bot_id);
             let model_name = world
-                .model(&world.default_model_id)
+                .model(model_id)
                 .map(|m| m.name.clone())
                 .unwrap_or_default();
             Ok(Draft {
                 place: found,
                 composer: Composer {
-                    model_id: world.default_model_id.clone(),
+                    model_id: model_id.to_string(),
                     model_name,
                     effort: Effort::High,
                     turn_running: false,
@@ -729,7 +738,7 @@ impl OrtziCore {
             live(&mut inner.world, &conversation_id)?;
             let conv = inner.world.conv(&conversation_id);
             let conv = conv.ok_or_else(|| not_found(&conversation_id))?;
-            inner.backend.accepts_send(&inner.world, conv)?;
+            inner.backend.accepts(&inner.world, conv)?;
             let waits = conv.status.is_some()
                 || conv.request.is_some()
                 || conv.queue.held
@@ -862,11 +871,10 @@ impl OrtziCore {
 
     pub fn set_model(&self, conversation_id: String, model_id: String) -> Result<(), OrtziError> {
         self.run(|inner, now_ms| {
-            inner.built()?;
             if inner.world.model(&model_id).is_none() {
                 return Err(not_found(&model_id));
             }
-            live(&mut inner.world, &conversation_id)?.model_id = model_id.clone();
+            inner.reachable(&conversation_id)?.model_id = model_id.clone();
             remember(&mut inner.world.recent_model_ids, model_id.clone());
             inner.command(
                 Command::SetModel {
@@ -881,8 +889,7 @@ impl OrtziCore {
 
     pub fn set_effort(&self, conversation_id: String, effort: Effort) -> Result<(), OrtziError> {
         self.run(|inner, now_ms| {
-            inner.built()?;
-            live(&mut inner.world, &conversation_id)?.effort = effort;
+            inner.reachable(&conversation_id)?.effort = effort;
             inner.command(
                 Command::SetEffort {
                     conversation_id,
@@ -972,7 +979,8 @@ impl OrtziCore {
         })?;
         let made = maker.map(|make| make()).transpose()?;
         self.run(|inner, now_ms| {
-            let model_id = model_id.unwrap_or_else(|| inner.world.default_model_id.clone());
+            let model_id =
+                model_id.unwrap_or_else(|| inner.world.default_model(&place.bot_id).to_string());
             let effort = effort.unwrap_or(Effort::High);
             let id = made.unwrap_or_else(|| inner.world.mint("s_new"));
             // The gateway may have listed it already.

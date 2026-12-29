@@ -493,6 +493,7 @@ pub(super) fn world(now_ms: i64) -> World {
             .collect(),
         recent_model_ids: RECENT_MODELS.iter().map(|n| model_id(n)).collect(),
         default_model_id: model_id(DEFAULT_MODEL),
+        bot_model_ids: Default::default(),
         recent_places: [
             ("orbit", Some("p_meridian")),
             ("orbit", Some("p_ortzi")),

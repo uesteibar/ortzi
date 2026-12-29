@@ -1,5 +1,7 @@
 //! What the core knows. The view models are projections of this.
 
+use std::collections::HashMap;
+
 use crate::view::*;
 
 pub(crate) struct Bot {
@@ -146,6 +148,8 @@ pub(crate) struct World {
     /// Newest first, at most three.
     pub recent_model_ids: Vec<String>,
     pub default_model_id: String,
+    /// The bots whose default is not `default_model_id`.
+    pub bot_model_ids: HashMap<String, String>,
     /// Newest first, at most three.
     pub recent_places: Vec<PlaceRef>,
     pub other_results: Vec<OtherResult>,
@@ -187,5 +191,11 @@ impl World {
 
     pub fn model(&self, id: &str) -> Option<&Model> {
         self.models.iter().find(|m| m.id == id)
+    }
+
+    pub fn default_model(&self, bot_id: &str) -> &str {
+        self.bot_model_ids
+            .get(bot_id)
+            .unwrap_or(&self.default_model_id)
     }
 }

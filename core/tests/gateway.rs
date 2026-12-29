@@ -562,8 +562,6 @@ fn what_is_not_built_yet_is_refused() {
     });
 
     let intents = [
-        core.set_model(id(), "x".into()),
-        core.set_effort(id(), Effort::Low),
         core.archive(id()),
         core.restore(id()),
         core.send("chat:default".into(), "Hello.".into()),

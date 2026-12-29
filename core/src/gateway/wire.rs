@@ -22,11 +22,13 @@ pub(crate) enum Method {
     ApprovalRespond,
     ClarifyRespond,
     Create,
+    Mutate,
+    ModelOptions,
 }
 
 impl Method {
     #[cfg(test)]
-    pub const ALL: [Method; 15] = [
+    pub const ALL: [Method; 17] = [
         Method::Hello,
         Method::Capabilities,
         Method::Profiles,
@@ -42,6 +44,8 @@ impl Method {
         Method::ApprovalRespond,
         Method::ClarifyRespond,
         Method::Create,
+        Method::Mutate,
+        Method::ModelOptions,
     ];
 
     pub fn name(self) -> &'static str {
@@ -61,6 +65,8 @@ impl Method {
             Method::ApprovalRespond => "approval.respond",
             Method::ClarifyRespond => "clarify.respond",
             Method::Create => "session.create",
+            Method::Mutate => "session.mutate",
+            Method::ModelOptions => "model.options",
         }
     }
 }
@@ -128,6 +134,12 @@ pub(crate) struct Info {
     pub execution_generation: Option<u64>,
     pub pending: Option<Vec<PendingInput>>,
     pub queue_held: Option<bool>,
+    /// How many times the settings of the session changed. A change has to name it.
+    pub revision: Option<u64>,
+    pub model: Option<String>,
+    pub provider: Option<String>,
+    /// Empty when the session has the effort of its bot.
+    pub reasoning_effort: Option<String>,
 }
 
 /// A message that the gateway has taken in and not finished.
@@ -255,6 +267,39 @@ pub(crate) struct Resumed {
 #[derive(Debug, Clone, Deserialize)]
 pub(crate) struct SessionInfo {
     pub model: Option<String>,
+    pub provider: Option<String>,
+    pub reasoning_effort: Option<String>,
+}
+
+impl Resumed {
+    /// The state of the session, with what the answer says about it in `info`.
+    pub fn whole_state(&self) -> Info {
+        let mut state = self.state.clone();
+        if let Some(info) = &self.info {
+            state.model = info.model.clone();
+            state.provider = info.provider.clone();
+            state.reasoning_effort = info.reasoning_effort.clone();
+        }
+        state
+    }
+}
+
+/// `model.options`
+#[derive(Debug, Default, Deserialize)]
+#[serde(default)]
+pub(crate) struct ModelOptions {
+    pub providers: Vec<ProviderModels>,
+    /// What the bot uses when nothing else is chosen.
+    pub model: Option<String>,
+    pub provider: Option<String>,
+}
+
+#[derive(Debug, Default, Deserialize)]
+#[serde(default)]
+pub(crate) struct ProviderModels {
+    pub slug: String,
+    pub name: String,
+    pub models: Vec<String>,
 }
 
 /// What a waiting session asks.
@@ -424,7 +469,8 @@ mod tests {
                                     | Method::Interrupt
                                     | Method::ApprovalRespond
                                     | Method::ClarifyRespond
-                                    | Method::Create,
+                                    | Method::Create
+                                    | Method::Mutate,
                                 ) => {
                                     parses::<Submitted>(&result, &what);
                                 }

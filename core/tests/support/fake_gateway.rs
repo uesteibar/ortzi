@@ -41,6 +41,8 @@ pub struct State {
     pub held: Vec<String>,
     /// Method → the reason with which its calls are refused.
     pub refusals: HashMap<String, String>,
+    /// The revision that every session is at, when a mutation has to name it.
+    pub revision: Option<u64>,
 }
 
 pub struct FakeGateway {
@@ -188,7 +190,14 @@ fn answer(state: &State, method: &str, params: &Value) -> Value {
         "session.resume" => json!({
             "session_id": session,
             "prompts": state.prompts,
-            "info": {"model": "fake-model"},
+            "revision": 1,
+            "execution_generation": 1,
+            "info": {"model": "fake-model", "provider": "custom", "reasoning_effort": ""},
+        }),
+        "model.options" => json!({
+            "providers": [{"slug": "custom", "name": "Custom", "models": ["fake-model", "other-model"]}],
+            "model": "fake-model",
+            "provider": "custom",
         }),
         "session.create" => json!({
             "session_id": NEW_SESSION,
@@ -251,7 +260,14 @@ async fn socket(
                 let result = answer(&state.lock().unwrap(), &method, &frame["params"]);
                 let _ = seen.send((method, frame["params"].clone()));
                 let refusal = state.lock().unwrap().refusals.get(frame["method"].as_str().unwrap_or_default()).cloned();
+                // A mutation that names an old revision is told the present one.
+                let moved = frame["method"] == "session.mutate"
+                    && state.lock().unwrap().revision.is_some_and(|r| frame["params"]["expected_revision"] != r);
                 let response = match refusal {
+                    None if moved => json!({"jsonrpc": "2.0", "id": frame["id"],
+                        "error": {"code": 4001, "message": "revision_conflict", "data": {
+                            "reason": "revision_conflict",
+                            "revision": state.lock().unwrap().revision, "execution_generation": 9}}}),
                     None => json!({"jsonrpc": "2.0", "id": frame["id"], "result": result}),
                     Some(reason) => json!({"jsonrpc": "2.0", "id": frame["id"],
                         "error": {"code": 4001, "message": reason, "data": {"reason": reason}}}),

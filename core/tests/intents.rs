@@ -2,7 +2,7 @@
 
 mod support;
 
-use ortzi_core::{ApprovalDecision, ItemBody, PlaceRef, Request};
+use ortzi_core::{ApprovalDecision, Composer, Effort, ItemBody, PlaceRef, Request};
 use serde_json::{Value, json};
 use support::fake_gateway::{FakeGateway, NEW_SESSION};
 use support::recording::Recording;
@@ -635,6 +635,111 @@ fn a_second_viewer_reads_one_reply_and_gets_the_split_when_the_turn_ends() {
             &[&asked, "reply: Running the tool first.", &steer, &reply],
         );
     }
+}
+
+const OTHER: &str = "custom/other-model";
+
+fn composer(harness: &Harness, id: &str) -> Composer {
+    harness.conversation(id).composer
+}
+
+/// An open conversation on a gateway whose models are known.
+fn choosing(gateway: &FakeGateway) -> Harness {
+    let harness = opened(gateway, "slow");
+    wait_for("the models", || {
+        !harness.core.models(String::new()).groups.is_empty()
+    });
+    harness
+}
+
+#[test]
+fn the_model_and_the_effort_of_a_conversation_change_on_the_gateway() {
+    let gateway = FakeGateway::start(state("slow"));
+    let harness = choosing(&gateway);
+    let draft = harness.core.draft(atlas()).unwrap().composer;
+    assert_eq!(draft.model_id, "custom/fake-model");
+
+    harness.core.set_model("slow".into(), OTHER.into()).unwrap();
+
+    let chosen = composer(&harness, "slow");
+    assert_eq!(
+        (chosen.model_id.as_str(), chosen.model_name.as_str()),
+        (OTHER, "other-model")
+    );
+    let sent = gateway.called("session.mutate");
+    assert_eq!(sent["operation"], "model");
+    assert_eq!(
+        sent["payload"],
+        json!({"model": "other-model", "provider": "custom"})
+    );
+    assert_eq!(sent["expected_revision"], 1);
+    assert_eq!(harness.core.models(String::new()).recent[0].id, OTHER);
+
+    harness.core.set_effort("slow".into(), Effort::Low).unwrap();
+    let sent = gateway.called("session.mutate");
+    assert_eq!(sent["operation"], "reasoning");
+    assert_eq!(sent["payload"], json!({"effort": "low"}));
+
+    // What the gateway said before does not undo his choice. What is new shows.
+    let info = |payload| gateway.event(Some("slow"), "session.info", payload);
+    info(json!({"model": "fake-model", "provider": "custom"}));
+    info(json!({"reasoning_effort": "medium"}));
+    wait_for("the new effort", || {
+        composer(&harness, "slow").effort == Effort::Medium
+    });
+    assert_eq!(composer(&harness, "slow").model_id, OTHER);
+}
+
+#[test]
+fn a_choice_made_during_a_turn_goes_again_when_the_turn_ends() {
+    let gateway = FakeGateway::start(state("slow"));
+    let harness = choosing(&gateway);
+    let info = |payload| gateway.event(Some("slow"), "session.info", payload);
+    info(json!({"running": true, "reasoning_effort": "medium"}));
+    wait_for("the turn", || {
+        composer(&harness, "slow").effort == Effort::Medium
+    });
+
+    harness.core.set_effort("slow".into(), Effort::Low).unwrap();
+    gateway.called("session.mutate");
+    info(json!({"running": false}));
+
+    assert_eq!(
+        gateway.called("session.mutate")["payload"],
+        json!({"effort": "low"})
+    );
+}
+
+#[test]
+fn a_change_at_a_passed_revision_is_sent_at_the_present_one() {
+    let gateway = FakeGateway::start(state("slow"));
+    let harness = choosing(&gateway);
+    gateway.state.lock().unwrap().revision = Some(7);
+
+    harness.core.set_effort("slow".into(), Effort::Low).unwrap();
+
+    assert_eq!(gateway.called("session.mutate")["expected_revision"], 1);
+    let again = gateway.called("session.mutate");
+    assert_eq!(again["expected_revision"], 7);
+    assert_eq!(again["expected_generation"], 9);
+}
+
+#[test]
+fn a_change_that_the_gateway_refuses_is_taken_back() {
+    let gateway = FakeGateway::start(state("slow"));
+    let harness = choosing(&gateway);
+    gateway
+        .state
+        .lock()
+        .unwrap()
+        .refusals
+        .insert("session.mutate".into(), "not_allowed".into());
+
+    harness.core.set_model("slow".into(), OTHER.into()).unwrap();
+
+    wait_for("the model that it has", || {
+        composer(&harness, "slow").model_id == "custom/fake-model"
+    });
 }
 
 fn atlas() -> PlaceRef {

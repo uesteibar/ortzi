@@ -4,14 +4,16 @@
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::time::Instant;
 
+use serde_json::{Value, json};
+
 use super::map::{self, Kept, WORKING, WRITING};
 use super::queue::{Replacement, Waiting};
 use super::turn::Turn;
 use super::wire::{
-    Complete, Info, PendingInput, PendingPrompt, Profile, ProjectTree, Row, Signal, StoredSession,
-    TextPlace, Transcript, TreeProject,
+    Complete, Info, ModelOptions, PendingInput, PendingPrompt, Profile, ProjectTree, Row, Signal,
+    StoredSession, TextPlace, Transcript, TreeProject,
 };
-use crate::state::{Bot, Conv, Project, World};
+use crate::state::{Bot, Conv, Model, Project, World};
 use crate::view::*;
 
 /// The sessions that he starts himself. Cron, chat platforms and subagents stay out.
@@ -40,6 +42,38 @@ pub(crate) struct Listing {
     pub pages: Vec<(String, Transcript)>,
     /// When the reading began.
     pub started: Instant,
+}
+
+/// A change of a setting of a session.
+#[derive(Debug, Clone)]
+pub(crate) struct Change {
+    pub operation: &'static str,
+    pub payload: Value,
+}
+
+impl Change {
+    pub const MODEL: &str = "model";
+
+    /// To a model that is named as [`model_id`] names it.
+    pub fn model(id: &str) -> Self {
+        let (provider, model) = id.split_once('/').unwrap_or(("", id));
+        Change {
+            operation: Self::MODEL,
+            payload: json!({"model": model, "provider": provider}),
+        }
+    }
+
+    pub fn effort(effort: Effort) -> Self {
+        Change {
+            operation: "reasoning",
+            payload: json!({"effort": effort}),
+        }
+    }
+}
+
+/// The id by which Ortzi names a model of a provider.
+pub(crate) fn model_id(provider: &str, model: &str) -> String {
+    format!("{provider}/{model}")
 }
 
 /// Whether a bot has no chat yet.
@@ -80,6 +114,70 @@ struct Thread {
     listed_ms: i64,
     /// When the last turn of this core ended.
     ended: Option<Instant>,
+    /// The model, its provider and the effort that the gateway last named. A report counts when
+    /// it says something new: an old one does not undo his choice.
+    heard_model: Option<String>,
+    heard_provider: Option<String>,
+    heard_effort: Option<String>,
+    /// The changes of settings that the gateway has not answered.
+    changing: usize,
+    /// The choices that he made during a turn, to send again when it ends.
+    held: Vec<Change>,
+}
+
+impl Thread {
+    /// Takes what the gateway says that the session runs with.
+    fn hear(
+        &mut self,
+        models: &[Model],
+        conv: Option<&mut Conv>,
+        model: Option<&str>,
+        provider: Option<&str>,
+        effort: Option<&str>,
+    ) {
+        let model = model.filter(|m| self.heard_model.as_deref() != Some(m));
+        let effort = effort.filter(|e| self.heard_effort.as_deref() != Some(e));
+        if let Some(model) = model {
+            self.heard_model = Some(model.to_string());
+            self.heard_provider = None;
+        }
+        if let Some(provider) = provider {
+            self.heard_provider = Some(provider.to_string());
+        }
+        if let Some(effort) = effort {
+            self.heard_effort = Some(effort.to_string());
+        }
+        // While his change is on the way, what the gateway says is from before it.
+        let Some(conv) = conv.filter(|_| self.changing == 0) else {
+            return;
+        };
+        if let Some(model) = model {
+            conv.model_id = listed(models, model, self.heard_provider.as_deref());
+        }
+        if let Some(effort) = effort.and_then(effort_named) {
+            conv.effort = effort;
+        }
+    }
+}
+
+/// The listed model that the gateway means by a name, and by a provider when it names one.
+fn listed(models: &[Model], name: &str, provider: Option<&str>) -> String {
+    let exact = provider.map(|provider| model_id(provider, name));
+    models
+        .iter()
+        .find(|m| Some(&m.id) == exact.as_ref())
+        .or_else(|| models.iter().find(|m| m.name == name))
+        .map_or_else(|| name.to_string(), |m| m.id.clone())
+}
+
+/// A session that names no effort has the one of its bot, which the gateway does not tell.
+fn effort_named(name: &str) -> Option<Effort> {
+    match name {
+        "" => None,
+        "none" | "minimal" | "low" => Some(Effort::Low),
+        "medium" => Some(Effort::Medium),
+        _ => Some(Effort::High),
+    }
 }
 
 impl Thread {
@@ -589,6 +687,16 @@ impl Sessions {
         now_ms: i64,
     ) -> bool {
         let thread = self.threads.entry(id.to_string()).or_default();
+        if let Signal::Info(info) = &signal {
+            let conv = world.convs.iter_mut().find(|c| c.id == id);
+            thread.hear(
+                &world.models,
+                conv,
+                info.model.as_deref(),
+                info.provider.as_deref(),
+                info.reasoning_effort.as_deref(),
+            );
+        }
         let bot_name = world
             .conv(id)
             .and_then(|c| world.bots.iter().find(|b| b.id == c.bot_id))
@@ -759,6 +867,81 @@ impl Sessions {
         generation
     }
 
+    /// The models that the bots offer, and what each uses when nothing else is chosen.
+    pub fn apply_models(&mut self, world: &mut World, offered: Vec<(String, ModelOptions)>) {
+        world.models.clear();
+        world.bot_model_ids.clear();
+        for (profile, options) in offered {
+            for provider in options.providers {
+                for name in provider.models {
+                    let id = model_id(&provider.slug, &name);
+                    if world.model(&id).is_none() {
+                        let provider = provider.name.clone();
+                        world.models.push(Model { id, name, provider });
+                    }
+                }
+            }
+            if let Some(model) = options.model {
+                let id = listed(&world.models, &model, options.provider.as_deref());
+                world.bot_model_ids.insert(profile, id);
+            }
+        }
+        // The conversations that were read before this name their models as the gateway does.
+        for conv in &mut world.convs {
+            if conv.model_id.is_empty() {
+                let default = world.bot_model_ids.get(&conv.bot_id);
+                conv.model_id = default.cloned().unwrap_or_default();
+            } else {
+                let provider = self.threads.get(&conv.id);
+                let provider = provider.and_then(|t| t.heard_provider.as_deref());
+                conv.model_id = listed(&world.models, &conv.model_id, provider);
+            }
+        }
+    }
+
+    /// He changed a setting of a session.
+    pub fn choose(&mut self, id: &str, change: &Change) {
+        let thread = self.threads.entry(id.to_string()).or_default();
+        thread.changing += 1;
+        thread
+            .held
+            .retain(|held| held.operation != change.operation);
+        if thread.busy {
+            thread.held.push(change.clone());
+        }
+    }
+
+    /// The choices to send again, now that no turn runs.
+    pub fn held_changes(&mut self, id: &str) -> Vec<Change> {
+        let Some(thread) = self.threads.get_mut(id).filter(|thread| !thread.busy) else {
+            return Vec::new();
+        };
+        thread.changing += thread.held.len();
+        std::mem::take(&mut thread.held)
+    }
+
+    /// The gateway has answered a change. One that it refused is taken back.
+    pub fn changed(&mut self, world: &mut World, id: &str, operation: &str, done: bool) {
+        let Some(thread) = self.threads.get_mut(id) else {
+            return;
+        };
+        thread.changing = thread.changing.saturating_sub(1);
+        if done {
+            return;
+        }
+        thread.held.retain(|held| held.operation != operation);
+        let Some(conv) = world.convs.iter_mut().find(|c| c.id == id) else {
+            return;
+        };
+        if operation == Change::MODEL {
+            if let Some(model) = &thread.heard_model {
+                conv.model_id = listed(&world.models, model, thread.heard_provider.as_deref());
+            }
+        } else if let Some(effort) = &thread.heard_effort {
+            conv.effort = effort_named(effort).unwrap_or(Effort::High);
+        }
+    }
+
     /// The gateway did not stop it: it goes on.
     pub fn stop_failed(&mut self, world: &mut World, id: &str, now_ms: i64) {
         let Some(thread) = self.threads.get_mut(id) else {
@@ -844,8 +1027,15 @@ impl Sessions {
             if let Some(last) = conv.items.last() {
                 conv.updated_ms = conv.updated_ms.max(last.time_ms);
             }
-            if let Some(model) = wanted.model {
-                conv.model_id = model;
+            thread.hear(
+                &world.models,
+                Some(&mut conv),
+                wanted.model.as_deref(),
+                None,
+                None,
+            );
+            if conv.model_id.is_empty() {
+                conv.model_id = world.default_model(&wanted.profile).to_string();
             }
 
             let busy = BUSY.contains(&status);

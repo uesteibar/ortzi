@@ -39,9 +39,22 @@ pub(crate) enum LinkError {
     Failed,
     /// The gateway refused the call, with this reason.
     Refused(String),
+    /// The call named a state of the session that has passed. These are the present numbers.
+    Moved {
+        revision: u64,
+        generation: u64,
+    },
 }
 
 fn refusal(error: RpcError) -> LinkError {
+    let number = |key: &str| error.data.as_ref().and_then(|data| data[key].as_u64());
+    if let (Some(revision), Some(generation)) = (number("revision"), number("execution_generation"))
+    {
+        return LinkError::Moved {
+            revision,
+            generation,
+        };
+    }
     let reason = error.data.as_ref().and_then(|data| data["reason"].as_str());
     reason.map_or(LinkError::Failed, |r| LinkError::Refused(r.to_string()))
 }
