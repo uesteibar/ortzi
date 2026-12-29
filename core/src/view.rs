@@ -217,6 +217,8 @@ pub struct Conversation {
     /// "Orbit" or "Orbit › Meridian".
     pub path: String,
     pub items: Vec<Item>,
+    /// `load_older` can bring rows above the first item.
+    pub has_older: bool,
     /// The reply that was unread when the conversation was opened.
     pub first_new_item_id: Option<String>,
     /// Set while a turn runs. It sits below the last item.
@@ -384,6 +386,14 @@ pub enum Change {
     },
     ItemReplaced {
         item: Item,
+    },
+    /// These items, in order, go before the item `before_item_id`; without one, at the end.
+    ItemsInserted {
+        items: Vec<Item>,
+        before_item_id: Option<String>,
+    },
+    OlderChanged {
+        has_older: bool,
     },
     StatusChanged {
         status: Option<StatusLine>,

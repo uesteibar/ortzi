@@ -59,6 +59,8 @@ pub(crate) struct Conv {
     pub loaded: bool,
     /// `items` is only the newest of what it holds: the rest is being read.
     pub partial: bool,
+    /// There are older items than the first of `items` to be had.
+    pub has_older: bool,
     /// The preview of a conversation whose items are not loaded.
     pub stored_preview: String,
 }

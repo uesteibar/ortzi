@@ -90,6 +90,7 @@ fn watch(
                     Change::ItemAdded { .. }
                         | Change::ItemReplaced { .. }
                         | Change::TextAppended { .. }
+                        | Change::ItemsInserted { .. }
                 )),
             ),
             Push::Roster(_) => continue,

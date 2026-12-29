@@ -1284,6 +1284,7 @@ impl OrtziCore {
                 revision: 0,
                 loaded: true,
                 partial: false,
+                has_older: false,
                 stored_preview: String::new(),
             });
             remember(&mut inner.world.recent_places, place.clone());

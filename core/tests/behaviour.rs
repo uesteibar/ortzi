@@ -37,9 +37,24 @@ fn a_bot_row_shows_its_bot_chat_and_its_sessions_apart() {
 
 /// The desktop shell measures its speed on this session.
 #[test]
-fn one_session_holds_a_long_conversation() {
-    let long = harness().open("s_long");
+fn one_session_holds_a_long_conversation_that_loads_a_page_at_a_time() {
+    let h = harness();
+    let opened = h.open("s_long");
+    assert_eq!((opened.items.len(), opened.has_older), (40, true));
 
+    h.core.load_older("s_long".into()).unwrap();
+
+    let after = h.conversation("s_long");
+    assert_eq!(after.items.len(), 140);
+    assert_eq!(&after.items[100..], &opened.items[..]);
+    let (replayed, patches) = h.replay("s_long");
+    assert_eq!((replayed, patches), (after, 1), "a page is one patch");
+
+    while h.conversation("s_long").has_older {
+        h.core.load_older("s_long".into()).unwrap();
+    }
+    let long = h.conversation("s_long");
+    assert_eq!(h.replay("s_long").0, long);
     assert_eq!(long.items.len(), 2_000);
     assert!(long.items.windows(2).all(|w| w[0].time_ms < w[1].time_ms));
     let ids: std::collections::HashSet<&str> = long.items.iter().map(|i| i.id.as_str()).collect();

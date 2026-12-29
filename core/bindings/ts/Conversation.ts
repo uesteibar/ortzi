@@ -22,6 +22,10 @@ title: string,
  */
 path: string, items: Array<Item>, 
 /**
+ * `load_older` can bring rows above the first item.
+ */
+hasOlder: boolean, 
+/**
  * The reply that was unread when the conversation was opened.
  */
 firstNewItemId: string | null, 

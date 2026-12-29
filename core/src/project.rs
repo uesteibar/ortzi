@@ -222,6 +222,7 @@ pub(crate) fn conversation(world: &World, conv: &Conv) -> Conversation {
         title: conv.title.clone(),
         path: path(world, bot, conv.project_id.as_deref()),
         items: conv.items.clone(),
+        has_older: conv.has_older,
         first_new_item_id: conv.first_new_item_id.clone(),
         status: status(conv),
         queue: conv.queue.clone(),

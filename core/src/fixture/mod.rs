@@ -5,7 +5,7 @@ mod data;
 use crate::OrtziError;
 use crate::backend::{Backend, Command, Event, Transcriber};
 use crate::state::World;
-use crate::view::{ApprovalDecision, VoiceNote};
+use crate::view::{ApprovalDecision, Item, VoiceNote};
 
 /// What the fixture "hears" in every voice note.
 const TRANSCRIPT: &str = "This is a sample voice note from the fixture backend.";
@@ -29,10 +29,17 @@ struct Scheduled {
     event: Event,
 }
 
+/// How much of the long conversation shows when the fixture starts, and how much more each
+/// `load_older` brings.
+const NEWEST: usize = 40;
+const OLDER_PAGE: usize = 100;
+
 #[derive(Default)]
 pub(crate) struct FixtureBackend {
     /// Kept in due order. Equal times keep the order they were added in.
     schedule: Vec<Scheduled>,
+    /// The items of the long conversation that do not show yet, oldest first.
+    older: Vec<Item>,
 }
 
 impl FixtureBackend {
@@ -102,14 +109,20 @@ impl FixtureBackend {
 
 impl Backend for FixtureBackend {
     fn load(&mut self, now_ms: i64) -> World {
-        data::world(now_ms)
+        let mut world = data::world(now_ms);
+        if let Some(long) = world.conv_mut(data::LONG_ID) {
+            let shown = long.items.len().saturating_sub(NEWEST);
+            self.older = long.items.drain(..shown).collect();
+            long.has_older = !self.older.is_empty();
+        }
+        world
     }
 
     fn transcriber(&mut self, _bot_id: &str, _voice: VoiceNote) -> Result<Transcriber, OrtziError> {
         Ok(Box::new(|| Ok(TRANSCRIPT.to_string())))
     }
 
-    fn command(&mut self, _world: &mut World, command: Command, now_ms: i64) -> Vec<Event> {
+    fn command(&mut self, world: &mut World, command: Command, now_ms: i64) -> Vec<Event> {
         match command {
             Command::Prompt {
                 conversation_id, ..
@@ -120,7 +133,17 @@ impl Backend for FixtureBackend {
                 self.reply(&conversation_id, now_ms + THINKING_MS, PROMPT_REPLY);
                 Vec::new()
             }
-            Command::Load { .. } | Command::LoadOlder { .. } => Vec::new(),
+            Command::Load { .. } => Vec::new(),
+            Command::LoadOlder { conversation_id } => {
+                if conversation_id == data::LONG_ID
+                    && let Some(long) = world.conv_mut(&conversation_id)
+                {
+                    let from = self.older.len().saturating_sub(OLDER_PAGE);
+                    long.items.splice(..0, self.older.drain(from..));
+                    long.has_older = !self.older.is_empty();
+                }
+                Vec::new()
+            }
             Command::Steer {
                 conversation_id,
                 text,
