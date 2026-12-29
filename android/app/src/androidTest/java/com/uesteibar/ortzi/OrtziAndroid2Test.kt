@@ -37,12 +37,13 @@ class OrtziAndroid2Test {
             rule.onAllNodes(hasTestTag("search_screen")).fetchSemanticsNodes().isNotEmpty()
         }
 
-        // Empty query shows Bot chats and Sessions
+        // Close IME if open so the full empty-query list is visible, then check Bot chats and Sessions
+        Espresso.closeSoftKeyboard()
         rule.onNodeWithText("Bot chats").assertIsDisplayed()
+        rule.onNodeWithTag("search_list").performScrollToNode(hasText("Sessions"))
         rule.onNodeWithText("Sessions").assertIsDisplayed()
 
-        // Close IME if open, then system Back closes search
-        Espresso.closeSoftKeyboard()
+        // System Back closes search
         Espresso.pressBack()
         rule.waitUntil(5_000) {
             rule.onAllNodes(hasTestTag("home_list")).fetchSemanticsNodes().isNotEmpty()
