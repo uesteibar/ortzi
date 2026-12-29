@@ -5,6 +5,7 @@ use std::collections::BTreeMap;
 use std::time::Instant;
 
 use super::map;
+use super::notes;
 use super::wire::TextPlace;
 use crate::view::{Item, ItemBody};
 
@@ -96,15 +97,33 @@ impl Turn {
     }
 
     /// What finds the row of its message.
-    pub fn sent(&self) -> map::Sent {
-        let words = match &self.bubble.body {
+    fn words(&self) -> Option<&str> {
+        match &self.bubble.body {
             ItemBody::User { text, .. } => Some(text),
             _ => None,
-        };
+        }
+    }
+
+    pub fn sent(&self) -> map::Sent {
+        let note = self.words().filter(|_| self.unsaid);
         map::Sent {
             submission_id: self.submission_id.clone(),
-            note: words.filter(|_| self.unsaid).cloned(),
+            note: note.map(str::to_string),
         }
+    }
+
+    /// What stands where the message of this turn does: its bubble, or, when the gateway wrote
+    /// it, the quiet line that the note leaves, if it leaves one.
+    fn opening(&self) -> Option<Item> {
+        if !self.unsaid {
+            return Some(self.bubble.clone());
+        }
+        let text = notes::process_end(self.words()?)?;
+        Some(Item {
+            id: self.bubble.id.clone(),
+            time_ms: self.bubble.time_ms,
+            body: ItemBody::Receipt { text },
+        })
     }
 
     pub fn receives(&self) -> bool {
@@ -139,10 +158,7 @@ impl Turn {
     }
 
     pub fn items(&self) -> Vec<Item> {
-        let mut items: Vec<Item> = (!self.unsaid)
-            .then(|| self.bubble.clone())
-            .into_iter()
-            .collect();
+        let mut items: Vec<Item> = self.opening().into_iter().collect();
         let mut from = (0, 0);
         let mut after = self.bubble.id.as_str();
         let mut time_ms = self.reply_ms;

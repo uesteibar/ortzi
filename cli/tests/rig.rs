@@ -340,19 +340,24 @@ async fn the_note_of_a_background_process_is_no_message_of_his_on_a_rig_gateway(
     let id = shell.new_session(&place, text).await;
     shell
         .until("the answer to the note", |s| {
-            s.lines(&id).len() > 2 && over(s.conversation(&id))
+            s.lines(&id).len() > 3 && over(s.conversation(&id))
         })
         .await;
     let live = shell.lines(&id);
     println!("live: {live:?}");
 
-    // The second reply is the answer to the note: he sent nothing that would start a turn.
-    assert_eq!(live.len(), 3, "{live:?}");
+    // The second reply is the answer to the note: he sent nothing that would start a turn. Where
+    // the note was, one line says how the process ended.
+    assert_eq!(live.len(), 4, "{live:?}");
     assert_eq!(
-        live[..2],
-        [format!("user: {text}"), "reply: Started.".into()]
+        live[..3],
+        [
+            format!("user: {text}"),
+            "reply: Started.".into(),
+            "receipt: Background process finished".into()
+        ]
     );
-    assert!(live[2].starts_with("reply: rig: done."), "{}", live[2]);
+    assert!(live[3].starts_with("reply: rig: done."), "{}", live[3]);
     assert_eq!(support::shell::lines(&rig.conversation(&id)), live);
 }
 

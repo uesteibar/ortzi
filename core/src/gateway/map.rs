@@ -295,11 +295,18 @@ pub(crate) fn items(rows: &BTreeMap<i64, Row>, running: Option<i64>, kept: &Kept
         match row.role.as_str() {
             USER if note == Some(Note::StartsTurn) => {
                 close(&mut said, &mut reply, &mut items);
-                // Named as the live reply to it was, when this device saw it.
+                // Named as the live turn of it was, when this device saw it.
                 let seen = kept.answered.get(row_id).cloned();
-                last_user = seen
-                    .or_else(|| submission(row).map(bubble_id))
-                    .filter(|id| items.iter().all(|i: &Item| i.id != reply_id(id)));
+                let named = seen.or_else(|| submission(row).map(bubble_id));
+                if let Some(text) = notes::process_end(text) {
+                    let id = named
+                        .clone()
+                        .filter(|id| items.iter().all(|i: &Item| i.id != *id))
+                        .unwrap_or_else(|| format!("r:{row_id}"));
+                    let body = ItemBody::Receipt { text };
+                    items.push(Item { id, time_ms, body });
+                }
+                last_user = named.filter(|id| items.iter().all(|i: &Item| i.id != reply_id(id)));
             }
             USER if note.is_none() => {
                 close(&mut said, &mut reply, &mut items);
