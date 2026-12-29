@@ -32,6 +32,7 @@ One handle, `OrtziCore`, and one listener, `CoreListener`.
 | `search(query)` | `SearchResults`, grouped |
 | `places(query)` | `Places` |
 | `models(query)` | `ModelList` |
+| `setPinnedBots(botIds)` | the bots pinned to the top, in order. The shell keeps the list and gives it after each connect and on each change. Unknown ids are ignored |
 
 The listener gets `rosterChanged(Roster)`, `conversationOpened(Conversation)` and
 `conversationChanged(ConversationPatch)`.
@@ -79,11 +80,20 @@ running turn is a steer.
 | `itemReplaced` | replace the item with the same id |
 | `olderChanged` | replace `hasOlder` |
 | `titleChanged` | replace `title` |
+| `tasksChanged` | replace `tasks` |
 | `statusChanged`, `queueChanged`, `requestChanged`, `composerChanged`, `archiveChanged` | replace that field |
 
 A patch never removes or moves an item: when that happens, a new `conversation` snapshot comes
 instead (rule 1). `itemsInserted` can add above what is shown: keep what he is reading where it is.
 The status line goes below the last item. A roster carries its own `revision`: keep the highest.
+
+The roster's `bots` come in the order to draw: the pinned ones (`BotRow.pinned`) in the order of
+`setPinnedBots`, then the others by their latest activity (their bot chat or any of their
+sessions), newest first. A bot that needs him does not move up: `needsYou` shows it. `projects`
+holds every project of the bot, also one with no session (`count` 0).
+
+`Conversation.tasks` is what runs for the chat now: background processes and sub-agents, the
+oldest first, empty when nothing runs. A `title` is one line of at most 80 characters.
 `Conversation::apply` in `core/src/patch.rs` is this in Rust.
 
 While a request waits, `status` is null and `composer.turnRunning` stays true: the turn does run.
@@ -124,6 +134,8 @@ card. The status line returns when the request is answered or settled.
   nothing; after a failed read the next call asks again.
 - A conversation that was opened before shows at once with all it holds, and only its end is read.
 - The fixture's long conversation opens with its newest 40 items, and `loadOlder` brings 100 more.
+- The fixture's `s_mer378` has two tasks; one ends a few seconds after it opens. Its bot `orbit`
+  has a project with no session.
 
 ## On a gateway
 
@@ -149,6 +161,10 @@ card. The status line returns when the request is answered or settled.
   that he saw begin counts as seen. A bot chat's mark is asked for after the roster is out, at a
   connect and then only after a new message, a turn that ends or a mark of this device, so its
   unread mark can follow as a roster change.
+- A project that the gateway made from a folder shows only with a session in it.
+- The gateway announces no end of a process. The core reads the tasks of a chat when it opens,
+  when a tool, a turn or a sub-agent ends, and every 5 seconds while an open chat has one. The
+  list of a closed chat is brought up to date when it opens. A lost connection empties it.
 - A reply keeps one id from its first patch until the stored rows replace the live ones.
 - A steer splits the reply at once, on the device that sends it. Another device sees one reply
   until the turn ends. The gateway names no steer while the turn runs.

@@ -11,7 +11,7 @@ use std::thread;
 use std::time::Duration;
 
 use ortzi_core::{
-    BotRow, Change, Conversation, ItemBody, Mark, ProjectRow, Push, Roster, SessionRow,
+    BotRow, Change, Conversation, ItemBody, Mark, ProjectRow, Push, Roster, SessionRow, TaskKind,
 };
 use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
@@ -338,8 +338,23 @@ async fn the_note_of_a_background_process_is_no_message_of_his_on_a_rig_gateway(
     let rig = Rig::up();
     let mut shell = Shell::start(&rig.url, &rig.token).await;
     let place = json!({"botId": "alpha", "projectId": null});
-    let text = "[[later 3]] [[say Started.]]";
+    let text = "[[later 8]] [[say Started.]]";
     let id = shell.new_session(&place, text).await;
+    shell
+        .until("the process as a task", |s| {
+            !s.conversation(&id).tasks.is_empty()
+        })
+        .await;
+    let tasks = shell.conversation(&id).tasks.clone();
+    println!("tasks: {tasks:?}");
+    assert_eq!(tasks.len(), 1, "{tasks:?}");
+    assert_eq!(tasks[0].kind, TaskKind::Process);
+    assert_eq!(tasks[0].title, "sleep 8 && echo rig-process-finished");
+    shell
+        .until("the end of the task", |s| {
+            s.conversation(&id).tasks.is_empty()
+        })
+        .await;
     shell
         .until("the answer to the note", |s| {
             s.lines(&id).len() > 3 && over(s.conversation(&id))
@@ -494,6 +509,8 @@ async fn the_cli_reads_and_talks_to_a_rig_gateway() {
     }
     assert_eq!(project(alpha, "Atlas").count, 2);
     assert_eq!(project(alpha, "Borealis").count, 1);
+    // Nobody worked in it yet, and he can start there.
+    assert_eq!(project(alpha, "Cassini").count, 0);
 
     // The token may also come from a file.
     let token_file = rig.home.join("session-token");

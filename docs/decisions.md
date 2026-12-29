@@ -298,3 +298,9 @@ Choices made while building, where the documents did not decide. One line of rea
 - **Session rename lives in the existing long-press `RowMenuSheet` alongside Open, Mark unread and Archive, and opens a monochrome `Dialog` with the current title pre-selected.** Keeps row actions in one sheet on the phone without adding a second menu style, and never offers Rename on a bot chat.
 - **The rename dialog keeps its "Rename" button enabled on empty input so the core's refusal reason (`"A session needs a name"`) surfaces in the snackbar.** Keeps validation in the core and matches archive refusal feedback.
 - **A peer message toggle row uses a centred 48 dp target with an animated right-to-down chevron (`180 ms`) and expands into a full-width `--sunk` (`14 dp` radius) markdown block.** Matches `docs/design.md` touch-target and monochrome surface tokens while clearly separating peer messages from user bubbles.
+
+## I1 · core 12
+
+- **A project that the gateway made from a folder shows only with a session in it; one he made shows also when empty.** An archived session is no activity of a bot.
+- **A project shows under the bot that declares it:** gateway 1.1.2 can list more agents for a project, and Ortzi does not show it under them.
+- **The tasks of a chat are `process.list` and `subagent.list`, read on open, when a tool, turn or sub-agent ends, and every 5 s while an open chat has one:** the official app does the same, because the gateway says nothing when a process ends by itself. A failed sub-agent is not a task.
