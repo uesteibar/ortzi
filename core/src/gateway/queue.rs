@@ -3,6 +3,7 @@
 
 use super::notes;
 use super::wire::PendingInput;
+use super::words::words;
 use crate::view::{Queue, QueuedMessage};
 
 const QUEUED: &str = "queued";
@@ -68,7 +69,7 @@ impl Waiting {
                 .iter()
                 .map(|e| QueuedMessage {
                     id: e.id.clone(),
-                    text: e.text.clone(),
+                    text: words(&e.text),
                 })
                 .collect(),
         }

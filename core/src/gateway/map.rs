@@ -5,6 +5,7 @@ use std::collections::{BTreeMap, HashMap};
 use super::notes::{self, Note, STEER};
 use super::turn::{Turn, not_sent};
 use super::wire::Row;
+use super::words::words;
 use crate::view::{Item, ItemBody};
 
 pub(crate) const WORKING: &str = "Working";
@@ -63,6 +64,13 @@ pub(crate) fn last_reply_ms(rows: &BTreeMap<i64, Row>, running: Option<i64>) -> 
         .max()
 }
 
+/// Whether a row holds these words of a bubble.
+fn says(row: &Row, bubble: &str) -> bool {
+    row.text
+        .as_deref()
+        .is_some_and(|text| words(text).trim() == bubble)
+}
+
 /// The message that a turn answers, as the rows are searched for it.
 pub(crate) struct Sent {
     pub submission_id: String,
@@ -78,9 +86,7 @@ pub(crate) fn message_row(rows: &BTreeMap<i64, Row>, sent: &Sent, kept: &Kept) -
     let named = users.clone().find(|(_, row)| submission(row) == Some(id));
     let worded = || {
         let note = sent.note.as_deref()?.trim();
-        users.rfind(|(id, row)| {
-            !kept.answered.contains_key(id) && row.text.as_deref().map(str::trim) == Some(note)
-        })
+        users.rfind(|(id, row)| !kept.answered.contains_key(id) && says(row, note))
     };
     named.or_else(worded).map(|(id, _)| *id)
 }
@@ -107,7 +113,7 @@ pub(crate) fn user_item(id: String, time_ms: i64, text: &str, steer: bool) -> It
         id,
         time_ms,
         body: ItemBody::User {
-            text: text.to_string(),
+            text: words(text),
             steer,
             voice_seconds: None,
         },
@@ -194,7 +200,7 @@ impl Kept {
                     // By the name that the gateway gave it, else by its words.
                     let is_it = match cut.stored_as.as_deref() {
                         Some(name) => submission(row) == Some(name),
-                        None => row.text.as_deref().map(str::trim) == Some(cut.text().trim()),
+                        None => says(row, cut.text().trim()),
                     };
                     row.role == USER && !self.names.contains_key(id) && is_it
                 });
@@ -274,7 +280,9 @@ pub(crate) fn items(rows: &BTreeMap<i64, Row>, running: Option<i64>, kept: &Kept
         if running == Some(*row_id) {
             break;
         }
-        let text = row.text.as_deref().unwrap_or_default();
+        let stored = row.text.as_deref().unwrap_or_default();
+        let typed = (row.role == USER).then(|| words(stored));
+        let text = typed.as_deref().unwrap_or(stored);
         if text.trim().is_empty() {
             continue;
         }
@@ -318,7 +326,7 @@ pub(crate) fn items(rows: &BTreeMap<i64, Row>, running: Option<i64>, kept: &Kept
                         .map_or_else(|| reply_id(&format!("r{row_id}")), reply_id);
                     (id, time_ms)
                 });
-                said.push(text);
+                said.push(stored);
             }
             _ => {}
         }

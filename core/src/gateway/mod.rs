@@ -14,6 +14,7 @@ mod recorded;
 mod session;
 mod turn;
 mod wire;
+mod words;
 
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::thread;

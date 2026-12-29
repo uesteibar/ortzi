@@ -49,12 +49,17 @@ const BATCHES: [&str; 4] = [
     " background subagent delegations completed for this session.",
 ];
 
+/// What opens the task list that the gateway keeps across a compaction, alone or under a message
+/// of his (`words`).
+pub(super) const KEPT_TASKS: &str =
+    "[Your active task list was preserved across context compression]";
+
 /// Notes that come inside a turn.
 const ASIDE_OPENINGS: [&str; 4] = [
     "[System: ",
     "[SYSTEM NOTICE — iteration budget checkpoint] ",
     "[SYSTEM NOTICE — run time budget nearly exhausted] ",
-    "[Your active task list was preserved across context compression]",
+    KEPT_TASKS,
 ];
 
 /// What the gateway puts under a note of its own.

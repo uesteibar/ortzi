@@ -16,6 +16,7 @@ use super::wire::{
     Complete, Info, ModelOptions, PendingInput, PendingPrompt, Profile, ProjectTree, Row, Signal,
     StoredSession, TextPlace, Transcript, TreeProject,
 };
+use super::words::words;
 use crate::state::{Bot, Conv, Model, Project, World};
 use crate::view::*;
 
@@ -388,7 +389,7 @@ fn one_line(text: &str) -> String {
 
 /// The first line of a preview or a name of the gateway, which it may have cut from a note.
 fn listed_line(text: Option<&str>) -> String {
-    let line = one_line(text.unwrap_or_default());
+    let line = one_line(&words(text.unwrap_or_default()));
     if notes::opens_note(&line) {
         String::new()
     } else {
