@@ -154,3 +154,4 @@ Choices made while building, where the documents did not decide. One line of rea
 - **A gateway that asks to wait, or that refuses a bearer it has just given, gets no sign-in for a minute.** The gateway counts ten attempts a minute.
 - **A gateway without a password sign-in says `The gateway has no password sign-in`, and the core keeps trying.** No password is sent, so nothing can be locked.
 - **The rig starts a password gateway on `--host LOCALHOST`.** Hermes asks for a password on any host but `localhost`, `127.0.0.1` and `::1`, compared by case, so this turns it on and still listens on loopback only.
+- **A new dependency of the core also has to go into `desktop/app/Cargo.lock`.** The app crate has a lock of its own and `just verify` does not check it; CI does, with `just desktop-app-check`.
