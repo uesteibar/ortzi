@@ -1,0 +1,119 @@
+// The app's own screens: Connect and leaving. They exist inside the app only, so the page gets a
+// stand-in for Tauri's IPC.
+import type { Page } from '@playwright/test';
+import { bots, botRow, expect, test as base } from './harness';
+import { installTauri, SLOW_HOST } from './tauriFake';
+
+const ADDRESS = 'http://gateway.test:9119';
+const TOKEN = 'the-right-token';
+const UNUSED = 'the-wrong-token';
+
+const test = base.extend<{ keychain: boolean; first: Page }>({
+  keychain: [true, { option: true }],
+  /** The app on its first run. */
+  first: async ({ page, site, core, keychain, problems }, use) => {
+    void problems;
+    await installTauri(page, { bridge: core, token: TOKEN, keychain });
+    await page.goto(site);
+    await expect(page.getByText('Connect to your Hermes gateway.')).toBeVisible();
+    await use(page);
+  },
+});
+
+const address = (page: Page) => page.getByLabel('Gateway address');
+const token = (page: Page) => page.getByLabel('Session token', { exact: true });
+const connect = (page: Page) => page.getByRole('button', { name: 'Connect', exact: true });
+const mark = (page: Page) => bots(page).getByRole('button', { name: 'Ortzi' });
+const popover = (page: Page) => page.getByRole('dialog', { name: 'Ortzi' });
+const noKeychain = /No system keychain/;
+
+async function fill(page: Page, at: string, secret: string) {
+  await address(page).click();
+  await page.keyboard.type(at);
+  await token(page).click();
+  await page.keyboard.type(secret);
+}
+
+test('the first run asks for the gateway, with the token hidden', async ({ first: page }) => {
+  await expect(page.getByRole('heading', { name: 'Ortzi' })).toBeVisible();
+  await expect(address(page)).toHaveAttribute('placeholder', 'http://host:9119');
+  await expect(token(page)).toHaveAttribute('type', 'password');
+  await page.getByRole('button', { name: 'Show token' }).click();
+  await expect(token(page)).toHaveAttribute('type', 'text');
+  await page.getByRole('button', { name: 'Hide token' }).click();
+  await expect(token(page)).toHaveAttribute('type', 'password');
+  await expect(connect(page)).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Try the demo' })).toBeVisible();
+  await expect(page.getByText(noKeychain)).toBeHidden();
+});
+
+test('a bad address shows why and keeps what he typed', async ({ first: page }) => {
+  await fill(page, 'gateway', TOKEN);
+  await page.keyboard.press('Enter');
+  await expect(page.getByRole('alert')).toHaveText(
+    'A gateway needs an http or https address and a token',
+  );
+  await expect(address(page)).toHaveValue('gateway');
+  await expect(token(page)).toHaveValue(TOKEN);
+});
+
+test('a refused token shows the message of the core', async ({ first: page }) => {
+  await fill(page, ADDRESS, UNUSED);
+  await connect(page).click();
+  await expect(page.getByRole('alert')).toHaveText('The gateway refused the token');
+  await expect(token(page)).toHaveValue(UNUSED);
+});
+
+test('while it connects, the button shows it and the fields are locked', async ({
+  first: page,
+}) => {
+  await fill(page, `http://${SLOW_HOST}`, TOKEN);
+  await page.keyboard.press('Enter');
+  await expect(page.getByRole('button', { name: 'Connecting…' })).toBeDisabled();
+  await expect(address(page)).not.toBeEditable();
+  await expect(token(page)).not.toBeEditable();
+  await expect(page.getByRole('button', { name: 'Try the demo' })).toBeDisabled();
+  await page.evaluate('window.answerConnect()');
+  await expect(botRow(page, 'Orbit')).toBeVisible();
+});
+
+test('a gateway that answers opens the bots, also the next time, until he disconnects', async ({
+  first: page,
+}) => {
+  await fill(page, ADDRESS, TOKEN);
+  await connect(page).click();
+  await expect(botRow(page, 'Orbit')).toBeVisible();
+  await page.reload();
+  await expect(botRow(page, 'Orbit')).toBeVisible();
+
+  await mark(page).click();
+  await expect(popover(page)).toContainText(ADDRESS);
+  await page.keyboard.press('Escape');
+  await expect(popover(page)).toBeHidden();
+  await mark(page).click();
+  await popover(page).getByRole('button', { name: 'Disconnect' }).click();
+  await expect(connect(page)).toBeVisible();
+  await expect(address(page)).toHaveValue('');
+});
+
+test('the demo opens the bots and can be left', async ({ first: page }) => {
+  await page.getByRole('button', { name: 'Try the demo' }).click();
+  await expect(botRow(page, 'Orbit')).toBeVisible();
+  await mark(page).click();
+  await expect(popover(page)).toContainText('Demo');
+  await popover(page).getByRole('button', { name: 'Leave the demo' }).click();
+  await expect(connect(page)).toBeVisible();
+});
+
+test.describe('on a machine with no keychain', () => {
+  test.use({ keychain: false });
+
+  test('Connect says that the token is not kept', async ({ first: page }) => {
+    await expect(page.getByText(noKeychain)).toBeVisible();
+  });
+});
+
+test('a browser has no Connect screen and nothing to leave', async ({ app: page }) => {
+  await expect(page.getByText('Connect to your Hermes gateway.')).toBeHidden();
+  await expect(mark(page)).toHaveCount(0);
+});

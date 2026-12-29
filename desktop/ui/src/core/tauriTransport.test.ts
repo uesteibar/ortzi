@@ -7,13 +7,14 @@ const tauri = vi.hoisted(() => ({
   invoke: vi.fn(),
   /** Delivers an event to the window, once it listens. */
   emit: (() => {}) as (payload: unknown) => void,
+  unlisten: vi.fn(),
 }));
 
 vi.mock('@tauri-apps/api/core', () => ({ invoke: tauri.invoke }));
 vi.mock('@tauri-apps/api/event', () => ({
   listen: async (_name: string, handler: (event: { payload: unknown }) => void) => {
     tauri.emit = (payload) => handler({ payload });
-    return () => {};
+    return tauri.unlisten;
   },
 }));
 
@@ -52,6 +53,13 @@ describe('the transport inside the app', () => {
     const push: Push = { event: 'roster', payload: { ...roster, revision: 4 } };
     tauri.emit(push);
     expect(pushes.at(-1)).toEqual(push);
+  });
+
+  it('takes its listener away when it stops, so that a reload leaves none behind', async () => {
+    tauri.invoke.mockResolvedValue(roster);
+    const { transport } = started();
+    await transport.stop();
+    expect(tauri.unlisten).toHaveBeenCalledOnce();
   });
 
   it('rejects a refused call with the reason', async () => {
