@@ -174,7 +174,7 @@ Entry points on desktop:
 
 - An approval or a question: a notification with what is asked and where. A tap opens the conversation with the card docked.
 - A reply in a bot chat: a notification with the bot and the start of the reply. A tap opens the bot chat.
-- The mock (`#push`) also shows the actions Deny and Allow once on the approval, and Reply on the bot chat. These actions are a stretch goal in v1 (`plan.md`, increment 4).
+- The mock (`#push`) also shows the actions Deny and Allow once on the approval, and Reply on the bot chat. These actions are a stretch goal (`plan.md`, increment 7). Push is built after the review of the proof of concept.
 
 ## Desktop keys
 

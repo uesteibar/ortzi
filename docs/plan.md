@@ -3,7 +3,7 @@
 The goal is a proof of concept that the owner uses daily on his phone and his Mac, with every v1 item of `product.md`. He then approves it or stops the project.
 
 - **Go:** the day the PM session starts. Write the date in the status file.
-- **Deadline of stop rule (a):** go plus 14 days. So the first real chat (milestone 1) comes before push and voice.
+- **Deadline of stop rule (a):** go plus 14 days. So the first real chat (milestone 1) comes before voice. Push comes after the review.
 - An increment is accepted on its **exit gate**, proven by the PM, not on a worker's report.
 - Estimates do not exist yet. Measure the first increment, then plan the rest against the deadline.
 
@@ -11,11 +11,11 @@ The goal is a proof of concept that the owner uses daily on his phone and his Ma
 
 ```
 0 Foundations ─▶ 1 Core ───────────────┐
-              ├▶ 2 Desktop (parallel) ─┼─▶ Milestone 1: first real chat ─▶ 4 Push ─▶ 5 Voice ─▶ 6 Guard ─▶ Milestone 2: review
+              ├▶ 2 Desktop (parallel) ─┼─▶ Milestone 1: first real chat ─▶ 5 Voice ─▶ 6 Guard ─▶ Milestone 2: review ─▶ 7 Push
               └▶ 3 Android (parallel) ─┘
 ```
 
-Increments 1, 2 and 3 run at the same time, one worker each. The shells start on the fixture core and move to the real core as it lands.
+There is no increment 4: push was increment 4 and is now increment 7, after the review. Increments 1, 2 and 3 run at the same time, one worker each. The shells start on the fixture core and move to the real core as it lands.
 
 ## 0 · Foundations
 
@@ -98,26 +98,6 @@ The owner installs both apps and signs in to his live gateway. From then on he u
 - The owner's steps: install on the Mac, install on the phone, sign in.
 - Before this, the PM asks for one read-only smoke test against the live gateway: the roster and one transcript.
 
-## 4 · Push
-
-**Outcome:** the phone rings when a bot waits for him or answers in a bot chat, with the app closed.
-
-1. The daemon: receive and check `hooks.outbound`, read the text, apply the rules.
-2. Web Push from the daemon to the relay. A fake relay for tests.
-3. The phone: register with the relay and the daemon, decrypt, show the notification, open the right conversation.
-4. Stretch: the actions Deny, Allow once and Reply on the notification. Not part of the gate.
-
-**Exit gate**
-- **Gate 3, hooks:** on a rig, `on_session_prompt` and `on_session_end` reach the daemon, and the daemon gets the text.
-- With the app killed on the emulator, an approval on the rig gives a notification, and a tap opens the conversation with the card.
-- The relay address comes from configuration in the app and in the daemon.
-
-**The owner's steps**
-- Add the Ortzi Android app to the Firebase project behind the relay, and give the PM the path of its `google-services.json`.
-- Approve the `hooks.outbound` change in his live gateway's configuration, and the daemon as a service next to it. The PM sends the exact change.
-
-**Not included:** Ortzi's own relay, push on the desktop while the app is closed.
-
 ## 5 · Voice notes
 
 **Outcome:** he records a note, and the bot gets it as text.
@@ -141,14 +121,37 @@ The owner installs both apps and signs in to his live gateway. From then on he u
 
 ## Milestone 2 · Review
 
-The owner uses every v1 item on his own devices. The PM gives him the results of gates 1 to 6 and the state of both stop rules. He approves the proof of concept or stops.
+The owner uses every v1 item except push on his own devices. The PM gives him the results of the gates (gate 3, hooks, belongs to increment 7 and is not part of this review) and the state of both stop rules. He approves the proof of concept or stops.
 
-After approval, and not before: Ortzi's own relay and Firebase project.
+After approval, and not before: increment 7.
+
+## 7 · Push, with Ortzi's own relay
+
+Starts only after the owner approves the proof of concept at milestone 2. The owner moved push here on 2026-12-29: it needs setup steps of his, and it is built with Ortzi's own relay from the start, not with a borrowed one.
+
+**Outcome:** the phone rings when a bot waits for him or answers in a bot chat, with the app closed.
+
+1. The relay: a stateless forwarder from Web Push to FCM, with Ortzi's own Firebase project. A fake relay for tests.
+2. The daemon: receive and check `hooks.outbound`, read the text, apply the rules, and send Web Push to the relay.
+3. The phone: register with the relay and the daemon, decrypt, show the notification, open the right conversation.
+4. Stretch: the actions Deny, Allow once and Reply on the notification. Not part of the gate.
+
+**Exit gate**
+- **Gate 3, hooks:** on a rig, `on_session_prompt` and `on_session_end` reach the daemon, and the daemon gets the text.
+- With the app killed on the emulator, an approval on the rig gives a notification, and a tap opens the conversation with the card.
+- The relay address comes from configuration in the app and in the daemon.
+
+**The owner's steps**
+- Create a Firebase project for Ortzi, and give the PM the path of its `google-services.json`.
+- Decide where the relay runs. The PM proposes the smallest option with its cost.
+- Approve the `hooks.outbound` change in his live gateway's configuration, and the daemon as a service next to it. The PM sends the exact change.
+
+**Not included:** push on the desktop while the app is closed.
 
 ## the owner's steps, all in one place
 
 - Milestone 1: install on the Mac and the phone, sign in, and approve the read-only smoke test first.
-- Increment 4: the Firebase entry, the hook in the live gateway, the daemon service.
+- Increment 7, after the review: a Firebase project for Ortzi, where the relay runs, the hook in the live gateway, the daemon service.
 - Any install of tools on his Mac.
 - A switch to GPUI, if gate 4 fails.
 

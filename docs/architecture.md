@@ -18,7 +18,7 @@ The decisions here come from `product.md`. The facts come from research notes wr
 - **android:** a thin Compose shell on the core through UniFFI.
 - **desktop:** a web UI in a Tauri shell, with the core linked as a crate.
 - **daemon:** a small service next to the gateway. It receives the gateway's outbound hooks, reads the gateway like any client, applies the notification rules and sends the push.
-- **relay:** a stateless forwarder from Web Push to FCM. Ortzi does not build one for the proof of concept.
+- **relay:** a stateless forwarder from Web Push to FCM. Ortzi builds its own after the review of the proof of concept (`plan.md`, increment 7).
 
 A proposed layout for the repository. The PM may change it and records why:
 
@@ -96,14 +96,11 @@ gateway ── hooks.outbound ──▶ daemon ── Web Push (encrypted) ─�
 
 - `hooks.outbound` in the gateway's `config.yaml` posts signed JSON for hook events. `on_session_prompt` covers approvals and questions, and `on_session_end` covers replies (W8). The daemon checks the signature, then reads the text from the gateway like a client.
 - **Rules:** a push for an approval or a question in any conversation, and for a finished reply in a bot chat. No push for a reply in a session.
-- **The relay for the proof of concept is one that the owner already runs** for another app. Its address comes from configuration. Its contract:
+- **The relay is Ortzi's own**, built in increment 7 with Ortzi's own Firebase project. The proof of concept has no push. Its address comes from configuration, in the app and in the daemon, and is never hard-coded. Its contract:
   - The phone posts its FCM token to `/register` and gets a sealed endpoint URL.
   - The daemon treats that URL as a normal Web Push endpoint (RFC 8291 and RFC 8292).
   - The relay sees only ciphertext and stores nothing. The app decrypts with its own keys.
-- **This is temporary.** After the owner approves the proof of concept, Ortzi gets its own relay and its own Firebase project. So the relay address comes from configuration, in the app and in the daemon, and is never hard-coded.
-- **Use the relay, do not change it.** No change to that relay, its repository or its secrets.
-- FCM tokens work only with the Firebase project that the app was built for. So the Ortzi Android app needs an entry in the Firebase project behind that relay. That is the owner's step (`plan.md`, increment 4). It is expected to work, and it is not proven.
-- The other app's Android client and server are the working example of this path. Do not copy secrets.
+- FCM tokens work only with the Firebase project that the app was built for. Creating that project is the owner's step (`plan.md`, increment 7).
 
 ## Tests without the owner
 
@@ -135,4 +132,3 @@ Hermes ships a stable release every 2.8 days, with no compatibility promise. On 
 - Where unread state lives. The audit found none on the wire, so v1 keeps it on the device.
 - Sign-in without a browser, and the loopback redirect on Android.
 - Whether the live gateway speaks HTTP or HTTPS on the tailnet. Android refuses clear text by default.
-- That one Firebase project can serve both the other app and the Ortzi app through one relay.

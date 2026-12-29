@@ -10,7 +10,7 @@ Ortzi is a client app for a self-hosted Hermes Agent gateway, for Android and ma
 ## How it works
 
 1. 🤖 **Bots first.** Each bot has one permanent chat and any number of sessions, grouped by project.
-2. 🟣 **Needs you.** An approval or a question from any bot shows in one place, and on the phone as a push.
+2. 🟣 **Needs you.** An approval or a question from any bot shows in one place. A push on the phone comes later.
 3. 💬 **A calm chat.** No tool calls and no thinking blocks. A running turn shows one status line.
 4. 🔌 **Stock gateway.** Ortzi speaks the gateway's own protocol. It needs no Hermes plugin, and it works next to the official apps.
 
