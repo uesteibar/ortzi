@@ -8,6 +8,8 @@ kbd { font: 500 11px/1 var(--font); color: var(--ink3); letter-spacing: .02em; }
 .grow { flex: 1 1 auto; }
 .cut { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .face { display: block; flex: none; }
+/* A bot's own picture, cut to the outline of its shape. */
+img.face { object-fit: cover; -webkit-mask-size: 100% 100%; mask-size: 100% 100%; }
 .lucide { stroke-width: 1.75; }
 .nocore { padding: 24px; }
 

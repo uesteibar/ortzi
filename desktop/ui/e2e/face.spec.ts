@@ -14,6 +14,40 @@ const PATHS = [
   ['path', '#ffffff'],
 ];
 
+/** How a face that is a picture stands on the page. */
+const picture = (face: Locator) =>
+  face.evaluate((el: HTMLImageElement) => ({
+    tag: el.tagName,
+    loaded: el.naturalWidth > 0,
+    size: [el.clientWidth, el.clientHeight],
+    fit: getComputedStyle(el).objectFit,
+    cut: getComputedStyle(el).maskImage.startsWith('url("data:image/svg+xml,'),
+  }));
+
+test('a face that comes as a picture is that picture, also when paths come with it', async ({
+  app,
+  core,
+}) => {
+  // The fixture's pictured bot has no paths, so they are added on the way to the page.
+  await app.routeWebSocket(core, (socket) => {
+    socket.connectToServer().onMessage((message) => {
+      const sent: unknown = JSON.parse(String(message), (_, value) =>
+        value?.image ? { ...value, paths: [{ d: 'M0 0H100V100Z', fill: '#000000' }] } : value,
+      );
+      socket.send(JSON.stringify(sent));
+    });
+  });
+  await app.reload();
+
+  const inRail = botRow(app, 'Vesta').locator('.face');
+  await expect(inRail).toHaveAttribute('src', /^data:image\/png;base64,/);
+  const shown = { tag: 'IMG', loaded: true, fit: 'cover', cut: true };
+  await expect.poll(() => picture(inRail)).toEqual({ ...shown, size: [44, 44] });
+
+  await botRow(app, 'Vesta').click();
+  const inHead = app.getByRole('main').locator('header .face');
+  await expect.poll(() => picture(inHead)).toEqual({ ...shown, size: [24, 24] });});
+
 test('a face that comes as paths is those paths and nothing else', async ({ app }) => {
   const inRail = botRow(app, 'Tinker').locator('.face');
   expect(await marks(inRail)).toEqual(PATHS);
