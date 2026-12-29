@@ -3,7 +3,16 @@
 import { applyPatch } from './patch';
 import { share } from './share';
 import type { CoreTransport } from './transport';
-import type { Call, Composer, Conversation, Draft, PlaceRef, Push, Roster } from './types';
+import type {
+  Call,
+  Composer,
+  Conversation,
+  Draft,
+  PlaceRef,
+  Push,
+  Roster,
+  VoiceNote,
+} from './types';
 
 export interface CoreState {
   roster: Roster | null;
@@ -184,8 +193,11 @@ export function createCoreStore(transport: CoreTransport) {
       set({ draft: { ...draft, composer: { ...draft.composer, ...choice } } });
     },
 
-    /** The first message makes the draft a session. `false` when the core refused it. */
-    async startSession(text: string): Promise<boolean> {
+    /**
+     * The first message makes the draft a session. With a `voice` note the transcript is the
+     * message and `text` is not read. `false` when the core refused it.
+     */
+    async startSession(text: string, voice?: VoiceNote): Promise<boolean> {
       const { draft } = state;
       if (!draft) return false;
       const { botId, projectId } = draft.place;
@@ -193,7 +205,7 @@ export function createCoreStore(transport: CoreTransport) {
       const answer = await ask<string>({
         method: 'createSession',
         // A gateway may not have said its models yet: then the bot takes its own.
-        params: { place: { botId, projectId }, text, modelId: modelId || undefined, effort },
+        params: { place: { botId, projectId }, text, modelId: modelId || undefined, effort, voice },
       });
       if (!answer) return false;
       choices.delete(draftKey(draft.place));

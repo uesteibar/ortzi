@@ -1,6 +1,7 @@
 // The ways into a draft and out of it. docs/design.md, "New session".
 import { draftKey, type CoreStore } from '../core/store';
 import { drafts } from './chat/drafts';
+import { voiceNotes } from './chat/voice';
 import { chord } from './keys';
 
 export const composerField = () => document.querySelector<HTMLElement>('[data-composer]');
@@ -19,10 +20,12 @@ export function newHere(store: CoreStore) {
   }
 }
 
-/** Esc leaves a draft that holds no text. */
+/** Esc leaves a draft that holds no text and no voice note. */
 export function leaveEmptyDraft(store: CoreStore): boolean {
   const { draft } = store.getState();
-  if (!draft || drafts.get(draftKey(draft.place))?.trim()) return false;
+  if (!draft) return false;
+  const key = draftKey(draft.place);
+  if (drafts.get(key)?.trim() || voiceNotes.get(key)) return false;
   store.leaveDraft();
   return true;
 }

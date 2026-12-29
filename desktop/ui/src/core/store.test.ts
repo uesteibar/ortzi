@@ -222,6 +222,19 @@ describe('a new session', () => {
     expect(core.store.getState()).toMatchObject({ openId: 's_new', draft: null });
   });
 
+  it('makes the session with a voice note, the transcript being the message', async () => {
+    const core = opened([]);
+    core.answers.draft = draft;
+    await core.store.startDraft(meridian);
+    core.answers.createSession = 's_new';
+    core.calls.length = 0;
+    const voice = { audioBase64: 'c291bmQ=', mimeType: 'audio/mp4', seconds: 7 };
+
+    await core.store.startSession('', voice);
+
+    expect(core.calls[0]).toMatchObject({ method: 'createSession', params: { text: '', voice } });
+  });
+
   it('names no model when the draft knows none, so that the bot takes its own', async () => {
     const core = opened([]);
     const composer = { ...draft.composer, modelId: '', modelName: '' };

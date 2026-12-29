@@ -2,9 +2,10 @@
 // nothing typed the send button is Stop. Under a card that waits for him, Enter only sends: the
 // core then queues the text, or takes it as the answer to a question.
 import { ArrowUp, ChevronDown, ListPlus, Mic, Paperclip, Square } from 'lucide-react';
-import { useLayoutEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { draftKey } from '../../core/store';
-import type { Effort, QueuedMessage } from '../../core/types';
+import type { Effort, QueuedMessage, VoiceNote } from '../../core/types';
+import { showToast } from '../archive';
 import { useCore, useCoreStore } from '../core';
 import { chord } from '../keys';
 import { unfold } from '../prefs';
@@ -12,6 +13,8 @@ import { useEscape } from '../useEscape';
 import { drafts } from './drafts';
 import { EFFORT_LABEL } from './effort';
 import { ModelPicker } from './ModelPicker';
+import { Recording } from './Recording';
+import { useTake, voiceNotes } from './voice';
 
 const MAX_PX = 180;
 
@@ -56,6 +59,15 @@ export function Composer({ conversationId, editing, onEdited }: Props) {
   const text = editing ? edit.text : draft;
   const has = text.trim().length > 0;
   const field = useRef<HTMLTextAreaElement>(null);
+  const take = useTake(textKey);
+  /** The voice note has the composer. While he edits a queued message it waits underneath. */
+  const voicing = !!take && !editing;
+
+  // Nothing records unseen: not behind another conversation, nor behind an edit.
+  useEffect(() => () => voiceNotes.leave(textKey), [textKey]);
+  useEffect(() => {
+    if (editing) voiceNotes.leave(textKey);
+  }, [editing, textKey]);
 
   const write = (value: string) => {
     if (editing) return setEdit({ id: editing.id, text: value });
@@ -66,27 +78,43 @@ export function Composer({ conversationId, editing, onEdited }: Props) {
   useEscape(editing !== null, onEdited);
 
   useLayoutEffect(() => {
-    const node = field.current!;
+    const node = field.current;
+    if (!node) return;
     node.style.height = 'auto';
     node.style.height = `${Math.min(node.scrollHeight, MAX_PX)}px`;
-  }, [text]);
+  }, [text, voicing]);
 
+  // The field takes a free focus, also when it comes back after a voice note.
   useLayoutEffect(() => {
     const free = !document.activeElement || document.activeElement === document.body;
-    if (editing || free) field.current!.focus();
-  }, [editing]);
+    if (editing || free) field.current?.focus();
+  }, [editing, voicing]);
 
   // A cursor in the field of each draft that he opens.
   useLayoutEffect(() => {
-    if (place) field.current!.focus();
+    if (place) field.current?.focus();
   }, [place]);
 
-  async function start(value: string) {
+  async function start(value: string, voice?: VoiceNote) {
     if (!place) return false;
-    const started = await store.startSession(value);
+    const started = await store.startSession(value, voice);
     if (started) unfold(place.botId, place.projectId);
     return started;
   }
+
+  const record = async () => {
+    const failure = await voiceNotes.start(textKey);
+    if (!failure) return;
+    showToast({ label: failure });
+    field.current?.focus();
+  };
+
+  const sendVoice = () =>
+    voiceNotes.send(textKey, (voice) =>
+      conversationId
+        ? store.send({ method: 'send', params: { conversationId, text: '', voice } })
+        : start('', voice),
+    );
 
   /** The field empties at once. What the core refuses comes back, before what he typed since. */
   const give = async (method: 'send' | 'queue') => {
@@ -124,6 +152,15 @@ export function Composer({ conversationId, editing, onEdited }: Props) {
   if (question) placeholder = 'Another answer';
   else if (turn) placeholder = `Steer ${botName} while it works`;
 
+  if (voicing)
+    return (
+      <Recording
+        take={take}
+        onDiscard={() => voiceNotes.discard(textKey)}
+        onSend={() => void sendVoice()}
+      />
+    );
+
   return (
     <div className="composer">
       <textarea
@@ -142,11 +179,18 @@ export function Composer({ conversationId, editing, onEdited }: Props) {
         }}
       />
       <div className="crow">
-        {/* Files and voice come in a later task. Their places are drawn. */}
+        {/* Files come in a later task. Their place is drawn. */}
         <button type="button" className="ib" aria-label="Attach a file" disabled>
           <Paperclip size={17} />
         </button>
-        <button type="button" className="ib" aria-label="Record a voice note" disabled>
+        <button
+          type="button"
+          className="ib"
+          aria-label="Record a voice note"
+          title="Record a voice note"
+          disabled={!!editing}
+          onClick={() => void record()}
+        >
           <Mic size={17} />
         </button>
         <button
