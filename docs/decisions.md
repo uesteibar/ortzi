@@ -286,3 +286,7 @@ Choices made while building, where the documents did not decide. One line of rea
 - **Rename is offered on the sessions column and the header title only.** The desktop has no home screen, and the Needs-you rows show the request, not the title.
 - **"Archive" stays in the menu of a session that cannot be archived** and says why, as the key `E` does.
 - **Opening a message from another bot leaves the newest message** when the message is long, so that the line stays under his pointer. In a chat shorter than the view, the rows rise as the block grows.
+
+## I1 · core 11
+
+- **`createSession` waits for the new session as long as the core gives any gateway call (30 s), not 4 s:** giving up sooner left a session on the gateway and lost the first message. Once it has the id it does not also wait for the submission: a refused one shows as not sent in the conversation.

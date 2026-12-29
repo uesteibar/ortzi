@@ -50,8 +50,8 @@ Errors are `OrtziError`: `notFound{id}`, `refused{reason}` (the reason can be sh
 then does what `send` or `createSession` does with the transcript as text, so a note during a
 running turn is a steer.
 
-- **It waits.** With a note, `send` and `createSession` may wait for the gateway, at most 30
-  seconds. Call them off the thread that draws.
+- **It waits.** With a note, `send` may wait for the gateway, at most 25 seconds, and
+  `createSession` that long and then for the session. Call them off the thread that draws.
 - **Sends keep the order of the calls:** what is sent while a note is still being transcribed goes
   after it, whether or not the note is refused. A typed `send` or `queue` returns and shows at once,
   as the last item or queued message, and keeps its id when the note's item comes in above it; a
@@ -165,8 +165,11 @@ card. The status line returns when the request is answered or settled.
   password` or `The gateway refused the token`.
 - With a password the core keeps what the gateway gives in memory only and signs in again by
   itself. It stores nothing: the shell keeps the username and the password, in the system keychain.
-- Without a voice note, `createSession` is the one intent that waits for the gateway, at most four
-  seconds: the gateway chooses the id. For a note see "Voice notes".
+- Without a voice note, `createSession` is the one intent besides `renameSession` that waits for
+  the gateway: the gateway chooses the id. It waits as long as the core gives any call, the one
+  that starts a turn among them: about 30 seconds. **Call it off the thread that draws.** An id
+  means that the session is there and the message is on its way; if the gateway then does not take
+  the message, the transcript says that it was not sent. `refused` means that nothing was sent.
 - `OrtziCore::wait_online` and `wait_loaded` block until the roster, or a conversation's rows,
   are there, or until the gateway is said to be offline. They are for a caller that asks once,
   like the CLI. A shell uses the listener.
