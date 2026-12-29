@@ -20,3 +20,36 @@ jobs:
       - uses: Swatinem/rust-cache@v2
       - uses: extractions/setup-just@v3
       - run: just verify
+
+  # The app crate is outside the workspace, so `verify` needs no desktop libraries.
+  desktop-app:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: desktop/app
+      - uses: extractions/setup-just@v3
+      - name: Install the Tauri libraries
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libwebkit2gtk-4.1-dev libdbus-1-dev librsvg2-dev
+      - run: just desktop-app-check
+
+  # Proves that the Mac bundle builds. Nothing is signed or uploaded.
+  desktop-app-macos:
+    runs-on: macos-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v5
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: desktop/app
+      - uses: extractions/setup-just@v3
+      - run: just desktop-app-build
+      - run: test -x desktop/app/target/release/bundle/macos/Ortzi.app/Contents/MacOS/ortzi-desktop

@@ -15,3 +15,14 @@ export interface CoreTransport {
 }
 
 export class CoreError extends Error {}
+
+/** How the core says why a call failed. A plain string is the link's own error. */
+export type Failure =
+  | string
+  | { type: 'notFound'; id: string }
+  | { type: 'refused' | 'invalid'; reason: string };
+
+export function reasonOf(failure: Failure): string {
+  if (typeof failure === 'string') return failure;
+  return failure.type === 'notFound' ? `Not found: ${failure.id}` : failure.reason;
+}

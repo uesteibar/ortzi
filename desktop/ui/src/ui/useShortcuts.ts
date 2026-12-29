@@ -1,20 +1,20 @@
-// The desktop keys of docs/design.md. Ctrl works wherever ⌘ does.
+// The desktop keys of docs/design.md, in one table. Ctrl works wherever ⌘ does.
 import { useEffect } from 'react';
 import type { CoreStore } from '../core/store';
+import { archiveFocused, undoArchive } from './archive';
 import { setColumnClosed } from './column/useColumn';
 import { useCoreStore } from './core';
 import { listKey } from './listKeys';
+import { composerField, leaveEmptyDraft, newHere } from './newSession';
 import { getPrefs } from './prefs';
 import { toggleBots } from './rail/BotColumn';
-import { botOf, hasSessions } from './roster';
+import { hasSessions, shownBot } from './roster';
+import { finder } from './screen';
 import { escapeTop } from './useEscape';
-
-const BOT_DIGIT = /^Digit([1-8])$/;
 
 /** A bot without sessions has no column to close. */
 function toggleSessions(store: CoreStore) {
-  const { roster, openId } = store.getState();
-  const bot = botOf(roster, openId);
+  const bot = shownBot(store.getState());
   if (bot && hasSessions(bot)) setColumnClosed(bot.id, !getPrefs().closed[bot.id]);
 }
 
@@ -23,13 +23,59 @@ function openBotChat(store: CoreStore, index: number) {
   if (bot) store.open(bot.chat.conversationId);
 }
 
+interface Binding {
+  /** The letter, as `event.key` gives it in lower case, or a `event.code`. */
+  key: string;
+  mod?: boolean;
+  alt?: boolean;
+  shift?: boolean;
+  /** Also while the finder is open. */
+  overFinder?: boolean;
+  /** `false`: the key was not for this, and does what it would do without it. */
+  run(store: CoreStore): void | boolean;
+}
+
+const toggleFinder = () => finder.set(finder.get() ? null : { mode: 'search' });
+
+const newPlace = () => finder.set({ mode: 'places' });
+
+// A browser keeps ⌘N for itself, hence the Alt forms. In the app the ⌘ forms reach the page.
+const KEYS: Binding[] = [
+  { key: 'k', mod: true, overFinder: true, run: toggleFinder },
+  { key: 'n', mod: true, run: newHere },
+  { key: 'n', alt: true, run: newHere },
+  { key: 'n', mod: true, shift: true, run: newPlace },
+  { key: 'n', alt: true, shift: true, run: newPlace },
+  { key: 'e', run: archiveFocused },
+  { key: 'z', mod: true, run: undoArchive },
+  { key: 'b', mod: true, run: toggleBots },
+  { key: 'Backslash', mod: true, run: toggleSessions },
+  ...Array.from({ length: 8 }, (_, index): Binding => ({
+    key: `Digit${index + 1}`,
+    mod: true,
+    run: (store) => openBotChat(store, index),
+  })),
+];
+
+function matches(binding: Binding, event: KeyboardEvent) {
+  // AltGr arrives as Ctrl and Alt on some systems. It types characters.
+  const mod = (event.metaKey || event.ctrlKey) && !event.altKey;
+  const alt = event.altKey && !event.metaKey && !event.ctrlKey;
+  if (mod !== !!binding.mod || alt !== !!binding.alt || event.shiftKey !== !!binding.shift) {
+    return false;
+  }
+  // With Option the character changes, so there the place of the key counts.
+  if (binding.alt) return event.code === `Key${binding.key.toUpperCase()}`;
+  return event.key.toLowerCase() === binding.key || event.code === binding.key;
+}
+
 /** With nothing focused, what he types goes to the composer. */
 function typeAnywhere(event: KeyboardEvent) {
   const printable = event.key.length === 1 && event.key !== ' ';
   if (!printable || event.ctrlKey || event.metaKey) return;
   const target = event.target as HTMLElement;
   if (target.matches('input, textarea') || target.isContentEditable) return;
-  document.querySelector<HTMLElement>('[data-composer]')?.focus();
+  composerField()?.focus();
 }
 
 export function useShortcuts() {
@@ -37,23 +83,15 @@ export function useShortcuts() {
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       if (event.key === 'Escape') {
-        if (escapeTop()) event.preventDefault();
+        if (escapeTop() || leaveEmptyDraft(store)) event.preventDefault();
         else if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
         return;
       }
-      // AltGr arrives as Ctrl and Alt on some systems. It types characters.
-      const mod = (event.metaKey || event.ctrlKey) && !event.altKey;
-      const digit = mod ? BOT_DIGIT.exec(event.code) : null;
-      if (digit) {
+      const covered = finder.get() !== null;
+      const binding = KEYS.find((b) => (!covered || b.overFinder) && matches(b, event));
+      if (binding && binding.run(store) !== false) {
         event.preventDefault();
-        openBotChat(store, Number(digit[1]) - 1);
-      } else if (mod && !event.shiftKey && event.key.toLowerCase() === 'b') {
-        event.preventDefault();
-        toggleBots();
-      } else if (mod && (event.key === '\\' || event.code === 'Backslash')) {
-        event.preventDefault();
-        toggleSessions(store);
-      } else {
+      } else if (!covered) {
         listKey(event);
         typeAnywhere(event);
       }

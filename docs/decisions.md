@@ -34,6 +34,30 @@ Choices made while building, where the documents did not decide. One line of rea
 - **The transcript keeps fractional row heights.** Rounded heights move the gaps off the mock's by up to 2px.
 - **oxlint is the linter, and jsdom is there for the sanitiser test.** Both are the smallest tools that do the job.
 
+## I2-DESKTOP-2 · finder, new session, model picker, archive
+
+- **`E` archives only the focused session row, not the open conversation.** With nothing focused, a letter goes to the composer.
+- **Typed text moves to a newly picked place only when there is some, and then replaces what that place held.** An empty draft must not wipe text kept for the other place.
+- **A draft keeps its model and effort per place for the visit.** The text is kept per place too.
+- **`E` on a row that cannot be archived shows the core's reason in a toast without Undo.** The mock does this.
+- **Closing the model picker puts the focus in the composer.** The mock does this.
+
+## I2-DESKTOP-3 · the Tauri app, Connect, a real gateway
+
+- **The app crate is not in the Cargo workspace.** `just verify` must not need desktop libraries.
+- **Besides the one command for calls, the app has four session commands: status, connect, demo, leave.** They choose the core, so the seam of `docs/seam.md` does not have them.
+- **The token is read from the keychain once and held in memory.** The system can ask before each read.
+- **Without a keychain the token lasts for the run, and only the address is kept.** The token never goes into a file.
+- **Connect waits at most 30 seconds for a gateway that says neither yes nor no.** The button must not spin for ever.
+- **Leaving reloads the page, after the listener is removed.** A clean start is simpler than emptying every store.
+- **A refused intent is a toast and no longer a line under the composer.** One place for every refusal.
+- **What he typed while a refused message was on its way stays below it.** No text of his is lost.
+- **While the core is not online the columns are drawn, also with no bot.** The connection line and the Ortzi mark must be reachable.
+- **While a toast has no Undo, ⌘Z in a text field is left to the field.** It must not restore an old archive unseen.
+- **The app binds no keys of its own.** The key table already takes ⌘ wherever it takes Ctrl.
+- **The title of Connect uses the heading of the other headers, 15px/650.** No mock shows the screen.
+- **On Linux the release bundle is a `.deb`.** It needs no tool to be downloaded.
+
 ## I3 · Android 1
 
 - **Bots start collapsed on first launch; open bots and collapsed projects persist in `SharedPreferences`.** Shows the collapsed-bot session-work line on first view and lets a fresh process prove opening a bot and collapsing a project across restarts.

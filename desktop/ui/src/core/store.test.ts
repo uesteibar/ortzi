@@ -1,10 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import { createCoreStore } from './store';
 import type { CoreHandlers, CoreTransport } from './transport';
-import type { BotRow, Call, Change, Conversation, Item, Push, Roster } from './types';
+import type { BotRow, Call, Change, Conversation, Draft, Item, Push, Roster } from './types';
 
 function fakeCore() {
   const calls: Call[] = [];
+  const answers: Partial<Record<Call['method'], unknown>> = {};
   let handlers!: CoreHandlers;
   const transport: CoreTransport = {
     start: (h) => {
@@ -12,13 +13,14 @@ function fakeCore() {
     },
     call: (call) => {
       calls.push(call);
-      return Promise.resolve(null);
+      return Promise.resolve(answers[call.method] ?? null);
     },
   };
   const store = createCoreStore(transport);
   return {
     store,
     calls,
+    answers,
     push: (push: Push) => handlers.push(push),
     connect: () => handlers.connected(),
     disconnect: () => handlers.disconnected(),
@@ -168,5 +170,55 @@ describe('the open conversation', () => {
     core.connect();
 
     expect(core.methods()).toEqual(['openConversation']);
+  });
+});
+
+describe('a new session', () => {
+  const meridian = { botId: 'orbit', projectId: 'p_meridian' };
+  const draft: Draft = {
+    place: {
+      ...meridian,
+      botName: 'Orbit',
+      projectName: 'Meridian',
+      face: { shape: 'circle', color: '#7a5af5' },
+      label: 'Orbit › Meridian',
+    },
+    composer: { modelId: 'm', modelName: 'Model', effort: 'high', turnRunning: false },
+  };
+
+  async function drafting() {
+    const core = opened([]);
+    core.answers.draft = draft;
+    core.calls.length = 0;
+    await core.store.startDraft(meridian);
+    return core;
+  }
+
+  it('takes the place of the open conversation, and leaving it brings that one back', async () => {
+    const core = await drafting();
+
+    expect(core.methods()).toEqual(['draft', 'closeConversation']);
+    expect(core.store.getState()).toMatchObject({ openId: null, conversation: null, draft });
+
+    core.store.leaveDraft();
+
+    expect(core.store.getState()).toMatchObject({ openId: 'a', draft: null });
+  });
+
+  it('starts the session with what he picked for its place, and opens it', async () => {
+    const core = await drafting();
+    core.store.pickForDraft({ effort: 'low' });
+    core.store.leaveDraft();
+    await core.store.startDraft(meridian);
+    core.answers.createSession = 's_new';
+    core.calls.length = 0;
+
+    await core.store.startSession('Hello');
+
+    expect(core.calls[0]).toEqual({
+      method: 'createSession',
+      params: { place: meridian, text: 'Hello', modelId: 'm', effort: 'low' },
+    });
+    expect(core.store.getState()).toMatchObject({ openId: 's_new', draft: null });
   });
 });

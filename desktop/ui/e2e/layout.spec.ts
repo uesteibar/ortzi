@@ -32,4 +32,42 @@ for (const size of [
     // The column widens in 180 ms.
     await expect.poll(() => tooWide(app)).toEqual([]);
   });
+
+  test(`what opens over the screen stays inside it at ${size.width}×${size.height}`, async ({
+    app,
+  }) => {
+    await app.setViewportSize(size);
+    await botRow(app, 'Orbit').click();
+    await expect(app.getByRole('main').getByRole('heading', { level: 1 })).toHaveText('Orbit');
+    const inside = async (selector: string) => {
+      const element = app.locator(selector);
+      await expect(element).toBeVisible();
+      await expect(element).toBeInViewport({ ratio: 1 });
+      expect(await element.evaluate((node) => node.scrollWidth <= node.clientWidth)).toBe(true);
+      expect(await tooWide(app)).toEqual([]);
+    };
+
+    await app.keyboard.press('Control+k');
+    await inside('.finder-p');
+    await app.keyboard.type('saved');
+    await expect(app.locator('.f-more')).not.toHaveCount(0);
+    await inside('.finder-p');
+    await app.keyboard.press('Escape');
+
+    await app.keyboard.press('Alt+Shift+N');
+    await inside('.finder-p');
+    await app.keyboard.press('Escape');
+
+    await app.keyboard.press('Alt+n');
+    await inside('.chead');
+    await app.getByTitle('Model and effort').click();
+    await inside('.pop');
+    await app.keyboard.press('Escape');
+    await app.keyboard.press('Escape');
+
+    const row = app.locator('.srw.can').first();
+    await row.hover();
+    await row.locator('.arch').click();
+    await inside('.toast');
+  });
 }

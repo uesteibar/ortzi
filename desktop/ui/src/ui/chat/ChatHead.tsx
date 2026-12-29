@@ -3,13 +3,14 @@ import { memo } from 'react';
 import type { Face as FaceValue } from '../../core/types';
 import { scrollToProject } from '../column/Jump';
 import { setColumnClosed } from '../column/useColumn';
-import { useCore } from '../core';
+import { useCore, useCoreStore } from '../core';
 import { Face } from '../Face';
 import { chord } from '../keys';
+import { newSessionTip } from '../newSession';
 import { usePrefs } from '../prefs';
 import { hasSessions } from '../roster';
 
-const Toggle = memo(function Toggle({ botId, name, off }: { botId: string; name: string; off: boolean }) {
+export const Toggle = memo(function Toggle({ botId, name, off }: { botId: string; name: string; off: boolean }) {
   return (
     <button
       type="button"
@@ -31,6 +32,7 @@ function openAt(botId: string, projectId: string | null) {
 }
 
 export function ChatHead() {
+  const store = useCoreStore();
   const botId = useCore((s) => s.conversation?.botId);
   const name = useCore((s) => s.conversation?.botName ?? '');
   const face = useCore((s): FaceValue | undefined => s.conversation?.face);
@@ -80,7 +82,12 @@ export function ChatHead() {
         )}
       </div>
       {!has && botChat && (
-        <button type="button" className="btn btn-s newbtn" disabled>
+        <button
+          type="button"
+          className="btn btn-s newbtn"
+          title={newSessionTip(name, true)}
+          onClick={() => void store.startDraft({ botId, projectId: null })}
+        >
           <Plus size={15} />
           New session
         </button>

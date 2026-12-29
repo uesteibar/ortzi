@@ -1,8 +1,9 @@
-// The roster and the open conversation, as the core last described them.
+// The roster and what is on screen, as the core last described them: the open conversation,
+// or the draft of a new session.
 import { applyPatch } from './patch';
 import { share } from './share';
 import type { CoreTransport } from './transport';
-import type { Call, Conversation, Push, Roster } from './types';
+import type { Call, Composer, Conversation, Draft, PlaceRef, Push, Roster } from './types';
 
 export interface CoreState {
   roster: Roster | null;
@@ -10,37 +11,62 @@ export interface CoreState {
   conversation: Conversation | null;
   /** The conversation that he asked for. */
   openId: string | null;
-  /** Why the last intent failed. */
-  error: string | null;
+  /** The empty new session on screen. Then no conversation is open. */
+  draft: Draft | null;
 }
 
 export type CoreStore = ReturnType<typeof createCoreStore>;
 
+/** What he can choose for a session before it exists. */
+type Choice = Partial<Pick<Composer, 'modelId' | 'modelName' | 'effort'>>;
+
+export const draftKey = ({ botId, projectId }: PlaceRef) => `new|${botId}|${projectId ?? ''}`;
+
 export function createCoreStore(transport: CoreTransport) {
-  let state: CoreState = { roster: null, conversation: null, openId: null, error: null };
+  let state: CoreState = { roster: null, conversation: null, openId: null, draft: null };
   let online = false;
   let rosterRevision = -1;
+  /** The conversation that the draft took the place of. */
+  let from: string | null = null;
+  /** Model and effort of the drafts, by `draftKey`. They last as long as the visit. */
+  const choices = new Map<string, Choice>();
   const listeners = new Set<() => void>();
+  const refusals = new Set<(reason: string) => void>();
 
   function set(next: Partial<CoreState>) {
     state = { ...state, ...next };
     for (const listener of listeners) listener();
   }
 
-  /** One intent. `false` when it failed: the reason is then in the state. */
-  async function send(call: Call): Promise<boolean> {
+  /** One call and its answer. `null` when it failed: `onRefused` then hears why. */
+  async function ask<T>(call: Call): Promise<{ result: T } | null> {
     try {
-      await transport.call(call);
-      if (state.error !== null) set({ error: null });
-      return true;
+      return { result: (await transport.call(call)) as T };
     } catch (error) {
-      set({ error: error instanceof Error ? error.message : String(error) });
-      return false;
+      const reason = error instanceof Error ? error.message : String(error);
+      for (const listener of refusals) listener(reason);
+      return null;
     }
   }
 
+  /** One intent. `false` when it failed. */
+  const send = async (call: Call) => (await ask(call)) !== null;
+
   const openCall = (conversationId: string) =>
     void send({ method: 'openConversation', params: { conversationId } });
+
+  const closeCall = (conversationId: string) =>
+    void send({ method: 'closeConversation', params: { conversationId } });
+
+  /** Puts a conversation on screen. The one that leaves it is closed. */
+  function open(conversationId: string) {
+    const previous = state.openId;
+    if (previous === conversationId) return;
+    set({ openId: conversationId, draft: null });
+    if (!online) return;
+    if (previous !== null) closeCall(previous);
+    openCall(conversationId);
+  }
 
   function receive(push: Push) {
     switch (push.event) {
@@ -81,17 +107,62 @@ export function createCoreStore(transport: CoreTransport) {
       listeners.add(listener);
       return () => void listeners.delete(listener);
     },
+    /** Hears why an intent failed, each time one does. */
+    onRefused(listener: (reason: string) => void) {
+      refusals.add(listener);
+      return () => void refusals.delete(listener);
+    },
+    ask,
     send,
-    /** Puts a conversation on screen. The one that leaves it is closed. */
-    open(conversationId: string) {
+    open,
+
+    /** Shows the empty new session of a place. */
+    async startDraft(place: PlaceRef) {
+      const answer = await ask<Draft>({ method: 'draft', params: { place } });
+      if (!answer) return;
+      const draft = answer.result;
       const previous = state.openId;
-      if (previous === conversationId) return;
-      set({ openId: conversationId, error: null });
-      if (!online) return;
-      if (previous !== null) {
-        void send({ method: 'closeConversation', params: { conversationId: previous } });
-      }
-      openCall(conversationId);
+      from = previous ?? from;
+      set({
+        draft: { ...draft, composer: { ...draft.composer, ...choices.get(draftKey(place)) } },
+        openId: null,
+        conversation: null,
+      });
+      if (previous !== null && online) closeCall(previous);
+    },
+
+    /** Back to what the draft covered. */
+    leaveDraft() {
+      const { draft, roster } = state;
+      if (!draft) return;
+      const botChat = roster?.bots.find((b) => b.id === draft.place.botId)?.chat.conversationId;
+      const back = from ?? botChat;
+      if (back) open(back);
+    },
+
+    pickForDraft(choice: Choice) {
+      const { draft } = state;
+      if (!draft) return;
+      const key = draftKey(draft.place);
+      choices.set(key, { ...choices.get(key), ...choice });
+      set({ draft: { ...draft, composer: { ...draft.composer, ...choice } } });
+    },
+
+    /** The first message makes the draft a session. `false` when the core refused it. */
+    async startSession(text: string): Promise<boolean> {
+      const { draft } = state;
+      if (!draft) return false;
+      const { botId, projectId } = draft.place;
+      const { modelId, effort } = draft.composer;
+      const answer = await ask<string>({
+        method: 'createSession',
+        params: { place: { botId, projectId }, text, modelId, effort },
+      });
+      if (!answer) return false;
+      choices.delete(draftKey(draft.place));
+      // He may have gone elsewhere while the core made it.
+      if (state.draft) open(answer.result);
+      return true;
     },
   };
 }

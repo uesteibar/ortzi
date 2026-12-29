@@ -1,10 +1,14 @@
 // Column 1: a rail of faces (default) or a list of tall bot rows. It never holds sessions.
 import { Menu, Plus, Search } from 'lucide-react';
+import { useContext } from 'react';
 import { useCore } from '../core';
-import { chord } from '../keys';
+import { chord, shiftChord } from '../keys';
+import { LeavingContext } from '../leaving';
 import { setPrefs, usePrefs } from '../prefs';
+import { finder } from '../screen';
 import { BotRow } from './BotRow';
 import { NeedsYou } from './NeedsYou';
+import { OrtziMark } from './OrtziMark';
 import { RailCard } from './RailCard';
 import { useRailCard } from './useRailCard';
 
@@ -14,6 +18,7 @@ export function BotColumn() {
   const bots = useCore((s) => s.roster?.bots);
   const rail = usePrefs((p) => p.bots) === 'rail';
   const { card, handlers, hide } = useRailCard();
+  const leaving = useContext(LeavingContext);
 
   return (
     <nav className="col1" aria-label="Bots" data-column="bots">
@@ -31,13 +36,25 @@ export function BotColumn() {
         >
           <Menu size={18} />
         </button>
-        {/* The finder and the new session come in a later task. Their places are drawn. */}
-        <button type="button" className="searchbtn" aria-label="Search" disabled>
+        <button
+          type="button"
+          className="searchbtn"
+          aria-label="Search"
+          title={`Search (${chord('K')})`}
+          onClick={() => finder.set({ mode: 'search' })}
+        >
           <Search size={rail ? 18 : 15} />
           <span>Search</span>
           <kbd>{chord('K')}</kbd>
         </button>
-        <button type="button" className="ib" aria-label="New session in a place you pick" disabled>
+        <button
+          type="button"
+          className="ib"
+          aria-haspopup="dialog"
+          aria-label="New session in a place you pick"
+          title={`New session in… (${shiftChord('N')})`}
+          onClick={() => finder.set({ mode: 'places' })}
+        >
           <Plus size={18} />
         </button>
       </div>
@@ -48,6 +65,7 @@ export function BotColumn() {
           <BotRow key={bot.id} bot={bot} index={index} rail={rail} card={handlers} />
         ))}
       </section>
+      {leaving && <OrtziMark leaving={leaving} />}
       {rail && card && <RailCard card={card} />}
     </nav>
   );

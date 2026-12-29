@@ -32,6 +32,12 @@ export function getPrefs(): Prefs {
   return (prefs ??= load());
 }
 
+/** A session that he opens or starts opens its project. */
+export function unfold(botId: string, projectId: string | null) {
+  const key = foldKey(botId, projectId);
+  if (getPrefs().folded[key]) setPrefs((p) => ({ folded: { ...p.folded, [key]: false } }));
+}
+
 export function setPrefs(change: (now: Prefs) => Partial<Prefs>) {
   const now = getPrefs();
   prefs = { ...now, ...change(now) };

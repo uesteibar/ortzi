@@ -5,7 +5,7 @@ import { Face } from '../Face';
 import { when } from '../format';
 import { chord } from '../keys';
 import { Mark, MARK_CLASS, MARK_LABEL } from '../Mark';
-import { botOf, sessionsLine } from '../roster';
+import { sessionsLine, shownBot } from '../roster';
 import { useNow } from '../useNow';
 import type { CardHandlers } from './useRailCard';
 
@@ -18,7 +18,7 @@ interface Props {
 
 export const BotRow = memo(function BotRow({ bot, index, rail, card }: Props) {
   const store = useCoreStore();
-  const selected = useCore((s) => botOf(s.roster, s.openId)?.id === bot.id);
+  const selected = useCore((s) => shownBot(s)?.id === bot.id);
   const { chat, sessions } = bot;
   const elsewhere = sessionsLine(sessions);
   const time = useNow((now) => when(chat.timeMs, now));

@@ -69,15 +69,9 @@ export function Foot({ conversationId }: { conversationId: string }) {
   const editing = useCore(
     (s) => s.conversation!.queue.messages.find((m) => m.id === editingId) ?? null,
   );
-  const error = useCore((s) => s.error);
   return (
     <div className="foot">
       <div className="foot-in">
-        {error && (
-          <p className="coreerr" role="alert">
-            {error}
-          </p>
-        )}
         <RequestCard conversationId={conversationId} />
         <Tray conversationId={conversationId} onEdit={setEditingId} />
         <Composer
