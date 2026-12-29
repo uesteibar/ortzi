@@ -135,3 +135,10 @@ Choices made while building, where the documents did not decide. One line of rea
 - **A roster is pushed when the models are listed, also when nothing in it changed.** A `Draft` is not pushed, and this needs no new public type.
 - **The fixture's waiting chats have a running turn.** On a gateway a request always belongs to one, so both backends show no status line and `turnRunning` true.
 - **`createSession` takes an empty model id as none.** A draft made before the models are listed holds one, and the core does not refuse its own draft.
+
+## I2 · desktop 5
+
+- **The composer under a question still says "Another answer".** The approved mock says it, and those words already tell him that what he types answers the card.
+- **The composer under a card has no Queue button, and `Ctrl+Enter` there does not queue a second way.** It is the composer of a resting conversation, and `Enter` already queues under an approval.
+- **A draft asked again takes only the new composer, under what he picked.** His text and his place are the shell's, and a change of the place object would move the focus.
+- **A failed re-ask of a draft says nothing.** The draft on screen still works, and the next roster asks again.

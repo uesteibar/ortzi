@@ -75,6 +75,31 @@ export const test = base.extend<Fixtures, WorkerFixtures>({
 
 export { expect };
 
+const composer = (page: Page) => page.getByRole('main').getByRole('textbox', { name: 'Message' });
+const inChat = (page: Page, name: string) =>
+  page.getByRole('main').getByRole('button', { name, exact: true });
+
+/** A card asks for him, and the composer under it does not: no steer wording and no Stop. */
+export async function expectCalm(page: Page, placeholder: string) {
+  const field = composer(page);
+  await expect(field).toHaveAttribute('placeholder', placeholder);
+  await expect(field).toHaveValue('');
+  await expect(inChat(page, 'Stop')).toHaveCount(0);
+  await expect(inChat(page, 'Queue')).toHaveCount(0);
+  await expect(page.getByRole('main').locator('button.status')).toHaveCount(0);
+  // With text typed, the button does not steer and no key is named.
+  await field.fill('typed');
+  await expect(inChat(page, 'Steer')).toHaveCount(0);
+  await expect(page.getByRole('main').locator('.khint')).toHaveText('');
+  await field.fill('');
+}
+
+/** A turn goes on and nothing waits for him. */
+export async function expectSteering(page: Page, bot: string) {
+  await expect(composer(page)).toHaveAttribute('placeholder', `Steer ${bot} while it works`);
+  await expect(inChat(page, 'Stop')).toBeVisible();
+}
+
 export const bots = (page: Page) => page.getByRole('navigation', { name: 'Bots' });
 export const botRow = (page: Page, name: string) =>
   bots(page).getByRole('button', { name: new RegExp(`^${name}\\.`) });

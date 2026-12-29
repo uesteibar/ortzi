@@ -1,5 +1,5 @@
 import type { Page } from '@playwright/test';
-import { expect, test } from './harness';
+import { expect, expectCalm, expectSteering, test } from './harness';
 
 /** Opens what waits for him, from the Needs you panel. */
 async function openWaiting(app: Page, title: RegExp) {
@@ -53,11 +53,32 @@ test('a choice answers the question and leaves a receipt', async ({ app }) => {
   await expect(receipt(app)).toContainText('Answered: Fri 8 Jan, 12:00');
 });
 
-test('the composer answers the question with other words', async ({ app }) => {
+const field = (app: Page) => app.getByRole('textbox', { name: 'Message' });
+const button = (app: Page, name: string) =>
+  app.getByRole('main').getByRole('button', { name, exact: true });
+
+test('under an approval the composer is calm, and what he sends is queued', async ({ app }) => {
+  await openWaiting(app, APPROVAL);
+  await expect(approvalCard(app)).toBeVisible();
+  await expectCalm(app, 'Message Orbit');
+
+  await field(app).fill('Tag the release afterwards');
+  await field(app).press('Enter');
+  await expect(app.getByRole('group', { name: 'Queued messages' })).toContainText(
+    'Tag the release afterwards',
+  );
+  await expect(approvalCard(app)).toBeVisible();
+
+  await approvalCard(app).getByRole('button', { name: 'Deny' }).click();
+  await expectSteering(app, 'Orbit');
+});
+
+test('under a question the composer is calm, and answers with other words', async ({ app }) => {
   await openWaiting(app, /car inspection/);
-  const field = app.getByRole('textbox', { name: 'Message' });
-  await expect(field).toHaveAttribute('placeholder', 'Another answer');
-  await field.fill('Ask again in January');
-  await field.press('Enter');
+  await expectCalm(app, 'Another answer');
+  await field(app).fill('Ask again in January');
+  await expect(button(app, 'Answer')).toBeEnabled();
+  await field(app).press('Enter');
   await expect(receipt(app)).toContainText('Answered: Ask again in January');
+  await expectSteering(app, 'Juno');
 });
