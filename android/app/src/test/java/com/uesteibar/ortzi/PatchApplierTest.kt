@@ -27,6 +27,8 @@ import uniffi.ortzi_core.Request
 import uniffi.ortzi_core.Roster
 import uniffi.ortzi_core.StatusLine
 import uniffi.ortzi_core.Step
+import uniffi.ortzi_core.Task
+import uniffi.ortzi_core.TaskKind
 import java.time.ZoneOffset
 
 class PatchApplierTest {
@@ -57,6 +59,7 @@ class PatchApplierTest {
         request = null,
         composer = Composer("anthropic/opus-5.6", "Opus 5.6", Effort.HIGH, turnRunning = true),
         archive = Archive(archived = false, allowed = false, reason = "Working. Stop it first"),
+        tasks = emptyList(),
     )
 
     @Test
@@ -283,6 +286,43 @@ class PatchApplierTest {
         // Appending text to a Peer item is invalid and signals a Gap
         val invalidPeerAppend = ConversationPatch(conv0.id, 8UL, Change.TextAppended("p1", "extra"))
         assertEquals(PatchResult.Gap, PatchApplier.apply(applied.conversation, invalidPeerAppend))
+    }
+
+    @Test
+    fun appliesTasksChangedAndFormatsTaskCountAndPinnedBotsOrder() {
+        val conv0 = sampleConversation(revision = 5UL)
+        val t1 = Task("t1", TaskKind.PROCESS, "cargo test --workspace", 1000L)
+        val t2 = Task("t2", TaskKind.SUBAGENT, "Review filters", 2000L)
+
+        val added = PatchApplier.apply(
+            conv0,
+            ConversationPatch(conv0.id, 6UL, Change.TasksChanged(listOf(t1, t2))),
+        ) as PatchResult.Applied
+        assertEquals(listOf(t1, t2), added.conversation.tasks)
+        assertEquals("2 tasks running", Formatting.formatRunningTasksLabel(added.conversation.tasks.size))
+
+        val oneLeft = PatchApplier.apply(
+            added.conversation,
+            ConversationPatch(conv0.id, 7UL, Change.TasksChanged(listOf(t2))),
+        ) as PatchResult.Applied
+        assertEquals(listOf(t2), oneLeft.conversation.tasks)
+        assertEquals("1 task running", Formatting.formatRunningTasksLabel(oneLeft.conversation.tasks.size))
+
+        val cleared = PatchApplier.apply(
+            oneLeft.conversation,
+            ConversationPatch(conv0.id, 8UL, Change.TasksChanged(emptyList())),
+        ) as PatchResult.Applied
+        assertTrue(cleared.conversation.tasks.isEmpty())
+
+        // Pinned bots order preservation and round-trip encoding
+        val p1 = PinnedBotsPolicy.toggle(emptyList(), "civic")
+        val p2 = PinnedBotsPolicy.toggle(p1, "juno")
+        assertEquals(listOf("civic", "juno"), p2)
+        val encoded = PinnedBotsPolicy.encode(p2)
+        assertEquals(listOf("civic", "juno"), PinnedBotsPolicy.decode(encoded))
+        val unpinned = PinnedBotsPolicy.toggle(p2, "civic")
+        assertEquals(listOf("juno"), unpinned)
+        assertEquals(emptyList<String>(), PinnedBotsPolicy.decode(null))
     }
 
     @Test

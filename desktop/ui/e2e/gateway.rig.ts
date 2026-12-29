@@ -6,6 +6,7 @@
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import type { Locator, Page } from '@playwright/test';
+import type { Push } from '../src/core/types';
 import { botRow, expect, expectCalm, expectSteering, startCore, test as base } from './harness';
 
 const ROOT = fileURLToPath(new URL('../../..', import.meta.url));
@@ -22,15 +23,38 @@ function fromRecipe(name: string) {
   return value;
 }
 
+/** The ids of the rig's bots. What the UI calls each of them is the core's to say. */
+const RIG_BOTS = ['alpha', 'beta', 'default'] as const;
+type Names = Record<(typeof RIG_BOTS)[number], string>;
+/** The names that the roster of the running test gave them. */
+let named: Names;
+
+/** The names in the first roster of the bridge that has all of the rig's bots. */
+function botNames(bridge: string) {
+  return new Promise<Names>((done, fail) => {
+    const socket = new WebSocket(bridge);
+    socket.onerror = () => fail(new Error('The bridge gave no roster'));
+    socket.onmessage = ({ data }) => {
+      const push = JSON.parse(String(data)) as Push;
+      if (push.event !== 'roster') return;
+      const names = new Map(push.payload.bots.map((bot) => [bot.id, bot.name]));
+      if (!RIG_BOTS.every((id) => names.has(id))) return;
+      socket.close();
+      done(Object.fromEntries(RIG_BOTS.map((id) => [id, names.get(id)!])) as Names);
+    };
+  });
+}
+
 /** The page on a core of its own on the rig, with the bot `alpha` open. */
 const test = base.extend<{ live: Page }>({
   live: async ({ page, site, problems }, use) => {
     void problems;
     const core = await startCore(['--gateway', fromRecipe('ORTZI_GATEWAY')]);
     try {
+      named = await botNames(core.address);
       await page.goto(`${site}/?bridge=${encodeURIComponent(core.address)}`);
-      for (const bot of ['alpha', 'beta', 'default']) await expect(botRow(page, bot)).toBeVisible();
-      await botRow(page, 'alpha').click();
+      for (const id of RIG_BOTS) await expect(botRow(page, named[id])).toBeVisible();
+      await botRow(page, named.alpha).click();
       await expect(project(page, 'Atlas')).toBeVisible();
       await use(page);
     } finally {
@@ -70,7 +94,7 @@ async function type(page: Page, text: string, key = 'Enter') {
 async function newSession(page: Page, name: string, first: string) {
   await project(page, name).locator('.gh').hover();
   await project(page, name)
-    .getByRole('button', { name: `New session in alpha › ${name}` })
+    .getByRole('button', { name: `New session in ${named.alpha} › ${name}` })
     .click();
   await expect(main(page).getByRole('heading', { name: 'New session' })).toBeVisible();
   await type(page, `[[say ${first}]]`);
@@ -146,7 +170,8 @@ test('a new session starts in the project that it was asked for', async ({ live:
     await borealis.locator('.srow .st').first().innerText(),
   );
   await page.keyboard.press('Control+n');
-  await expect(main(page).getByRole('button', { name: /^Starts in alpha › Borealis/ })).toBeVisible();
+  const startsIn = new RegExp(`^Starts in ${named.alpha} › Borealis`);
+  await expect(main(page).getByRole('button', { name: startsIn })).toBeVisible();
   await type(page, '[[say Made from the keyboard.]]');
   await expect(said(page, 'Made from the keyboard.')).toBeVisible(TURN);
   await expect(openRow(borealis)).toBeVisible();
@@ -226,15 +251,15 @@ test('an approval shows its command, needs him, and can be denied', async ({ liv
   await expect(needsButton(page)).toHaveAccessibleName('Needs you: 1');
   const row = openRow(sessions(page));
   await expect(row.getByRole('img', { name: 'Needs you' })).toBeVisible();
-  await expectCalm(page, 'Message alpha');
+  await expectCalm(page, `Message ${named.alpha}`);
   await picture(page, 'approval');
   await needsButton(page).click();
-  await expect(page.getByRole('dialog', { name: 'Needs you' })).toContainText('alpha');
+  await expect(page.getByRole('dialog', { name: 'Needs you' })).toContainText(named.alpha);
   await page.keyboard.press('Escape');
 
   await card.getByRole('button', { name: 'Deny' }).click();
   await expect(card).toBeHidden();
-  await expectSteering(page, 'alpha');
+  await expectSteering(page, named.alpha);
   await expect(needsButton(page)).toHaveCount(0);
   await expect(row.getByRole('img', { name: 'Needs you' })).toHaveCount(0);
   await expect(main(page).locator('.row.receipt')).toContainText('Denied');
@@ -321,5 +346,5 @@ test('the UI says when the gateway is gone, and keeps the bots', async ({ live: 
   execFileSync('just', ['rig-down', fromRecipe('ORTZI_RIG')], { cwd: ROOT, stdio: 'ignore' });
   const line = page.getByRole('status', { name: 'Connection' });
   await expect(line).toContainText('Offline', { timeout: 30_000 });
-  for (const bot of ['alpha', 'beta', 'default']) await expect(botRow(page, bot)).toBeVisible();
+  for (const id of RIG_BOTS) await expect(botRow(page, named[id])).toBeVisible();
 });

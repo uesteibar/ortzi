@@ -68,6 +68,7 @@ internal interface CoreClient {
     fun archive(conversationId: String)
     fun restore(conversationId: String)
     fun renameSession(conversationId: String, title: String)
+    fun setPinnedBots(botIds: List<String>)
     fun markUnread(conversationId: String)
     fun markRead(conversationId: String)
     fun createSession(
@@ -118,6 +119,7 @@ internal class RealCoreClient(
     override fun renameSession(conversationId: String, title: String) =
         raw.renameSession(conversationId, title)
 
+    override fun setPinnedBots(botIds: List<String>) = raw.setPinnedBots(botIds)
     override fun markUnread(conversationId: String) = raw.markUnread(conversationId)
     override fun markRead(conversationId: String) = raw.markRead(conversationId)
     override fun createSession(

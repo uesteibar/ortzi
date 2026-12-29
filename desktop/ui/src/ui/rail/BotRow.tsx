@@ -1,10 +1,13 @@
-import { memo } from 'react';
+import { memo, useCallback, useState } from 'react';
 import type { BotRow as Bot } from '../../core/types';
 import { useCore, useCoreStore } from '../core';
 import { Face } from '../Face';
 import { when } from '../format';
 import { chord } from '../keys';
 import { Mark, MARK_CLASS, MARK_LABEL } from '../Mark';
+import { type At, Menu } from '../Menu';
+import { PinGlyph } from '../PinGlyph';
+import { setPinned } from '../prefs';
 import { sessionsLine, shownBot } from '../roster';
 import { useNow } from '../useNow';
 import type { CardHandlers } from './useRailCard';
@@ -22,8 +25,18 @@ export const BotRow = memo(function BotRow({ bot, index, rail, card }: Props) {
   const { chat, sessions } = bot;
   const elsewhere = sessionsLine(sessions);
   const time = useNow((now) => when(chat.timeMs, now));
+  const [menu, setMenu] = useState<At | null>(null);
+  const closeMenu = useCallback(() => setMenu(null), []);
+  const pin = {
+    label: bot.pinned ? 'Unpin' : 'Pin to top',
+    run() {
+      setPinned(bot.id, !bot.pinned);
+      store.tellPins();
+    },
+  };
   const label = [
     `${bot.name}.`,
+    bot.pinned && 'Pinned.',
     chat.mark === 'none' ? 'Bot chat.' : `Bot chat: ${MARK_LABEL[chat.mark].toLowerCase()}.`,
     elsewhere && `${elsewhere}.`,
   ]
@@ -34,7 +47,7 @@ export const BotRow = memo(function BotRow({ bot, index, rail, card }: Props) {
   // The card does not open over the selected bot, so its face says it in a plain tooltip.
   else if (selected) title = [bot.name, elsewhere].filter(Boolean).join(' · ');
 
-  return (
+  const row = (
     <button
       type="button"
       className={`navrow brow${selected ? ' on' : ''}`}
@@ -47,6 +60,11 @@ export const BotRow = memo(function BotRow({ bot, index, rail, card }: Props) {
       onClick={() => {
         card.click(bot.id);
         store.open(chat.conversationId);
+      }}
+      onContextMenu={(e) => {
+        e.preventDefault();
+        card.click(bot.id);
+        setMenu({ x: e.clientX, y: e.clientY });
       }}
       onPointerEnter={(e) => card.enter(bot.id, e.currentTarget)}
       onPointerLeave={card.leave}
@@ -63,6 +81,7 @@ export const BotRow = memo(function BotRow({ bot, index, rail, card }: Props) {
       <span className="bt">
         <span className="b1">
           <b className="bn cut">{bot.name}</b>
+          {bot.pinned && <PinGlyph />}
           <span className="bat">{time}</span>
         </span>
         <span className="b2">
@@ -71,5 +90,11 @@ export const BotRow = memo(function BotRow({ bot, index, rail, card }: Props) {
         </span>
       </span>
     </button>
+  );
+  return (
+    <>
+      {row}
+      {menu && <Menu at={menu} onClose={closeMenu} items={[pin]} />}
+    </>
   );
 });

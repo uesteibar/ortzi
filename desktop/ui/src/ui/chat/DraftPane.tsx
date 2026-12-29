@@ -4,7 +4,7 @@ import { draftKey } from '../../core/store';
 import { useCore } from '../core';
 import { Face } from '../Face';
 import { usePrefs } from '../prefs';
-import { hasSessions } from '../roster';
+import { hasColumn } from '../roster';
 import { finder } from '../screen';
 import { Toggle } from './ChatHead';
 import { Composer } from './Composer';
@@ -16,7 +16,7 @@ export function DraftPane() {
   const place = useCore((s) => s.draft?.place);
   const has = useCore((s) => {
     const bot = s.roster?.bots.find((b) => b.id === s.draft?.place.botId);
-    return !!bot && hasSessions(bot);
+    return !!bot && hasColumn(bot);
   });
   const closed = usePrefs((p) => !!(place && p.closed[place.botId]));
   const key = place ? draftKey(place) : '';
