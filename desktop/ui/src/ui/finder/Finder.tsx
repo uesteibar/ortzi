@@ -4,6 +4,7 @@ import { Fragment, useEffect, useRef, useState, type ReactNode } from 'react';
 import { draftKey, type CoreStore } from '../../core/store';
 import type { FoundConversation, FoundMore, Place, Places, SearchResults } from '../../core/types';
 import { drafts } from '../chat/drafts';
+import { voiceNotes } from '../chat/voice';
 import { useCoreStore } from '../core';
 import { Face } from '../Face';
 import { when } from '../format';
@@ -54,13 +55,14 @@ const noProject = (place: Place) => (place.projectId === null ? 'No project' : '
 
 function toPlace(store: CoreStore, { botId, projectId }: Place, opened: Opened) {
   const place = { botId, projectId };
-  // A pick from the chip of a draft takes the typed text along.
+  // A pick from the chip of a draft takes the typed text and the voice note along.
   const from = opened.mode === 'places' && opened.textFrom ? draftKey(opened.textFrom) : null;
   const text = from && from !== draftKey(place) ? drafts.get(from) : undefined;
   if (from && text) {
     drafts.set(draftKey(place), text);
     drafts.delete(from);
   }
+  if (from) voiceNotes.move(from, draftKey(place));
   void store.startDraft(place);
 }
 

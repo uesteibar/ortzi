@@ -34,6 +34,9 @@ export function elapsed(startedAtMs: number, now: number): string {
   return minutes ? `${minutes}m ${pad(seconds % 60)}s` : `${seconds}s`;
 }
 
+/** The length of a voice note. */
+export const duration = (seconds: number) => `${Math.floor(seconds / 60)}:${pad(seconds % 60)}`;
+
 /** The time of day of a message or a step. */
 export function clock(timeMs: number): string {
   const date = new Date(timeMs);

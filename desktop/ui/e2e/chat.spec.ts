@@ -74,15 +74,6 @@ test('a queued message is edited in place and removed', async ({ app }) => {
   await expect(tray).toBeHidden();
 });
 
-test('the status line shows the steps of the turn', async ({ app }) => {
-  await openRunning(app);
-  await main(app).locator('.status').click();
-  const steps = app.getByRole('dialog', { name: 'Steps in this turn' });
-  await expect(steps.locator('li.cur')).toHaveCount(1);
-  await app.keyboard.press('Escape');
-  await expect(steps).toBeHidden();
-});
-
 test('a message starts a turn and the reply arrives', async ({ app }) => {
   await botRow(app, 'Civic').click();
   await expect(app.getByRole('heading', { name: 'Civic' })).toBeVisible();

@@ -13,8 +13,11 @@ kbd { font: 500 11px/1 var(--font); color: var(--ink3); letter-spacing: .02em; }
 
 .app { height: 100vh; height: 100dvh; display: grid; grid-template-columns: auto auto minmax(0, 1fr); overflow: hidden; }
 
-.col1, .c2list, .scroll { scrollbar-width: thin; scrollbar-color: transparent transparent; }
-.col1:hover, .c2list:hover, .scroll:hover { scrollbar-color: var(--ink4) transparent; }
+.c2list, .scroll { scrollbar-width: thin; scrollbar-color: transparent transparent; }
+.c2list:hover, .scroll:hover { scrollbar-color: var(--ink4) transparent; }
+/* The column of bots scrolls with no bar. The second rule is for a WebKit without the first. */
+.col1 { scrollbar-width: none; }
+.col1::-webkit-scrollbar { display: none; }
 
 /* ------------------------------------------------------------ state marks: one system for every list */
 .mk { flex: none; width: 10px; height: 10px; display: inline-grid; place-items: center; }
@@ -170,6 +173,11 @@ button:disabled.gplus { cursor: default; }
 .scroll { flex: 1 1 auto; min-height: 0; overflow-y: auto; scrollbar-gutter: stable both-edges; }
 .tr { max-width: 808px; min-height: 100%; margin: 0 auto; padding: 28px 24px 20px; display: flex; flex-direction: column; justify-content: flex-end; }
 .sizer { position: relative; flex: none; }
+/* Takes no room: it stays at the foot of the view, at the right edge of the column. */
+.down { position: sticky; bottom: 8px; height: 0; align-self: flex-end; }
+.down button { position: absolute; right: 0; bottom: 0; width: 32px; height: 32px; display: grid; place-items: center; border-radius: 50%; background: #fff; border: 1px solid var(--line); color: var(--ink2); }
+.down-dot { position: absolute; top: 1px; right: 1px; width: 7px; height: 7px; border-radius: 50%; background: var(--ink); }
+@media (hover: hover) { .down button:hover { background: var(--sunk); color: var(--ink); } }
 .slot { position: absolute; top: 0; left: 0; width: 100%; display: flex; flex-direction: column; gap: 18px; }
 .row { position: relative; display: flex; min-width: 0; }
 .row.me { justify-content: flex-end; align-items: center; gap: 10px; }
@@ -197,23 +205,19 @@ button:disabled.gplus { cursor: default; }
 .newline { display: flex; align-items: center; gap: 12px; color: var(--ink3); font-size: 11.5px; font-weight: 560; }
 .newline::before, .newline::after { content: ""; flex: 1; height: 1px; background: var(--line); }
 .row.receipt { align-items: center; gap: 8px; color: var(--ink3); font-size: 13px; }
+.vnote { display: flex; align-items: center; gap: 10px; }
+.vbars { display: inline-flex; align-items: center; gap: 2px; height: 20px; }
+.vbars i { width: 2px; border-radius: 1px; background: var(--ink2); }
 .vsec { color: var(--ink2); font-size: 13px; }
 
 /* The one status line of a running turn. */
-.status { align-self: flex-start; display: inline-flex; align-items: center; gap: 9px; min-height: 30px; margin: -4px 0 0 -9px; padding: 0 10px 0 9px; border-radius: var(--r2); color: var(--ink2); font-size: 13.5px; transition: background-color var(--t1); }
+.status { align-self: flex-start; display: inline-flex; align-items: center; gap: 9px; min-height: 30px; margin-top: -4px; color: var(--ink2); font-size: 13.5px; }
 .status .el { color: var(--ink3); }
-.status[aria-expanded="true"] { background: var(--sel); }
-@media (hover: hover) { .status:hover { background: var(--sel); } }
 
 .scrim { position: fixed; inset: 0; z-index: 30; }
 .pop { position: fixed; z-index: 55; min-width: 264px; max-width: 360px; padding: 6px; border-radius: var(--r3); background: var(--bg); box-shadow: var(--sh-pop), 0 0 0 1px var(--sel); animation: pop-in 150ms var(--out); }
 @keyframes pop-in { from { opacity: 0; transform: scale(.97); } }
 .pop-h { padding: 6px 10px 4px; color: var(--ink3); font-size: 11.5px; font-weight: 560; }
-.steps { list-style: none; padding: 2px 4px 4px; }
-.steps li { display: flex; align-items: baseline; gap: 12px; padding: 5px 6px; color: var(--ink2); font-size: 13px; }
-.steps time { flex: none; color: var(--ink3); font-size: 12px; }
-.steps li.cur { color: var(--ink); }
-.steps li.cur .mk { align-self: center; margin-left: auto; }
 
 /* ------------------------------------------------------------ foot: request card, queue tray, composer */
 .foot { flex: none; padding: 0 24px 16px; overflow-y: auto; scrollbar-gutter: stable both-edges; scrollbar-width: thin; scrollbar-color: transparent transparent; }
@@ -254,6 +258,18 @@ button:disabled.gplus { cursor: default; }
 .send[disabled] { cursor: default; }
 .send[disabled] .send-c { background: var(--sunk2); color: var(--ink3); }
 .send.stop svg { fill: currentColor; }
+/* On its way, the send button stays dark and shows that the core works. */
+.send[aria-busy="true"] .send-c { background: var(--ink); }
+.send .mk-work::before { border-color: rgba(255, 255, 255, .35); border-top-color: #fff; }
+
+/* The composer as a voice note: what he does on top, the sound under it. */
+.is-voice { padding-bottom: 0; overflow: hidden; }
+.vrow { display: flex; align-items: center; gap: 8px; min-height: 40px; padding: 2px 0 2px 2px; }
+.vdot { flex: none; width: 7px; height: 7px; margin-left: 4px; border-radius: 50%; background: var(--ink); }
+.vtime { font-size: 15px; font-weight: 560; }
+.vlabel { color: var(--ink3); font-size: 13px; }
+.wave { display: flex; align-items: flex-end; justify-content: flex-end; gap: 2px; height: 34px; padding: 0 2px; overflow: hidden; -webkit-mask-image: linear-gradient(to right, transparent, #000 38%); mask-image: linear-gradient(to right, transparent, #000 38%); }
+.wave i { flex: none; width: 2px; height: 30px; border-radius: 1px 1px 0 0; background: var(--ink); transform-origin: 50% 100%; transition: transform 100ms linear; }
 
 /* ------------------------------------------------------------ archive: the button on a row, and the toast */
 .srw { position: relative; }

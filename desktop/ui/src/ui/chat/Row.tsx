@@ -1,8 +1,8 @@
 // One item of the transcript. It draws again only when its item changes.
-import { Check, CornerDownRight } from 'lucide-react';
+import { Check, CornerDownRight, Play } from 'lucide-react';
 import { memo, useMemo } from 'react';
 import type { Item } from '../../core/types';
-import { clock } from '../format';
+import { clock, duration } from '../format';
 import { renderMarkdown } from './markdown';
 
 const Reply = memo(function Reply({ markdown }: { markdown: string }) {
@@ -15,8 +15,29 @@ function plain(text: string) {
   return text.split(/`([^`]+)`/g).map((part, i) => (i % 2 ? <code key={i}>{part}</code> : part));
 }
 
-const duration = (seconds: number) =>
-  `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`;
+/** The bars of a voice note, in px. A drawing: the core keeps the length and the words, no audio. */
+const VOICE_BARS = [
+  6, 11, 15, 9, 13, 17, 12, 7, 10, 16, 14, 8, 5, 9, 13, 18, 15, 10, 6, 12, 16, 11, 7, 9, 5, 4,
+];
+
+/** His voice note: how long it was, and what the gateway heard. */
+function VoiceBubble({ seconds, text }: { seconds: number; text: string }) {
+  const length = duration(seconds);
+  return (
+    <div className="bubble" role="group" aria-label={`Voice note, ${length}`}>
+      <div className="vnote">
+        <Play size={14} />
+        <span className="vbars" aria-hidden="true">
+          {VOICE_BARS.map((height, i) => (
+            <i key={i} style={{ height }} />
+          ))}
+        </span>
+        <span className="vsec">{length}</span>
+      </div>
+      {plain(text)}
+    </div>
+  );
+}
 
 export const Row = memo(function Row({ item }: { item: Item }) {
   const { body, timeMs } = item;
@@ -48,12 +69,11 @@ export const Row = memo(function Row({ item }: { item: Item }) {
               Steer
             </span>
           )}
-          <div className="bubble">
-            {body.voiceSeconds !== null && (
-              <span className="vsec">Voice note {duration(body.voiceSeconds)} · </span>
-            )}
-            {plain(body.text)}
-          </div>
+          {body.voiceSeconds === null ? (
+            <div className="bubble">{plain(body.text)}</div>
+          ) : (
+            <VoiceBubble seconds={body.voiceSeconds} text={body.text} />
+          )}
         </div>
       );
   }

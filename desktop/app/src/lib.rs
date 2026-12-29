@@ -1,7 +1,8 @@
 //! Ortzi for the desktop: a window on the UI, with `ortzi-core` in the same process.
 //!
-//! The IPC carries the JSON of `docs/seam.md`: one command for calls, one event for pushes. The
-//! `session_` commands open and close the core; they are not part of that protocol.
+//! The IPC carries the JSON of `docs/seam.md`: commands for calls (a voice note has its own, off
+//! the main thread), one event for pushes. The `session_` commands open and close the core; they
+//! are not part of that protocol.
 
 pub mod links;
 pub mod session;
@@ -21,10 +22,24 @@ use crate::vault::{Keychain, SignIn, Vault};
 pub const PUSH_EVENT: &str = "core-push";
 
 /// It runs on the main thread, so that calls run in the order the window made them. None of
-/// them waits for the gateway.
+/// them waits for the gateway: a call with a voice note does, and goes to `core_voice_call`.
 #[tauri::command]
 fn core_call(session: State<'_, Arc<Session>>, call: Value) -> Result<Value, OrtziError> {
     session.call(&call)
+}
+
+/// A call with a voice note waits for its transcript, up to 30 seconds: off the main thread.
+#[tauri::command]
+async fn core_voice_call(
+    session: State<'_, Arc<Session>>,
+    call: Value,
+) -> Result<Value, OrtziError> {
+    let session = session.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || session.call(&call))
+        .await
+        .map_err(|error| OrtziError::Refused {
+            reason: error.to_string(),
+        })?
 }
 
 #[tauri::command]
@@ -89,6 +104,7 @@ fn emitter<R: Runtime>(app: AppHandle<R>) -> Emit {
 fn commands<R: Runtime>(builder: Builder<R>) -> Builder<R> {
     builder.invoke_handler(tauri::generate_handler![
         core_call,
+        core_voice_call,
         session_status,
         session_connect,
         session_connect_password,
@@ -228,6 +244,28 @@ mod tests {
             assert_eq!(error["type"], "invalid", "{error}");
             assert_eq!(Err(error), window.bridge(&call));
         }
+    }
+
+    #[test]
+    fn a_voice_note_is_sent_by_its_own_command() {
+        let window = Window::demo();
+        let voice = json!({"audioBase64": "c291bmQ=", "mimeType": "audio/mp4", "seconds": 7});
+        let create = json!({
+            "method": "createSession",
+            "params": {"place": {"botId": "juno", "projectId": null}, "text": "", "voice": voice},
+        });
+
+        let id = window
+            .invoke("core_voice_call", json!({ "call": create }))
+            .unwrap();
+
+        let read = json!({"method": "conversation", "params": {"conversationId": id}});
+        let conversation = window.call(&read).unwrap();
+        let items = conversation["items"].as_array().unwrap();
+        assert!(
+            items.iter().any(|item| item["body"]["voiceSeconds"] == 7),
+            "{conversation}"
+        );
     }
 
     #[test]

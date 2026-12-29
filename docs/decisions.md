@@ -180,3 +180,18 @@ Choices made while building, where the documents did not decide. One line of rea
 - **The stored row of a note that started a turn is found by its words.** The gateway stores it under no submission id, and without it the live answer stayed beside the stored one.
 - **A preview or a session name of the gateway that opens like a note shows as none.** The gateway cuts it, so the rest of the note cannot be checked.
 - **A bot's face follows the rules of the official apps: the saved shape and colour, else the ones of its name.** A look that `Face` cannot say (a blobatar, an orb, a picture) keeps the face of the name, as an official app without that drawing does.
+
+## I2 · desktop 7
+
+- **Leaving the conversation stops a recording and keeps it; Esc does not discard one.** Nothing records unseen, and one key cannot lose a note.
+- **In the app, a call with a voice note has its own command, off the main thread.** The core can take 30 s, and the window must not freeze.
+- **A voice bubble shows the transcript under the mock's row, and its play mark plays nothing.** The core keeps the words and the length, no audio.
+- **The bundle asks for `com.apple.security.device.audio-input`.** A signed app runs hardened and gets no microphone without it.
+
+## I2 · desktop 8
+
+- **The mounted rows are measured after every render, not only when the list library hears of a new size.** A hidden window hears of none, and a kept height draws rows over each other.
+- **Only a move up takes him off the tail, and 40 px from the end counts as on it.** Content that grows below him must not.
+- **"Go to bottom" shows from one view above the end and jumps without motion.** The smallest button that does the job; it is not in the mocks.
+- **Its dot means a new row or more reply text since he was last at the end.** A status change alone says nothing new.
+- **The column of bots has no scrollbar at either width.** It is one column.
