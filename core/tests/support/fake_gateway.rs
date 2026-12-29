@@ -17,6 +17,8 @@ use tokio_tungstenite::tungstenite::handshake::server::{Request, Response};
 use tokio_tungstenite::tungstenite::protocol::CloseFrame;
 
 pub const TOKEN: &str = "test-token";
+/// The id of the session that the gateway creates.
+pub const NEW_SESSION: &str = "new-1";
 
 /// What the gateway holds.
 #[derive(Default)]
@@ -186,6 +188,12 @@ fn answer(state: &State, method: &str, params: &Value) -> Value {
         "session.resume" => json!({
             "session_id": session,
             "prompts": state.prompts,
+            "info": {"model": "fake-model"},
+        }),
+        "session.create" => json!({
+            "session_id": NEW_SESSION,
+            "stored_session_id": NEW_SESSION,
+            "execution_generation": 0,
             "info": {"model": "fake-model"},
         }),
         "session.transcript" => json!({

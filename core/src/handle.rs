@@ -956,16 +956,27 @@ impl OrtziCore {
         model_id: Option<String>,
         effort: Option<Effort>,
     ) -> Result<String, OrtziError> {
-        self.run(|inner, now_ms| {
-            inner.built()?;
+        let (text, maker) = self.run(|inner, _| {
             let text = message(&text)?;
             project::place(&inner.world, &place).ok_or_else(|| not_found(&place.bot_id))?;
-            let model_id = model_id.unwrap_or_else(|| inner.world.default_model_id.clone());
-            if inner.world.model(&model_id).is_none() {
-                return Err(not_found(&model_id));
+            if let Some(id) = &model_id
+                && inner.world.model(id).is_none()
+            {
+                return Err(not_found(id));
             }
+            let maker =
+                inner
+                    .backend
+                    .session_maker(&inner.world, &place, model_id.as_deref(), effort)?;
+            Ok((text, maker))
+        })?;
+        let made = maker.map(|make| make()).transpose()?;
+        self.run(|inner, now_ms| {
+            let model_id = model_id.unwrap_or_else(|| inner.world.default_model_id.clone());
             let effort = effort.unwrap_or(Effort::High);
-            let id = inner.world.mint("s_new");
+            let id = made.unwrap_or_else(|| inner.world.mint("s_new"));
+            // The gateway may have listed it already.
+            inner.world.convs.retain(|c| c.id != id);
             inner.created += 1;
             inner.world.convs.push(Conv {
                 id: id.clone(),

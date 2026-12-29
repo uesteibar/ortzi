@@ -572,15 +572,6 @@ fn what_is_not_built_yet_is_refused() {
     for (number, result) in intents.into_iter().enumerate() {
         assert_eq!(result, not_built, "intent {number}");
     }
-    let place = PlaceRef {
-        bot_id: "alpha".into(),
-        project_id: None,
-    };
-    assert_eq!(
-        core.create_session(place, "New.".into(), None, None)
-            .map(|_| ()),
-        not_built
-    );
 }
 
 #[test]

@@ -2,9 +2,9 @@
 
 mod support;
 
-use ortzi_core::{ApprovalDecision, ItemBody, Request};
+use ortzi_core::{ApprovalDecision, ItemBody, PlaceRef, Request};
 use serde_json::{Value, json};
-use support::fake_gateway::FakeGateway;
+use support::fake_gateway::{FakeGateway, NEW_SESSION};
 use support::recording::Recording;
 use support::scene::*;
 use support::{Harness, transcript};
@@ -635,4 +635,76 @@ fn a_second_viewer_reads_one_reply_and_gets_the_split_when_the_turn_ends() {
             &[&asked, "reply: Running the tool first.", &steer, &reply],
         );
     }
+}
+
+fn atlas() -> PlaceRef {
+    PlaceRef {
+        bot_id: "alpha".into(),
+        project_id: Some("p-atlas".into()),
+    }
+}
+
+/// The sessions of a project, in the order of the roster.
+fn in_atlas(harness: &Harness) -> Vec<String> {
+    let bots = harness.roster().bots;
+    let alpha = bots.into_iter().find(|b| b.id == "alpha").expect("alpha");
+    let atlas = alpha
+        .projects
+        .into_iter()
+        .find(|p| p.id.as_deref() == Some("p-atlas"))
+        .expect("the project");
+    atlas
+        .sessions
+        .into_iter()
+        .map(|s| s.conversation_id)
+        .collect()
+}
+
+#[test]
+fn a_new_session_starts_in_its_folder_with_his_first_message_and_shows_first() {
+    let gateway = FakeGateway::start(state("slow"));
+    let harness = online(&gateway);
+
+    let id = harness
+        .core
+        .create_session(atlas(), "Start it.".into(), None, None)
+        .unwrap();
+
+    assert_eq!(id, NEW_SESSION);
+    let created = gateway.called("session.create");
+    assert_eq!(created["profile"], "alpha");
+    assert_eq!(created["cwd"], "/work/Atlas");
+    assert_eq!(created["cwd_explicit"], true);
+    let sent = gateway.called("prompt.submit");
+    assert_eq!(sent["session_id"], NEW_SESSION);
+    assert_eq!(sent["text"], "Start it.");
+    assert_eq!(transcript(&harness.conversation(&id)), ["user: Start it."]);
+    assert!(status(&harness, &id).is_some(), "it works");
+    assert_eq!(in_atlas(&harness)[0], id);
+
+    let say = |kind, payload| gateway.event(Some(NEW_SESSION), kind, payload);
+    say("message.start", json!({"turn_id": "t1"}));
+    let delta = json!({"text": "Started.", "turn_id": "t1", "segment": 0, "offset": 0});
+    say("message.delta", delta);
+    wait_for_lines(&harness, &id, &["user: Start it.", "replying: Started."]);
+}
+
+#[test]
+fn a_session_that_the_gateway_does_not_make_is_refused_and_leaves_nothing() {
+    let gateway = FakeGateway::start(state("slow"));
+    let harness = online(&gateway);
+    let before = in_atlas(&harness);
+    gateway
+        .state
+        .lock()
+        .unwrap()
+        .refusals
+        .insert("session.create".into(), "no_room".into());
+
+    let made = harness
+        .core
+        .create_session(atlas(), "Start it.".into(), None, None);
+
+    assert!(made.is_err());
+    assert_eq!(in_atlas(&harness), before);
 }

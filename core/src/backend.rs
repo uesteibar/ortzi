@@ -106,6 +106,9 @@ pub(crate) enum Event {
     },
 }
 
+/// Makes a session and returns its id.
+pub(crate) type SessionMaker = Box<dyn FnOnce() -> Result<String, OrtziError> + Send>;
+
 pub(crate) trait Backend: Send {
     /// What exists when the core starts.
     fn load(&mut self, now_ms: i64) -> World;
@@ -122,6 +125,18 @@ pub(crate) trait Backend: Send {
     /// The events due at that time or earlier, in order.
     fn take_due(&mut self, _due_ms: i64) -> Vec<Event> {
         Vec::new()
+    }
+
+    /// How a new session gets its id, for a backend that does not leave that to the core. The
+    /// core calls the maker without a lock held, as it may wait for the gateway.
+    fn session_maker(
+        &mut self,
+        _world: &World,
+        _place: &PlaceRef,
+        _model_id: Option<&str>,
+        _effort: Option<Effort>,
+    ) -> Result<Option<SessionMaker>, OrtziError> {
+        Ok(None)
     }
 
     /// The id of the bubble of a message he sends now.

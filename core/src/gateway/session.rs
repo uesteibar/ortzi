@@ -9,7 +9,7 @@ use super::queue::{Replacement, Waiting};
 use super::turn::Turn;
 use super::wire::{
     Complete, Info, PendingInput, PendingPrompt, Profile, ProjectTree, Row, Signal, StoredSession,
-    TextPlace, Transcript,
+    TextPlace, Transcript, TreeProject,
 };
 use crate::state::{Bot, Conv, Project, World};
 use crate::view::*;
@@ -206,6 +206,8 @@ pub(crate) struct Sessions {
     threads: HashMap<String, Thread>,
     /// The newest activity at the first reading. What comes after it is new to him.
     start_ms: Option<i64>,
+    /// Project id → its folder.
+    folders: HashMap<String, String>,
 }
 
 /// One row of the listing that becomes a conversation.
@@ -286,6 +288,15 @@ impl Sessions {
         if let Some(last) = conv.items.last() {
             conv.updated_ms = conv.updated_ms.max(last.time_ms);
         }
+    }
+
+    pub fn folder(&self, project_id: &str) -> Option<String> {
+        self.folders.get(project_id).cloned()
+    }
+
+    /// A session that he has just made: its bot is known before the gateway lists it.
+    pub fn created(&mut self, id: &str, profile: String) {
+        self.threads.entry(id.to_string()).or_default().profile = profile;
     }
 
     /// He sent a message. Its bubble is in the conversation already.
@@ -779,6 +790,10 @@ impl Sessions {
 
         world.bots = bots;
         world.projects = projects;
+        if let Some(tree) = &listing.tree {
+            let folder = |p: &TreeProject| Some((p.id.clone(), p.path.clone()?));
+            self.folders = tree.projects.iter().filter_map(folder).collect();
+        }
         let mut before: HashMap<String, Conv> =
             world.convs.drain(..).map(|c| (c.id.clone(), c)).collect();
         let mut read = Vec::new();

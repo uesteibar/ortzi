@@ -2,6 +2,7 @@
 //! task of its own, which reports back into the one inbox.
 
 use std::collections::HashMap;
+use std::sync::mpsc::Sender;
 use std::sync::{Arc, Mutex, Weak};
 use std::time::{Duration, Instant};
 
@@ -74,6 +75,11 @@ pub(crate) enum Order {
     Stop {
         conversation_id: String,
         generation: Option<u64>,
+    },
+    Create {
+        params: Value,
+        /// Takes the id of the new session, or nothing.
+        reply: Sender<Option<String>>,
     },
     Respond {
         conversation_id: String,
@@ -175,6 +181,19 @@ impl Gateway {
             state: Box::new(resumed.state.clone()),
         });
         Ok(resumed)
+    }
+
+    /// Makes a session and returns its id. The gateway attaches its maker to it.
+    async fn create(&self, params: Value) -> Result<String, LinkError> {
+        let made: Resumed = self.rpc.call(Method::Create, params).await?;
+        let id = made.session_id.clone();
+        self.note(Note::Attached {
+            conversation_id: id.clone(),
+            live_id: made.session_id,
+            model: made.info.and_then(|i| i.model),
+            state: Box::new(made.state),
+        });
+        Ok(id)
     }
 
     async fn page(&self, profile: &str, id: &str) -> Result<Transcript, LinkError> {
@@ -713,6 +732,17 @@ impl Engine {
                 _ => core.update(|world, _, now_ms| {
                     self.sessions().stop_failed(world, &conversation_id, now_ms);
                 }),
+            },
+            Order::Create { params, reply } => match gateway {
+                Some(gateway) => {
+                    let gateway = gateway.clone();
+                    tokio::spawn(async move {
+                        let _ = reply.send(gateway.create(params).await.ok());
+                    });
+                }
+                None => {
+                    let _ = reply.send(None);
+                }
             },
             Order::Respond {
                 conversation_id,

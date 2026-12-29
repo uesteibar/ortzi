@@ -13,20 +13,27 @@ mod wire;
 
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::thread;
+use std::time::Duration;
 
+use serde_json::json;
 use tokio::sync::mpsc;
 use uuid::Uuid;
 
 use self::engine::{Answer, Engine, Order};
 use self::link::Address;
 use self::session::Sessions;
-use crate::backend::{Backend, Command, Event};
+use crate::backend::{Backend, Command, Event, SessionMaker};
 use crate::handle::{NOT_BUILT, refused};
 use crate::state::{Conv, World};
-use crate::view::{ApprovalDecision, Connection, ConnectionState};
+use crate::view::{ApprovalDecision, Connection, ConnectionState, Effort, PlaceRef};
 use crate::{CoreListener, OrtziCore, OrtziError, SystemClock};
 
 const NOT_CONNECTED: &str = "Not connected";
+const NOT_CREATED: &str = "The gateway did not start the session";
+/// What the gateway records as the maker of a session.
+const SOURCE: &str = "gui";
+/// A shell waits for the id of a new session, so this stays short.
+const CREATE_PATIENCE: Duration = Duration::from_secs(4);
 const BAD_ADDRESS: &str = "A gateway needs an http or https address and a token";
 
 struct GatewayBackend {
@@ -114,6 +121,27 @@ impl Backend for GatewayBackend {
                     &submission_id,
                     map::user_item(item_id, now_ms, &text, false),
                 );
+                let _ = self.orders.send(Order::Submit {
+                    conversation_id,
+                    submission_id,
+                    text,
+                });
+            }
+            Command::CreateSession {
+                conversation_id,
+                place,
+                text,
+                ..
+            } => {
+                let submission_id = self.submission_id.clone();
+                let bubble = world
+                    .conv(&conversation_id)
+                    .and_then(|c| c.items.last().cloned());
+                if let Some(bubble) = bubble {
+                    let mut sessions = lock(&self.sessions);
+                    sessions.created(&conversation_id, place.bot_id);
+                    sessions.begin(&conversation_id, &submission_id, bubble);
+                }
                 let _ = self.orders.send(Order::Submit {
                     conversation_id,
                     submission_id,
@@ -215,6 +243,41 @@ impl Backend for GatewayBackend {
             _ => {}
         }
         Vec::new()
+    }
+
+    fn session_maker(
+        &mut self,
+        world: &World,
+        place: &PlaceRef,
+        model_id: Option<&str>,
+        effort: Option<Effort>,
+    ) -> Result<Option<SessionMaker>, OrtziError> {
+        if world.connection.state != ConnectionState::Online {
+            return Err(refused(NOT_CONNECTED));
+        }
+        let folder = place
+            .project_id
+            .as_deref()
+            .and_then(|id| lock(&self.sessions).folder(id));
+        let mut params = json!({"profile": place.bot_id, "source": SOURCE});
+        if let Some(folder) = folder {
+            params["cwd"] = folder.into();
+            params["cwd_explicit"] = true.into();
+        }
+        if let Some((provider, model)) = model_id.and_then(|id| id.split_once('/')) {
+            params["provider"] = provider.into();
+            params["model"] = model.into();
+        }
+        if let Some(effort) = effort {
+            params["reasoning"] = json!(effort);
+        }
+        let orders = self.orders.clone();
+        Ok(Some(Box::new(move || {
+            let (reply, answer) = std::sync::mpsc::channel();
+            let _ = orders.send(Order::Create { params, reply });
+            let made = answer.recv_timeout(CREATE_PATIENCE).ok().flatten();
+            made.ok_or_else(|| refused(NOT_CREATED))
+        })))
     }
 
     fn bubble_id(&mut self, _world: &mut World) -> String {

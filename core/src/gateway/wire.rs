@@ -21,11 +21,12 @@ pub(crate) enum Method {
     Interrupt,
     ApprovalRespond,
     ClarifyRespond,
+    Create,
 }
 
 impl Method {
     #[cfg(test)]
-    pub const ALL: [Method; 14] = [
+    pub const ALL: [Method; 15] = [
         Method::Hello,
         Method::Capabilities,
         Method::Profiles,
@@ -40,6 +41,7 @@ impl Method {
         Method::Interrupt,
         Method::ApprovalRespond,
         Method::ClarifyRespond,
+        Method::Create,
     ];
 
     pub fn name(self) -> &'static str {
@@ -58,6 +60,7 @@ impl Method {
             Method::Interrupt => "session.interrupt",
             Method::ApprovalRespond => "approval.respond",
             Method::ClarifyRespond => "clarify.respond",
+            Method::Create => "session.create",
         }
     }
 }
@@ -331,6 +334,8 @@ pub(crate) struct ProjectTree {
 pub(crate) struct TreeProject {
     pub id: String,
     pub label: String,
+    /// The folder of the project.
+    pub path: Option<String>,
     #[serde(default)]
     pub is_no_project: bool,
     #[serde(default)]
@@ -418,7 +423,8 @@ mod tests {
                                     | Method::ResumeQueue
                                     | Method::Interrupt
                                     | Method::ApprovalRespond
-                                    | Method::ClarifyRespond,
+                                    | Method::ClarifyRespond
+                                    | Method::Create,
                                 ) => {
                                     parses::<Submitted>(&result, &what);
                                 }

@@ -77,3 +77,4 @@ Choices made while building, where the documents did not decide. One line of rea
 - **A message sent while the queue is held goes to the end of it and resumes it.** The stock gateway lifts the hold on any new message and runs the held ones first.
 - **A steer that a stop makes the gateway drop keeps its bubble with the "Not sent" line.** Sending it again would lift the hold on the queue.
 - **The row in which the gateway notes that a turn did not complete is not shown.** He stopped it, and the reply he saw stays.
+- **`createSession` waits for the gateway, at most four seconds.** The gateway chooses the id, and the call has to return it; a second name for the session would cost much more.
