@@ -79,6 +79,7 @@ fun HomeScreen(
 ) {
     val roster = state.roster
     var menuTarget by remember { mutableStateOf<RowMenuTarget?>(null) }
+    var renameTarget by remember { mutableStateOf<Pair<String, String>?>(null) }
     var showGatewaySheet by remember { mutableStateOf(false) }
     var nowMs by remember { mutableLongStateOf(System.currentTimeMillis()) }
     LaunchedEffect(Unit) {
@@ -361,8 +362,22 @@ fun HomeScreen(
             onDismiss = { menuTarget = null },
             onOpenConversation = onOpenConversation,
             onToggleUnread = { id, unread -> state.toggleUnread(id, unread) },
+            onRename = { id, title -> renameTarget = id to title },
             onArchive = { id, title -> state.archiveConversation(id, title) },
             onNewSession = onOpenDraft,
+        )
+    }
+
+    val activeRename = renameTarget
+    if (activeRename != null) {
+        RenameSessionDialog(
+            conversationId = activeRename.first,
+            initialTitle = activeRename.second,
+            onDismiss = { renameTarget = null },
+            onConfirm = { nextTitle ->
+                renameTarget = null
+                state.renameSession(activeRename.first, nextTitle)
+            },
         )
     }
 

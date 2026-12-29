@@ -292,3 +292,9 @@ Choices made while building, where the documents did not decide. One line of rea
 - **A delivery to another bot that brought no answer is one quiet line, `No reply from <bot>`:** the official app shows its delivery card, Ortzi has no such item. An output that the gateway cut stays the line of a background process.
 - **"Replied to" is worked out from the loaded rows, and a `message_agent` call counts as sent:** a stored tool row carries no result, so a failed send also leaves the line out.
 - **`createSession` waits for the new session as long as the core gives any gateway call (30 s), not 4 s:** giving up sooner left a session on the gateway and lost the first message. Once it has the id it does not also wait for the submission: a refused one shows as not sent in the conversation.
+
+## I3 · Android 13
+
+- **Session rename lives in the existing long-press `RowMenuSheet` alongside Open, Mark unread and Archive, and opens a monochrome `Dialog` with the current title pre-selected.** Keeps row actions in one sheet on the phone without adding a second menu style, and never offers Rename on a bot chat.
+- **The rename dialog keeps its "Rename" button enabled on empty input so the core's refusal reason (`"A session needs a name"`) surfaces in the snackbar.** Keeps validation in the core and matches archive refusal feedback.
+- **A peer message toggle row uses a centred 48 dp target with an animated right-to-down chevron (`180 ms`) and expands into a full-width `--sunk` (`14 dp` radius) markdown block.** Matches `docs/design.md` touch-target and monochrome surface tokens while clearly separating peer messages from user bubbles.

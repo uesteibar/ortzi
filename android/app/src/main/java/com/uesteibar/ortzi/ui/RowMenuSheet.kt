@@ -1,32 +1,55 @@
 package com.uesteibar.ortzi.ui
 
 import androidx.annotation.DrawableRes
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
 import com.uesteibar.ortzi.R
+import com.uesteibar.ortzi.theme.OrtziBaseTextStyle
 import com.uesteibar.ortzi.theme.OrtziColors
 import com.uesteibar.ortzi.theme.OrtziWeights
 import uniffi.ortzi_core.Archive
@@ -63,6 +86,7 @@ internal fun RowMenuSheet(
     onDismiss: () -> Unit,
     onOpenConversation: (String) -> Unit,
     onToggleUnread: (String, Boolean) -> Unit,
+    onRename: (String, String) -> Unit,
     onArchive: (String, String) -> Unit,
     onNewSession: (PlaceRef) -> Unit,
 ) {
@@ -124,6 +148,15 @@ internal fun RowMenuSheet(
 
             when (target) {
                 is RowMenuTarget.Session -> {
+                    RowMenuOption(
+                        iconResId = R.drawable.ic_pencil,
+                        label = "Rename",
+                        testTag = "menu_rename",
+                        onClick = {
+                            onDismiss()
+                            onRename(target.conversationId, target.title)
+                        },
+                    )
                     val allowed = target.archive.allowed
                     RowMenuOption(
                         iconResId = R.drawable.ic_archive,
@@ -148,6 +181,132 @@ internal fun RowMenuSheet(
                             onNewSession(PlaceRef(botId = target.botId, projectId = null))
                         },
                     )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+internal fun RenameSessionDialog(
+    conversationId: String,
+    initialTitle: String,
+    onDismiss: () -> Unit,
+    onConfirm: (String) -> Unit,
+) {
+    var fieldValue by remember(conversationId, initialTitle) {
+        mutableStateOf(
+            TextFieldValue(
+                text = initialTitle,
+                selection = TextRange(0, initialTitle.length),
+            ),
+        )
+    }
+    var focused by remember { mutableStateOf(false) }
+    val focusRequester = remember { FocusRequester() }
+
+    LaunchedEffect(conversationId, initialTitle) {
+        focusRequester.requestFocus()
+    }
+
+    Dialog(onDismissRequest = onDismiss) {
+        Surface(
+            modifier = Modifier
+                .fillMaxWidth()
+                .testTag("rename_dialog"),
+            shape = RoundedCornerShape(14.dp),
+            color = OrtziColors.Bg,
+            border = BorderStroke(1.dp, OrtziColors.Line),
+            shadowElevation = 4.dp,
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(20.dp),
+            ) {
+                Text(
+                    text = "Rename session",
+                    fontSize = 17.sp,
+                    lineHeight = 22.sp,
+                    fontWeight = OrtziWeights.SemiBold,
+                    color = OrtziColors.Ink,
+                )
+                Spacer(modifier = Modifier.height(14.dp))
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 48.dp)
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(OrtziColors.Bg)
+                        .border(
+                            width = 1.dp,
+                            color = if (focused) OrtziColors.Ink4 else OrtziColors.Line,
+                            shape = RoundedCornerShape(10.dp),
+                        )
+                        .padding(horizontal = 12.dp),
+                    contentAlignment = Alignment.CenterStart,
+                ) {
+                    BasicTextField(
+                        value = fieldValue,
+                        onValueChange = { fieldValue = it },
+                        singleLine = true,
+                        textStyle = OrtziBaseTextStyle.copy(
+                            fontSize = 16.sp,
+                            lineHeight = 22.sp,
+                            color = OrtziColors.Ink,
+                        ),
+                        cursorBrush = SolidColor(OrtziColors.Ink),
+                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                        keyboardActions = KeyboardActions(
+                            onDone = { onConfirm(fieldValue.text) },
+                        ),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .focusRequester(focusRequester)
+                            .onFocusChanged { focused = it.isFocused }
+                            .testTag("rename_input"),
+                    )
+                }
+                Spacer(modifier = Modifier.height(18.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier
+                            .heightIn(min = 48.dp)
+                            .clip(RoundedCornerShape(10.dp))
+                            .border(1.dp, OrtziColors.Line, RoundedCornerShape(10.dp))
+                            .clickable(role = Role.Button, onClick = onDismiss)
+                            .padding(horizontal = 16.dp)
+                            .testTag("rename_cancel"),
+                    ) {
+                        Text(
+                            text = "Cancel",
+                            fontSize = 15.sp,
+                            fontWeight = OrtziWeights.Medium,
+                            color = OrtziColors.Ink2,
+                        )
+                    }
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier
+                            .heightIn(min = 48.dp)
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(OrtziColors.Ink)
+                            .clickable(role = Role.Button, onClick = { onConfirm(fieldValue.text) })
+                            .padding(horizontal = 18.dp)
+                            .testTag("rename_confirm"),
+                    ) {
+                        Text(
+                            text = "Rename",
+                            fontSize = 15.sp,
+                            fontWeight = OrtziWeights.Medium,
+                            color = OrtziColors.Bg,
+                        )
+                    }
                 }
             }
         }
