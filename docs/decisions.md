@@ -185,7 +185,7 @@ Choices made while building, where the documents did not decide. One line of rea
 
 - **Leaving the conversation stops a recording and keeps it; Esc does not discard one.** Nothing records unseen, and one key cannot lose a note.
 - **In the app, a call with a voice note has its own command, off the main thread.** The core can take 30 s, and the window must not freeze.
-- **A voice bubble shows the transcript under the mock's row, and its play mark plays nothing.** The core keeps the words and the length, no audio.
+- **A voice bubble shows the transcript under the mock's row, with the composer's mic where the mock has a play mark.** The core keeps the words and the length, no audio, and nothing should look like it plays.
 - **The bundle asks for `com.apple.security.device.audio-input`.** A signed app runs hardened and gets no microphone without it.
 
 ## I2 · desktop 8
@@ -222,3 +222,9 @@ Choices made while building, where the documents did not decide. One line of rea
 - **Only blocks that are known by their exact markers are taken from a message of his.** The kept task list, the recalled-memory block, the expansion of a reference and the hints for an image go; text that another plugin adds cannot be told from his.
 - **The end of a background process leaves one line; a watch match and a heartbeat leave none.** They open the same way but the process still runs.
 - **A batch of ends is one line with the worst outcome.** A failure names its code; else any unknown code says only that they ended.
+
+## I2 · desktop 9
+
+- **The composer keeps its height while its field is measured.** Otherwise the conversation grows for that instant, and the browser scrolls it back.
+- **A bot's picture is drawn in a rounded square with the squircle's corners, whatever its shape.** The shape belongs to the drawn face; its outline would mangle an avatar.
+- **In his words, an address in backticks stays code, and the sentence's punctuation is not part of an address.** His words are not markdown, so the desktop finds the addresses itself.

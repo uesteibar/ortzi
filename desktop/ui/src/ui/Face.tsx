@@ -1,4 +1,5 @@
-// The bot faces: one body shape and two eyes, in the bot's colour, as docs/design.md draws them.
+// The bot faces: the picture or the paths the core gives, or else one body shape and two eyes in
+// the bot's colour, as docs/design.md draws them.
 import { memo, type ReactElement } from 'react';
 import type { Face as FaceData } from '../core/types';
 
@@ -39,6 +40,26 @@ function isDark(color: string) {
 }
 
 export const Face = memo(function Face({ face, size }: { face: FaceData; size: number }) {
+  if (face.image)
+    return (
+      <img
+        className="face"
+        data-shape={face.shape}
+        src={face.image}
+        alt=""
+        width={size}
+        height={size}
+        draggable={false}
+      />
+    );
+  if (face.paths.length)
+    return (
+      <svg className="face" width={size} height={size} viewBox="0 0 100 100" aria-hidden="true">
+        {face.paths.map(({ d, fill }, i) => (
+          <path key={i} d={d} fill={fill} />
+        ))}
+      </svg>
+    );
   const y = EYE_Y[face.shape];
   const dark = isDark(face.color);
   const eye = dark ? 'rgba(236,228,210,.96)' : 'rgba(0,0,0,.85)';

@@ -77,11 +77,16 @@ export function Composer({ conversationId, editing, onEdited }: Props) {
 
   useEscape(editing !== null, onEdited);
 
+  // The field is measured at the height of one line. Its box keeps its own height meanwhile, or the
+  // conversation above would grow for that instant and the browser would scroll it back.
   useLayoutEffect(() => {
     const node = field.current;
     if (!node) return;
+    const box = node.parentElement!;
+    box.style.height = `${box.getBoundingClientRect().height}px`;
     node.style.height = 'auto';
     node.style.height = `${Math.min(node.scrollHeight, MAX_PX)}px`;
+    box.style.height = '';
   }, [text, voicing]);
 
   // The field takes a free focus, also when it comes back after a voice note.

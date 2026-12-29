@@ -1,8 +1,9 @@
 // One item of the transcript. It draws again only when its item changes.
-import { Check, CornerDownRight, Play } from 'lucide-react';
-import { memo, useMemo } from 'react';
+import { Check, CornerDownRight, Mic } from 'lucide-react';
+import { Fragment, memo, useMemo } from 'react';
 import type { Item } from '../../core/types';
 import { clock, duration } from '../format';
+import { splitAddresses } from './address';
 import { renderMarkdown } from './markdown';
 
 const Reply = memo(function Reply({ markdown }: { markdown: string }) {
@@ -10,9 +11,24 @@ const Reply = memo(function Reply({ markdown }: { markdown: string }) {
   return <div className="body" dangerouslySetInnerHTML={{ __html: html }} />;
 });
 
-/** His own words: only `code` is marked up, and line breaks are kept. */
+/** His own words: only `code` and web addresses are marked up, and line breaks are kept. */
 function plain(text: string) {
-  return text.split(/`([^`]+)`/g).map((part, i) => (i % 2 ? <code key={i}>{part}</code> : part));
+  return text
+    .split(/`([^`]+)`/g)
+    .map((part, i) => (i % 2 ? <code key={i}>{part}</code> : <Fragment key={i}>{linked(part)}</Fragment>));
+}
+
+/** A link like one in a reply: the app opens it in the system's browser. */
+function linked(text: string) {
+  return splitAddresses(text).map((part, i) =>
+    i % 2 ? (
+      <a key={i} href={part} target="_blank" rel="noopener noreferrer">
+        {part}
+      </a>
+    ) : (
+      part
+    ),
+  );
 }
 
 /** The bars of a voice note, in px. A drawing: the core keeps the length and the words, no audio. */
@@ -26,7 +42,7 @@ function VoiceBubble({ seconds, text }: { seconds: number; text: string }) {
   return (
     <div className="bubble" role="group" aria-label={`Voice note, ${length}`}>
       <div className="vnote">
-        <Play size={14} />
+        <Mic size={14} />
         <span className="vbars" aria-hidden="true">
           {VOICE_BARS.map((height, i) => (
             <i key={i} style={{ height }} />
