@@ -52,6 +52,8 @@ const said = (page: Page, text: string) => main(page).getByText(text, { exact: t
 const chip = (page: Page) => main(page).getByTitle('Model and effort');
 const stopButton = (page: Page) => main(page).getByRole('button', { name: 'Stop', exact: true });
 const needsButton = (page: Page) => page.getByRole('button', { name: /^Needs you:/ });
+/** A gateway may take a while to end a turn that has said its last word. */
+const turnOver = (page: Page) => expect(statusLine(page)).toBeHidden(TURN);
 
 async function picture(page: Page, name: string) {
   if (SHOTS) await page.screenshot({ path: `${SHOTS}/${name}.png`, animations: 'disabled' });
@@ -73,7 +75,7 @@ async function newSession(page: Page, name: string, first: string) {
   await expect(main(page).getByRole('heading', { name: 'New session' })).toBeVisible();
   await type(page, `[[say ${first}]]`);
   await expect(said(page, first)).toBeVisible(TURN);
-  await expect(statusLine(page)).toBeHidden();
+  await turnOver(page);
   await expect(openRow(project(page, name))).toBeVisible();
 }
 
@@ -102,13 +104,13 @@ test('the UI reads a rig gateway and talks to it', async ({ live: page }) => {
   const statuses = await recordStatus(page);
   await type(page, '[[say Hello from the rig.]]');
   await expect(main(page).getByText('[[say Hello from the rig.]]')).toBeVisible();
-  await expect(said(page, 'Hello from the rig.')).toBeVisible();
-  await expect(statusLine(page)).toBeHidden();
+  await expect(said(page, 'Hello from the rig.')).toBeVisible(TURN);
+  await turnOver(page);
   expect(await statuses()).not.toEqual([]);
 
   // A steer during a tool call shows at once, and the turn ends with the reply below it.
   await type(page, '[[tool 8 | Running the tool first.]] [[say Done with the tool.]]');
-  await expect(statusLine(page)).toContainText('Running a command');
+  await expect(statusLine(page)).toContainText('Running a command', TURN);
   await type(page, 'Name the file atlas.md.');
   const steer = main(page).locator('.row.me.steer').filter({ hasText: 'Name the file atlas.md.' });
   await expect(steer).toBeVisible();
@@ -116,12 +118,12 @@ test('the UI reads a rig gateway and talks to it', async ({ live: page }) => {
   await expect(field(page)).toHaveValue('');
   const reply = said(page, 'Done with the tool.');
   await expect(reply).toBeVisible(TURN);
-  await expect(statusLine(page)).toBeHidden();
+  await turnOver(page);
   expect((await steer.boundingBox())!.y).toBeLessThan((await reply.boundingBox())!.y);
 
   // Stop ends a running turn, long before its reply is through.
   await type(page, '[[stream 60 0.5]]');
-  await expect(main(page).getByText(/part1 part2/)).toBeVisible();
+  await expect(main(page).getByText(/part1 part2/)).toBeVisible(TURN);
   await stopButton(page).click();
   await expect(stopButton(page)).toBeHidden();
   await expect(statusLine(page)).toBeHidden();
@@ -154,7 +156,7 @@ test('a new session starts in the project that it was asked for', async ({ live:
 test('queued messages can be edited and removed, and then run', async ({ live: page }) => {
   await newSession(page, 'Atlas', 'Ready to queue.');
   await type(page, '[[tool 10 | Checking.]] [[say First done.]]');
-  await expect(statusLine(page)).toContainText('Running a command');
+  await expect(statusLine(page)).toContainText('Running a command', TURN);
 
   const tray = main(page).getByRole('group', { name: 'Queued messages' });
   await type(page, '[[say Second.]]', 'Control+Enter');
@@ -178,7 +180,7 @@ test('queued messages can be edited and removed, and then run', async ({ live: p
 
   await expect(said(page, 'Second, edited.')).toBeVisible(TURN);
   await expect(tray).toBeHidden();
-  await expect(statusLine(page)).toBeHidden();
+  await turnOver(page);
   await expect(main(page).locator('.row.me .bubble')).toHaveText([
     '[[say Ready to queue.]]',
     '[[tool 10 | Checking.]] [[say First done.]]',
@@ -190,7 +192,7 @@ test('queued messages can be edited and removed, and then run', async ({ live: p
 test('Stop holds the queue, and Resume runs it', async ({ live: page }) => {
   await newSession(page, 'Atlas', 'Ready to stop.');
   await type(page, '[[stream 40 0.25]]');
-  await expect(main(page).getByText(/part1 part2/)).toBeVisible();
+  await expect(main(page).getByText(/part1 part2/)).toBeVisible(TURN);
   await type(page, '[[say Later.]]', 'Control+Enter');
   await expect(main(page).getByRole('group', { name: 'Queued messages' })).toBeVisible();
 
@@ -211,7 +213,7 @@ test('Stop holds the queue, and Resume runs it', async ({ live: page }) => {
   await held.getByRole('button', { name: 'Resume' }).click();
   await expect(said(page, 'Later.')).toBeVisible(TURN);
   await expect(held).toBeHidden();
-  await expect(statusLine(page)).toBeHidden();
+  await turnOver(page);
 });
 
 test('an approval shows its command, needs him, and can be denied', async ({ live: page }) => {
@@ -234,7 +236,7 @@ test('an approval shows its command, needs him, and can be denied', async ({ liv
   await expect(row.getByRole('img', { name: 'Needs you' })).toHaveCount(0);
   await expect(main(page).locator('.row.receipt')).toContainText('Denied');
   await expect(main(page).getByText(/rig: done\./)).toBeVisible(TURN);
-  await expect(statusLine(page)).toBeHidden();
+  await turnOver(page);
 });
 
 test('a question shows its choices, and a click answers it', async ({ live: page }) => {
@@ -253,7 +255,7 @@ test('a question shows its choices, and a click answers it', async ({ live: page
   await expect(needsButton(page)).toHaveCount(0);
   await expect(main(page).locator('.row.receipt')).toContainText('Answered: blue');
   await expect(main(page).getByText(/rig: done\./)).toBeVisible(TURN);
-  await expect(statusLine(page)).toBeHidden();
+  await turnOver(page);
 });
 
 test('an idle session can be archived and brought back', async ({ live: page }) => {
