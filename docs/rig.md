@@ -11,6 +11,7 @@ to clone Hermes and install its locked dependencies.
 
 ```sh
 just -f tools/rig/rig.just rig-up <name> [ref]      # start; prints one JSON line
+just -f tools/rig/rig.just rig-up <name> [ref] password   # start with a username and a password
 just -f tools/rig/rig.just rig-smoke <name> [a b …] # run the scenarios, all by default
 just -f tools/rig/rig.just rig-status               # one line per rig
 just -f tools/rig/rig.just rig-down <name>          # stop what rig-up started
@@ -26,6 +27,11 @@ Once the root `justfile` imports `rig.just`, drop the `-f tools/rig/rig.just`.
   `pids`. It is also in `.rig/homes/<name>/rig.json`.
 - Sign in with the rig's own session token: `?token=<token>` on the WebSocket (subprotocol
   `hermes-gateway-v1`), `Authorization: Bearer <token>` on REST.
+- A password rig takes no session token. Its `auth` is `type: "password"` with `username` and
+  `password`, made for this rig. It is what `hermes webapp password` writes under
+  `dashboard.basic_auth`, and the gateway listens on `LOCALHOST`: Hermes asks for a password on any
+  host but the loopback names that it compares by case. A rig keeps its way of signing in until
+  `rig-down`.
 - A second `rig-up` of a running rig prints the same line and starts nothing.
 - `rig-down` keeps the home for its logs (`logs/` for Hermes, `rig-logs/` for the processes and the
   model's requests). The next `rig-up` of that name deletes it and starts clean.
@@ -119,7 +125,9 @@ named. Everything here was seen on 1.0.5 and again on 1.1.2 unless it says other
   for a while. A client should retry. Not recorded in a fixture.
 - **Token sign-in echoes no subprotocol.** The client offers `hermes-gateway-v1`, the server selects
   none (scenario `a` prints `subprotocol=None`; the handshake is not a frame, so no fixture has it).
-  Ticket sign-in was not tried.
+- **Ticket sign-in selects `hermes-gateway-v1`.** The client offers it with
+  `hermes-gateway-ticket.<ticket>`. A ticket is good once; a second socket with it gets HTTP 403.
+  Seen on 1.0.5 on a password rig.
 - **Hermes puts `AGENTS.md` into the prompt** from the session's `cwd` up to the nearest folder that
   holds `.git`. A rig puts an empty `.git` in its home so that this repository's rules stay out.
 

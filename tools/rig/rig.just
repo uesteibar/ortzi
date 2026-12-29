@@ -2,8 +2,8 @@
 # See docs/rig.md.
 
 # Start a rig: its own Hermes checkout, home, fake model and seed. Prints one JSON line.
-rig-up name ref="":
-    @/usr/bin/python3 "{{ source_directory() }}/rig.py" up {{ name }} {{ ref }}
+rig-up name ref="" sign_in="":
+    @/usr/bin/python3 "{{ source_directory() }}/rig.py" up {{ name }} "{{ ref }}" "{{ sign_in }}"
 
 # Stop what rig-up started.
 rig-down name:

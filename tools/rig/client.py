@@ -5,8 +5,12 @@ Needs ``websockets``, which a rig's own virtual environment has.
 
 from __future__ import annotations
 
+import base64
+import hashlib
 import json
+import secrets
 import time
+import urllib.error
 import urllib.parse
 import urllib.request
 
@@ -14,8 +18,50 @@ from websockets.exceptions import ConnectionClosed
 from websockets.sync.client import connect
 
 SUBPROTOCOL = "hermes-gateway-v1"
+TICKET_PROTOCOL = "hermes-gateway-ticket."
 CLIENT = {"name": "ortzi", "version": "0.0.0", "kind": "rig"}
 UNSUPPORTED = -32601
+# The gateway sends the code back inside the sign-in's answer, so nothing listens here.
+REDIRECT_URI = "http://127.0.0.1:1/callback"
+
+
+class _NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, *args):
+        return None
+
+
+def _open(url, body=None, headers=None):
+    """``(status, headers, body)`` of one request, direct and without following a redirect."""
+    data = None if body is None else json.dumps(body).encode()
+    request = urllib.request.Request(url, data=data, headers={**(headers or {}),
+                                     **({} if body is None else {"Content-Type": "application/json"})})
+    opener = urllib.request.build_opener(urllib.request.ProxyHandler({}), _NoRedirect)
+    try:
+        with opener.open(request, timeout=30) as response:
+            return response.status, response.headers, response.read()
+    except urllib.error.HTTPError as error:
+        if 300 <= error.code < 400:
+            return error.code, error.headers, b""
+        raise
+
+
+def sign_in(rig):
+    """The bearer of a username and password sign-in: the gateway's native-app flow, no browser."""
+    base, auth = rig["http_url"], rig["auth"]
+    providers = json.loads(_open(f"{base}/api/auth/providers")[2])["providers"]
+    provider = next(p["name"] for p in providers if p["supports_password"])
+    verifier = secrets.token_urlsafe(48)
+    challenge = base64.urlsafe_b64encode(hashlib.sha256(verifier.encode()).digest()).rstrip(b"=").decode()
+    query = urllib.parse.urlencode({"provider": provider, "code_challenge": challenge,
+                                    "code_challenge_method": "S256", "redirect_uri": REDIRECT_URI})
+    _, headers, _ = _open(f"{base}/auth/native/authorize?{query}")
+    cookie = "; ".join(c.split(";", 1)[0] for c in headers.get_all("set-cookie") or [])
+    done = json.loads(_open(f"{base}/auth/password-login", headers={"Cookie": cookie},
+                            body={"provider": provider, "username": auth["username"],
+                                  "password": auth["password"]})[2])
+    code = urllib.parse.parse_qs(urllib.parse.urlsplit(done["next"]).query)["code"][0]
+    body = {"code": code, "code_verifier": verifier}
+    return json.loads(_open(f"{base}/auth/native/token", body=body)[2])["access_token"]
 
 
 class RpcError(Exception):
@@ -38,8 +84,16 @@ class Gateway:
         self.requests = []
         self._replies = {}
         self._next_id = 0
-        url = f"{rig['ws_url']}?token={urllib.parse.quote(rig['auth']['token'])}"
-        self.socket = connect(url, subprotocols=[SUBPROTOCOL], proxy=None, max_size=32 * 1024 * 1024,
+        url, offered = rig["ws_url"], [SUBPROTOCOL]
+        if rig["auth"]["type"] == "password":
+            self.bearer = sign_in(rig)
+            ticket = _open(f"{rig['http_url']}/api/auth/ws-ticket", body={},
+                           headers={"Authorization": f"Bearer {self.bearer}"})[2]
+            offered.append(TICKET_PROTOCOL + json.loads(ticket)["ticket"])
+        else:
+            self.bearer = rig["auth"]["token"]
+            url = f"{url}?token={urllib.parse.quote(self.bearer)}"
+        self.socket = connect(url, subprotocols=offered, proxy=None, max_size=32 * 1024 * 1024,
                               open_timeout=30)
         self.subprotocol = self.socket.subprotocol
 
@@ -108,11 +162,8 @@ class Gateway:
         return self.wait(check, timeout, f"{kind} event")
 
     def rest(self, path):
-        request = urllib.request.Request(self.rig["http_url"] + path,
-                                         headers={"Authorization": f"Bearer {self.rig['auth']['token']}"})
-        opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
-        with opener.open(request, timeout=30) as response:
-            return json.load(response)
+        return json.loads(_open(self.rig["http_url"] + path,
+                                headers={"Authorization": f"Bearer {self.bearer}"})[2])
 
 
-__all__ = ["CLIENT", "SUBPROTOCOL", "ConnectionClosed", "Gateway", "RpcError", "Timeout"]
+__all__ = ["CLIENT", "SUBPROTOCOL", "ConnectionClosed", "Gateway", "RpcError", "Timeout", "sign_in"]
