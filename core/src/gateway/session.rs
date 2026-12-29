@@ -1061,6 +1061,7 @@ impl Sessions {
 
     /// The models that the bots offer, and what each uses when nothing else is chosen.
     pub fn apply_models(&mut self, world: &mut World, offered: Vec<(String, ModelOptions)>) {
+        world.models_listed += 1;
         world.models.clear();
         world.bot_model_ids.clear();
         for (profile, options) in offered {

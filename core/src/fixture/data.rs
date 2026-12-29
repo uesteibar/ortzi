@@ -506,6 +506,7 @@ pub(super) fn world(now_ms: i64) -> World {
         .to_vec(),
         other_results,
         next_id: 0,
+        models_listed: 0,
     };
 
     for (id, minutes, body) in transcripts() {

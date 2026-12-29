@@ -154,6 +154,8 @@ pub(crate) struct World {
     pub recent_places: Vec<PlaceRef>,
     pub other_results: Vec<OtherResult>,
     pub next_id: u64,
+    /// Grows each time the models and the defaults are listed anew.
+    pub models_listed: u64,
 }
 
 pub(crate) const RECENT: usize = 3;

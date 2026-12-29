@@ -334,6 +334,34 @@ fn a_steer_splits_the_reply_at_once_and_the_stored_rows_keep_the_split() {
 
 /// A session whose turn runs and has said one paragraph.
 #[test]
+fn a_draft_and_an_open_conversation_learn_the_models_that_are_listed_later() {
+    let mut state = state("slow");
+    state.holding.push("model.options".into());
+    let gateway = FakeGateway::start(state);
+    let harness = opened(&gateway, "slow");
+    wait_for("the models asked for", || {
+        !gateway.state.lock().unwrap().held.is_empty()
+    });
+    let place = PlaceRef {
+        bot_id: "alpha".into(),
+        project_id: None,
+    };
+    let draft = || harness.core.draft(place.clone()).unwrap().composer;
+    assert_eq!(draft().model_id, "");
+    let pushed = harness.roster_pushes();
+
+    gateway.release();
+
+    // A draft is not pushed: the shell asks for it again when a roster arrives.
+    wait_for("a roster", || harness.roster_pushes() > pushed);
+    assert_eq!(draft().model_id, "custom/fake-model");
+    assert_eq!(draft().model_name, "fake-model");
+    let open = harness.replay("slow").0.composer;
+    assert_eq!(open.model_id, "custom/fake-model");
+    assert_eq!(open.model_name, "fake-model");
+}
+
+#[test]
 fn a_steer_with_no_tool_call_after_it_keeps_the_reply_above_it() {
     let gateway = FakeGateway::start(state("slow"));
     let harness = mid_turn(&gateway, "slow");

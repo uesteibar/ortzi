@@ -110,6 +110,7 @@ impl Backend for GatewayBackend {
             recent_places: Vec::new(),
             other_results: Vec::new(),
             next_id: 0,
+            models_listed: 0,
         }
     }
 

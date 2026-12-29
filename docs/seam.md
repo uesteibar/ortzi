@@ -68,6 +68,9 @@ keep the highest. `Conversation::apply` in `core/src/patch.rs` is this in Rust.
 - A conversation id is the Hermes session id. A bot whose profile has no bot chat yet has one
   with the id `chat:<profile>`; it is empty and a message to it is refused.
 - A conversation whose rows are not read yet comes with no items. They follow as patches.
+- The models are listed after the first `online`. An open conversation gets its model as a patch. A
+  `Draft` is not pushed: a roster arrives when the models do, so a shell that shows a draft asks
+  `draft(place)` again on each roster.
 - Every intent works. `search`, `places` and unread work on what the core holds.
 - A reply keeps one id from its first patch until the stored rows replace the live ones.
 - A steer splits the reply at once, on the device that sends it. Another device sees one reply
