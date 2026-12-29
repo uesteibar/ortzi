@@ -155,6 +155,14 @@ impl Kept {
         self.marks.sort_by_key(|m| m.after_row);
     }
 
+    /// The transcript was read anew: what is about rows that are no longer in it goes.
+    pub fn forget_the_gone(&mut self, rows: &BTreeMap<i64, Row>) {
+        self.names.retain(|row, _| rows.contains_key(row));
+        // A mark after no row at all stood in a transcript that had none yet.
+        self.marks
+            .retain(|m| m.after_row == 0 || rows.contains_key(&m.after_row));
+    }
+
     /// Takes over what the rows of a turn do not say: the ids of its steers, where its receipts
     /// stood, and the steers that the gateway dropped.
     pub fn keep(&mut self, rows: &BTreeMap<i64, Row>, turn: &Turn) {

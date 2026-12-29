@@ -39,6 +39,23 @@ fn send_first(gateway: &FakeGateway, harness: &Harness, recording: &mut Recordin
     sent
 }
 
+/// The connection comes back and the whole transcript is read again, with one more message in it.
+/// What the core showed before must still be there, under the same ids.
+fn read_again(gateway: &FakeGateway, harness: &Harness, session: &str) {
+    let before = harness.conversation(session).items;
+    {
+        let mut state = gateway.state.lock().unwrap();
+        let rows = state.rows.get_mut(session).and_then(Value::as_array_mut);
+        rows.expect("stored rows")
+            .push(row(9999, "user", "Elsewhere."));
+    }
+    gateway.drop_clients();
+    wait_for("the second read", || {
+        harness.conversation(session).items.len() > before.len()
+    });
+    assert_eq!(harness.conversation(session).items[..before.len()], before);
+}
+
 /// The ids of the rows that the recorded end of a turn names, at these places among them.
 fn stored_rows<const N: usize>(recording: &Recording, complete: usize, at: [usize; N]) -> [u32; N] {
     let event = recording.events(complete..complete + 1).remove(0);
@@ -127,6 +144,8 @@ fn an_approval_is_answered_and_its_receipt_stays_where_he_gave_it() {
             let after = [answered[0], answered[1], answered[2], "reply: Finished."];
             wait_for_lines(&harness, &session, &after);
             assert_eq!(ids(&harness, &session), ids_during, "{version}: no jumps");
+            wait_for("the end", || status(&harness, &session).is_none());
+            read_again(&gateway, &harness, &session);
         }
     }
 }
@@ -278,6 +297,7 @@ fn a_steer_splits_the_reply_at_once_and_the_stored_rows_keep_the_split() {
             after,
             "{version}"
         );
+        read_again(&gateway, &harness, &session);
     }
 }
 

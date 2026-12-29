@@ -319,6 +319,8 @@ pub(crate) struct Sessions {
 
 /// A turn that is not told to its end.
 pub(crate) struct Unfinished {
+    /// Whether the gateway was heard to run it.
+    pub started: bool,
     pub heard: bool,
     pub admission_id: Option<String>,
 }
@@ -640,6 +642,7 @@ impl Sessions {
         let thread = self.threads.get(id)?;
         let turn = thread.running()?;
         Some(Unfinished {
+            started: turn.started,
             heard: turn.heard_from_start(),
             admission_id: thread.admissions.get(&turn.submission_id).cloned(),
         })
@@ -724,12 +727,14 @@ impl Sessions {
         let mut rows = rows.peekable();
         if page.reset {
             thread.rows.clear();
-            thread.kept = Kept::default();
         } else if let Some((first, _)) = rows.peek() {
             // The page stands for everything from its first row on.
             thread.rows.split_off(first);
         }
         thread.rows.extend(rows);
+        if page.reset {
+            thread.kept.forget_the_gone(&thread.rows);
+        }
 
         // The stored rows take the place of a turn once they reach its end.
         let mut settled = false;

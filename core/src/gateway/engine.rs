@@ -240,11 +240,18 @@ impl Gateway {
             // With nothing to go on from, the turns before the unfinished one are left out, or
             // those before the one that runs.
             if seen.is_none() {
+                // A turn that has not begun, while nothing runs: without a start of its own in
+                // the replay, all of it is about earlier turns.
+                let waits = resumed.state.running != Some(true)
+                    && unfinished.as_ref().is_some_and(|turn| !turn.started);
                 let admission = unfinished.and_then(|turn| turn.admission_id);
                 let starts = |e: &Event| matches!(e.signal(), Signal::TurnStarted { .. });
                 let own = replayed
                     .iter()
                     .position(|e| starts(e) && admission.is_some() && e.admission_id == admission);
+                if own.is_none() && waits {
+                    replayed.clear();
+                }
                 let start = own.or_else(|| replayed.iter().rposition(starts));
                 replayed.drain(..start.unwrap_or_default());
             }

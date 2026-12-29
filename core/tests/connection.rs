@@ -354,6 +354,40 @@ fn a_turn_that_ended_unheard_does_not_stay_open_beside_the_next() {
 }
 
 #[test]
+fn a_catch_up_before_a_message_has_started_does_not_give_it_an_earlier_reply() {
+    let gateway = FakeGateway::start(state("slow"));
+    let harness = opened(&gateway, "slow");
+    harness.core.send("slow".into(), "Go.".into()).unwrap();
+    let sent = gateway.called("prompt.submit");
+    let input = sent["submission_id"].as_str().unwrap();
+    let pending = json!([{"admission_id": format!("adm-{input}"), "input_id": input,
+        "text": "Go.", "status": "queued"}]);
+    cut(&gateway, &harness);
+
+    // It waits for its start: all that the replay holds is of the turn before it.
+    let resumed = json!({"session_id": "slow", "running": false, "pending": pending,
+        "execution_generation": 2});
+    let earlier = |kind: &str, payload: Value| {
+        json!({"type": kind, "session_id": "slow", "admission_id": "adm-earlier",
+            "payload": payload})
+    };
+    let replay = json!({"events": [
+        earlier("message.start", json!({})),
+        earlier("message.delta", json!({"text": "Earlier."})),
+        earlier("message.complete", json!({"text": "Earlier.", "status": "complete"})),
+    ]});
+    answer(&gateway, "session.resume", resumed);
+    answer(&gateway, "session.events.since", replay);
+    come_back(&gateway);
+    gateway.called("session.events.since");
+
+    gateway.event(Some("slow"), "message.start", json!({}));
+    gateway.event(Some("slow"), "message.delta", json!({"text": "Done."}));
+
+    wait_for_lines(&harness, "slow", &["user: Go.", "replying: Done."]);
+}
+
+#[test]
 fn a_message_whose_answer_was_lost_is_not_called_unsent_when_the_store_has_it() {
     let gateway = FakeGateway::start(state("slow"));
     let harness = opened(&gateway, "slow");

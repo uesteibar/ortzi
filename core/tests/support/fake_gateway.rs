@@ -229,8 +229,10 @@ fn answer(state: &State, method: &str, params: &Value) -> Value {
             "execution_generation": 0,
             "info": {"model": "fake-model"},
         }),
+        // As the real gateway does: a read of the newest rows replaces what was read before.
         "session.transcript" => json!({
             "session_id": session,
+            "reset": true,
             "rows": state.rows.get(session).cloned().unwrap_or_else(|| json!([])),
         }),
         "prompt.submit" | "prompt.replace_queued" => json!({
