@@ -6,7 +6,7 @@ use std::time::Instant;
 
 use serde_json::{Value, json};
 
-use super::face::face;
+use super::face::{self, face};
 use super::map::{self, Kept, WORKING, WRITING};
 use super::notes;
 use super::pictures::Pictures;
@@ -1545,11 +1545,11 @@ fn wanted(listing: &Listing, pictures: &Pictures) -> (Vec<Bot>, Vec<Project>, Ve
         let chat_id = chat.map_or_else(|| format!("{PLACEHOLDER_CHAT}{name}"), |c| c.id.clone());
         bots.push(Bot {
             id: name.clone(),
-            name: profile
-                .display_name
-                .clone()
-                .filter(|n| !n.is_empty())
-                .unwrap_or_else(|| name.clone()),
+            name: face::name(
+                &name,
+                profile.display_name.as_deref(),
+                profile.ui_meta.as_ref(),
+            ),
             face: Face {
                 image: pictures.of(profile),
                 ..face(&name, profile.ui_meta.as_ref())

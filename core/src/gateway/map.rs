@@ -134,12 +134,12 @@ pub(crate) fn user_item(id: String, time_ms: i64, text: &str, steer: bool) -> It
 }
 
 /// The quiet item of a message of another bot.
-pub(crate) fn peer_item(id: String, time_ms: i64, peer: &Peer) -> Item {
+pub(crate) fn peer_item(id: String, time_ms: i64, peer: &Peer, bots: &[Bot]) -> Item {
     Item {
         id,
         time_ms,
         body: ItemBody::Peer {
-            from: peer.from.to_string(),
+            from: dm::sender(bots, peer),
             markdown: peer.markdown.to_string(),
         },
     }
@@ -379,9 +379,9 @@ pub(crate) fn items(
                 .or_else(|| submission(row).map(bubble_id))
                 .filter(|id| items.iter().all(|i: &Item| i.id != *id))
                 .unwrap_or_else(|| format!("r:{row_id}"));
-            answering = asked.hear(&peer);
+            answering = asked.hear(&peer, bots);
             last_user = Some(id.clone());
-            items.push(peer_item(id, time_ms, &peer));
+            items.push(peer_item(id, time_ms, &peer, bots));
             continue;
         }
         match row.role.as_str() {

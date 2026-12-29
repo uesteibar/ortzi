@@ -1,6 +1,7 @@
-//! A bot's face: the one that the official apps of the gateway draw for it. The gateway sends only
-//! what he picked, so their rules for the rest are applied here. A face that is not one of the
-//! flat shapes comes as paths. A picture that he uploaded comes apart (`pictures`), and wins.
+//! A bot's name and face: the ones that the official apps of the gateway show for it. The gateway
+//! sends only what he picked, so their rules for the rest are applied here. A face that is not one
+//! of the flat shapes comes as paths. A picture that he uploaded comes apart (`pictures`), and
+//! wins.
 
 mod blobatar;
 mod marks;
@@ -33,15 +34,43 @@ const OLD_SHAPES: [(&str, FaceShape); 9] = [
     ("teardrop", FaceShape::Drop),
     ("pebble", FaceShape::Circle),
 ];
-/// Where the official apps keep a bot's look in its `ui_meta`.
+/// Where the official apps keep a bot's look and its title in its `ui_meta`.
 pub(super) const LOOK: &str = "hermes-bots";
-/// The profile that they dress in one look of their own until he picks another.
+const TITLE: &str = "title";
+/// The profile that they dress in one look of their own until he picks another, and what they
+/// call it until he names it.
 const FIRST_PROFILE: &str = "default";
+const FIRST_NAME: &str = "Hermes";
 const FIRST_SHAPE: FaceShape = FaceShape::Squircle;
 const FIRST_COLOR: &str = "#8b5cf6";
 /// The saturation and the lightness of the colour that a name gives.
 const SATURATION: f64 = 0.68;
 const LIGHTNESS: f64 = 0.58;
+
+/// What the official apps call a bot, in their order (their list of bots, and how the gateway signs
+/// a message of one bot to another): the title of the bot, else the display name of its profile,
+/// else a name made from the profile's. Gateway 1.1.2 gives the first profile the machine's name
+/// as its display name when it has neither.
+pub(super) fn name(profile: &str, display_name: Option<&str>, ui_meta: Option<&Value>) -> String {
+    let title = ui_meta.and_then(|meta| meta.get(LOOK)?.get(TITLE)?.as_str());
+    let mut own = [title, display_name].into_iter().flatten().map(str::trim);
+    match own.find(|name| !name.is_empty()) {
+        Some(name) => name.to_string(),
+        None if profile == FIRST_PROFILE => FIRST_NAME.to_string(),
+        None => title_case(profile),
+    }
+}
+
+/// `data-lab` reads "Data Lab".
+fn title_case(profile: &str) -> String {
+    let words = profile.split(['-', '_']).filter(|word| !word.is_empty());
+    let capitalized = words.map(|word| {
+        let mut letters = word.chars();
+        let first = letters.next().map(|letter| letter.to_ascii_uppercase());
+        first.into_iter().chain(letters).collect::<String>()
+    });
+    capitalized.collect::<Vec<_>>().join(" ")
+}
 
 pub(super) fn face(name: &str, ui_meta: Option<&Value>) -> Face {
     let look = ui_meta.and_then(|meta| meta.get(LOOK));

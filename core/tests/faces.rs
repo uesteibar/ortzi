@@ -1,5 +1,5 @@
-//! A bot has the face that the official apps of the gateway give it: the look that he saved for
-//! it, else the one that they make from its name.
+//! A bot has the name and the face that the official apps of the gateway give it: what he saved
+//! for it, else what they make from the name of its profile.
 
 mod support;
 
@@ -37,6 +37,47 @@ fn face(shape: FaceShape, color: &str) -> Face {
         paths: Vec::new(),
         image: None,
     }
+}
+
+/// A profile with a display name and, where it has one, a title of its bot.
+fn named(name: &str, display_name: &str, title: Option<&str>) -> Value {
+    let mut profile = looks(name, json!({"title": title}));
+    profile["display_name"] = json!(display_name);
+    profile
+}
+
+#[test]
+fn a_bot_is_called_what_the_official_apps_call_it() {
+    let listed = [
+        // The title of the bot comes before the display name of its profile.
+        (named("default", "Harbor", Some(" Keeper ")), "Keeper"),
+        (named("alpha", "Scout", Some("  ")), "Scout"),
+        (profile("data-lab_two", None), "Data Lab Two"),
+    ];
+    let mut state = state("atlas-3");
+    state.profiles = listed.iter().map(|(profile, _)| profile.clone()).collect();
+    let gateway = FakeGateway::start(state);
+    let harness = connect(&gateway);
+    wait_for("the bots are listed", || {
+        harness.roster().bots.len() == listed.len()
+    });
+
+    for (profile, name) in &listed {
+        let id = profile["name"].as_str().unwrap();
+        assert_eq!(harness.bot(id).name, *name, "{id}");
+    }
+}
+
+/// The profile that he did not name reads as Hermes, never as `default`.
+#[test]
+fn the_first_bot_with_no_name_of_its_own_is_hermes() {
+    let mut state = state("atlas-3");
+    state.profiles = vec![profile("default", None)];
+    let gateway = FakeGateway::start(state);
+    let harness = connect(&gateway);
+    wait_for("the bot is listed", || harness.roster().bots.len() == 1);
+
+    assert_eq!(harness.bot("default").name, "Hermes");
 }
 
 #[test]

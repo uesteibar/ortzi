@@ -126,8 +126,8 @@ impl Turn {
         };
         let (id, time_ms) = (self.bubble.id.clone(), self.bubble.time_ms);
         if let Some(peer) = notes::peer(None, words) {
-            let item = map::peer_item(id, time_ms, &peer);
-            return (vec![item], asked.replies_to(&peer));
+            let item = map::peer_item(id, time_ms, &peer, bots);
+            return (vec![item], asked.replies_to(&peer, bots));
         }
         let ends = notes::process_end(words);
         let items = ends.map(|ends| map::end_items(&id, time_ms, ends, bots));

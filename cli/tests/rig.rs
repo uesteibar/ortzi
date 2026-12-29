@@ -391,7 +391,7 @@ async fn a_bot_of_a_rig_gateway_messages_another_one() {
 
     let text = "[[dm beta|Can you check the plan?]] [[say I asked beta.]]";
     shell.intent("send", &alpha, json!({"text": text})).await;
-    let message = "peer alpha: Can you check the plan?";
+    let message = "peer Alpha: Can you check the plan?";
     shell
         .until("the message and its answer", |s| {
             let lines = s.lines(&beta);
@@ -404,7 +404,7 @@ async fn a_bot_of_a_rig_gateway_messages_another_one() {
 
     let answered = |conversation: &Conversation| {
         let last = conversation.items.last().map(|i| i.body.clone());
-        matches!(last, Some(ItemBody::Reply { to: Some(to), .. }) if to == "alpha")
+        matches!(last, Some(ItemBody::Reply { to: Some(to), .. }) if to == "Alpha")
     };
     assert!(answered(shell.conversation(&beta)));
     let stored = rig.conversation(&beta);
@@ -413,7 +413,7 @@ async fn a_bot_of_a_rig_gateway_messages_another_one() {
 
     // The other tests read these chats: the sender hears of the delivery later, and both are
     // left read.
-    let answer = "peer beta: rig: done.";
+    let answer = "peer Beta: rig: done.";
     shell
         .until("the answer in the chat of the sender", |s| {
             let lines = s.lines(&alpha);
@@ -502,8 +502,10 @@ async fn the_cli_reads_and_talks_to_a_rig_gateway() {
     let ids: Vec<&str> = roster.bots.iter().map(|b| b.id.as_str()).collect();
     println!("bots: {ids:?}");
     let alpha = bot(&roster, "alpha");
+    assert_eq!(alpha.name, "Alpha");
     bot(&roster, "beta");
-    bot(&roster, "default");
+    // The name that the rig gave its default profile.
+    assert_eq!(bot(&roster, "default").name, "Harbor");
     for p in &alpha.projects {
         println!("alpha project: {} ({})", p.name, p.count);
     }

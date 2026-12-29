@@ -100,6 +100,9 @@ While a request waits, `status` is null and `composer.turnRunning` stays true: t
 A shell looks at `request` before `turnRunning`, and shows neither "Steer" nor Stop next to the
 card. The status line returns when the request is answered or settled.
 
+A bot's `name` is the one the official apps show: the title of the bot, else the display name of its
+profile, else `Hermes` for the `default` profile and the profile's name with capitals for another.
+
 ## Messages between bots
 
 - An item `{ "type": "peer", "from", "markdown" }` is a message that another bot sent to this one.

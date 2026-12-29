@@ -168,7 +168,7 @@ fn the_roster_has_the_bots_with_their_sessions_by_project() {
 
     let roster = harness.roster();
     let names: Vec<&str> = roster.bots.iter().map(|b| b.name.as_str()).collect();
-    assert_eq!(names, ["alpha", "beta", "default"]);
+    assert_eq!(names, ["Alpha", "Beta", "Hermes"]);
     let alpha = harness.bot("alpha");
     assert_eq!(alpha.chat.conversation_id, CHAT);
     assert_eq!(alpha.chat.preview, "Hi, how can I help?");
@@ -603,7 +603,7 @@ fn a_waiting_session_needs_him_and_says_what_it_asks() {
         [(
             "atlas-1".to_string(),
             "Which index?".to_string(),
-            "alpha › Atlas".to_string()
+            "Alpha › Atlas".to_string()
         )]
     );
 }

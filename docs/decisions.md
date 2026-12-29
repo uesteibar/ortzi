@@ -304,3 +304,4 @@ Choices made while building, where the documents did not decide. One line of rea
 - **A project that the gateway made from a folder shows only with a session in it; one he made shows also when empty.** An archived session is no activity of a bot.
 - **A project shows under the bot that declares it:** gateway 1.1.2 can list more agents for a project, and Ortzi does not show it under them.
 - **The tasks of a chat are `process.list` and `subagent.list`, read on open, when a tool, turn or sub-agent ends, and every 5 s while an open chat has one:** the official app does the same, because the gateway says nothing when a process ends by itself. A failed sub-agent is not a task.
+- **A bot's name is its title, else its profile's display name, else `Hermes` or the profile's name with capitals,** the order of the official apps and of the gateway's message signature. A name that a client of theirs keeps only for itself is not on the gateway.

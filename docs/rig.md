@@ -47,10 +47,10 @@ Once the root `justfile` imports `rig.just`, drop the `-f tools/rig/rig.just`.
 
 | Bot | Chats and projects |
 | --- | --- |
-| `alpha` | A hidden `Bot Chat`; project `Atlas` with 2 sessions; project `Borealis` with 1; 1 session without a project |
+| `alpha` | A hidden `Bot Chat`; project `Atlas` with 2 sessions; project `Borealis` with 1; an empty project `Cassini`; 1 session without a project |
 | `beta` | A hidden `Bot Chat` |
 
-A `default` profile exists too: Hermes always has it.
+A `default` profile exists too: Hermes always has it. It has the display name `Harbor`.
 
 `alpha` and `beta` carry the mark that the official apps give their bots, so that one bot chat can
 message the other.
