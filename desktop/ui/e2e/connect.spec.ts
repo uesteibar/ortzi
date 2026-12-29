@@ -8,6 +8,7 @@ import { installTauri, SLOW_HOST } from './tauriFake';
 const ADDRESS = 'http://gateway.test:9119';
 const TOKEN = 'the-right-token';
 const UNUSED = 'the-wrong-token';
+const USER = { username: 'ada', password: 'the-right-password' };
 
 const config = new URL('../../app/tauri.conf.json', import.meta.url);
 const appPolicy = (
@@ -19,7 +20,7 @@ const test = base.extend<{ keychain: boolean; first: Page }>({
   /** The app on its first run. */
   first: async ({ page, site, core, keychain, problems }, use) => {
     void problems;
-    await installTauri(page, { bridge: core, token: TOKEN, keychain });
+    await installTauri(page, { bridge: core, token: TOKEN, user: USER, keychain });
     await page.goto(site);
     await expect(page.getByText('Connect to your Hermes gateway.')).toBeVisible();
     await use(page);
@@ -31,26 +32,87 @@ const token = (page: Page) => page.getByLabel('Session token', { exact: true });
 const connect = (page: Page) => page.getByRole('button', { name: 'Connect', exact: true });
 const mark = (page: Page) => bots(page).getByRole('button', { name: 'Ortzi' });
 const popover = (page: Page) => page.getByRole('dialog', { name: 'Ortzi' });
+const username = (page: Page) => page.getByLabel('Username');
+const password = (page: Page) => page.getByLabel('Password', { exact: true });
+const toToken = (page: Page) => page.getByRole('button', { name: 'Use a session token instead' });
+const toPassword = (page: Page) => page.getByRole('button', { name: 'Use a password instead' });
 const noKeychain = /No system keychain/;
 
+/** The session token's form, filled in. */
 async function fill(page: Page, at: string, secret: string) {
+  await toToken(page).click();
   await address(page).click();
   await page.keyboard.type(at);
   await token(page).click();
   await page.keyboard.type(secret);
 }
 
-test('the first run asks for the gateway, with the token hidden', async ({ first: page }) => {
+async function fillPassword(page: Page, secret: string) {
+  await address(page).fill(ADDRESS);
+  await username(page).click();
+  await page.keyboard.type(USER.username);
+  await password(page).click();
+  await page.keyboard.type(secret);
+}
+
+test('the first run asks for a username and a password, hidden', async ({ first: page }) => {
   await expect(page.getByRole('heading', { name: 'Ortzi' })).toBeVisible();
   await expect(address(page)).toHaveAttribute('placeholder', 'http://host:9119');
-  await expect(token(page)).toHaveAttribute('type', 'password');
-  await page.getByRole('button', { name: 'Show token' }).click();
-  await expect(token(page)).toHaveAttribute('type', 'text');
-  await page.getByRole('button', { name: 'Hide token' }).click();
-  await expect(token(page)).toHaveAttribute('type', 'password');
+  await expect(username(page)).toBeVisible();
+  await expect(password(page)).toHaveAttribute('type', 'password');
+  await page.getByRole('button', { name: 'Show password' }).click();
+  await expect(password(page)).toHaveAttribute('type', 'text');
+  await page.getByRole('button', { name: 'Hide password' }).click();
+  await expect(password(page)).toHaveAttribute('type', 'password');
+  await expect(token(page)).toHaveCount(0);
   await expect(connect(page)).toBeVisible();
   await expect(page.getByRole('button', { name: 'Try the demo' })).toBeVisible();
   await expect(page.getByText(noKeychain)).toBeHidden();
+});
+
+test('the link swaps to the session token and back', async ({ first: page }) => {
+  await fillPassword(page, USER.password);
+  await page.getByRole('button', { name: 'Show password' }).click();
+  await toToken(page).click();
+  // The token starts hidden, whatever the password was.
+  await expect(token(page)).toHaveAttribute('type', 'password');
+  await expect(token(page)).toHaveValue('');
+  await expect(username(page)).toHaveCount(0);
+  await expect(password(page)).toHaveCount(0);
+  await toPassword(page).click();
+  await expect(username(page)).toHaveValue(USER.username);
+  await expect(password(page)).toHaveValue(USER.password);
+  await expect(token(page)).toHaveCount(0);
+  await expect(address(page)).toHaveValue(ADDRESS);
+});
+
+test('a password signs in, also the next time, until he disconnects', async ({ first: page }) => {
+  await fillPassword(page, USER.password);
+  await page.keyboard.press('Enter');
+  await expect(botRow(page, 'Orbit')).toBeVisible();
+  await page.reload();
+  await expect(botRow(page, 'Orbit')).toBeVisible();
+
+  await mark(page).click();
+  await popover(page).getByRole('button', { name: 'Disconnect' }).click();
+  await expect(connect(page)).toBeVisible();
+  await expect(address(page)).toHaveValue('');
+  await expect(username(page)).toHaveValue('');
+  await expect(password(page)).toHaveValue('');
+});
+
+test('a refused sign-in says why and asks for the password again', async ({ first: page }) => {
+  await fillPassword(page, 'the-wrong-password');
+  await connect(page).click();
+  const alert = page.getByRole('alert');
+  await expect(alert).toHaveText('The gateway refused the username or the password');
+  await expect(address(page)).toHaveValue(ADDRESS);
+  await expect(username(page)).toHaveValue(USER.username);
+  await expect(password(page)).toHaveValue('');
+  await expect(connect(page)).toBeEnabled();
+  // The message was about the password, so it does not follow to the token.
+  await toToken(page).click();
+  await expect(alert).toHaveCount(0);
 });
 
 test('a bad address shows why and keeps what he typed', async ({ first: page }) => {
@@ -108,6 +170,7 @@ test('while it connects, the button shows it and the fields are locked', async (
   await expect(page.getByRole('button', { name: 'Connecting…' })).toBeDisabled();
   await expect(address(page)).not.toBeEditable();
   await expect(token(page)).not.toBeEditable();
+  await expect(toPassword(page)).toBeDisabled();
   await expect(page.getByRole('button', { name: 'Try the demo' })).toBeDisabled();
   await page.evaluate('window.answerConnect()');
   await expect(botRow(page, 'Orbit')).toBeVisible();

@@ -1,5 +1,6 @@
-//! What the app keeps between runs: the gateway address in its config folder, the session token
-//! in the system keychain. The token never reaches a file, a log or an error message.
+//! What the app keeps between runs: the gateway address in its config folder, the sign-in (a
+//! session token, or a username and a password) in the system keychain. The sign-in never reaches
+//! a file, a log or an error message.
 
 use std::fmt;
 use std::fs;
@@ -11,13 +12,14 @@ use serde::{Deserialize, Serialize};
 
 const CONFIG_FILE: &str = "gateway.json";
 const KEYCHAIN_SERVICE: &str = "com.uesteibar.ortzi";
+/// The one entry of the app, named for what it first held. It holds either sign-in.
 const KEYCHAIN_ACCOUNT: &str = "session-token";
 
-/// A session token. It does not show itself.
+/// A string that does not show itself.
 #[derive(Clone, PartialEq, Eq)]
-pub struct Token(String);
+pub struct Secret(String);
 
-impl Token {
+impl Secret {
     pub fn new(value: impl Into<String>) -> Self {
         Self(value.into())
     }
@@ -27,9 +29,55 @@ impl Token {
     }
 }
 
-impl fmt::Debug for Token {
+impl fmt::Debug for Secret {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        formatter.write_str("Token(***)")
+        formatter.write_str("Secret(***)")
+    }
+}
+
+/// How the gateway lets the app in.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum SignIn {
+    Token(Secret),
+    Password { username: Secret, password: Secret },
+}
+
+/// A username and a password, as they are written in the keychain's entry. A token is written
+/// as it is.
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Pair {
+    username: String,
+    password: String,
+}
+
+impl SignIn {
+    pub fn token(token: impl Into<String>) -> Self {
+        Self::Token(Secret::new(token))
+    }
+
+    pub fn password(username: impl Into<String>, password: impl Into<String>) -> Self {
+        Self::Password {
+            username: Secret::new(username),
+            password: Secret::new(password),
+        }
+    }
+
+    fn encode(&self) -> io::Result<Secret> {
+        Ok(match self {
+            Self::Token(token) => token.clone(),
+            Self::Password { username, password } => Secret::new(serde_json::to_string(&Pair {
+                username: username.expose().to_string(),
+                password: password.expose().to_string(),
+            })?),
+        })
+    }
+
+    fn decode(kept: Secret) -> Self {
+        match serde_json::from_str::<Pair>(kept.expose()) {
+            Ok(pair) => Self::password(pair.username, pair.password),
+            Err(_) => Self::Token(kept),
+        }
     }
 }
 
@@ -38,10 +86,10 @@ impl fmt::Debug for Token {
 #[derive(Debug)]
 pub struct NoKeychain;
 
-/// Where the token goes.
+/// Where the sign-in goes.
 pub trait Secrets: Send + Sync {
-    fn read(&self) -> Result<Option<Token>, NoKeychain>;
-    fn write(&self, token: &Token) -> Result<(), NoKeychain>;
+    fn read(&self) -> Result<Option<Secret>, NoKeychain>;
+    fn write(&self, secret: &Secret) -> Result<(), NoKeychain>;
     fn delete(&self) -> Result<(), NoKeychain>;
 }
 
@@ -55,17 +103,17 @@ impl Keychain {
 }
 
 impl Secrets for Keychain {
-    fn read(&self) -> Result<Option<Token>, NoKeychain> {
+    fn read(&self) -> Result<Option<Secret>, NoKeychain> {
         match Self::entry()?.get_password() {
-            Ok(token) => Ok(Some(Token::new(token))),
+            Ok(kept) => Ok(Some(Secret::new(kept))),
             Err(keyring::Error::NoEntry) => Ok(None),
             Err(_) => Err(NoKeychain),
         }
     }
 
-    fn write(&self, token: &Token) -> Result<(), NoKeychain> {
+    fn write(&self, secret: &Secret) -> Result<(), NoKeychain> {
         Self::entry()?
-            .set_password(token.expose())
+            .set_password(secret.expose())
             .map_err(|_| NoKeychain)
     }
 
@@ -82,7 +130,7 @@ impl Secrets for Keychain {
 pub struct Stored {
     pub address: String,
     /// None when there was no keychain to keep it in.
-    pub token: Option<Token>,
+    pub sign_in: Option<SignIn>,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -91,8 +139,8 @@ struct Config {
 }
 
 struct Held {
-    /// The token as this run knows it: the keychain is read once.
-    token: Option<Token>,
+    /// The sign-in as this run knows it: the keychain is read once.
+    sign_in: Option<SignIn>,
     keychain: bool,
 }
 
@@ -105,12 +153,12 @@ pub struct Vault {
 impl Vault {
     pub fn new(folder: PathBuf, secrets: Box<dyn Secrets>) -> Self {
         let held = match secrets.read() {
-            Ok(token) => Held {
-                token,
+            Ok(kept) => Held {
+                sign_in: kept.map(SignIn::decode),
                 keychain: true,
             },
             Err(NoKeychain) => Held {
-                token: None,
+                sign_in: None,
                 keychain: false,
             },
         };
@@ -125,7 +173,7 @@ impl Vault {
         self.held.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
-    /// Whether a token outlasts this run.
+    /// Whether a sign-in outlasts this run.
     pub fn has_keychain(&self) -> bool {
         self.held().keychain
     }
@@ -135,11 +183,11 @@ impl Vault {
         let config: Config = serde_json::from_str(&text).ok()?;
         Some(Stored {
             address: config.address,
-            token: self.held().token.clone(),
+            sign_in: self.held().sign_in.clone(),
         })
     }
 
-    pub fn save(&self, address: &str, token: Token) -> io::Result<()> {
+    pub fn save(&self, address: &str, sign_in: SignIn) -> io::Result<()> {
         if let Some(folder) = self.file.parent() {
             fs::create_dir_all(folder)?;
         }
@@ -147,16 +195,17 @@ impl Vault {
             address: address.to_string(),
         };
         fs::write(&self.file, serde_json::to_vec(&config)?)?;
+        let secret = sign_in.encode()?;
         let mut held = self.held();
-        held.keychain = self.secrets.write(&token).is_ok();
-        held.token = Some(token);
+        held.keychain = self.secrets.write(&secret).is_ok();
+        held.sign_in = Some(sign_in);
         Ok(())
     }
 
     pub fn forget(&self) -> io::Result<()> {
         let mut held = self.held();
-        held.token = None;
-        // A keychain that will not answer keeps a token that nothing points to.
+        held.sign_in = None;
+        // A keychain that will not answer keeps a sign-in that nothing points to.
         let _ = self.secrets.delete();
         match fs::remove_file(&self.file) {
             Err(error) if error.kind() != io::ErrorKind::NotFound => Err(error),
@@ -175,7 +224,7 @@ pub mod tests {
     /// A keychain in memory. `None` stands for a machine without one.
     #[derive(Clone, Default)]
     pub struct Fake {
-        pub kept: Option<Arc<Mutex<Option<Token>>>>,
+        pub kept: Option<Arc<Mutex<Option<Secret>>>>,
     }
 
     impl Fake {
@@ -189,18 +238,18 @@ pub mod tests {
             Self::default()
         }
 
-        fn slot(&self) -> Result<MutexGuard<'_, Option<Token>>, NoKeychain> {
+        fn slot(&self) -> Result<MutexGuard<'_, Option<Secret>>, NoKeychain> {
             Ok(self.kept.as_ref().ok_or(NoKeychain)?.lock().unwrap())
         }
     }
 
     impl Secrets for Fake {
-        fn read(&self) -> Result<Option<Token>, NoKeychain> {
+        fn read(&self) -> Result<Option<Secret>, NoKeychain> {
             Ok(self.slot()?.clone())
         }
 
-        fn write(&self, token: &Token) -> Result<(), NoKeychain> {
-            *self.slot()? = Some(token.clone());
+        fn write(&self, secret: &Secret) -> Result<(), NoKeychain> {
+            *self.slot()? = Some(secret.clone());
             Ok(())
         }
 
@@ -232,20 +281,41 @@ pub mod tests {
 
     const ADDRESS: &str = "http://gateway.test:9119";
     const SECRET: &str = "a-very-secret-token";
+    const USERNAME: &str = "a-very-private-name";
 
     #[test]
     fn the_next_run_has_the_gateway_and_no_file_has_the_token() {
         let (folder, keychain) = (folder(), Fake::working());
         let vault = Vault::new(folder.clone(), Box::new(keychain.clone()));
-        vault.save(ADDRESS, Token::new(SECRET)).unwrap();
+        vault.save(ADDRESS, SignIn::token(SECRET)).unwrap();
 
         let next = Vault::new(folder.clone(), Box::new(keychain));
         let stored = next.load().unwrap();
         assert_eq!(stored.address, ADDRESS);
-        assert_eq!(stored.token, Some(Token::new(SECRET)));
+        assert_eq!(stored.sign_in, Some(SignIn::token(SECRET)));
         assert!(next.has_keychain());
         assert!(written(&folder).contains(ADDRESS));
         assert!(!written(&folder).contains(SECRET));
+    }
+
+    #[test]
+    fn a_username_and_a_password_are_kept_and_forgotten_as_a_token_is() {
+        let (folder, keychain) = (folder(), Fake::working());
+        let sign_in = SignIn::password(USERNAME, SECRET);
+        let vault = Vault::new(folder.clone(), Box::new(keychain.clone()));
+        vault.save(ADDRESS, sign_in.clone()).unwrap();
+        assert!(!written(&folder).contains(USERNAME));
+        assert!(!written(&folder).contains(SECRET));
+
+        let next = Vault::new(folder, Box::new(keychain.clone()));
+        let stored = next.load().unwrap();
+        let shown = format!("{stored:?}");
+        assert!(!shown.contains(USERNAME), "{shown}");
+        assert!(!shown.contains(SECRET), "{shown}");
+        assert_eq!(stored.sign_in, Some(sign_in));
+
+        next.forget().unwrap();
+        assert_eq!(keychain.read().unwrap(), None);
     }
 
     #[test]
@@ -253,20 +323,20 @@ pub mod tests {
         let folder = folder();
         let vault = Vault::new(folder.clone(), Box::new(Fake::missing()));
         assert!(!vault.has_keychain());
-        vault.save(ADDRESS, Token::new(SECRET)).unwrap();
-        assert_eq!(vault.load().unwrap().token, Some(Token::new(SECRET)));
+        vault.save(ADDRESS, SignIn::token(SECRET)).unwrap();
+        assert_eq!(vault.load().unwrap().sign_in, Some(SignIn::token(SECRET)));
         assert!(!written(&folder).contains(SECRET));
 
         let next = Vault::new(folder, Box::new(Fake::missing()));
         let stored = next.load().unwrap();
         assert_eq!(stored.address, ADDRESS);
-        assert_eq!(stored.token, None);
+        assert_eq!(stored.sign_in, None);
     }
 
     #[test]
     fn what_was_stored_does_not_show_the_token() {
         let vault = Vault::new(folder(), Box::new(Fake::working()));
-        vault.save(ADDRESS, Token::new(SECRET)).unwrap();
+        vault.save(ADDRESS, SignIn::token(SECRET)).unwrap();
         let shown = format!("{:?}", vault.load().unwrap());
         assert!(shown.contains(ADDRESS));
         assert!(!shown.contains(SECRET), "{shown}");
@@ -276,7 +346,7 @@ pub mod tests {
     fn forgetting_removes_the_address_and_the_token() {
         let (folder, keychain) = (folder(), Fake::working());
         let vault = Vault::new(folder.clone(), Box::new(keychain.clone()));
-        vault.save(ADDRESS, Token::new(SECRET)).unwrap();
+        vault.save(ADDRESS, SignIn::token(SECRET)).unwrap();
         vault.forget().unwrap();
         assert!(vault.load().is_none());
         assert!(

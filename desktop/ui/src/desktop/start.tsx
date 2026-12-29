@@ -20,7 +20,7 @@ export async function startDesktop(root: Root) {
         <Connect
           initialAddress={address ?? ''}
           keychain={keychain}
-          onConnect={async (at, token) => show(await session.connect(at, token))}
+          onConnect={async (at, signIn) => show(await session.connect(at, signIn))}
           onDemo={async () => show(await session.demo())}
         />,
       );

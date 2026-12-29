@@ -155,3 +155,9 @@ Choices made while building, where the documents did not decide. One line of rea
 - **A gateway without a password sign-in says `The gateway has no password sign-in`, and the core keeps trying.** No password is sent, so nothing can be locked.
 - **The rig starts a password gateway on `--host LOCALHOST`.** Hermes asks for a password on any host but `localhost`, `127.0.0.1` and `::1`, compared by case, so this turns it on and still listens on loopback only.
 - **A new dependency of the core also has to go into `desktop/app/Cargo.lock`.** The app crate has a lock of its own and `just verify` does not check it; CI does, with `just desktop-app-check`.
+
+## I2 · desktop 6
+
+- **Any failed password sign-in empties the password, not only a refused one.** The shell gets a message and no reason, and it does not read the words of one.
+- **The password field has the show and hide button of the token field, and the link to the other sign-in sits between Connect and "Try the demo".** Neither is in a mock.
+- **The keychain keeps one entry for either sign-in: a token as it is, a username and password as JSON.** A token kept by an earlier build still opens, and Disconnect has one thing to remove.

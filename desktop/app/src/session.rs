@@ -13,7 +13,7 @@ use ortzi_core::{
 use serde::Serialize;
 use serde_json::Value;
 
-use crate::vault::{Stored, Token, Vault};
+use crate::vault::{Secret, SignIn, Stored, Vault};
 
 /// Where the pushes of the core go.
 pub type Emit = Arc<dyn Fn(Push) + Send + Sync>;
@@ -43,7 +43,7 @@ pub struct Status {
     pub mode: Mode,
     /// The gateway in use, or the one that was kept.
     pub address: Option<String>,
-    /// Whether a token outlasts this run.
+    /// Whether a sign-in outlasts this run.
     pub keychain: bool,
 }
 
@@ -73,6 +73,35 @@ impl CoreListener for Listener {
 
     fn conversation_changed(&self, patch: ConversationPatch) {
         self.push(Push::Patch(patch));
+    }
+}
+
+/// A core on a gateway, with either sign-in.
+fn start(
+    listener: Arc<Listener>,
+    address: &str,
+    sign_in: &SignIn,
+) -> Result<Arc<OrtziCore>, OrtziError> {
+    let address = address.to_string();
+    match sign_in {
+        SignIn::Token(token) => OrtziCore::gateway(listener, address, token.expose().to_string()),
+        SignIn::Password { username, password } => OrtziCore::gateway_with_password(
+            listener,
+            address,
+            username.expose().to_string(),
+            password.expose().to_string(),
+        ),
+    }
+}
+
+/// What was typed, without the blanks that a paste brings. A password is taken as it is.
+fn trimmed(sign_in: SignIn) -> SignIn {
+    match sign_in {
+        SignIn::Token(token) => SignIn::token(token.expose().trim()),
+        SignIn::Password { username, password } => SignIn::Password {
+            username: Secret::new(username.expose().trim()),
+            password,
+        },
     }
 }
 
@@ -152,14 +181,13 @@ impl Session {
     pub fn resume(&self) {
         let Some(Stored {
             address,
-            token: Some(token),
+            sign_in: Some(sign_in),
         }) = self.vault.load()
         else {
             return;
         };
         let (number, listener) = self.listener();
-        let Ok(core) = OrtziCore::gateway(listener, address.clone(), token.expose().to_string())
-        else {
+        let Ok(core) = start(listener, &address, &sign_in) else {
             return;
         };
         let open = Open {
@@ -180,18 +208,17 @@ impl Session {
     }
 
     /// Connects, and keeps the gateway only when it answers. The error is fit to show.
-    pub fn connect(&self, address: &str, token: Token) -> Result<(), String> {
+    pub fn connect(&self, address: &str, sign_in: SignIn) -> Result<(), String> {
         let address = address.trim().to_string();
-        let token = Token::new(token.expose().trim());
+        let sign_in = trimmed(sign_in);
         let (number, listener) = self.listener();
-        let core = OrtziCore::gateway(listener, address.clone(), token.expose().to_string())
-            .map_err(|error| match error {
-                OrtziError::Invalid { reason } | OrtziError::Refused { reason } => reason,
-                OrtziError::NotFound { .. } => UNREACHABLE.to_string(),
-            })?;
+        let core = start(listener, &address, &sign_in).map_err(|error| match error {
+            OrtziError::Invalid { reason } | OrtziError::Refused { reason } => reason,
+            OrtziError::NotFound { .. } => UNREACHABLE.to_string(),
+        })?;
         settle(&core, PATIENCE)?;
         self.vault
-            .save(&address, token)
+            .save(&address, sign_in)
             .map_err(|_| NOT_KEPT.to_string())?;
         let open = Open {
             core: Some(core),
@@ -303,23 +330,47 @@ mod tests {
         let (folder, keychain) = (folder(), Fake::working());
         let session = session(folder.clone(), keychain.clone());
         // Nothing listens on port 1.
-        let failed = session.connect("http://127.0.0.1:1", Token::new(SECRET));
+        let failed = session.connect("http://127.0.0.1:1", SignIn::token(SECRET));
         assert_eq!(failed, Err("The gateway cannot be reached".to_string()));
         assert_eq!(session.status().mode, Mode::Connect);
         assert!(Vault::new(folder, Box::new(keychain)).load().is_none());
     }
 
     #[test]
+    fn a_password_that_does_not_sign_in_is_not_kept() {
+        let (folder, keychain) = (folder(), Fake::working());
+        let session = session(folder.clone(), keychain.clone());
+        let failed = session.connect("http://127.0.0.1:1", SignIn::password("ada", SECRET));
+        assert!(failed.is_err());
+        assert_eq!(session.status().mode, Mode::Connect);
+        assert!(Vault::new(folder, Box::new(keychain)).load().is_none());
+    }
+
+    #[test]
+    fn a_kept_password_signs_in_again_on_the_next_run() {
+        let (folder, keychain) = (folder(), Fake::working());
+        Vault::new(folder.clone(), Box::new(keychain.clone()))
+            .save("http://127.0.0.1:1", SignIn::password("ada", SECRET))
+            .unwrap();
+
+        let session = session(folder, keychain);
+        session.resume();
+        assert_eq!(session.status().mode, Mode::Gateway);
+    }
+
+    #[test]
     fn a_refused_token_shows_the_cores_message() {
         let session = session(folder(), Fake::working());
-        let failed = session.connect(&refusing_gateway(), Token::new(SECRET));
+        let failed = session.connect(&refusing_gateway(), SignIn::token(SECRET));
         assert_eq!(failed, Err("The gateway refused the token".to_string()));
     }
 
     #[test]
     fn a_bad_address_shows_the_cores_message() {
         let session = session(folder(), Fake::working());
-        let failed = session.connect("gateway", Token::new(SECRET)).unwrap_err();
+        let failed = session
+            .connect("gateway", SignIn::token(SECRET))
+            .unwrap_err();
         assert!(failed.contains("http or https address"), "{failed}");
     }
 
@@ -328,7 +379,7 @@ mod tests {
         let (folder, keychain) = (folder(), Fake::working());
         let address = "http://127.0.0.1:1";
         Vault::new(folder.clone(), Box::new(keychain.clone()))
-            .save(address, Token::new(SECRET))
+            .save(address, SignIn::token(SECRET))
             .unwrap();
 
         let session = session(folder.clone(), keychain.clone());
@@ -350,10 +401,22 @@ mod tests {
     fn a_rig_gateway_connects_and_opens_again_on_the_next_run() {
         let variable = |name: &str| std::env::var(name).expect("run this with desktop-rig-e2e");
         let (address, token) = (variable("ORTZI_GATEWAY"), variable("ORTZI_TOKEN"));
+        connects_and_opens_again(&address, SignIn::token(token));
+    }
+
+    #[test]
+    #[ignore = "needs a gateway that takes a password: ORTZI_GATEWAY, ORTZI_USER, ORTZI_PASSWORD"]
+    fn a_rig_gateway_takes_a_password_also_on_the_next_run() {
+        let variable = |name: &str| std::env::var(name).unwrap_or_else(|_| panic!("set {name}"));
+        let sign_in = SignIn::password(variable("ORTZI_USER"), variable("ORTZI_PASSWORD"));
+        connects_and_opens_again(&variable("ORTZI_GATEWAY"), sign_in);
+    }
+
+    fn connects_and_opens_again(address: &str, sign_in: SignIn) {
         let (folder, keychain) = (folder(), Fake::working());
 
         let first = session(folder.clone(), keychain.clone());
-        first.connect(&address, Token::new(&token)).unwrap();
+        first.connect(address, sign_in).unwrap();
         assert_eq!(first.status().mode, Mode::Gateway);
         let roster = first.call(&roster_call()).unwrap();
         for bot in ["alpha", "beta", "default"] {
@@ -371,17 +434,17 @@ mod tests {
         let next = session(folder, keychain);
         next.resume();
         assert_eq!(next.status().mode, Mode::Gateway);
-        assert_eq!(next.status().address.as_deref(), Some(address.as_str()));
+        assert_eq!(next.status().address.as_deref(), Some(address));
         settle(&next.core().unwrap(), PATIENCE).unwrap();
     }
 
     #[test]
     fn leaving_the_demo_keeps_the_address() {
-        // Without a keychain a later run has the address, and asks for the token again.
+        // Without a keychain a later run has the address, and asks for the sign-in again.
         let folder = folder();
         let address = "http://127.0.0.1:1";
         Vault::new(folder.clone(), Box::new(Fake::missing()))
-            .save(address, Token::new(SECRET))
+            .save(address, SignIn::token(SECRET))
             .unwrap();
 
         let session = session(folder, Fake::missing());
