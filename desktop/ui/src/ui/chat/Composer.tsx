@@ -2,16 +2,19 @@
 // nothing typed the send button is Stop.
 import { ArrowUp, ChevronDown, ListPlus, Mic, Paperclip, Square } from 'lucide-react';
 import { useLayoutEffect, useRef, useState } from 'react';
+import { draftKey } from '../../core/store';
 import type { QueuedMessage } from '../../core/types';
 import { useCore, useCoreStore } from '../core';
 import { chord } from '../keys';
+import { unfold } from '../prefs';
 import { useEscape } from '../useEscape';
 import { drafts } from './drafts';
 
 const MAX_PX = 180;
 
 interface Props {
-  conversationId: string;
+  /** `null` in the draft of a new session: the first message creates it. */
+  conversationId: string | null;
   /** The queued message whose text is in the field, if he edits one. */
   editing: QueuedMessage | null;
   onEdited(): void;
@@ -19,13 +22,16 @@ interface Props {
 
 export function Composer({ conversationId, editing, onEdited }: Props) {
   const store = useCoreStore();
-  const botName = useCore((s) => s.conversation!.botName);
-  const turn = useCore((s) => s.conversation!.composer.turnRunning);
-  const model = useCore((s) => s.conversation!.composer.modelName);
-  const effort = useCore((s) => s.conversation!.composer.effort);
-  const question = useCore((s) => s.conversation!.request?.type === 'question');
+  // The draft of a new session, else the open conversation.
+  const botName = useCore((s) => (s.draft ? s.draft.place.botName : s.conversation?.botName));
+  const turn = useCore((s) => !!(s.draft ?? s.conversation)?.composer.turnRunning);
+  const model = useCore((s) => (s.draft ?? s.conversation)?.composer.modelName);
+  const effort = useCore((s) => (s.draft ?? s.conversation)?.composer.effort ?? 'high');
+  const question = useCore((s) => s.conversation?.request?.type === 'question');
+  const place = useCore((s) => s.draft?.place);
+  const textKey = conversationId ?? (place ? draftKey(place) : '');
 
-  const [draft, setDraft] = useState(() => drafts.get(conversationId) ?? '');
+  const [draft, setDraft] = useState(() => drafts.get(textKey) ?? '');
   const [edit, setEdit] = useState({ id: editing?.id, text: editing?.text ?? '' });
   // Editing takes the field over. The draft waits underneath.
   if (edit.id !== editing?.id) setEdit({ id: editing?.id, text: editing?.text ?? '' });
@@ -35,7 +41,7 @@ export function Composer({ conversationId, editing, onEdited }: Props) {
 
   const write = (value: string) => {
     if (editing) return setEdit({ id: editing.id, text: value });
-    drafts.set(conversationId, value);
+    drafts.set(textKey, value);
     setDraft(value);
   };
 
@@ -52,21 +58,35 @@ export function Composer({ conversationId, editing, onEdited }: Props) {
     if (editing || free) field.current!.focus();
   }, [editing]);
 
+  // A cursor in the field of each draft that he opens.
+  useLayoutEffect(() => {
+    if (place) field.current!.focus();
+  }, [place]);
+
+  async function start(value: string) {
+    if (!place) return false;
+    const started = await store.startSession(value);
+    if (started) unfold(place.botId, place.projectId);
+    return started;
+  }
+
   /** The field empties at once. What the core refuses comes back into it. */
   const give = async (method: 'send' | 'queue') => {
     const value = text.trim();
     write('');
-    const taken = await store.send({ method, params: { conversationId, text: value } });
+    const taken = conversationId
+      ? await store.send({ method, params: { conversationId, text: value } })
+      : await start(value);
     if (!taken) write(value);
   };
 
   const submit = async () => {
-    if (editing) {
+    if (editing && conversationId) {
       if (!has) return;
       const params = { conversationId, messageId: editing.id, text: text.trim() };
       if (await store.send({ method: 'editQueued', params })) onEdited();
     } else if (has) await give('send');
-    else if (turn) await store.send({ method: 'stop', params: { conversationId } });
+    else if (turn && conversationId) await store.send({ method: 'stop', params: { conversationId } });
   };
 
   const stops = turn && !has && !editing;

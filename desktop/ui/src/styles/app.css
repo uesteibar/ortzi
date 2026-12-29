@@ -254,6 +254,12 @@ button:disabled.gplus { cursor: default; }
 .send[disabled] .send-c { background: var(--sunk2); color: var(--ink3); }
 .send.stop svg { fill: currentColor; }
 
+/* ------------------------------------------------------------ the draft of a new session */
+.pchip { flex: 0 1 auto; min-width: 0; height: 26px; margin-left: 4px; padding: 0 7px 0 10px; display: inline-flex; align-items: center; gap: 4px; border-radius: 13px; box-shadow: inset 0 0 0 1px var(--line); color: var(--ink2); font-size: 12.5px; white-space: nowrap; transition: background-color var(--t1), color var(--t1); }
+.pchip .lucide { flex: none; color: var(--ink3); }
+@media (hover: hover) { .pchip:hover { background: var(--sel); color: var(--ink); } }
+.blank { align-self: center; margin-bottom: 26vh; color: var(--ink3); }
+
 /* ------------------------------------------------------------ the finder and the place picker */
 .finder { position: fixed; inset: 0; z-index: 60; }
 .finder-bg { position: absolute; inset: 0; background: rgba(20, 20, 20, .14); }

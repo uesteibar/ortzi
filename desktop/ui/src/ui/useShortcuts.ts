@@ -4,6 +4,7 @@ import type { CoreStore } from '../core/store';
 import { setColumnClosed } from './column/useColumn';
 import { useCoreStore } from './core';
 import { listKey } from './listKeys';
+import { composerField, leaveEmptyDraft, newHere } from './newSession';
 import { getPrefs } from './prefs';
 import { toggleBots } from './rail/BotColumn';
 import { hasSessions, shownBot } from './roster';
@@ -34,9 +35,15 @@ interface Binding {
 
 const toggleFinder = () => finder.set(finder.get() ? null : { mode: 'search' });
 
+const newPlace = () => finder.set({ mode: 'places' });
+
 // A Tauri shell can bind the same actions to the keys that the browser keeps for itself.
 const KEYS: Binding[] = [
   { key: 'k', mod: true, overFinder: true, run: toggleFinder },
+  { key: 'n', mod: true, run: newHere },
+  { key: 'n', alt: true, run: newHere },
+  { key: 'n', mod: true, shift: true, run: newPlace },
+  { key: 'n', alt: true, shift: true, run: newPlace },
   { key: 'b', mod: true, run: toggleBots },
   { key: 'Backslash', mod: true, run: toggleSessions },
   ...Array.from({ length: 8 }, (_, index): Binding => ({
@@ -64,7 +71,7 @@ function typeAnywhere(event: KeyboardEvent) {
   if (!printable || event.ctrlKey || event.metaKey) return;
   const target = event.target as HTMLElement;
   if (target.matches('input, textarea') || target.isContentEditable) return;
-  document.querySelector<HTMLElement>('[data-composer]')?.focus();
+  composerField()?.focus();
 }
 
 export function useShortcuts() {
@@ -72,7 +79,7 @@ export function useShortcuts() {
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       if (event.key === 'Escape') {
-        if (escapeTop()) event.preventDefault();
+        if (escapeTop() || leaveEmptyDraft(store)) event.preventDefault();
         else if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
         return;
       }
