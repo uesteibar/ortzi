@@ -7,7 +7,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use ts_rs::TS;
 
-use crate::{ApprovalDecision, Effort, OrtziCore, OrtziError, PlaceRef};
+use crate::{ApprovalDecision, Effort, OrtziCore, OrtziError, PlaceRef, VoiceNote};
 
 #[derive(Debug, Clone, Serialize, Deserialize, TS)]
 #[serde(
@@ -42,6 +42,8 @@ pub enum Call {
     Send {
         conversation_id: String,
         text: String,
+        #[ts(optional = nullable)]
+        voice: Option<VoiceNote>,
     },
     Queue {
         conversation_id: String,
@@ -99,6 +101,8 @@ pub enum Call {
         model_id: Option<String>,
         #[ts(optional)]
         effort: Option<Effort>,
+        #[ts(optional = nullable)]
+        voice: Option<VoiceNote>,
     },
 }
 
@@ -138,7 +142,8 @@ impl Call {
             Call::Send {
                 conversation_id,
                 text,
-            } => done(core.send(conversation_id, text)),
+                voice,
+            } => done(core.send(conversation_id, text, voice)),
             Call::Queue {
                 conversation_id,
                 text,
@@ -181,7 +186,8 @@ impl Call {
                 text,
                 model_id,
                 effort,
-            } => value(core.create_session(place, text, model_id, effort)?),
+                voice,
+            } => value(core.create_session(place, text, model_id, effort, voice)?),
         }
     }
 }

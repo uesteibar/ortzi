@@ -69,7 +69,12 @@ pub struct State {
     pub challenge: String,
     /// What the next socket has to offer, once.
     pub ticket: Option<String>,
+    /// What a voice note is heard as. `None`: the gateway cannot transcribe.
+    pub transcript: Option<String>,
 }
+
+/// The name under which `called` gives a transcription request.
+pub const TRANSCRIBE: &str = "transcribe";
 
 pub struct FakeGateway {
     pub url: String,
@@ -172,7 +177,7 @@ async fn serve(
     if start.starts_with(b"GET /api/ws") {
         socket(stream, state, seen, events).await;
     } else {
-        http(stream, state).await;
+        http(stream, state, seen).await;
     }
 }
 
@@ -253,7 +258,11 @@ fn bears(state: &State, head: &str) -> bool {
     taken.is_some_and(|taken| head.contains(&format!("authorization: bearer {taken}")))
 }
 
-async fn http(mut stream: TcpStream, state: Arc<Mutex<State>>) {
+async fn http(
+    mut stream: TcpStream,
+    state: Arc<Mutex<State>>,
+    seen: mpsc::Sender<(String, Value)>,
+) {
     let Some((head, sent)) = read_request(&mut stream).await else {
         return;
     };
@@ -277,6 +286,22 @@ async fn http(mut stream: TcpStream, state: Arc<Mutex<State>>) {
                 .filter(|s| all || s["archived"] != true)
                 .collect();
             ("200 OK", String::new(), json!({"sessions": listed}))
+        } else if request.starts_with("post /api/audio/transcribe") {
+            let target = head.split(' ').nth(1).unwrap_or_default();
+            let mut params: Value = serde_json::from_str(&sent).unwrap_or_default();
+            params["profile"] = target.split("profile=").nth(1).into();
+            let _ = seen.send((TRANSCRIBE.to_string(), params));
+            match &state.transcript {
+                Some(text) => {
+                    let body = json!({"ok": true, "transcript": text, "provider": "command"});
+                    ("200 OK", String::new(), body)
+                }
+                None => (
+                    "400 Bad Request",
+                    String::new(),
+                    json!({"detail": "disabled"}),
+                ),
+            }
         } else {
             match &state.projects {
                 Some(projects) => ("200 OK", String::new(), json!({"projects": projects})),

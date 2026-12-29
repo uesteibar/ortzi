@@ -6,6 +6,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use futures_util::{SinkExt, StreamExt};
+use reqwest::header::CONTENT_TYPE;
 use reqwest::{Method as Verb, StatusCode, Url};
 use serde::Deserialize;
 use serde::de::DeserializeOwned;
@@ -142,13 +143,25 @@ impl Rest {
 
     /// A call with the bearer. A bearer that has ended is replaced, and the call made again.
     async fn ask(&self, method: Verb, path: &str) -> Result<reqwest::Response, LinkError> {
-        let url = self
-            .address
-            .base
-            .join(path)
-            .map_err(|_| LinkError::Failed)?;
+        self.call(method, self.url(path)?, None).await
+    }
+
+    fn url(&self, path: &str) -> Result<Url, LinkError> {
+        self.address.base.join(path).map_err(|_| LinkError::Failed)
+    }
+
+    /// `json` is the body, if the call has one.
+    async fn call(
+        &self,
+        method: Verb,
+        url: Url,
+        json: Option<String>,
+    ) -> Result<reqwest::Response, LinkError> {
         let send = async |bearer: &str| {
-            let request = self.client.request(method.clone(), url.clone());
+            let mut request = self.client.request(method.clone(), url.clone());
+            if let Some(json) = &json {
+                request = request.header(CONTENT_TYPE, auth::JSON).body(json.clone());
+            }
             let request = request.bearer_auth(bearer).send().await;
             request.map_err(|_| LinkError::Unreachable)
         };
@@ -200,6 +213,18 @@ impl Rest {
 
     pub async fn get<T: DeserializeOwned>(&self, path: &str) -> Result<T, LinkError> {
         auth::read(self.ask(Verb::GET, path).await?).await
+    }
+
+    /// Posts JSON. `path` has no query of its own.
+    pub async fn post<T: DeserializeOwned>(
+        &self,
+        path: &str,
+        query: &[(&str, &str)],
+        body: &Value,
+    ) -> Result<T, LinkError> {
+        let mut url = self.url(path)?;
+        url.query_pairs_mut().extend_pairs(query);
+        auth::read(self.call(Verb::POST, url, Some(body.to_string())).await?).await
     }
 }
 

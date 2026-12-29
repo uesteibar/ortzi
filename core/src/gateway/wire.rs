@@ -157,6 +157,9 @@ pub(crate) struct PendingInput {
     /// The submission id that it was sent with.
     pub input_id: Option<String>,
     pub text: Option<String>,
+    /// The gateway sent it of its own accord.
+    pub automation: bool,
+    pub display_kind: Option<String>,
     pub status: String,
     pub steering: bool,
 }
@@ -236,6 +239,8 @@ pub(crate) struct Profile {
     pub name: String,
     pub display_name: Option<String>,
     pub canonical_session: Option<CanonicalSession>,
+    /// What the official apps keep about the bot; its look is in here.
+    pub ui_meta: Option<Value>,
 }
 
 #[derive(Debug, Clone, Deserialize)]

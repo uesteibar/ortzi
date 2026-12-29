@@ -6,7 +6,9 @@ use std::time::Instant;
 
 use serde_json::{Value, json};
 
+use super::face::face;
 use super::map::{self, Kept, WORKING, WRITING};
+use super::notes;
 use super::queue::{Replacement, Waiting};
 use super::turn::Turn;
 use super::wire::{
@@ -153,6 +155,9 @@ struct Thread {
     changing: usize,
     /// The choices that he made during a turn, to send again when it ends.
     held: Vec<Change>,
+    /// Bubble id → the seconds of the voice note that it was. The gateway stores the words only,
+    /// so this core alone knows.
+    voices: HashMap<String, u32>,
 }
 
 impl Thread {
@@ -211,14 +216,23 @@ fn effort_named(name: &str) -> Option<Effort> {
 }
 
 impl Thread {
-    /// The submission id from whose row on the live turns stand for the rows.
-    fn live_from(&self) -> Option<&str> {
-        self.turns.first().map(|t| t.submission_id.as_str())
+    /// The row from which on the live turns stand for the rows.
+    fn live_from(&self) -> Option<i64> {
+        self.turns.first().and_then(|turn| self.message_row(turn))
+    }
+
+    fn message_row(&self, turn: &Turn) -> Option<i64> {
+        map::message_row(&self.rows, &turn.sent(), &self.kept)
     }
 
     fn items(&self) -> Vec<Item> {
         let mut items = map::items(&self.rows, self.live_from(), &self.kept);
         items.extend(self.turns.iter().flat_map(Turn::items));
+        for item in &mut items {
+            if let ItemBody::User { voice_seconds, .. } = &mut item.body {
+                *voice_seconds = self.voices.get(&item.id).copied();
+            }
+        }
         items
     }
 
@@ -237,7 +251,7 @@ impl Thread {
     fn stored(&self, turn: &Turn) -> bool {
         match turn.final_row {
             Some(row) => self.rows.contains_key(&row),
-            None => map::has_message(&self.rows, &turn.submission_id),
+            None => self.message_row(turn).is_some(),
         }
     }
 
@@ -300,7 +314,9 @@ impl Thread {
                 let text = input.text.clone().or(queued).unwrap_or_default();
                 let bubble = map::user_item(map::bubble_id(&id), now_ms, &text, false);
                 self.retire_the_over();
-                self.turns.push(Turn::new(bubble, id.clone()));
+                let mut turn = Turn::new(bubble, id.clone());
+                turn.unsaid = !notes::is_his(input);
+                self.turns.push(turn);
                 self.turns.len() - 1
             }
         };
@@ -366,6 +382,16 @@ fn one_line(text: &str) -> String {
         .unwrap_or_default()
         .trim()
         .to_string()
+}
+
+/// The first line of a preview or a name of the gateway, which it may have cut from a note.
+fn listed_line(text: Option<&str>) -> String {
+    let line = one_line(text.unwrap_or_default());
+    if notes::opens_note(&line) {
+        String::new()
+    } else {
+        line
+    }
 }
 
 fn request(
@@ -436,6 +462,14 @@ impl Sessions {
         self.threads.entry(id.to_string()).or_default().profile = profile;
     }
 
+    /// The bubble with this id is a voice note, if it has seconds.
+    pub fn voiced(&mut self, id: &str, item_id: &str, voice_seconds: Option<u32>) {
+        if let Some(seconds) = voice_seconds {
+            let thread = self.threads.entry(id.to_string()).or_default();
+            thread.voices.insert(item_id.to_string(), seconds);
+        }
+    }
+
     /// He sent a message. Its bubble is in the conversation already.
     pub fn begin(&mut self, id: &str, submission_id: &str, bubble: Item) {
         let thread = self.threads.entry(id.to_string()).or_default();
@@ -493,6 +527,13 @@ impl Sessions {
             return Vec::new();
         };
         let replacements = thread.queue.edit(message_id, text, new_id);
+        // The messages after the edited one are put in again under new ids, as they were.
+        for moved in replacements.iter().skip(1) {
+            if let Some(&seconds) = thread.voices.get(&map::bubble_id(&moved.old)) {
+                let item_id = map::bubble_id(&moved.input_id);
+                thread.voices.insert(item_id, seconds);
+            }
+        }
         self.compose(world, id);
         replacements
     }
@@ -1334,7 +1375,7 @@ fn wanted(listing: &Listing) -> (Vec<Bot>, Vec<Project>, Vec<Wanted>) {
                 .clone()
                 .filter(|n| !n.is_empty())
                 .unwrap_or_else(|| name.clone()),
-            face: map::face(&name),
+            face: face(&name, profile.ui_meta.as_ref()),
             chat_id: chat_id.clone(),
         });
         wanted.push(Wanted {
@@ -1344,7 +1385,7 @@ fn wanted(listing: &Listing) -> (Vec<Bot>, Vec<Project>, Vec<Wanted>) {
             kind: ConversationKind::BotChat,
             project_id: None,
             title: BOT_CHAT.to_string(),
-            preview: one_line(chat.and_then(|c| c.preview.as_deref()).unwrap_or_default()),
+            preview: listed_line(chat.and_then(|c| c.preview.as_deref())),
             last_ms: chat
                 .and_then(|c| c.last_active)
                 .map(map::millis)
@@ -1376,7 +1417,7 @@ fn wanted(listing: &Listing) -> (Vec<Bot>, Vec<Project>, Vec<Wanted>) {
             let title = [&session.title, &session.preview]
                 .into_iter()
                 .flatten()
-                .map(|t| one_line(t))
+                .map(|t| listed_line(Some(t)))
                 .find(|t| !t.is_empty());
             wanted.push(Wanted {
                 id: session.id.clone(),
@@ -1385,7 +1426,7 @@ fn wanted(listing: &Listing) -> (Vec<Bot>, Vec<Project>, Vec<Wanted>) {
                 kind: ConversationKind::Session,
                 project_id: project.map(|p| p.id.clone()),
                 title: title.unwrap_or_else(|| UNTITLED.to_string()),
-                preview: one_line(session.preview.as_deref().unwrap_or_default()),
+                preview: listed_line(session.preview.as_deref()),
                 last_ms: session.last_active.map(map::millis).unwrap_or_default(),
                 model: session.model.clone(),
                 archived: session.archived,

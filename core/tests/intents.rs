@@ -29,7 +29,11 @@ fn send_first(gateway: &FakeGateway, harness: &Harness, recording: &mut Recordin
     let recorded = recording.calls("prompt.submit")[0].clone();
     harness
         .core
-        .send(recording.session.clone(), text(&recorded, "text").into())
+        .send(
+            recording.session.clone(),
+            text(&recorded, "text").into(),
+            None,
+        )
         .unwrap();
     let sent = gateway.called("prompt.submit");
     recording.rename(
@@ -109,7 +113,10 @@ fn an_approval_is_answered_and_its_receipt_stays_where_he_gave_it() {
             assert_eq!(needs(&harness), [session.as_str()], "{version}");
 
             // What he writes now waits for the turn to end.
-            harness.core.send(session.clone(), "Later.".into()).unwrap();
+            harness
+                .core
+                .send(session.clone(), "Later.".into(), None)
+                .unwrap();
             assert_eq!(queued(&harness, &session), ["Later."], "{version}");
             assert_eq!(gateway.called("prompt.submit")["queued"], true);
 
@@ -177,7 +184,10 @@ fn a_question_is_answered_by_a_choice_or_by_what_he_types() {
             assert_eq!(needs(&harness), [session.as_str()], "{version}");
 
             if typed {
-                harness.core.send(session.clone(), "blue".into()).unwrap();
+                harness
+                    .core
+                    .send(session.clone(), "blue".into(), None)
+                    .unwrap();
             } else {
                 harness
                     .core
@@ -297,7 +307,10 @@ fn a_steer_splits_the_reply_at_once_and_the_stored_rows_keep_the_split() {
         wait_for("the tool", || {
             status(&harness, &session).as_deref() == Some("Running a command")
         });
-        harness.core.send(session.clone(), steer.clone()).unwrap();
+        harness
+            .core
+            .send(session.clone(), steer.clone(), None)
+            .unwrap();
 
         let at_once = [user.as_str(), "reply: Running the tool first.", &steered];
         assert_eq!(transcript(&harness.conversation(&session)), at_once);
@@ -346,7 +359,7 @@ fn a_draft_made_before_the_models_are_listed_can_be_sent() {
 
     let id = harness
         .core
-        .create_session(place, "Go.".into(), Some(model_id), None);
+        .create_session(place, "Go.".into(), Some(model_id), None, None);
 
     id.expect("the model of its own draft is not refused");
     // No model is named, so the bot takes its own.
@@ -415,7 +428,7 @@ fn a_steer_with_no_tool_call_after_it_keeps_the_reply_above_it() {
     let harness = mid_turn(&gateway, "slow");
     harness
         .core
-        .send("slow".into(), "Also this.".into())
+        .send("slow".into(), "Also this.".into(), None)
         .unwrap();
 
     // As the gateway does it: it ends the segment with no text, and answers in a new one.
@@ -467,7 +480,7 @@ fn a_steer_that_the_gateway_names_is_known_in_its_row_by_that_name() {
     let harness = mid_turn(&gateway, "slow");
     harness
         .core
-        .send("slow".into(), "Also this.".into())
+        .send("slow".into(), "Also this.".into(), None)
         .unwrap();
     let say = |kind, payload| gateway.event(Some("slow"), kind, payload);
     say(
@@ -519,7 +532,7 @@ fn a_steer_that_the_gateway_hands_back_is_sent_as_a_message_of_its_own() {
 
     harness
         .core
-        .send("slow".into(), "Also this.".into())
+        .send("slow".into(), "Also this.".into(), None)
         .unwrap();
 
     assert_eq!(gateway.called("prompt.submit")["text"], "Also this.");
@@ -538,7 +551,7 @@ fn a_steer_that_is_too_late_is_sent_as_a_message_of_its_own() {
 
     harness
         .core
-        .send("slow".into(), "Also this.".into())
+        .send("slow".into(), "Also this.".into(), None)
         .unwrap();
 
     assert_eq!(gateway.called("prompt.submit")["text"], "Also this.");
@@ -557,7 +570,7 @@ fn a_steer_that_the_gateway_refuses_keeps_its_bubble_and_says_so() {
 
     harness
         .core
-        .send("slow".into(), "Also this.".into())
+        .send("slow".into(), "Also this.".into(), None)
         .unwrap();
 
     let lines = [
@@ -660,7 +673,7 @@ fn a_stop_keeps_what_was_said_and_holds_the_queue_until_he_resumes_it() {
         let first = recording.calls("prompt.submit")[0].clone();
         harness
             .core
-            .send(session.clone(), text(&first, "text").into())
+            .send(session.clone(), text(&first, "text").into(), None)
             .unwrap();
         let first_sent = gateway.called("prompt.submit");
         recording.rename(
@@ -1011,7 +1024,7 @@ fn a_new_session_starts_in_its_folder_with_his_first_message_and_shows_first() {
 
     let id = harness
         .core
-        .create_session(atlas(), "Start it.".into(), None, None)
+        .create_session(atlas(), "Start it.".into(), None, None, None)
         .unwrap();
 
     assert_eq!(id, NEW_SESSION);
@@ -1047,7 +1060,7 @@ fn a_session_that_the_gateway_does_not_make_is_refused_and_leaves_nothing() {
 
     let made = harness
         .core
-        .create_session(atlas(), "Start it.".into(), None, None);
+        .create_session(atlas(), "Start it.".into(), None, None, None);
 
     assert!(made.is_err());
     assert_eq!(in_atlas(&harness), before);

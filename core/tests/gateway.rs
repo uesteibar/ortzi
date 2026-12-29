@@ -244,7 +244,7 @@ fn a_plain_turn_streams_into_one_reply_and_ends_as_the_store_has_it() {
         let chat_before = harness.bot("alpha").chat;
 
         let asked = "Say something slowly. [[stream 6 0.3]]";
-        harness.core.send(id.clone(), asked.into()).unwrap();
+        harness.core.send(id.clone(), asked.into(), None).unwrap();
         let sent = gateway.called("prompt.submit");
         assert_eq!(sent["profile"], "alpha");
         assert_eq!(sent["text"], asked);
@@ -335,7 +335,10 @@ fn text_around_a_tool_is_one_reply_and_the_status_line_names_the_tool() {
     let harness = online(&gateway);
     harness.core.open_conversation("slow".into()).unwrap();
     harness.core.wait_loaded("slow", PATIENCE).unwrap();
-    harness.core.send("slow".into(), "Go.".into()).unwrap();
+    harness
+        .core
+        .send("slow".into(), "Go.".into(), None)
+        .unwrap();
     let sent = gateway.called("prompt.submit");
     let status = || harness.conversation("slow").status.map(|s| s.text);
     let say = |kind: &str, payload: Value| gateway.event(Some("slow"), kind, payload);
@@ -389,7 +392,10 @@ fn the_status_line_stays_until_the_stored_turn_is_there() {
     harness.core.wait_loaded("slow", PATIENCE).unwrap();
     let held = "session.transcript".to_string();
     gateway.state.lock().unwrap().holding.push(held);
-    harness.core.send("slow".into(), "Go.".into()).unwrap();
+    harness
+        .core
+        .send("slow".into(), "Go.".into(), None)
+        .unwrap();
     let submission = gateway.called("prompt.submit")["submission_id"].clone();
     let mut asked = row(1, "user", "Go.");
     asked["display_metadata"] = json!({"submission_id": submission});
@@ -429,7 +435,10 @@ fn a_turn_whose_rows_never_come_keeps_what_it_showed() {
     let harness = online(&gateway);
     harness.core.open_conversation("slow".into()).unwrap();
     harness.core.wait_loaded("slow", PATIENCE).unwrap();
-    harness.core.send("slow".into(), "Go.".into()).unwrap();
+    harness
+        .core
+        .send("slow".into(), "Go.".into(), None)
+        .unwrap();
     gateway.called("prompt.submit");
     let say = |kind: &str, payload: Value| gateway.event(Some("slow"), kind, payload);
 
@@ -583,7 +592,9 @@ fn a_bot_with_no_chat_yet_takes_no_message() {
     let gateway = FakeGateway::start(state("slow"));
     let harness = online(&gateway);
 
-    let sent = harness.core.send("chat:default".into(), "Hello.".into());
+    let sent = harness
+        .core
+        .send("chat:default".into(), "Hello.".into(), None);
 
     let not_built = OrtziError::Refused {
         reason: "Not built yet".into(),
@@ -597,7 +608,10 @@ fn a_lost_connection_shows_and_takes_no_message() {
     let harness = online(&gateway);
     harness.core.open_conversation("slow".into()).unwrap();
     harness.core.wait_loaded("slow", PATIENCE).unwrap();
-    harness.core.send("slow".into(), "Go.".into()).unwrap();
+    harness
+        .core
+        .send("slow".into(), "Go.".into(), None)
+        .unwrap();
     gateway.called("prompt.submit");
 
     gateway.drop_clients();
@@ -607,7 +621,7 @@ fn a_lost_connection_shows_and_takes_no_message() {
     });
     assert_eq!(harness.conversation("slow").status, None);
     assert_eq!(
-        harness.core.send("slow".into(), "Again.".into()),
+        harness.core.send("slow".into(), "Again.".into(), None),
         Err(OrtziError::Refused {
             reason: "Not connected".into()
         })

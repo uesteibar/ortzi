@@ -4,6 +4,29 @@
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
+/// A recorded voice note, for `send` and `createSession`. The gateway turns it into the text of
+/// the message.
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize, TS, uniffi::Record)]
+#[serde(rename_all = "camelCase")]
+pub struct VoiceNote {
+    /// The recording, in standard base64.
+    pub audio_base64: String,
+    /// Such as `audio/mp4` or `audio/webm`.
+    pub mime_type: String,
+    /// The length of the recording.
+    pub seconds: u32,
+}
+
+/// The recording is never printed, so that it reaches no log.
+impl std::fmt::Debug for VoiceNote {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("VoiceNote")
+            .field("mime_type", &self.mime_type)
+            .field("seconds", &self.seconds)
+            .finish_non_exhaustive()
+    }
+}
+
 /// The one mark of a row: the strongest of needs you, working and unread.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS, uniffi::Enum)]
 #[serde(rename_all = "camelCase")]

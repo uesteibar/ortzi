@@ -13,8 +13,8 @@ use ortzi_core::{
     BotRow, Change, Conversation, ItemBody, Mark, ProjectRow, Push, Roster, SessionRow,
 };
 use serde::de::DeserializeOwned;
-use serde_json::Value;
-use support::shell::PATIENCE;
+use serde_json::{Value, json};
+use support::shell::{PATIENCE, Shell, over};
 
 pub struct Rig {
     url: String,
@@ -263,6 +263,97 @@ async fn the_cli_signs_in_to_a_rig_with_a_username_and_a_password() {
     println!("wrong password: {}", said.trim());
     assert!(!output.status.success());
     assert!(said.contains("The gateway refused the username or the password"));
+}
+
+/// The rig's `alpha` hears a note as the bytes of its audio. These are `[[say Heard.]]` and
+/// `[[say Again.]]` in base64: markers of the fake model.
+const HEARD: &str = "W1tzYXkgSGVhcmQuXV0=";
+const AGAIN: &str = "W1tzYXkgQWdhaW4uXV0=";
+
+fn note(audio: &str) -> Value {
+    json!({"audioBase64": audio, "mimeType": "audio/mp4", "seconds": 3})
+}
+
+/// The seconds of each message of his.
+fn voices(conversation: &Conversation) -> Vec<Option<u32>> {
+    let seconds = |body: &ItemBody| match body {
+        ItemBody::User { voice_seconds, .. } => Some(*voice_seconds),
+        _ => None,
+    };
+    let items = conversation.items.iter();
+    items.filter_map(|i| seconds(&i.body)).collect()
+}
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "needs a rig: just core-rig-test"]
+async fn the_voice_note_of_a_shell_is_heard_and_sent_by_a_rig_gateway() {
+    let rig = Rig::up();
+    let mut shell = Shell::start(&rig.url, &rig.token).await;
+    let draft = |bot: &str| {
+        let place = json!({"botId": bot, "projectId": null});
+        json!({"place": place, "text": "", "voice": note(HEARD)})
+    };
+
+    // `beta` has no speech-to-text.
+    let refused = shell.ask("createSession", draft("beta")).await;
+    let refused = refused.expect_err("a refusal").to_string();
+    println!("beta: {refused}");
+    assert!(refused.contains("The gateway could not transcribe the note"));
+
+    let made = shell.ask("createSession", draft("alpha")).await;
+    let id = made
+        .expect("a session")
+        .as_str()
+        .expect("an id")
+        .to_string();
+    let mut lines = vec!["user: [[say Heard.]]", "reply: Heard."];
+    shell
+        .until("the answer to the first note", |s| {
+            s.lines(&id) == lines && over(s.conversation(&id))
+        })
+        .await;
+
+    let params = json!({"text": "", "voice": note(AGAIN)});
+    shell.intent("send", &id, params).await;
+    lines.extend(["user: [[say Again.]]", "reply: Again."]);
+    shell
+        .until("the answer to the second note", |s| {
+            s.lines(&id) == lines && over(s.conversation(&id))
+        })
+        .await;
+    println!("live: {:?}", shell.lines(&id));
+    assert_eq!(voices(shell.conversation(&id)), [Some(3), Some(3)]);
+
+    // The gateway stores the words only: to another core they are normal messages.
+    let elsewhere = rig.conversation(&id);
+    assert_eq!(voices(&elsewhere), [None, None]);
+    assert_eq!(support::shell::lines(&elsewhere), lines);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "needs a rig: just core-rig-test"]
+async fn the_note_of_a_background_process_is_no_message_of_his_on_a_rig_gateway() {
+    let rig = Rig::up();
+    let mut shell = Shell::start(&rig.url, &rig.token).await;
+    let place = json!({"botId": "alpha", "projectId": null});
+    let text = "[[later 3]] [[say Started.]]";
+    let id = shell.new_session(&place, text).await;
+    shell
+        .until("the answer to the note", |s| {
+            s.lines(&id).len() > 2 && over(s.conversation(&id))
+        })
+        .await;
+    let live = shell.lines(&id);
+    println!("live: {live:?}");
+
+    // The second reply is the answer to the note: he sent nothing that would start a turn.
+    assert_eq!(live.len(), 3, "{live:?}");
+    assert_eq!(
+        live[..2],
+        [format!("user: {text}"), "reply: Started.".into()]
+    );
+    assert!(live[2].starts_with("reply: rig: done."), "{}", live[2]);
+    assert_eq!(support::shell::lines(&rig.conversation(&id)), live);
 }
 
 #[tokio::test(flavor = "multi_thread")]

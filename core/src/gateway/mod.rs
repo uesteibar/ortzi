@@ -3,8 +3,10 @@
 
 mod auth;
 mod engine;
+mod face;
 mod link;
 mod map;
+mod notes;
 mod queue;
 #[cfg(test)]
 mod recorded;
@@ -24,10 +26,10 @@ use self::auth::SignIn;
 use self::engine::{Answer, Engine, Order};
 use self::link::{Address, Credential};
 use self::session::Sessions;
-use crate::backend::{Backend, Command, Event, SessionMaker};
+use crate::backend::{Backend, Command, Event, SessionMaker, Transcriber};
 use crate::handle::{NOT_BUILT, refused};
 use crate::state::{Conv, World};
-use crate::view::{ApprovalDecision, Connection, ConnectionState, Effort, PlaceRef};
+use crate::view::{ApprovalDecision, Connection, ConnectionState, Effort, PlaceRef, VoiceNote};
 use crate::{CoreListener, OrtziCore, OrtziError, SystemClock};
 
 const NOT_CONNECTED: &str = "Not connected";
@@ -36,6 +38,9 @@ const NOT_CREATED: &str = "The gateway did not start the session";
 const SOURCE: &str = "gui";
 /// A shell waits for the id of a new session, so this stays short.
 const CREATE_PATIENCE: Duration = Duration::from_secs(4);
+/// With `CREATE_PATIENCE` this keeps an intent with a voice note under 30 seconds.
+const TRANSCRIBE_PATIENCE: Duration = Duration::from_secs(25);
+const NOT_TRANSCRIBED: &str = "The gateway could not transcribe the note";
 const BAD_ADDRESS: &str = "A gateway needs an http or https address and a token";
 const BAD_PASSWORD_ADDRESS: &str =
     "A gateway needs an http or https address, a username and a password";
@@ -133,13 +138,15 @@ impl Backend for GatewayBackend {
                 conversation_id,
                 item_id,
                 text,
+                voice_seconds,
             } => {
                 let submission_id = self.submission_id.clone();
-                lock(&self.sessions).begin(
-                    &conversation_id,
-                    &submission_id,
-                    map::user_item(item_id, now_ms, &text, false),
-                );
+                {
+                    let mut sessions = lock(&self.sessions);
+                    sessions.voiced(&conversation_id, &item_id, voice_seconds);
+                    let bubble = map::user_item(item_id, now_ms, &text, false);
+                    sessions.begin(&conversation_id, &submission_id, bubble);
+                }
                 let _ = self.orders.send(Order::Submit {
                     conversation_id,
                     submission_id,
@@ -150,6 +157,7 @@ impl Backend for GatewayBackend {
                 conversation_id,
                 place,
                 text,
+                voice_seconds,
                 ..
             } => {
                 let submission_id = self.submission_id.clone();
@@ -159,6 +167,7 @@ impl Backend for GatewayBackend {
                 if let Some(bubble) = bubble {
                     let mut sessions = lock(&self.sessions);
                     sessions.created(&conversation_id, place.bot_id);
+                    sessions.voiced(&conversation_id, &bubble.id, voice_seconds);
                     sessions.begin(&conversation_id, &submission_id, bubble);
                 }
                 let _ = self.orders.send(Order::Submit {
@@ -170,11 +179,16 @@ impl Backend for GatewayBackend {
             Command::Steer {
                 conversation_id,
                 text,
+                voice_seconds,
             } => {
                 let submission_id = new_submission();
                 let item_id = map::bubble_id(&submission_id);
-                let bubble = map::user_item(item_id, now_ms, &text, true);
-                let generation = lock(&self.sessions).steer(world, &conversation_id, bubble);
+                let generation = {
+                    let mut sessions = lock(&self.sessions);
+                    sessions.voiced(&conversation_id, &item_id, voice_seconds);
+                    let bubble = map::user_item(item_id, now_ms, &text, true);
+                    sessions.steer(world, &conversation_id, bubble)
+                };
                 let _ = self.orders.send(Order::Steer {
                     conversation_id,
                     submission_id,
@@ -199,13 +213,14 @@ impl Backend for GatewayBackend {
                 conversation_id,
                 message_id,
                 text,
+                voice_seconds,
             } => {
-                lock(&self.sessions).queue(
-                    world,
-                    &conversation_id,
-                    message_id.clone(),
-                    text.clone(),
-                );
+                {
+                    let mut sessions = lock(&self.sessions);
+                    let item_id = map::bubble_id(&message_id);
+                    sessions.voiced(&conversation_id, &item_id, voice_seconds);
+                    sessions.queue(world, &conversation_id, message_id.clone(), text.clone());
+                }
                 let _ = self.orders.send(Order::Queue {
                     conversation_id,
                     submission_id: message_id,
@@ -309,6 +324,21 @@ impl Backend for GatewayBackend {
             let made = answer.recv_timeout(CREATE_PATIENCE).ok().flatten();
             made.ok_or_else(|| refused(NOT_CREATED))
         })))
+    }
+
+    fn transcriber(&mut self, bot_id: &str, note: VoiceNote) -> Result<Transcriber, OrtziError> {
+        let orders = self.orders.clone();
+        let profile = bot_id.to_string();
+        Ok(Box::new(move || {
+            let (reply, answer) = std::sync::mpsc::channel();
+            let _ = orders.send(Order::Transcribe {
+                profile,
+                note,
+                reply,
+            });
+            let heard = answer.recv_timeout(TRANSCRIBE_PATIENCE).ok().flatten();
+            heard.ok_or_else(|| refused(NOT_TRANSCRIBED))
+        }))
     }
 
     fn bubble_id(&mut self, _world: &mut World) -> String {

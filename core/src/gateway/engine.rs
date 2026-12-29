@@ -6,6 +6,7 @@ use std::sync::mpsc::Sender;
 use std::sync::{Arc, Mutex, Weak};
 use std::time::{Duration, Instant};
 
+use serde::Deserialize;
 use serde_json::{Value, json};
 use tokio::sync::mpsc;
 use tokio::time::{interval, sleep};
@@ -20,7 +21,7 @@ use super::wire::{
     SessionList, Signal, Submitted, Transcript,
 };
 use crate::OrtziCore;
-use crate::view::{Connection, ConnectionState};
+use crate::view::{Connection, ConnectionState, VoiceNote};
 
 const SESSIONS_PATH: &str = "api/profiles/sessions?profile=all&limit=500&archived=include";
 const TREE_PATH: &str = "api/profiles/projects/tree";
@@ -44,6 +45,7 @@ const NOT_ACCEPTED: &str = "The gateway does not accept the address";
 const REFUSED: &str = "The gateway refused the connection";
 const UNREADABLE: &str = "The gateway gave no roster";
 const LOST: &str = "Connection lost";
+const TRANSCRIBE_PATH: &str = "api/audio/transcribe";
 
 /// What the core asks for.
 pub(crate) enum Order {
@@ -90,6 +92,13 @@ pub(crate) enum Order {
     Create {
         params: Value,
         /// Takes the id of the new session, or nothing.
+        reply: Sender<Option<String>>,
+    },
+    Transcribe {
+        /// The bot whose speech-to-text hears the note.
+        profile: String,
+        note: VoiceNote,
+        /// Takes the words, or nothing.
         reply: Sender<Option<String>>,
     },
     Respond {
@@ -344,6 +353,19 @@ impl Gateway {
             }),
         });
         Ok(id)
+    }
+
+    /// The words of a voice note, by the speech-to-text of the bot. Neither is ever logged.
+    async fn transcribe(&self, profile: &str, note: &VoiceNote) -> Result<String, LinkError> {
+        #[derive(Deserialize)]
+        struct Heard {
+            transcript: String,
+        }
+        let data_url = format!("data:{};base64,{}", note.mime_type, note.audio_base64);
+        let body = json!({"data_url": data_url, "mime_type": note.mime_type});
+        let query = [("profile", profile)];
+        let heard: Heard = self.rest.post(TRANSCRIBE_PATH, &query, &body).await?;
+        Ok(heard.transcript)
     }
 
     async fn page(&self, profile: &str, id: &str) -> Result<Transcript, LinkError> {
@@ -1037,6 +1059,21 @@ impl Engine {
                     let gateway = gateway.clone();
                     tokio::spawn(async move {
                         let _ = reply.send(gateway.create(params).await.ok());
+                    });
+                }
+                None => {
+                    let _ = reply.send(None);
+                }
+            },
+            Order::Transcribe {
+                profile,
+                note,
+                reply,
+            } => match gateway {
+                Some(gateway) => {
+                    let gateway = gateway.clone();
+                    tokio::spawn(async move {
+                        let _ = reply.send(gateway.transcribe(&profile, &note).await.ok());
                     });
                 }
                 None => {

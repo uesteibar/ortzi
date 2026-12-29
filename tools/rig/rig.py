@@ -249,9 +249,23 @@ def alive(state):
     return bool(state) and bool(state.get("ready")) and all(is_ours(r) for r in state["procs"])
 
 
-def config_yaml(model_port, workspace):
+# Speech-to-text with no model and no network: the words of a voice note are the bytes of its
+# audio, so a test chooses them.
+STT_AS_TEXT = """stt:
+  provider: rig
+  providers:
+    rig:
+      type: command
+      command: "cp {input_path} {output_path}"
+"""
+STT_OFF = """stt:
+  enabled: false
+"""
+
+
+def config_yaml(model_port, workspace, stt=STT_OFF):
     """A rig profile's config: the loopback fake model, manual approvals, nothing that calls out."""
-    return f"""model:
+    return stt + f"""model:
   provider: custom
   base_url: http://127.0.0.1:{model_port}/v1
   api_key: fake
@@ -393,9 +407,9 @@ def start(state, tree, python, model_port, web_port):
                  env, home, logs)
     wait_listening(model_port, fake, 20)
     log("creating the bots")
-    for bot in ("alpha", "beta"):
+    for bot, stt in (("alpha", STT_AS_TEXT), ("beta", STT_OFF)):
         run([*cli, "profile", "create", bot, "--no-alias", "--no-skills"], cwd=home, env=env, timeout=120)
-        (home / "profiles" / bot / "config.yaml").write_text(config_yaml(model_port, state["workspace"]))
+        (home / "profiles" / bot / "config.yaml").write_text(config_yaml(model_port, state["workspace"], stt))
     log("starting the gateway")
     spawn(state, "gateway", [*cli, "gateway", "run", "--force"], env, home, logs)
     serve = spawn(state, "serve", [*cli, "serve", "--isolated", "--skip-build", "--host", host,

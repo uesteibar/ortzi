@@ -1,6 +1,7 @@
 //! The messages that wait for their turn. The gateway runs them; this keeps what he sees of
 //! them, in his order and under ids that stay.
 
+use super::notes;
 use super::wire::PendingInput;
 use crate::view::{Queue, QueuedMessage};
 
@@ -187,7 +188,8 @@ impl Waiting {
         }
         for input in pending {
             let Some(id) = &input.input_id else { continue };
-            let new = input.status == QUEUED && !input.steering && !known(id);
+            let waits = input.status == QUEUED && !input.steering;
+            let new = waits && !known(id) && notes::is_his(input);
             if new && !self.entries.iter().any(|e| e.is_held_as(id)) {
                 let text = input.text.clone().unwrap_or_default();
                 self.entries.push(Entry::new(id.clone(), text, true));

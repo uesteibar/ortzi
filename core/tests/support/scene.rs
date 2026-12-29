@@ -133,7 +133,7 @@ pub fn opened(gateway: &FakeGateway, id: &str) -> Harness {
 /// Opens a session and lets a turn run in it, which has said one word.
 pub fn mid_turn(gateway: &FakeGateway, id: &str) -> Harness {
     let harness = opened(gateway, id);
-    harness.core.send(id.into(), "Go.".into()).unwrap();
+    harness.core.send(id.into(), "Go.".into(), None).unwrap();
     gateway.called("prompt.submit");
     let say = |kind, payload| gateway.event(Some(id), kind, payload);
     say("message.start", json!({"turn_id": "t1"}));

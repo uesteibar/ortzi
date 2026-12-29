@@ -46,6 +46,10 @@ Once the root `justfile` imports `rig.just`, drop the `-f tools/rig/rig.just`.
 
 A `default` profile exists too: Hermes always has it.
 
+`alpha` has speech-to-text: a `command` provider that copies the audio to the transcript, so the
+words of a voice note are its bytes and may carry a marker of the fake model. `beta` and `default`
+have speech-to-text turned off. No model and no network are needed.
+
 ## The fake model
 
 `tools/rig/fake_model.py` does what the prompt says. A marker in the prompt text is one model call;
@@ -56,6 +60,7 @@ markers run in order.
 | `[[say TEXT]]` | Replies `TEXT`. |
 | `[[stream N D]]` | Streams `N` chunks (`part1 `, `part2 `, …), `D` seconds apart. At most 400 chunks and 5 s. |
 | `[[tool SECONDS \| TEXT]]` | Says `TEXT`, then calls `terminal` with `sleep SECONDS` (at most 60). A steer can arrive meanwhile. |
+| `[[later SECONDS]]` | Calls `terminal` with a background `sleep SECONDS` that notifies. When it ends, the gateway writes its note into the conversation and the model answers it. |
 | `[[run TAG \| TEXT]]` | Says `TEXT`, then runs `rm -rf ./ortzi-rig-scratch-TAG`, which makes Hermes ask for approval. The path does not exist. |
 | `[[ask QUESTION \| A \| B]]` | Calls `clarify` with a question and choices. |
 

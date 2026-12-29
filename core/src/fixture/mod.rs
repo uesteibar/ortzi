@@ -2,9 +2,13 @@
 
 mod data;
 
-use crate::backend::{Backend, Command, Event};
+use crate::OrtziError;
+use crate::backend::{Backend, Command, Event, Transcriber};
 use crate::state::World;
-use crate::view::ApprovalDecision;
+use crate::view::{ApprovalDecision, VoiceNote};
+
+/// What the fixture "hears" in every voice note.
+const TRANSCRIPT: &str = "This is a sample voice note from the fixture backend.";
 
 const THINKING_MS: i64 = 500;
 const STEER_MS: i64 = 300;
@@ -101,6 +105,10 @@ impl Backend for FixtureBackend {
         data::world(now_ms)
     }
 
+    fn transcriber(&mut self, _bot_id: &str, _voice: VoiceNote) -> Result<Transcriber, OrtziError> {
+        Ok(Box::new(|| Ok(TRANSCRIPT.to_string())))
+    }
+
     fn command(&mut self, _world: &mut World, command: Command, now_ms: i64) -> Vec<Event> {
         match command {
             Command::Prompt {
@@ -116,12 +124,14 @@ impl Backend for FixtureBackend {
             Command::Steer {
                 conversation_id,
                 text,
+                voice_seconds,
             } => {
                 self.cancel(&conversation_id);
                 self.reply(&conversation_id, now_ms + STEER_MS, STEER_REPLY);
                 vec![Event::SteerAccepted {
                     conversation_id,
                     text,
+                    voice_seconds,
                 }]
             }
             Command::Stop { conversation_id } => {

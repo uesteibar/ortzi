@@ -60,6 +60,7 @@ fn work_in_a_session_never_marks_the_bot_chat() {
             "Draft the agenda".into(),
             None,
             None,
+            None,
         )
         .unwrap();
 
@@ -74,7 +75,7 @@ fn an_idle_send_shows_the_bubble_then_the_status_then_a_streamed_reply() {
     let before = h.open("c_civic").items.len();
 
     h.core
-        .send("c_civic".into(), "One more thing".into())
+        .send("c_civic".into(), "One more thing".into(), None)
         .unwrap();
 
     let sent = h.conversation("c_civic");
@@ -106,7 +107,7 @@ fn a_steer_closes_the_reply_and_a_new_reply_follows_it() {
     let before = h.open(MER378).items.len();
 
     h.core
-        .send(MER378.into(), "Use a feature flag".into())
+        .send(MER378.into(), "Use a feature flag".into(), None)
         .unwrap();
     h.advance(900);
 
@@ -123,7 +124,7 @@ fn a_queued_message_becomes_a_bubble_when_its_turn_starts() {
     let h = harness();
     h.open(MER378);
     h.core
-        .send(MER378.into(), "Use a feature flag".into())
+        .send(MER378.into(), "Use a feature flag".into(), None)
         .unwrap();
     let waiting = h.conversation(MER378);
     assert_eq!(
@@ -239,7 +240,9 @@ fn an_approval_answer_leaves_a_receipt_and_shortens_needs_you() {
 fn a_typed_message_answers_an_open_question() {
     let h = harness();
 
-    h.core.send("c_juno".into(), "Monday at 9".into()).unwrap();
+    h.core
+        .send("c_juno".into(), "Monday at 9".into(), None)
+        .unwrap();
 
     let answered = h.conversation("c_juno");
     assert!(answered.request.is_none());
@@ -255,7 +258,7 @@ fn a_message_sent_while_an_approval_waits_is_queued() {
     let before = h.conversation("s_mer377").items.len();
 
     h.core
-        .send("s_mer377".into(), "Then tag it".into())
+        .send("s_mer377".into(), "Then tag it".into(), None)
         .unwrap();
 
     let waiting = h.conversation("s_mer377");
@@ -314,6 +317,7 @@ fn a_new_session_is_first_in_its_project_and_works() {
             "Write the release notes".into(),
             None,
             None,
+            None,
         )
         .unwrap();
 
@@ -335,7 +339,7 @@ fn a_new_session_is_first_in_its_project_and_works() {
 #[test]
 fn a_reply_that_lands_in_a_closed_conversation_is_unread() {
     let h = harness();
-    h.core.send("c_civic".into(), "Ping".into()).unwrap();
+    h.core.send("c_civic".into(), "Ping".into(), None).unwrap();
     h.settle();
     assert_eq!(h.bot("civic").chat.mark, Mark::Unread);
 
@@ -364,7 +368,7 @@ fn a_conversation_marked_unread_stays_unread_when_it_closes() {
 fn a_turn_that_ends_keeps_the_unread_mark_he_set() {
     let h = harness();
     h.open("c_civic");
-    h.core.send("c_civic".into(), "Ping".into()).unwrap();
+    h.core.send("c_civic".into(), "Ping".into(), None).unwrap();
     h.core.mark_unread("c_civic".into()).unwrap();
 
     h.settle();
@@ -376,7 +380,7 @@ fn a_turn_that_ends_keeps_the_unread_mark_he_set() {
 #[test]
 fn a_streamed_reply_does_not_push_the_roster_per_word() {
     let h = harness();
-    h.core.send("c_civic".into(), "Ping".into()).unwrap();
+    h.core.send("c_civic".into(), "Ping".into(), None).unwrap();
     let after_send = h.roster_pushes();
 
     for _ in 0..100 {
@@ -447,7 +451,7 @@ fn patches_applied_to_the_opening_snapshot_give_the_final_snapshot() {
     h.open("s_mer377");
 
     h.core
-        .send(MER378.into(), "Use a feature flag".into())
+        .send(MER378.into(), "Use a feature flag".into(), None)
         .unwrap();
     h.advance(600);
     h.core
@@ -488,7 +492,7 @@ fn a_shell_sees_a_gap_in_the_revisions() {
     let h = harness();
     let mut snapshot = h.open(MER378);
     h.core
-        .send(MER378.into(), "Use a feature flag".into())
+        .send(MER378.into(), "Use a feature flag".into(), None)
         .unwrap();
     let patches = h.patches(MER378);
 
@@ -505,13 +509,13 @@ fn a_patch_for_a_long_transcript_carries_only_the_change() {
     h.open("c_civic");
     for n in 0..50 {
         h.core
-            .send("c_civic".into(), format!("Message {n}"))
+            .send("c_civic".into(), format!("Message {n}"), None)
             .unwrap();
         h.settle();
     }
     let sent = h.patches("c_civic").len();
 
-    h.core.send("c_civic".into(), "Last".into()).unwrap();
+    h.core.send("c_civic".into(), "Last".into(), None).unwrap();
     h.settle();
 
     let last_turn = h.patches("c_civic").split_off(sent);
