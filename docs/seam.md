@@ -51,6 +51,9 @@ running turn is a steer.
 
 - **It waits.** With a note, `send` and `createSession` may wait for the gateway, at most 30
   seconds. Call them off the thread that draws.
+- **Sends keep the order of the calls:** what is sent while a note is still being transcribed goes
+  after it, whether or not the note is refused (a typed `send` or `queue` returns at once and shows
+  when it goes; a `createSession` for the same place waits and sends into the note's session).
 - A note that cannot be transcribed sends nothing and makes no session. The intent gives `refused`
   with `The gateway could not transcribe the note` (the bot has no speech-to-text, or the gateway
   failed) or `The note has no words`. The shell keeps the recording to try again.

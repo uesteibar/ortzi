@@ -44,9 +44,11 @@ pub struct State {
     pub starting: u32,
     /// The paths that came with a WebSocket, and the headers of the REST calls.
     pub seen: Vec<String>,
-    /// The methods whose answers wait for `release`.
+    /// The methods whose answers wait for `release`. `TRANSCRIBE` is one: a slow transcription.
     pub holding: Vec<String>,
     pub held: Vec<String>,
+    /// How many times `release` was called: a held transcription answers at the next one.
+    pub releases: u32,
     /// Method → the reason with which its calls are refused.
     pub refusals: HashMap<String, String>,
     /// The revision that every session is at, when a mutation has to name it.
@@ -135,6 +137,7 @@ impl FakeGateway {
         let held = {
             let mut state = self.state.lock().unwrap();
             state.holding.clear();
+            state.releases += 1;
             std::mem::take(&mut state.held)
         };
         for frame in held {
@@ -275,6 +278,8 @@ async fn http(
         return;
     };
     let request = head.to_ascii_lowercase();
+    // Set for a transcription that is held: it answers at the next release.
+    let mut slow = None;
     let (status, headers, body) = {
         let mut state = state.lock().unwrap();
         state.seen.push(request.clone());
@@ -299,6 +304,8 @@ async fn http(
             let mut params: Value = serde_json::from_str(&sent).unwrap_or_default();
             params["profile"] = target.split("profile=").nth(1).into();
             let _ = seen.send((TRANSCRIBE.to_string(), params));
+            let held = state.holding.iter().any(|held| held == TRANSCRIBE);
+            slow = held.then_some(state.releases);
             match &state.transcript {
                 Some(text) => {
                     let body = json!({"ok": true, "transcript": text, "provider": "command"});
@@ -317,6 +324,11 @@ async fn http(
             }
         }
     };
+    if let Some(releases) = slow {
+        while state.lock().unwrap().releases == releases {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    }
     let body = body.to_string();
     let response = format!(
         "HTTP/1.1 {status}\r\n{headers}Content-Type: application/json\r\n\

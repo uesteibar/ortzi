@@ -239,3 +239,4 @@ Choices made while building, where the documents did not decide. One line of rea
 - **A conversation that is held is read again from its end (40 rows), and in full only when that end does not reach what is held.**
 - **`load_older` is a new intent: before it nothing above the newest 200 rows could be reached.** The view model does not say whether there is more; a call with nothing older does nothing.
 - **Rows that are held stay held when newer pages are read**, so what the gateway deletes above its newest page shows until the core restarts.
+- **Sends behind a voice note wait in a line per conversation.** A typed one returns at once, so a shell never blocks on it; it shows when the note is in or refused. A `createSession` for a place whose note is still out is the same draft.
