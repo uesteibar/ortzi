@@ -1,0 +1,117 @@
+# The seam between the core and the shells
+
+A shell draws view models and sends intents. It never sorts, merges or splits anything: every
+list arrives in display order. Times are epoch milliseconds and the shell formats them. The types
+are in `core/src/view.rs`, and their TypeScript form is in `core/bindings/ts/`.
+
+## The public API
+
+One handle, `OrtziCore`, and one listener, `CoreListener`.
+
+| Call | Gives |
+|---|---|
+| `fixture(listener)` | the core on the fixture backend, in real time |
+| `gateway(listener, url, token)` | the core on a Hermes gateway (`http` or `https`, session token). It returns at once |
+| `roster()` | `Roster` |
+| `conversation(id)` | `Conversation`, without opening it |
+| `openConversation(id)` / `closeConversation(id)` | starts or stops the snapshot and patches |
+| `send(id, text)` | message when idle, steer while a turn runs, answer to an open question, queued while an approval waits |
+| `queue(id, text)` | a message for after this turn |
+| `editQueued(id, messageId, text)` / `removeQueued(id, messageId)` | |
+| `stop(id)` / `resumeQueue(id)` | stop holds the queue |
+| `answerApproval(id, requestId, decision)` | `deny`, `allowSession`, `allowOnce` |
+| `answerQuestion(id, requestId, answer)` | |
+| `setModel(id, modelId)` / `setEffort(id, effort)` | |
+| `archive(id)` / `restore(id)` | only an idle session can be archived |
+| `markUnread(id)` / `markRead(id)` | closing a conversation also marks it read |
+| `draft(place)` | `Draft`: the new session screen |
+| `createSession(place, text, modelId?, effort?)` | the new conversation's id; it is opened already |
+| `search(query)` | `SearchResults`, grouped |
+| `places(query)` | `Places` |
+| `models(query)` | `ModelList` |
+
+The listener gets `rosterChanged(Roster)`, `conversationOpened(Conversation)` and
+`conversationChanged(ConversationPatch)`.
+
+No method is asynchronous. An intent changes the state and returns; what changed reaches the
+listener in order, one call at a time, on a thread of the core or the caller's thread. A listener
+may call the core. It must not throw.
+
+Errors are `OrtziError`: `notFound{id}`, `refused{reason}` (the reason can be shown) and
+`invalid{reason}` (the bridge could not read a request).
+
+## Applying a patch
+
+1. A `conversation` snapshot replaces whatever you hold for that id.
+2. For a patch: ignore it if you hold no snapshot for its `conversationId`, or if its `revision`
+   is not above yours. If it is more than one above yours you missed one: call
+   `openConversation` again.
+3. Apply `change` and take the patch's revision:
+
+| `change.type` | Do |
+|---|---|
+| `itemAdded` | append `item` |
+| `textAppended` | append `text` to the `markdown` of the reply `itemId` |
+| `itemReplaced` | replace the item with the same id |
+| `statusChanged`, `queueChanged`, `requestChanged`, `composerChanged`, `archiveChanged` | replace that field |
+
+A patch never removes or moves an item: when that happens, a new `conversation` snapshot comes
+instead (rule 1). The status line goes below the last item. A roster carries its own `revision`:
+keep the highest. `Conversation::apply` in `core/src/patch.rs` is this in Rust.
+
+## On a gateway
+
+- `Roster.connection` is `connecting`, `online` or `offline`, with a short message that can be
+  shown. The fixture is always `online`. The roster is empty until the first `online`. The core
+  always sends the field; its type is optional so that a roster built by a shell, in a test, needs
+  none. None means `online`.
+- A conversation id is the Hermes session id. A bot whose profile has no bot chat yet has one
+  with the id `chat:<profile>`; it is empty and a message to it is refused.
+- A conversation whose rows are not read yet comes with no items. They follow as patches.
+- Built: the roster, a conversation, and `send` on an idle conversation. `search`, `places` and
+  unread work on what the core holds. Every other intent answers `refused` with "Not built yet".
+- A reply keeps one id from its first patch until the stored rows replace the live ones.
+- `OrtziCore::wait_online` and `wait_loaded` block until the roster, or a conversation's rows,
+  are there. They are for a caller that asks once, like the CLI. A shell uses the listener.
+
+## The dev bridge
+
+`cargo run -p ortzi-cli -- serve --port 8787` serves one fixture core on
+`ws://127.0.0.1:8787`. With `--gateway <url>` it serves a core on that gateway; the token comes
+from `ORTZI_TOKEN` or `--token-file <path>`. The same two options work for `roster --json`,
+`conversation <id> --json` and `send <id> <text>`, which prints the snapshot and then each patch
+as JSON lines until the turn ends.
+
+It refuses a browser whose page is not of this machine (`Origin` other than `localhost`,
+`127.0.0.1`, `[::1]` or `tauri.localhost`). All clients share it. A client gets the roster when it connects and after
+every change, and snapshots and patches only for the conversations it opened (`createSession`
+opens one). A response and the pushes it caused are not ordered against each other.
+
+The method names and parameters are the table above (`core/bindings/ts/Call.ts`). The pushes are
+`core/bindings/ts/Push.ts`. A Tauri shell can use the same two types from the crate
+(`ortzi_core::bridge::Call` and `ortzi_core::Push`).
+
+One example of each message, long ones cut with `…`:
+
+```
+request   {"id":2,"method":"send","params":{"conversationId":"s_mer378","text":"Use a feature flag"}}
+result    {"id":2,"result":null}
+error     {"id":4,"error":{"type":"refused","reason":"A bot chat stays"}}
+roster    {"event":"roster","payload":{"revision":0,"needsYou":[{"conversationId":"c_juno","botId":"juno", …
+snapshot  {"event":"conversation","payload":{"id":"s_mer378","revision":0,"kind":"session","botId":"orbit", …
+patch     {"event":"patch","payload":{"conversationId":"s_mer378","revision":5,"change":{"type":"textAppended","itemId":"i21","text":"I "}}}
+```
+
+## What the fixture does
+
+It holds the sample content of `docs/mocks/r3/shared/data.js`, with times counted back from the
+moment it starts. Nothing is kept: a restart gives the same content again.
+
+- `s_mer378`, `s_ortzi_audit` and `c_sentinel` run until you do something to them. `s_mer378`
+  has a queued message.
+- `s_mer377` waits for an approval and `c_juno` for an answer to a question.
+- `c_orbit` and `s_ortzi_stack` are unread.
+- A message to an idle conversation starts a turn: a status line, then a reply in word chunks,
+  then the turn ends. A steer closes the reply and a new one follows it.
+- Every scripted reply is the same sample text.
+- `s_long` (bot `sentinel`, 40 days old) holds 2,000 generated items, to try the speed of a shell.

@@ -1,0 +1,133 @@
+//! The backend of a real gateway. `engine` runs on a thread of its own and talks to the gateway.
+//! What it hears goes into the state through `OrtziCore::update`, where `session` applies it.
+
+mod engine;
+mod link;
+mod map;
+#[cfg(test)]
+mod recorded;
+mod session;
+mod wire;
+
+use std::sync::{Arc, Mutex, MutexGuard};
+use std::thread;
+
+use tokio::sync::mpsc;
+use uuid::Uuid;
+
+use self::engine::{Engine, Order};
+use self::link::Address;
+use self::session::Sessions;
+use crate::backend::{Backend, Command, Event};
+use crate::handle::{NOT_BUILT, refused};
+use crate::state::{Conv, World};
+use crate::view::{Connection, ConnectionState};
+use crate::{CoreListener, OrtziCore, OrtziError, SystemClock};
+
+const NOT_CONNECTED: &str = "Not connected";
+const BAD_ADDRESS: &str = "A gateway needs an http or https address and a token";
+
+struct GatewayBackend {
+    sessions: Arc<Mutex<Sessions>>,
+    orders: mpsc::UnboundedSender<Order>,
+    /// The bubble that waits for its `Prompt`.
+    submission_id: String,
+}
+
+fn lock(sessions: &Mutex<Sessions>) -> MutexGuard<'_, Sessions> {
+    sessions.lock().expect("the sessions")
+}
+
+impl Backend for GatewayBackend {
+    fn load(&mut self, _now_ms: i64) -> World {
+        World {
+            connection: Connection {
+                state: ConnectionState::Connecting,
+                message: None,
+            },
+            bots: Vec::new(),
+            projects: Vec::new(),
+            convs: Vec::new(),
+            models: Vec::new(),
+            recent_model_ids: Vec::new(),
+            default_model_id: String::new(),
+            recent_places: Vec::new(),
+            other_results: Vec::new(),
+            next_id: 0,
+        }
+    }
+
+    fn command(&mut self, command: Command, now_ms: i64) -> Vec<Event> {
+        // The engine is gone only when the core goes, so a failed send has nobody to tell.
+        match command {
+            Command::Load { conversation_id } => {
+                let _ = self.orders.send(Order::Load { conversation_id });
+            }
+            Command::Prompt {
+                conversation_id,
+                item_id,
+                text,
+            } => {
+                let submission_id = self.submission_id.clone();
+                lock(&self.sessions).begin(
+                    &conversation_id,
+                    &submission_id,
+                    engine::bubble(item_id, now_ms, &text),
+                );
+                let _ = self.orders.send(Order::Submit {
+                    conversation_id,
+                    submission_id,
+                    text,
+                });
+            }
+            // Unread is kept here only. The core refuses the other intents before they come.
+            _ => {}
+        }
+        Vec::new()
+    }
+
+    fn bubble_id(&mut self, _world: &mut World) -> String {
+        self.submission_id = Uuid::new_v4().simple().to_string();
+        map::bubble_id(&self.submission_id)
+    }
+
+    fn accepts_send(&self, world: &World, conv: &Conv) -> Result<(), OrtziError> {
+        if world.connection.state != ConnectionState::Online {
+            return Err(refused(NOT_CONNECTED));
+        }
+        // Steer, queue, answers and a first bot chat come later.
+        if conv.status.is_some() || conv.request.is_some() || session::is_placeholder(&conv.id) {
+            return Err(refused(NOT_BUILT));
+        }
+        Ok(())
+    }
+
+    fn complete(&self) -> bool {
+        false
+    }
+}
+
+pub(crate) fn start(
+    listener: Arc<dyn CoreListener>,
+    url: &str,
+    token: &str,
+) -> Result<Arc<OrtziCore>, OrtziError> {
+    let address = Address::parse(url, token).ok_or_else(|| OrtziError::Invalid {
+        reason: BAD_ADDRESS.to_string(),
+    })?;
+    let sessions = Arc::new(Mutex::new(Sessions::default()));
+    let (orders, inbox) = mpsc::unbounded_channel();
+    let backend = GatewayBackend {
+        sessions: sessions.clone(),
+        orders,
+        submission_id: String::new(),
+    };
+    let core = OrtziCore::start(listener, Arc::new(SystemClock), Box::new(backend));
+    let engine = Engine::new(Arc::downgrade(&core), sessions, address);
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .expect("a runtime for the gateway");
+    thread::spawn(move || runtime.block_on(engine.run(inbox)));
+    Ok(core)
+}

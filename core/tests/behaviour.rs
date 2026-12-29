@@ -1,0 +1,497 @@
+//! The product rules, seen through the public handle on the fixture backend.
+
+mod support;
+
+use ortzi_core::*;
+use support::{NOW, harness, transcript};
+
+const MER378: &str = "s_mer378";
+
+fn needs(h: &support::Harness) -> Vec<String> {
+    h.roster()
+        .needs_you
+        .into_iter()
+        .map(|n| n.conversation_id)
+        .collect()
+}
+
+fn queued(c: &Conversation) -> Vec<&str> {
+    c.queue.messages.iter().map(|m| m.text.as_str()).collect()
+}
+
+fn refusal(result: Result<(), OrtziError>) -> String {
+    match result {
+        Err(OrtziError::Refused { reason }) => reason,
+        other => panic!("expected a refusal, got {other:?}"),
+    }
+}
+
+#[test]
+fn a_bot_row_shows_its_bot_chat_and_its_sessions_apart() {
+    let orbit = harness().bot("orbit");
+
+    assert_eq!(orbit.chat.mark, Mark::Unread);
+    assert!(orbit.sessions.working >= 2);
+    assert_eq!(orbit.sessions.needs_you, 1);
+}
+
+/// The desktop shell measures its speed on this session.
+#[test]
+fn one_session_holds_a_long_conversation() {
+    let long = harness().open("s_long");
+
+    assert_eq!(long.items.len(), 2_000);
+    assert!(long.items.windows(2).all(|w| w[0].time_ms < w[1].time_ms));
+    let ids: std::collections::HashSet<&str> = long.items.iter().map(|i| i.id.as_str()).collect();
+    assert_eq!(ids.len(), long.items.len());
+}
+
+#[test]
+fn work_in_a_session_never_marks_the_bot_chat() {
+    let h = harness();
+    let before = h.bot("civic").chat;
+
+    h.core
+        .create_session(
+            PlaceRef {
+                bot_id: "civic".into(),
+                project_id: None,
+            },
+            "Draft the agenda".into(),
+            None,
+            None,
+        )
+        .unwrap();
+
+    let civic = h.bot("civic");
+    assert_eq!(civic.chat, before);
+    assert_eq!(civic.sessions.working, 1);
+}
+
+#[test]
+fn an_idle_send_shows_the_bubble_then_the_status_then_a_streamed_reply() {
+    let h = harness();
+    let before = h.open("c_civic").items.len();
+
+    h.core
+        .send("c_civic".into(), "One more thing".into())
+        .unwrap();
+
+    let sent = h.conversation("c_civic");
+    assert_eq!(transcript(&sent)[before..], ["user: One more thing"]);
+    assert!(sent.status.is_some() && sent.composer.turn_running);
+
+    h.settle();
+    let done = h.conversation("c_civic");
+    assert_eq!(done.items.len(), before + 2);
+    assert!(matches!(
+        &done.items[before + 1].body,
+        ItemBody::Reply {
+            streaming: false,
+            ..
+        }
+    ));
+    assert!(done.status.is_none() && !done.composer.turn_running);
+    let chunks = h
+        .patches("c_civic")
+        .iter()
+        .filter(|p| matches!(p.change, Change::TextAppended { .. }))
+        .count();
+    assert!(chunks > 3, "the reply came in {chunks} chunks");
+}
+
+#[test]
+fn a_steer_closes_the_reply_and_a_new_reply_follows_it() {
+    let h = harness();
+    let before = h.open(MER378).items.len();
+
+    h.core
+        .send(MER378.into(), "Use a feature flag".into())
+        .unwrap();
+    h.advance(900);
+
+    let now = h.conversation(MER378);
+    let tail = transcript(&now).split_off(before - 1);
+    assert!(tail[0].starts_with("reply: Understood. The old parameters stay"));
+    assert_eq!(tail[1], "steer: Use a feature flag");
+    assert!(tail[2].starts_with("replying: "), "{tail:?}");
+    assert!(now.status.is_some());
+}
+
+#[test]
+fn a_queued_message_becomes_a_bubble_when_its_turn_starts() {
+    let h = harness();
+    h.open(MER378);
+    h.core
+        .send(MER378.into(), "Use a feature flag".into())
+        .unwrap();
+    let waiting = h.conversation(MER378);
+    assert_eq!(
+        queued(&waiting),
+        ["When it is green, open the pull request."]
+    );
+    let bubble = "user: When it is green, open the pull request.".to_string();
+    assert!(!transcript(&waiting).contains(&bubble));
+
+    h.settle();
+
+    let done = h.conversation(MER378);
+    assert!(queued(&done).is_empty());
+    let lines = transcript(&done);
+    let at = lines.iter().position(|l| *l == bubble).unwrap();
+    assert!(lines[at - 1].starts_with("reply: "));
+    assert!(lines[at + 1].starts_with("reply: "));
+}
+
+#[test]
+fn stop_holds_the_queue_until_resume() {
+    let h = harness();
+    let before = h.open(MER378).items.len();
+
+    h.core.stop(MER378.into()).unwrap();
+    h.settle();
+
+    let stopped = h.conversation(MER378);
+    assert!(stopped.status.is_none());
+    assert!(stopped.queue.held);
+    assert_eq!(stopped.items.len(), before);
+    assert!(transcript(&stopped)[before - 1].starts_with("reply: "));
+
+    h.core.resume_queue(MER378.into()).unwrap();
+
+    let resumed = h.conversation(MER378);
+    assert!(!resumed.queue.held && resumed.queue.messages.is_empty());
+    assert_eq!(
+        transcript(&resumed)[before..],
+        ["user: When it is green, open the pull request."]
+    );
+    assert!(resumed.status.is_some());
+}
+
+#[test]
+fn a_queued_message_can_be_edited_and_removed() {
+    let h = harness();
+    h.core.queue(MER378.into(), "And the docs".into()).unwrap();
+    let ids: Vec<String> = h
+        .conversation(MER378)
+        .queue
+        .messages
+        .into_iter()
+        .map(|m| m.id)
+        .collect();
+
+    h.core
+        .edit_queued(MER378.into(), ids[1].clone(), "And the changelog".into())
+        .unwrap();
+    h.core.remove_queued(MER378.into(), ids[0].clone()).unwrap();
+
+    assert_eq!(queued(&h.conversation(MER378)), ["And the changelog"]);
+}
+
+#[test]
+fn an_approval_answer_leaves_a_receipt_and_shortens_needs_you() {
+    let h = harness();
+    assert_eq!(needs(&h), ["c_juno", "s_mer377"]);
+    let open = h.open("s_mer377");
+    let request_id = open.request.unwrap().id().to_string();
+
+    h.core
+        .answer_approval("s_mer377".into(), request_id, ApprovalDecision::AllowOnce)
+        .unwrap();
+
+    let answered = h.conversation("s_mer377");
+    assert!(answered.request.is_none());
+    assert_eq!(
+        transcript(&answered).last().unwrap(),
+        "receipt: Allowed once"
+    );
+    assert_eq!(needs(&h), ["c_juno"]);
+}
+
+#[test]
+fn a_typed_message_answers_an_open_question() {
+    let h = harness();
+
+    h.core.send("c_juno".into(), "Monday at 9".into()).unwrap();
+
+    let answered = h.conversation("c_juno");
+    assert!(answered.request.is_none());
+    assert_eq!(
+        transcript(&answered).last().unwrap(),
+        "receipt: Answered: Monday at 9"
+    );
+}
+
+#[test]
+fn a_message_sent_while_an_approval_waits_is_queued() {
+    let h = harness();
+    let before = h.conversation("s_mer377").items.len();
+
+    h.core
+        .send("s_mer377".into(), "Then tag it".into())
+        .unwrap();
+
+    let waiting = h.conversation("s_mer377");
+    assert_eq!(queued(&waiting), ["Then tag it"]);
+    assert_eq!(waiting.items.len(), before);
+}
+
+#[test]
+fn only_an_idle_session_can_be_archived() {
+    let h = harness();
+
+    assert_eq!(
+        refusal(h.core.archive(MER378.into())),
+        "Working. Stop it first"
+    );
+    assert_eq!(
+        refusal(h.core.archive("s_mer377".into())),
+        "It waits for your answer"
+    );
+    assert_eq!(
+        refusal(h.core.archive("c_civic".into())),
+        "A bot chat stays"
+    );
+
+    let blocked = h.session("orbit", MER378).unwrap().archive;
+    assert_eq!(blocked.reason.as_deref(), Some("Working. Stop it first"));
+}
+
+#[test]
+fn an_archived_session_leaves_the_list_and_restore_puts_it_back() {
+    let h = harness();
+    let before = h.bot("orbit");
+
+    h.core.archive("s_ortzi_stack".into()).unwrap();
+    assert!(h.session("orbit", "s_ortzi_stack").is_none());
+    assert_eq!(h.bot("orbit").sessions.unread, before.sessions.unread - 1);
+    let more = h.core.search("UI stack".into()).more;
+    assert_eq!(more[0].conversation_id.as_deref(), Some("s_ortzi_stack"));
+    assert_eq!(more[0].reason, "Archived");
+
+    h.core.restore("s_ortzi_stack".into()).unwrap();
+    assert_eq!(h.bot("orbit"), before);
+}
+
+#[test]
+fn a_new_session_is_first_in_its_project_and_works() {
+    let h = harness();
+
+    let id = h
+        .core
+        .create_session(
+            PlaceRef {
+                bot_id: "orbit".into(),
+                project_id: Some("p_meridian".into()),
+            },
+            "Write the release notes".into(),
+            None,
+            None,
+        )
+        .unwrap();
+
+    let meridian = h.bot("orbit").projects.remove(0);
+    assert_eq!(meridian.count, 42);
+    assert_eq!(meridian.sessions[0].conversation_id, id);
+    assert_eq!(meridian.sessions[0].title, "Write the release notes");
+    assert_eq!(meridian.sessions[0].mark, Mark::Working);
+    assert_eq!(
+        transcript(&h.conversation(&id)),
+        ["user: Write the release notes"]
+    );
+    assert_eq!(
+        h.core.places(String::new()).recent[0].label,
+        "Orbit › Meridian"
+    );
+}
+
+#[test]
+fn a_reply_that_lands_in_a_closed_conversation_is_unread() {
+    let h = harness();
+    h.core.send("c_civic".into(), "Ping".into()).unwrap();
+    h.settle();
+    assert_eq!(h.bot("civic").chat.mark, Mark::Unread);
+
+    let open = h.open("c_civic");
+    assert_eq!(
+        open.first_new_item_id,
+        open.items.last().map(|i| i.id.clone())
+    );
+    h.core.close_conversation("c_civic".into()).unwrap();
+
+    assert_eq!(h.bot("civic").chat.mark, Mark::None);
+}
+
+#[test]
+fn a_conversation_marked_unread_stays_unread_when_it_closes() {
+    let h = harness();
+    h.open("c_civic");
+
+    h.core.mark_unread("c_civic".into()).unwrap();
+    h.core.close_conversation("c_civic".into()).unwrap();
+
+    assert_eq!(h.bot("civic").chat.mark, Mark::Unread);
+}
+
+#[test]
+fn a_turn_that_ends_keeps_the_unread_mark_he_set() {
+    let h = harness();
+    h.open("c_civic");
+    h.core.send("c_civic".into(), "Ping".into()).unwrap();
+    h.core.mark_unread("c_civic".into()).unwrap();
+
+    h.settle();
+    h.core.close_conversation("c_civic".into()).unwrap();
+
+    assert_eq!(h.bot("civic").chat.mark, Mark::Unread);
+}
+
+#[test]
+fn a_streamed_reply_does_not_push_the_roster_per_word() {
+    let h = harness();
+    h.core.send("c_civic".into(), "Ping".into()).unwrap();
+    let after_send = h.roster_pushes();
+
+    for _ in 0..100 {
+        h.advance(100);
+    }
+
+    assert!(h.roster_pushes() - after_send <= 2);
+    assert!(h.bot("civic").chat.preview.starts_with("Got it."));
+}
+
+#[test]
+fn a_project_shows_active_sessions_first_and_a_short_list_of_three() {
+    let h = harness();
+
+    let meridian = h.bot("orbit").projects.remove(0);
+
+    let short: Vec<&str> = meridian
+        .sessions
+        .iter()
+        .filter(|s| s.in_short_list)
+        .map(|s| s.conversation_id.as_str())
+        .collect();
+    assert_eq!(short, ["s_mer377", MER378, "s_mer366"]);
+    assert_eq!(meridian.sessions[0].conversation_id, "s_mer377");
+    assert_eq!(meridian.mark, Mark::NeedsYou);
+}
+
+#[test]
+fn the_finder_groups_matches_places_and_the_rest() {
+    let h = harness();
+
+    let found = h.core.search("saved".into());
+
+    let sessions: Vec<&str> = found.sessions.iter().map(|s| s.title.as_str()).collect();
+    assert_eq!(
+        sessions,
+        [
+            "MER-378 · Saved views: server",
+            "MER-366 · Saved views: contract"
+        ]
+    );
+    assert_eq!(found.more[0].title, "Saved searches idea");
+    let places = h.core.search("meri".into()).new_session;
+    assert_eq!(places[0].label, "Orbit › Meridian");
+}
+
+#[test]
+fn models_match_every_word_of_the_query_and_a_pick_becomes_recent() {
+    let h = harness();
+    let matches = h.core.models("open luna".into()).matches;
+    assert_eq!(matches.len(), 1);
+
+    h.core
+        .set_model("c_civic".into(), matches[0].id.clone())
+        .unwrap();
+    h.core.set_effort("c_civic".into(), Effort::Low).unwrap();
+
+    let composer = h.conversation("c_civic").composer;
+    assert_eq!(composer.model_name, "GPT-6.2 Luna");
+    assert_eq!(composer.effort, Effort::Low);
+    assert_eq!(h.core.models(String::new()).recent[0].name, "GPT-6.2 Luna");
+}
+
+#[test]
+fn patches_applied_to_the_opening_snapshot_give_the_final_snapshot() {
+    let h = harness();
+    h.open(MER378);
+    h.open("s_mer377");
+
+    h.core
+        .send(MER378.into(), "Use a feature flag".into())
+        .unwrap();
+    h.advance(600);
+    h.core
+        .queue(MER378.into(), "Then update the docs".into())
+        .unwrap();
+    h.advance(300);
+    h.core.stop(MER378.into()).unwrap();
+    h.core.resume_queue(MER378.into()).unwrap();
+    h.advance(700);
+    h.core.set_effort(MER378.into(), Effort::Low).unwrap();
+    let request = h.conversation("s_mer377").request.unwrap();
+    h.core
+        .answer_approval(
+            "s_mer377".into(),
+            request.id().into(),
+            ApprovalDecision::Deny,
+        )
+        .unwrap();
+    h.settle();
+    h.core.archive(MER378.into()).unwrap();
+
+    for id in [MER378, "s_mer377"] {
+        let (replayed, applied) = h.replay(id);
+        assert!(applied > 5);
+        assert_eq!(replayed, h.conversation(id));
+    }
+    assert!(h.roster().revision > 0);
+    assert!(
+        h.conversation(MER378)
+            .items
+            .iter()
+            .all(|i| i.time_ms <= NOW + 120_000)
+    );
+}
+
+#[test]
+fn a_shell_sees_a_gap_in_the_revisions() {
+    let h = harness();
+    let mut snapshot = h.open(MER378);
+    h.core
+        .send(MER378.into(), "Use a feature flag".into())
+        .unwrap();
+    let patches = h.patches(MER378);
+
+    assert!(!snapshot.apply(&patches[1]));
+    assert!(snapshot.apply(&patches[0]));
+    let after_first = snapshot.clone();
+    assert!(snapshot.apply(&patches[0]), "an old patch is ignored");
+    assert_eq!(snapshot, after_first);
+}
+
+#[test]
+fn a_patch_for_a_long_transcript_carries_only_the_change() {
+    let h = harness();
+    h.open("c_civic");
+    for n in 0..50 {
+        h.core
+            .send("c_civic".into(), format!("Message {n}"))
+            .unwrap();
+        h.settle();
+    }
+    let sent = h.patches("c_civic").len();
+
+    h.core.send("c_civic".into(), "Last".into()).unwrap();
+    h.settle();
+
+    let last_turn = h.patches("c_civic").split_off(sent);
+    let largest = last_turn
+        .iter()
+        .map(|p| serde_json::to_string(p).unwrap().len())
+        .max()
+        .unwrap();
+    assert!(largest < 1_000, "a patch of {largest} bytes");
+}

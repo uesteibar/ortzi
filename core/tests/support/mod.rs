@@ -1,0 +1,165 @@
+//! A core on a manual clock, and a listener that records what the core pushes.
+
+#![allow(dead_code)]
+
+pub mod fake_gateway;
+
+use std::sync::{Arc, Mutex};
+
+use ortzi_core::*;
+
+#[derive(Default)]
+pub struct Recorder {
+    pushes: Mutex<Vec<Push>>,
+}
+
+impl CoreListener for Recorder {
+    fn roster_changed(&self, roster: Roster) {
+        self.pushes.lock().unwrap().push(Push::Roster(roster));
+    }
+    fn conversation_opened(&self, conversation: Conversation) {
+        self.pushes
+            .lock()
+            .unwrap()
+            .push(Push::Conversation(conversation));
+    }
+    fn conversation_changed(&self, patch: ConversationPatch) {
+        self.pushes.lock().unwrap().push(Push::Patch(patch));
+    }
+}
+
+pub struct Harness {
+    pub core: Arc<OrtziCore>,
+    pub clock: Arc<ManualClock>,
+    pub recorder: Arc<Recorder>,
+}
+
+/// 2026-12-28T23:40:00+01:00, the moment at which the mock's sample data is true.
+pub const NOW: i64 = 1_798_497_600_000;
+
+pub fn harness() -> Harness {
+    let clock = Arc::new(ManualClock::new(NOW));
+    let recorder = Arc::new(Recorder::default());
+    let core = OrtziCore::with_manual_clock(recorder.clone(), clock.clone());
+    Harness {
+        core,
+        clock,
+        recorder,
+    }
+}
+
+impl Harness {
+    pub fn advance(&self, ms: i64) {
+        self.clock.advance(ms);
+        self.core.tick();
+    }
+
+    /// Long enough for every scripted turn, queued ones included.
+    pub fn settle(&self) {
+        self.advance(60_000);
+    }
+
+    pub fn open(&self, id: &str) -> Conversation {
+        self.core.open_conversation(id.into()).unwrap();
+        self.conversation(id)
+    }
+
+    pub fn conversation(&self, id: &str) -> Conversation {
+        self.core.conversation(id.into()).unwrap()
+    }
+
+    pub fn roster(&self) -> Roster {
+        self.core.roster()
+    }
+
+    pub fn bot(&self, id: &str) -> BotRow {
+        self.roster().bots.into_iter().find(|b| b.id == id).unwrap()
+    }
+
+    pub fn session(&self, bot: &str, id: &str) -> Option<SessionRow> {
+        self.bot(bot)
+            .projects
+            .into_iter()
+            .flat_map(|p| p.sessions)
+            .find(|s| s.conversation_id == id)
+    }
+
+    /// The opening snapshot of a conversation with every later patch applied to it.
+    pub fn replay(&self, id: &str) -> (Conversation, usize) {
+        let pushes = self.recorder.pushes.lock().unwrap();
+        let mut replayed: Option<Conversation> = None;
+        let mut applied = 0;
+        for push in pushes.iter() {
+            match push {
+                Push::Conversation(c) if c.id == id => replayed = Some(c.clone()),
+                Push::Patch(p) if p.conversation_id == id => {
+                    let current = replayed.as_mut().expect("a patch before the snapshot");
+                    assert!(current.apply(p), "gap at revision {}", p.revision);
+                    applied += 1;
+                }
+                _ => {}
+            }
+        }
+        (replayed.expect("never opened"), applied)
+    }
+
+    pub fn roster_pushes(&self) -> usize {
+        self.recorder
+            .pushes
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|p| matches!(p, Push::Roster(_)))
+            .count()
+    }
+
+    /// Every state of the connection that a roster push had.
+    pub fn connections(&self) -> Vec<Connection> {
+        let mut states: Vec<Connection> = self
+            .recorder
+            .pushes
+            .lock()
+            .unwrap()
+            .iter()
+            .filter_map(|p| match p {
+                Push::Roster(roster) => roster.connection.clone(),
+                _ => None,
+            })
+            .collect();
+        states.dedup();
+        states
+    }
+
+    pub fn patches(&self, id: &str) -> Vec<ConversationPatch> {
+        self.recorder
+            .pushes
+            .lock()
+            .unwrap()
+            .iter()
+            .filter_map(|p| match p {
+                Push::Patch(p) if p.conversation_id == id => Some(p.clone()),
+                _ => None,
+            })
+            .collect()
+    }
+}
+
+/// One line per item, such as "user: Go." or "steer: Keep them."
+pub fn transcript(c: &Conversation) -> Vec<String> {
+    c.items
+        .iter()
+        .map(|item| match &item.body {
+            ItemBody::User { text, steer, .. } => {
+                format!("{}: {text}", if *steer { "steer" } else { "user" })
+            }
+            ItemBody::Reply {
+                markdown,
+                streaming,
+            } => {
+                let first = markdown.lines().next().unwrap_or_default();
+                format!("{}: {first}", if *streaming { "replying" } else { "reply" })
+            }
+            ItemBody::Receipt { text } => format!("receipt: {text}"),
+        })
+        .collect()
+}

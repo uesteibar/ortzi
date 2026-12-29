@@ -1,0 +1,153 @@
+// Enter sends. While a turn runs, Enter steers and Queue is the second choice, and with
+// nothing typed the send button is Stop.
+import { ArrowUp, ChevronDown, ListPlus, Mic, Paperclip, Square } from 'lucide-react';
+import { useLayoutEffect, useRef, useState } from 'react';
+import type { QueuedMessage } from '../../core/types';
+import { useCore, useCoreStore } from '../core';
+import { chord } from '../keys';
+import { useEscape } from '../useEscape';
+import { drafts } from './drafts';
+
+const MAX_PX = 180;
+
+interface Props {
+  conversationId: string;
+  /** The queued message whose text is in the field, if he edits one. */
+  editing: QueuedMessage | null;
+  onEdited(): void;
+}
+
+export function Composer({ conversationId, editing, onEdited }: Props) {
+  const store = useCoreStore();
+  const botName = useCore((s) => s.conversation!.botName);
+  const turn = useCore((s) => s.conversation!.composer.turnRunning);
+  const model = useCore((s) => s.conversation!.composer.modelName);
+  const effort = useCore((s) => s.conversation!.composer.effort);
+  const question = useCore((s) => s.conversation!.request?.type === 'question');
+
+  const [draft, setDraft] = useState(() => drafts.get(conversationId) ?? '');
+  const [edit, setEdit] = useState({ id: editing?.id, text: editing?.text ?? '' });
+  // Editing takes the field over. The draft waits underneath.
+  if (edit.id !== editing?.id) setEdit({ id: editing?.id, text: editing?.text ?? '' });
+  const text = editing ? edit.text : draft;
+  const has = text.trim().length > 0;
+  const field = useRef<HTMLTextAreaElement>(null);
+
+  const write = (value: string) => {
+    if (editing) return setEdit({ id: editing.id, text: value });
+    drafts.set(conversationId, value);
+    setDraft(value);
+  };
+
+  useEscape(editing !== null, onEdited);
+
+  useLayoutEffect(() => {
+    const node = field.current!;
+    node.style.height = 'auto';
+    node.style.height = `${Math.min(node.scrollHeight, MAX_PX)}px`;
+  }, [text]);
+
+  useLayoutEffect(() => {
+    const free = !document.activeElement || document.activeElement === document.body;
+    if (editing || free) field.current!.focus();
+  }, [editing]);
+
+  /** The field empties at once. What the core refuses comes back into it. */
+  const give = async (method: 'send' | 'queue') => {
+    const value = text.trim();
+    write('');
+    const taken = await store.send({ method, params: { conversationId, text: value } });
+    if (!taken) write(value);
+  };
+
+  const submit = async () => {
+    if (editing) {
+      if (!has) return;
+      const params = { conversationId, messageId: editing.id, text: text.trim() };
+      if (await store.send({ method: 'editQueued', params })) onEdited();
+    } else if (has) await give('send');
+    else if (turn) await store.send({ method: 'stop', params: { conversationId } });
+  };
+
+  const stops = turn && !has && !editing;
+  let label = 'Send';
+  if (stops) label = 'Stop';
+  else if (editing) label = 'Save to the queue';
+  else if (question) label = 'Answer';
+  else if (turn) label = 'Steer';
+
+  let hint = '';
+  if (editing) hint = 'Editing the queued message · ↵ saves it';
+  else if (turn && has) hint = `↵ steer · ${chord('↵')} queue`;
+
+  let placeholder = `Message ${botName}`;
+  if (question) placeholder = 'Another answer';
+  else if (turn) placeholder = `Steer ${botName} while it works`;
+
+  return (
+    <div className="composer">
+      <textarea
+        ref={field}
+        rows={1}
+        aria-label="Message"
+        data-composer=""
+        placeholder={placeholder}
+        value={text}
+        onChange={(e) => write(e.target.value)}
+        onKeyDown={(e) => {
+          if (e.key !== 'Enter' || e.shiftKey || e.nativeEvent.isComposing) return;
+          e.preventDefault();
+          if (!(e.metaKey || e.ctrlKey)) void submit();
+          else if (turn && has && !editing) void give('queue');
+        }}
+      />
+      <div className="crow">
+        {/* Files, voice and the model picker come in later tasks. Their places are drawn. */}
+        <button type="button" className="ib" aria-label="Attach a file" disabled>
+          <Paperclip size={17} />
+        </button>
+        <button type="button" className="ib" aria-label="Record a voice note" disabled>
+          <Mic size={17} />
+        </button>
+        <button type="button" className="chip" title="Model and effort" disabled>
+          <span className="cut">
+            {model} · {effort.charAt(0).toUpperCase() + effort.slice(1)}
+          </span>
+          <ChevronDown size={13} />
+        </button>
+        <span className="grow" />
+        <span className="khint">{hint}</span>
+        {turn && !editing && (
+          <button
+            type="button"
+            className="qbtn"
+            title="Send after this turn"
+            disabled={!has}
+            onClick={() => {
+              void give('queue');
+              field.current!.focus();
+            }}
+          >
+            <ListPlus size={15} />
+            <span>Queue</span>
+          </button>
+        )}
+        <button
+          type="button"
+          className={`send${stops ? ' stop' : ''}`}
+          aria-label={label}
+          title={stops ? label : `${label} (↵)`}
+          disabled={!stops && !has}
+          onClick={() => {
+            void submit();
+            field.current!.focus();
+          }}
+        >
+          <span className="send-c">
+            {stops ? <Square size={12} strokeWidth={2} /> : <ArrowUp size={17} strokeWidth={2} />}
+          </span>
+        </button>
+      </div>
+    </div>
+  );
+}

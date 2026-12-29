@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="light">
+<title>Ortzi · desktop</title>
+<style>html.gone body { display: none; }</style>
+<script>
+/* This page is the desktop layout. Below 700 px the phone layout (../a/) takes over, before anything paints.
+   The phone page sends 700 px and wider here, so the test is "below 700": the two pages can never send each other in a loop. */
+if (window.matchMedia('(max-width: 699.98px)').matches) { document.documentElement.className = 'gone'; window.location.replace('../a/index.html' + window.location.hash); }
+</script>
+<link rel="stylesheet" href="../shared/tokens.css">
+<link rel="stylesheet" href="app.css?v=1798508700">
+</head>
+<body>
+<div class="app" id="app">
+  <div class="sysbar only-phone" aria-hidden="true"><span id="clock"></span><span class="sys-r"><i class="sys-sig"></i><i class="sys-bat"></i></span></div>
+  <nav class="col1" id="col1" aria-label="Bots"></nav>
+  <aside class="col2" id="col2" aria-label="Sessions"></aside>
+  <main class="main" id="main">
+    <header class="chead" id="chead"></header>
+    <div class="scroll" id="scroll"><div class="tr" id="tr"></div></div>
+    <div class="foot"><div class="foot-in"><div id="dock"></div><div id="tray"></div><div id="compw"></div></div></div>
+  </main>
+  <div class="scrim" id="scrim" data-act="scrim"></div>
+  <div class="pop" id="pop" hidden></div>
+  <div class="rcard" id="rcard" role="tooltip" hidden></div>
+  <div class="npanel" id="npanel" role="dialog" aria-label="Needs you" hidden></div>
+  <div class="toast" id="toast" role="status" hidden></div>
+  <div class="finder" id="finder"></div>
+  <div class="gest only-phone" aria-hidden="true"></div>
+</div>
+<script src="../shared/icons.js"></script>
+<script src="../shared/data.js"></script>
+<script src="../shared/avatars.js"></script>
+<script>window.REVIEW = { dir: 'b' }</script>
+<script src="../shared/review.js"></script>
+<script src="app.js?v=1798508700"></script>
+</body>
+</html>

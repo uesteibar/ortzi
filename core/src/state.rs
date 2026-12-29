@@ -1,0 +1,191 @@
+//! What the core knows. The view models are projections of this.
+
+use crate::view::*;
+
+pub(crate) struct Bot {
+    pub id: String,
+    pub name: String,
+    pub face: Face,
+    /// The bot chat.
+    pub chat_id: String,
+}
+
+pub(crate) struct Project {
+    pub id: String,
+    pub bot_id: String,
+    pub name: String,
+}
+
+pub(crate) struct Model {
+    pub id: String,
+    pub name: String,
+    pub provider: String,
+}
+
+/// A finder result outside the lists, such as a session archived long ago.
+pub(crate) struct OtherResult {
+    pub bot_id: String,
+    pub title: String,
+    pub path: String,
+    pub time_ms: i64,
+    pub reason: String,
+}
+
+pub(crate) struct Conv {
+    pub id: String,
+    pub bot_id: String,
+    pub kind: ConversationKind,
+    pub project_id: Option<String>,
+    pub title: String,
+    /// Time of the last message or turn end.
+    pub updated_ms: i64,
+    pub items: Vec<Item>,
+    /// Set while a turn runs.
+    pub status: Option<StatusLine>,
+    pub queue: Queue,
+    pub request: Option<Request>,
+    pub model_id: String,
+    pub effort: Effort,
+    pub unread: bool,
+    pub archived: bool,
+    pub unread_before_archive: bool,
+    /// Above zero for a session created here. The newest has the highest.
+    pub created: u64,
+    pub first_new_item_id: Option<String>,
+    pub revision: u64,
+    /// `items` is what the conversation holds. Until then there is no snapshot to give.
+    pub loaded: bool,
+    /// The preview of a conversation whose items are not loaded.
+    pub stored_preview: String,
+}
+
+impl Conv {
+    pub fn mark(&self) -> Mark {
+        if self.request.is_some() {
+            Mark::NeedsYou
+        } else if self.status.is_some() {
+            Mark::Working
+        } else if self.unread {
+            Mark::Unread
+        } else {
+            Mark::None
+        }
+    }
+
+    pub fn archive_state(&self) -> Archive {
+        let reason = if self.archived {
+            None
+        } else if self.kind == ConversationKind::BotChat {
+            Some("A bot chat stays")
+        } else if self.request.is_some() {
+            Some("It waits for your answer")
+        } else if self.status.is_some() {
+            Some("Working. Stop it first")
+        } else {
+            None
+        };
+        Archive {
+            archived: self.archived,
+            allowed: !self.archived && reason.is_none(),
+            reason: reason.map(str::to_string),
+        }
+    }
+
+    pub fn is_streaming(item: &Item) -> bool {
+        matches!(
+            item.body,
+            ItemBody::Reply {
+                streaming: true,
+                ..
+            }
+        )
+    }
+
+    pub fn close_reply(&mut self) {
+        if let Some(Item {
+            body: ItemBody::Reply { streaming, .. },
+            ..
+        }) = self.items.iter_mut().rev().find(|i| Self::is_streaming(i))
+        {
+            *streaming = false;
+        }
+    }
+
+    pub fn push_item(&mut self, id: String, now_ms: i64, body: ItemBody) {
+        self.updated_ms = now_ms;
+        self.items.push(Item {
+            id,
+            time_ms: now_ms,
+            body,
+        });
+    }
+
+    /// Starts the status line, or changes what it says.
+    pub fn set_status(&mut self, now_ms: i64, text: &str) {
+        let status = self.status.get_or_insert_with(|| StatusLine {
+            text: String::new(),
+            started_at_ms: now_ms,
+            steps: Vec::new(),
+        });
+        if status.text != text {
+            status.text = text.to_string();
+            status.steps.push(Step {
+                at_ms: now_ms,
+                text: text.to_string(),
+            });
+        }
+    }
+}
+
+pub(crate) struct World {
+    pub connection: Connection,
+    pub bots: Vec<Bot>,
+    pub projects: Vec<Project>,
+    pub convs: Vec<Conv>,
+    pub models: Vec<Model>,
+    /// Newest first, at most three.
+    pub recent_model_ids: Vec<String>,
+    pub default_model_id: String,
+    /// Newest first, at most three.
+    pub recent_places: Vec<PlaceRef>,
+    pub other_results: Vec<OtherResult>,
+    pub next_id: u64,
+}
+
+pub(crate) const RECENT: usize = 3;
+
+pub(crate) fn remember<T: PartialEq>(recent: &mut Vec<T>, value: T) {
+    recent.retain(|v| *v != value);
+    recent.insert(0, value);
+    recent.truncate(RECENT);
+}
+
+impl World {
+    pub fn mint(&mut self, prefix: &str) -> String {
+        self.next_id += 1;
+        format!("{prefix}{}", self.next_id)
+    }
+
+    pub fn conv(&self, id: &str) -> Option<&Conv> {
+        self.convs.iter().find(|c| c.id == id)
+    }
+
+    pub fn conv_mut(&mut self, id: &str) -> Option<&mut Conv> {
+        self.convs.iter_mut().find(|c| c.id == id)
+    }
+
+    pub fn bot(&self, id: &str) -> Option<&Bot> {
+        self.bots.iter().find(|b| b.id == id)
+    }
+
+    /// Two bots can have a project with the same id: a folder is a folder for both.
+    pub fn project(&self, bot_id: &str, id: &str) -> Option<&Project> {
+        self.projects
+            .iter()
+            .find(|p| p.bot_id == bot_id && p.id == id)
+    }
+
+    pub fn model(&self, id: &str) -> Option<&Model> {
+        self.models.iter().find(|m| m.id == id)
+    }
+}

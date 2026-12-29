@@ -1,0 +1,178 @@
+package com.uesteibar.ortzi
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import uniffi.ortzi_core.Archive
+import uniffi.ortzi_core.Change
+import uniffi.ortzi_core.Composer
+import uniffi.ortzi_core.Conversation
+import uniffi.ortzi_core.ConversationKind
+import uniffi.ortzi_core.ConversationPatch
+import uniffi.ortzi_core.Effort
+import uniffi.ortzi_core.Face
+import uniffi.ortzi_core.FaceShape
+import uniffi.ortzi_core.Item
+import uniffi.ortzi_core.ItemBody
+import uniffi.ortzi_core.Queue
+import uniffi.ortzi_core.QueuedMessage
+import uniffi.ortzi_core.Request
+import uniffi.ortzi_core.Roster
+import uniffi.ortzi_core.StatusLine
+import uniffi.ortzi_core.Step
+import java.time.ZoneOffset
+
+class PatchApplierTest {
+
+    private fun sampleConversation(
+        id: String = "s_mer378",
+        revision: ULong = 5UL,
+        items: List<Item> = listOf(
+            Item("i1", 1000L, ItemBody.User("Hello", steer = false, voiceSeconds = null)),
+            Item("i2", 2000L, ItemBody.Reply("Working on ", streaming = true)),
+        ),
+    ): Conversation = Conversation(
+        id = id,
+        revision = revision,
+        kind = ConversationKind.SESSION,
+        botId = "orbit",
+        botName = "Orbit",
+        face = Face(FaceShape.CIRCLE, "#7a5af5"),
+        projectId = "p_meridian",
+        projectName = "Meridian",
+        title = "MER-378 · Saved views: server",
+        path = "Orbit › Meridian",
+        items = items,
+        firstNewItemId = null,
+        status = StatusLine("Running tests", 1000L, listOf(Step(1000L, "Running tests"))),
+        queue = Queue(held = false, messages = emptyList()),
+        request = null,
+        composer = Composer("anthropic/opus-5.6", "Opus 5.6", Effort.HIGH, turnRunning = true),
+        archive = Archive(archived = false, allowed = false, reason = "Working. Stop it first"),
+    )
+
+    @Test
+    fun ignoresPatchWhenNoConversationOrDifferentId() {
+        val patch = ConversationPatch("s_other", 6UL, Change.StatusChanged(null))
+        assertEquals(PatchResult.Ignored, PatchApplier.apply(null, patch))
+        assertEquals(PatchResult.Ignored, PatchApplier.apply(sampleConversation(), patch))
+    }
+
+    @Test
+    fun ignoresOldOrDuplicateRevision() {
+        val conv = sampleConversation(revision = 5UL)
+        val older = ConversationPatch(conv.id, 4UL, Change.StatusChanged(null))
+        val same = ConversationPatch(conv.id, 5UL, Change.StatusChanged(null))
+        assertEquals(PatchResult.Ignored, PatchApplier.apply(conv, older))
+        assertEquals(PatchResult.Ignored, PatchApplier.apply(conv, same))
+    }
+
+    @Test
+    fun detectsRevisionGap() {
+        val conv = sampleConversation(revision = 5UL)
+        val skipped = ConversationPatch(conv.id, 7UL, Change.StatusChanged(null))
+        assertEquals(PatchResult.Gap, PatchApplier.apply(conv, skipped))
+    }
+
+    @Test
+    fun appliesItemAddedAndTextAppendedAndItemReplaced() {
+        val conv0 = sampleConversation(revision = 5UL)
+
+        val appended = PatchApplier.apply(
+            conv0,
+            ConversationPatch(conv0.id, 6UL, Change.TextAppended("i2", "it now.")),
+        ) as PatchResult.Applied
+        assertEquals(6UL, appended.conversation.revision)
+        assertEquals(
+            ItemBody.Reply("Working on it now.", streaming = true),
+            appended.conversation.items[1].body,
+        )
+
+        val closed = Item("i2", 2000L, ItemBody.Reply("Working on it now.", streaming = false))
+        val replaced = PatchApplier.apply(
+            appended.conversation,
+            ConversationPatch(conv0.id, 7UL, Change.ItemReplaced(closed)),
+        ) as PatchResult.Applied
+        assertEquals(closed, replaced.conversation.items[1])
+
+        val steer = Item("i3", 3000L, ItemBody.User("Change plan", steer = true, voiceSeconds = null))
+        val added = PatchApplier.apply(
+            replaced.conversation,
+            ConversationPatch(conv0.id, 8UL, Change.ItemAdded(steer)),
+        ) as PatchResult.Applied
+        assertEquals(3, added.conversation.items.size)
+        assertEquals(steer, added.conversation.items[2])
+    }
+
+    @Test
+    fun returnsGapWhenTextAppendedOrReplacedTargetsMissingItem() {
+        val conv = sampleConversation(revision = 5UL)
+        val missingAppend = ConversationPatch(conv.id, 6UL, Change.TextAppended("missing", "x"))
+        val nonReplyAppend = ConversationPatch(conv.id, 6UL, Change.TextAppended("i1", "x"))
+        val missingReplace = ConversationPatch(
+            conv.id,
+            6UL,
+            Change.ItemReplaced(Item("missing", 0L, ItemBody.Receipt("Done"))),
+        )
+        assertEquals(PatchResult.Gap, PatchApplier.apply(conv, missingAppend))
+        assertEquals(PatchResult.Gap, PatchApplier.apply(conv, nonReplyAppend))
+        assertEquals(PatchResult.Gap, PatchApplier.apply(conv, missingReplace))
+    }
+
+    @Test
+    fun appliesFieldReplacementsInOrder() {
+        var conv = sampleConversation(revision = 0UL)
+        val nextQueue = Queue(held = true, messages = listOf(QueuedMessage("q1", "Ship it")))
+        val nextReq = Request.Approval("r1", "Run git push", "git push", "Remote behind", 5000L)
+        val nextComposer = Composer("anthropic/opus-5.6", "Opus 5.6", Effort.LOW, turnRunning = false)
+        val nextArchive = Archive(archived = false, allowed = true, reason = null)
+
+        val patches = listOf(
+            ConversationPatch(conv.id, 1UL, Change.StatusChanged(null)),
+            ConversationPatch(conv.id, 2UL, Change.QueueChanged(nextQueue)),
+            ConversationPatch(conv.id, 3UL, Change.RequestChanged(nextReq)),
+            ConversationPatch(conv.id, 4UL, Change.ComposerChanged(nextComposer)),
+            ConversationPatch(conv.id, 5UL, Change.ArchiveChanged(nextArchive)),
+        )
+        for (p in patches) {
+            conv = (PatchApplier.apply(conv, p) as PatchResult.Applied).conversation
+        }
+        assertEquals(5UL, conv.revision)
+        assertNull(conv.status)
+        assertEquals(nextQueue, conv.queue)
+        assertEquals(nextReq, conv.request)
+        assertEquals(nextComposer, conv.composer)
+        assertEquals(nextArchive, conv.archive)
+    }
+
+    @Test
+    fun rosterAcceptsOnlyEqualOrHigherRevision() {
+        val r2 = Roster(revision = 2UL, needsYou = emptyList(), bots = emptyList())
+        val r1 = Roster(revision = 1UL, needsYou = emptyList(), bots = emptyList())
+        val r3 = Roster(revision = 3UL, needsYou = emptyList(), bots = emptyList())
+        assertTrue(PatchApplier.shouldAcceptRoster(null, r2))
+        assertFalse(PatchApplier.shouldAcceptRoster(r2, r1))
+        assertTrue(PatchApplier.shouldAcceptRoster(r2, r2))
+        assertTrue(PatchApplier.shouldAcceptRoster(r2, r3))
+    }
+
+    @Test
+    fun formattingHelpersMatchMockConventions() {
+        assertEquals(
+            SessionTitleParts("MER-378", "Saved views: server"),
+            Formatting.splitSessionTitle("MER-378 · Saved views: server"),
+        )
+        assertEquals(
+            SessionTitleParts(null, "Protocol audit"),
+            Formatting.splitSessionTitle("Protocol audit"),
+        )
+        assertEquals(listOf("Orbit", "Meridian"), Formatting.splitPath("Orbit › Meridian"))
+        assertEquals("11m 02s", Formatting.formatElapsed(0L, (11 * 60 + 2) * 1000L))
+        assertEquals("45s", Formatting.formatElapsed(0L, 45_000L))
+        assertEquals("now", Formatting.formatWaiting(1000L, 20_000L))
+        assertEquals("6 min", Formatting.formatWaiting(0L, 6 * 60_000L))
+        assertEquals("23:41", Formatting.formatClock((23 * 3600 + 41 * 60) * 1000L, ZoneOffset.UTC))
+    }
+}

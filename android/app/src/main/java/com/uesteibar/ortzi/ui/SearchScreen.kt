@@ -1,0 +1,443 @@
+package com.uesteibar.ortzi.ui
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.uesteibar.ortzi.Formatting
+import com.uesteibar.ortzi.OrtziState
+import com.uesteibar.ortzi.R
+import com.uesteibar.ortzi.theme.OrtziBaseTextStyle
+import com.uesteibar.ortzi.theme.OrtziColors
+import com.uesteibar.ortzi.theme.OrtziWeights
+import kotlinx.coroutines.delay
+import uniffi.ortzi_core.FoundConversation
+import uniffi.ortzi_core.FoundMore
+import uniffi.ortzi_core.Mark
+import uniffi.ortzi_core.Place
+
+@Composable
+fun SearchScreen(
+    state: OrtziState,
+    onBack: () -> Unit,
+    onOpenConversation: (String) -> Unit,
+    onOpenPlace: (Place) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    var query by remember { mutableStateOf("") }
+    val focusRequester = remember { FocusRequester() }
+    var nowMs by remember { mutableLongStateOf(System.currentTimeMillis()) }
+
+    LaunchedEffect(Unit) {
+        focusRequester.requestFocus()
+        while (true) {
+            delay(30_000L)
+            nowMs = System.currentTimeMillis()
+        }
+    }
+
+    val rosterRevision = state.roster?.revision
+    val results = remember(query, rosterRevision) { state.search(query) }
+    val hasAny = results.botChats.isNotEmpty() ||
+        results.sessions.isNotEmpty() ||
+        results.newSession.isNotEmpty() ||
+        results.more.isNotEmpty()
+
+    Column(
+        modifier = modifier
+            .fillMaxSize()
+            .background(OrtziColors.Bg)
+            .statusBarsPadding()
+            .navigationBarsPadding()
+            .imePadding()
+            .testTag("search_screen"),
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(64.dp)
+                .padding(start = 4.dp, end = if (query.isNotEmpty()) 4.dp else 16.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            OrtziIconButton(
+                resId = R.drawable.ic_arrow_left,
+                contentDescription = "Back",
+                onClick = onBack,
+                iconSize = 24.dp,
+                tint = OrtziColors.Ink,
+                modifier = Modifier.testTag("search_up"),
+            )
+
+            BasicTextField(
+                value = query,
+                onValueChange = { query = it },
+                singleLine = true,
+                textStyle = OrtziBaseTextStyle.copy(
+                    fontSize = 17.sp,
+                    lineHeight = 22.sp,
+                    color = OrtziColors.Ink,
+                ),
+                cursorBrush = SolidColor(OrtziColors.Ink),
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                decorationBox = { innerTextField ->
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 48.dp),
+                        contentAlignment = Alignment.CenterStart,
+                    ) {
+                        if (query.isEmpty()) {
+                            Text(
+                                text = "Search bot chats and sessions",
+                                fontSize = 17.sp,
+                                lineHeight = 22.sp,
+                                color = OrtziColors.Ink3,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                        innerTextField()
+                    }
+                },
+                modifier = Modifier
+                    .weight(1f)
+                    .heightIn(min = 48.dp)
+                    .focusRequester(focusRequester)
+                    .testTag("search_input"),
+            )
+
+            if (query.isNotEmpty()) {
+                OrtziIconButton(
+                    resId = R.drawable.ic_x,
+                    contentDescription = "Clear search",
+                    onClick = { query = "" },
+                    iconSize = 18.dp,
+                    tint = OrtziColors.Ink3,
+                    modifier = Modifier.testTag("search_clear"),
+                )
+            }
+        }
+        HorizontalDivider(thickness = 1.dp, color = OrtziColors.Line2)
+
+        LazyColumn(
+            modifier = Modifier
+                .weight(1f)
+                .fillMaxWidth()
+                .testTag("search_list"),
+            contentPadding = PaddingValues(bottom = 16.dp),
+        ) {
+            if (!hasAny) {
+                item(key = "empty") {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 20.dp, vertical = 28.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(
+                            text = "No bot chat or session matches",
+                            fontSize = 15.sp,
+                            color = OrtziColors.Ink3,
+                        )
+                    }
+                }
+            }
+
+            if (results.botChats.isNotEmpty()) {
+                item(key = "g_botchats") {
+                    SearchGroupHeader("Bot chats")
+                }
+                items(
+                    items = results.botChats,
+                    key = { "bc_${it.conversationId}" },
+                ) { row ->
+                    SearchConversationRow(
+                        row = row,
+                        isBotChat = true,
+                        nowMs = nowMs,
+                        onClick = { onOpenConversation(row.conversationId) },
+                    )
+                }
+            }
+
+            if (results.sessions.isNotEmpty()) {
+                item(key = "g_sessions") {
+                    SearchGroupHeader("Sessions")
+                }
+                items(
+                    items = results.sessions,
+                    key = { "ses_${it.conversationId}" },
+                ) { row ->
+                    SearchConversationRow(
+                        row = row,
+                        isBotChat = false,
+                        nowMs = nowMs,
+                        onClick = { onOpenConversation(row.conversationId) },
+                    )
+                }
+            }
+
+            if (results.newSession.isNotEmpty()) {
+                item(key = "g_new") {
+                    SearchGroupHeader("New session")
+                }
+                items(
+                    items = results.newSession,
+                    key = { "new_${it.botId}_${it.projectId ?: "none"}" },
+                ) { place ->
+                    SearchNewSessionRow(
+                        place = place,
+                        onClick = { onOpenPlace(place) },
+                    )
+                }
+            }
+
+            if (results.more.isNotEmpty()) {
+                item(key = "g_more") {
+                    SearchGroupHeader("More")
+                }
+                itemsIndexed(
+                    items = results.more,
+                    key = { index, item -> "more_${index}_${item.title}" },
+                ) { index, row ->
+                    SearchMoreRow(
+                        row = row,
+                        nowMs = nowMs,
+                        index = index,
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SearchGroupHeader(title: String) {
+    Text(
+        text = title,
+        fontSize = 13.sp,
+        lineHeight = 18.sp,
+        fontWeight = OrtziWeights.MediumStrong,
+        color = OrtziColors.Ink3,
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(start = 20.dp, top = 14.dp, end = 20.dp, bottom = 4.dp),
+    )
+}
+
+@Composable
+private fun SearchConversationRow(
+    row: FoundConversation,
+    isBotChat: Boolean,
+    nowMs: Long,
+    onClick: () -> Unit,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(60.dp)
+            .clickable(role = Role.Button, onClick = onClick)
+            .padding(horizontal = 20.dp)
+            .testTag("search_conv_${row.conversationId}"),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(14.dp),
+    ) {
+        BotFace(face = row.face, size = 24.dp)
+        Column(
+            modifier = Modifier.weight(1f),
+            verticalArrangement = Arrangement.spacedBy(1.dp),
+        ) {
+            Text(
+                text = row.title,
+                fontSize = 16.sp,
+                lineHeight = 20.sp,
+                color = OrtziColors.Ink,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            if (isBotChat) {
+                Text(
+                    text = row.path,
+                    fontSize = 13.5.sp,
+                    lineHeight = 17.sp,
+                    color = OrtziColors.Ink3,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            } else {
+                PathInline(
+                    path = row.path,
+                    fontSize = 13.5.sp,
+                    color = OrtziColors.Ink3,
+                )
+            }
+        }
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            if (row.mark != Mark.NONE) {
+                StatusMark(mark = row.mark)
+            }
+            Text(
+                text = Formatting.formatRelativeTime(row.timeMs, nowMs),
+                fontSize = 12.5.sp,
+                lineHeight = 16.sp,
+                color = OrtziColors.Ink3,
+                maxLines = 1,
+            )
+        }
+    }
+}
+
+@Composable
+private fun SearchNewSessionRow(
+    place: Place,
+    onClick: () -> Unit,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(60.dp)
+            .clickable(role = Role.Button, onClick = onClick)
+            .padding(horizontal = 20.dp)
+            .testTag("search_new_${place.botId}_${place.projectId ?: "none"}"),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(14.dp),
+    ) {
+        BotFace(face = place.face, size = 24.dp)
+        Column(
+            modifier = Modifier.weight(1f),
+            verticalArrangement = Arrangement.spacedBy(1.dp),
+        ) {
+            Text(
+                text = "New session in ${place.label}",
+                fontSize = 16.sp,
+                lineHeight = 20.sp,
+                color = OrtziColors.Ink,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            if (place.projectId == null) {
+                Text(
+                    text = "No project",
+                    fontSize = 13.5.sp,
+                    lineHeight = 17.sp,
+                    color = OrtziColors.Ink3,
+                    maxLines = 1,
+                )
+            }
+        }
+        OrtziIcon(
+            resId = R.drawable.ic_plus,
+            contentDescription = null,
+            size = 18.dp,
+            tint = OrtziColors.Ink3,
+        )
+    }
+}
+
+@Composable
+private fun SearchMoreRow(
+    row: FoundMore,
+    nowMs: Long,
+    index: Int,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(60.dp)
+            .padding(horizontal = 20.dp)
+            .testTag("search_more_$index"),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(14.dp),
+    ) {
+        val face = row.face
+        if (face != null) {
+            BotFace(
+                face = face,
+                size = 24.dp,
+                modifier = Modifier.alpha(0.45f),
+            )
+        } else {
+            Spacer(modifier = Modifier.size(24.dp))
+        }
+        Column(
+            modifier = Modifier.weight(1f),
+            verticalArrangement = Arrangement.spacedBy(1.dp),
+        ) {
+            Text(
+                text = row.title,
+                fontSize = 16.sp,
+                lineHeight = 20.sp,
+                color = OrtziColors.Ink3,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            PathInline(
+                path = row.path,
+                fontSize = 13.5.sp,
+                color = OrtziColors.DimMore,
+            )
+        }
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Text(
+                text = row.reason,
+                fontSize = 12.sp,
+                lineHeight = 16.sp,
+                color = OrtziColors.DimMore,
+                maxLines = 1,
+            )
+            Text(
+                text = Formatting.formatRelativeTime(row.timeMs, nowMs),
+                fontSize = 12.5.sp,
+                lineHeight = 16.sp,
+                color = OrtziColors.DimMore,
+                maxLines = 1,
+            )
+        }
+    }
+}

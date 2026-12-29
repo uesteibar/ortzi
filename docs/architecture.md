@@ -1,0 +1,138 @@
+# Ortzi · architecture
+
+The decisions here come from `product.md`. The facts come from research notes written on 2026-12-28, which are kept outside this repository. **Nothing in the research was run over a live WebSocket.** The verdicts come from source, docs and the gateway's OpenRPC file, so the first increments must prove them (`plan.md`).
+
+## Parts
+
+```
+ android (Compose) ──UniFFI──┐
+                             ├─ core (Rust) ── WebSocket + REST ──▶ Hermes gateway (stock)
+ desktop (Tauri, web UI) ────┤                                          │
+ cli ────────────────────────┘                                          │ hooks.outbound (HTTP, signed)
+                                                                        ▼
+                                    daemon (Rust, on the core) ── Web Push ──▶ relay ── FCM ──▶ phone
+```
+
+- **core:** a typed client for the gateway, the session and replay state machine, a local cache, and the view models that the shells draw. All rules live here, so both apps behave the same.
+- **cli:** the core in a terminal, with JSON output. Agents test the product through it, with no UI.
+- **android:** a thin Compose shell on the core through UniFFI.
+- **desktop:** a web UI in a Tauri shell, with the core linked as a crate.
+- **daemon:** a small service next to the gateway. It receives the gateway's outbound hooks, reads the gateway like any client, applies the notification rules and sends the push.
+- **relay:** a stateless forwarder from Web Push to FCM. Ortzi does not build one for the proof of concept.
+
+A proposed layout for the repository. The PM may change it and records why:
+
+```
+core/  cli/  daemon/  desktop/  android/
+contract/   the pinned OpenRPC file, its hash and the diff tool
+fixtures/   recorded wire traffic
+tools/rig/  throwaway gateways for tests
+docs/
+```
+
+## The seam between core and shells
+
+- The core gives each shell **view models**: the roster (Needs you, bots, projects, sessions, marks), one conversation (bubbles, status line, queue tray, request card, composer state), the finder results, the places and the models.
+- A shell draws view models and sends intents: open, send, steer, queue, stop, answer, archive, new session, set model. A shell holds no protocol logic and no ordering logic.
+- Define this seam first, with a **fixture core** that serves the mock's sample data through it. Then both shells start on day one, before the real core exists.
+- The desktop UI must also run in a plain browser, with the core behind a local dev bridge in place of Tauri's IPC. This is how agents check the desktop UI headless on Linux. The build machine has no Xvfb.
+
+## Measured on the rig (2026-12-29)
+
+`docs/rig.md` holds what a real gateway did, on Hermes 1.0.5 and 1.1.2, with the recorded traffic in `fixtures/`. **Where this file or the research disagrees with `docs/rig.md`, `docs/rig.md` wins.** The points that change the build:
+
+- **Another device cannot show a steer while the turn runs.** The steer row reaches the stored transcript only when the turn ends, and no live event carries it. So the device that sends a steer splits the bubble at once, and every other viewer splits it when the turn ends. This is a limit of the stock gateway, and gate 5 of the plan is met only in that form.
+- A session that Ortzi creates with `source: "gui"` is stored with `source: "local"`. A list of allowed UI sources must include `local`.
+- `session.list` with `scope: "stored"` returned nothing. REST `/api/profiles/sessions` gives the sessions with `cwd` and `workspace`, without the hidden bot chats.
+- Order stored rows by `row_id`, never by time. Tool rows have no `row_id`.
+- After a reconnect, no live event arrives until the client calls `session.resume`. The text streamed so far comes only from the replay.
+- On 1.1.2 a replay merges text chunks: a jump in `seq` is not a gap. Place text by `offset`.
+- Approvals and questions arrive as events, also for a client that declared no capabilities.
+- A session without a folder lands in an automatic project, not under "no project".
+- The gateway refuses connections for a short time after its port opens. A client retries.
+
+## The gateway, as Ortzi uses it
+
+Details and evidence are in the research notes.
+
+- **Transport:** the Webapp WebSocket with the subprotocol `hermes-gateway-v1`, plus REST routes with the same bearer. One connection reads every bot (W1, W13).
+- **Sign-in:** brokered PKCE against the gateway's existing password, or a session token. No client id is needed (W13).
+- **Bots and bot chats:** `profiles.list`. The bot chat is the profile's canonical session, titled exactly "Bot Chat" (W1).
+- **Sessions:** REST `/api/profiles/sessions` or `session.list`. Keep only UI sources (`desktop`, `gui`, `tui`, `cli`, `acp`): `source` is free text, and messaging platforms use it too (W1).
+- **Projects:** `projects.*` and REST `/api/profiles/projects/tree`. Upstream has made no decision to keep them. Put them behind an adapter that degrades to "No project" (W1, section 3d).
+- **Working state:** `session.active_list` plus live events. Never use the REST field `is_active`: it is a 300-second guess (W2).
+- **Order:** every session event has a `seq`. Reply frames have `turn_id`, `segment` and `offset` (UTF-16 units). Stored rows have a `row_id`, and `message.complete` binds live bubbles to rows (W3).
+- **Controls:** `session.interrupt`, `session.steer`, `prompt.submit` with its queue methods, and `session.mutate` for the model, the effort and the archive (W4).
+- **Requests:** approvals and questions arrive as events (`approval.request`, `clarify.request`, `<kind>.settled`), and are answered with `approval.respond` and `clarify.respond`. Sudo, secret and batch prompts arrive as JSON-RPC server requests. Call `client.capabilities {server_requests: true}`, or the gateway withdraws the approvals (W5).
+- **New session:** `session.create` with `source: "gui"` and `client: {name: "ortzi", …}`. `gui` adds the `desktop_ui` toolset: answer its requests with `-32601` (W14).
+- **Voice:** REST `/api/audio/transcribe` runs the bot's own speech-to-text (W7).
+- **Shared state:** the model, the effort, the busy mode and `show_reasoning` belong to the session, not to the client. Do not change `show_reasoning` to hide noise: it changes every viewer. Hide noise in the client (W6, W14).
+
+## Rules of the core
+
+From the research notes, where each rule has its evidence.
+
+1. One ordered source per region. Settled rows come from the stored transcript in `row_id` order. The running turn is a separate tail, replaced by stored rows at `message.complete`. Never merge by text.
+2. Keep `(replay_epoch, seq)` per session. On reconnect, hold live frames until the replay is applied, and apply only a higher `seq`.
+3. On `truncated`, `snapshot_required`, an epoch change or a replay gap, drop the tail and take a new snapshot. Assume this on the phone after any long time in the background: the ring holds 512 events.
+4. Apply deltas idempotently by `(turn_id, segment, offset)`. `message.interim` and `message.complete` carry the full text and overwrite.
+5. **An accepted steer is a bubble boundary.** Close the current reply, place the steer, and open a new reply for the next delta. Never key a bubble by `turn_id` alone: that is the bug of the official apps.
+6. The gateway sends no event when a steer is accepted. The sender splits on its own steer result. A second device finds the steer as a stored row with `display_kind: "steer"`, and splits there.
+7. Queued prompts live in the queue tray. A queued prompt becomes a bubble when its turn starts.
+8. A `message.start` with a new `turn_id` always opens a new turn.
+9. Working is per session, keyed by the stored id. The bot-chat mark reads the canonical session only.
+10. Keep the render path flat: a virtualized list, markdown parsed only for the streaming block, a status store apart from the transcript store, events before polls.
+
+## Known gateway defects
+
+- **Duplicated replies after two compactions.** They are in the stored transcript, so every client shows them. The id that would remove them is not on the wire. A narrow rule can hide them: drop an agent message that repeats an earlier one word for word right after a compaction row. Evidence and the probe: the research notes. Two upstream fixes were open on 2026-12-28.
+- Ortzi fixes on its side: the steer order and the wrong working state.
+
+## Push
+
+```
+gateway ── hooks.outbound ──▶ daemon ── Web Push (encrypted) ──▶ relay ── FCM ──▶ Ortzi on the phone
+```
+
+- `hooks.outbound` in the gateway's `config.yaml` posts signed JSON for hook events. `on_session_prompt` covers approvals and questions, and `on_session_end` covers replies (W8). The daemon checks the signature, then reads the text from the gateway like a client.
+- **Rules:** a push for an approval or a question in any conversation, and for a finished reply in a bot chat. No push for a reply in a session.
+- **The relay for the proof of concept is one that the owner already runs** for another app. Its address comes from configuration. Its contract:
+  - The phone posts its FCM token to `/register` and gets a sealed endpoint URL.
+  - The daemon treats that URL as a normal Web Push endpoint (RFC 8291 and RFC 8292).
+  - The relay sees only ciphertext and stores nothing. The app decrypts with its own keys.
+- **This is temporary.** After the owner approves the proof of concept, Ortzi gets its own relay and its own Firebase project. So the relay address comes from configuration, in the app and in the daemon, and is never hard-coded.
+- **Use the relay, do not change it.** No change to that relay, its repository or its secrets.
+- FCM tokens work only with the Firebase project that the app was built for. So the Ortzi Android app needs an entry in the Firebase project behind that relay. That is the owner's step (`plan.md`, increment 4). It is expected to work, and it is not proven.
+- The other app's Android client and server are the working example of this path. Do not copy secrets.
+
+## Tests without the owner
+
+- **The rig:** throwaway gateways with their own Hermes checkout, their own `HERMES_HOME`, their own ports and a scripted fake model. The Hermes repository has the pattern: `scripts/desktop_rig/` and `tests/fakes/fake_llm_provider.py`.
+- **Never the live gateway.** The owner's own Hermes gateway runs on the build machine: treat it as live. Its install at `~/.hermes/hermes-agent` and every `~/.hermes` profile are the owner's daily system. Tests never read, write or restart them.
+- **Fixtures:** record real traffic from the rig once per scenario, and replay it in the core's tests. The OpenRPC file does not describe the whole stream, so the fixtures are the reference.
+- **No paid model in tests.** The rig uses the fake model only.
+
+## Drift guard
+
+Hermes ships a stable release every 2.8 days, with no compatibility promise. On 2026-12-28 the live gateway ran v1.0.5 and upstream was at v1.1.2.
+
+- Pin the OpenRPC file of the version that the live gateway runs. Generate the typed client from it.
+- The file has limits (from the research notes): the canonical methods sit in non-standard `x-*` arrays, 26 method names exist in two catalogs with different shapes, the version field is a constant, and some events are missing (`approval.request`, `clarify.request`, `*.settled`, `agent.step`). Write those events by hand and prove them with fixtures.
+- Gate features on what the gateway reports (`runtime.describe`, `gateway.ready`), because the gateway refuses unknown parameters.
+- For each Hermes release: diff the file by content, run the core's suite on a rig at the new version, and only then update the live gateway.
+
+## Speed
+
+- Desktop on macOS: p95 frame time of 16 ms or less while a reply streams into a transcript of 2,000 messages, and first content in less than 700 ms.
+- The research ranked GPUI above Tauri for the desktop. The owner chose Tauri. If Tauri misses this gate, the switch to GPUI is his decision.
+
+## Not verified
+
+- That `hooks.outbound` delivers `on_session_prompt` and `on_session_end` in practice.
+- That a steer from a second device shows as a stored row early enough to split the bubble live.
+- That the newest gateway release still returns duplicates after compaction.
+- How a session gets its project when it is created.
+- Where unread state lives. The audit found none on the wire, so v1 keeps it on the device.
+- Sign-in without a browser, and the loopback redirect on Android.
+- Whether the live gateway speaks HTTP or HTTPS on the tailnet. Android refuses clear text by default.
+- That one Firebase project can serve both the other app and the Ortzi app through one relay.

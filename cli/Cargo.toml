@@ -1,0 +1,21 @@
+[package]
+name = "ortzi-cli"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "ortzi"
+path = "src/main.rs"
+
+[dev-dependencies]
+tokio = { version = "1", features = ["time"] }
+
+[dependencies]
+ortzi-core.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+clap = { version = "4", features = ["derive"] }
+futures-util = { version = "0.3", features = ["sink"] }
+tokio = { version = "1", features = ["macros", "rt-multi-thread", "net", "sync"] }
+tokio-tungstenite = "0.30"

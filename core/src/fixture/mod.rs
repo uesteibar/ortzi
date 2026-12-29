@@ -1,0 +1,167 @@
+//! A backend without a gateway: the sample content of the approved mock, and scripted turns.
+
+mod data;
+
+use crate::backend::{Backend, Command, Event};
+use crate::state::World;
+use crate::view::ApprovalDecision;
+
+const THINKING_MS: i64 = 500;
+const STEER_MS: i64 = 300;
+const CHUNK_MS: i64 = 80;
+const END_MS: i64 = 300;
+
+const PROMPT_REPLY: &str = "Got it. This is a sample reply from the fixture backend, streamed in \
+    small chunks so that the screens can be built against it.";
+const STEER_REPLY: &str =
+    "Understood. I apply it from here on and keep the rest of the plan as it is.";
+const ALLOWED_REPLY: &str = "The command ran. The branch on the remote is up to date.";
+const DENIED_REPLY: &str = "I did not run the command. The remote still has the old commits.";
+const ANSWERED_REPLY: &str = "Noted. I go on with that and tell you when it is done.";
+
+struct Scheduled {
+    due_ms: i64,
+    conversation_id: String,
+    event: Event,
+}
+
+#[derive(Default)]
+pub(crate) struct FixtureBackend {
+    /// Kept in due order. Equal times keep the order they were added in.
+    schedule: Vec<Scheduled>,
+}
+
+impl FixtureBackend {
+    fn at(&mut self, due_ms: i64, conversation_id: &str, event: Event) {
+        let index = self.schedule.partition_point(|s| s.due_ms <= due_ms);
+        self.schedule.insert(
+            index,
+            Scheduled {
+                due_ms,
+                conversation_id: conversation_id.to_string(),
+                event,
+            },
+        );
+    }
+
+    fn cancel(&mut self, conversation_id: &str) {
+        self.schedule
+            .retain(|s| s.conversation_id != conversation_id);
+    }
+
+    /// The reply in word chunks from `start_ms`, then the end of the turn.
+    fn reply(&mut self, conversation_id: &str, start_ms: i64, text: &str) {
+        let id = || conversation_id.to_string();
+        self.at(
+            start_ms,
+            conversation_id,
+            Event::Status {
+                conversation_id: id(),
+                text: "Writing the reply".to_string(),
+            },
+        );
+        let mut due_ms = start_ms;
+        for chunk in text.split_inclusive(' ') {
+            self.at(
+                due_ms,
+                conversation_id,
+                Event::ReplyDelta {
+                    conversation_id: id(),
+                    text: chunk.to_string(),
+                },
+            );
+            due_ms += CHUNK_MS;
+        }
+        self.at(
+            due_ms + END_MS,
+            conversation_id,
+            Event::TurnEnded {
+                conversation_id: id(),
+            },
+        );
+    }
+
+    fn after_answer(
+        &mut self,
+        conversation_id: String,
+        now_ms: i64,
+        status: &str,
+        reply: &str,
+    ) -> Vec<Event> {
+        self.reply(&conversation_id, now_ms + THINKING_MS, reply);
+        vec![Event::Status {
+            conversation_id,
+            text: status.to_string(),
+        }]
+    }
+}
+
+impl Backend for FixtureBackend {
+    fn load(&mut self, now_ms: i64) -> World {
+        data::world(now_ms)
+    }
+
+    fn command(&mut self, command: Command, now_ms: i64) -> Vec<Event> {
+        match command {
+            Command::Prompt {
+                conversation_id, ..
+            }
+            | Command::CreateSession {
+                conversation_id, ..
+            } => {
+                self.reply(&conversation_id, now_ms + THINKING_MS, PROMPT_REPLY);
+                Vec::new()
+            }
+            Command::Load { .. } => Vec::new(),
+            Command::Steer {
+                conversation_id,
+                text,
+            } => {
+                self.cancel(&conversation_id);
+                self.reply(&conversation_id, now_ms + STEER_MS, STEER_REPLY);
+                vec![Event::SteerAccepted {
+                    conversation_id,
+                    text,
+                }]
+            }
+            Command::Stop { conversation_id } => {
+                self.cancel(&conversation_id);
+                Vec::new()
+            }
+            Command::AnswerApproval {
+                conversation_id,
+                decision: ApprovalDecision::Deny,
+                ..
+            } => self.after_answer(
+                conversation_id,
+                now_ms,
+                "Continuing without the command",
+                DENIED_REPLY,
+            ),
+            Command::AnswerApproval {
+                conversation_id, ..
+            } => self.after_answer(
+                conversation_id,
+                now_ms,
+                "Running the command",
+                ALLOWED_REPLY,
+            ),
+            Command::AnswerQuestion {
+                conversation_id, ..
+            } => self.after_answer(conversation_id, now_ms, "Continuing", ANSWERED_REPLY),
+            Command::SetModel { .. }
+            | Command::SetEffort { .. }
+            | Command::SetArchived { .. }
+            | Command::SetUnread { .. } => Vec::new(),
+        }
+    }
+
+    fn next_due_ms(&self) -> Option<i64> {
+        self.schedule.first().map(|s| s.due_ms)
+    }
+
+    fn take_due(&mut self, due_ms: i64) -> Vec<Event> {
+        let count = self.schedule.partition_point(|s| s.due_ms <= due_ms);
+        self.schedule.drain(..count).map(|s| s.event).collect()
+    }
+}

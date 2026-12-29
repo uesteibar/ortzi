@@ -1,0 +1,14 @@
+{
+  "plugins": ["typescript", "unicorn", "oxc", "react"],
+  "rules": {
+    "react/rules-of-hooks": "error",
+    "react/exhaustive-deps": "error",
+    "react/incompatible-library": "off"
+  },
+  "overrides": [
+    {
+      "files": ["e2e/**"],
+      "rules": { "react/rules-of-hooks": "off", "no-empty-pattern": "off" }
+    }
+  ]
+}

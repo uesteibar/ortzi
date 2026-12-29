@@ -1,0 +1,46 @@
+import { useEffect } from 'react';
+import { ChatPane } from './chat/ChatPane';
+import { SessionsColumn } from './column/SessionsColumn';
+import { useColumn } from './column/useColumn';
+import { useCore, useCoreStore } from './core';
+import { getPrefs, setPrefs, usePrefs } from './prefs';
+import { BotColumn } from './rail/BotColumn';
+import { botOf } from './roster';
+import { useShortcuts } from './useShortcuts';
+
+/** Puts a conversation on screen at the start, and remembers which one it is. */
+function useOpenConversation() {
+  const store = useCoreStore();
+  const roster = useCore((s) => s.roster);
+  const openId = useCore((s) => s.openId);
+  useEffect(() => {
+    if (!roster) return;
+    if (openId !== null) {
+      setPrefs(() => ({ lastId: openId }));
+      return;
+    }
+    const last = getPrefs().lastId;
+    const first = botOf(roster, last) ? last : roster.bots[0]?.chat.conversationId;
+    if (first) store.open(first);
+  }, [store, roster, openId]);
+}
+
+function Columns() {
+  const bots = usePrefs((p) => p.bots);
+  const { off } = useColumn();
+  return (
+    <div className={`app bots-${bots}${off ? ' col2-off' : ''}`}>
+      <BotColumn />
+      <SessionsColumn />
+      <ChatPane />
+    </div>
+  );
+}
+
+export function App() {
+  useOpenConversation();
+  useShortcuts();
+  // Drawn when there is something to draw, so that no column slides in at the start.
+  const ready = useCore((s) => s.openId !== null);
+  return ready ? <Columns /> : <div className="app" />;
+}

@@ -1,0 +1,409 @@
+//! The view models, built from the state. Every order rule is here.
+
+use std::cmp::Reverse;
+
+use crate::state::{Bot, Conv, Model, World};
+use crate::view::*;
+
+const SHORT_LIST: usize = 3;
+const RECENT_SESSIONS_IN_FINDER: usize = 8;
+const PLACES_IN_SEARCH: usize = 3;
+const NO_PROJECT: &str = "No project";
+const BOT_CHAT: &str = "Bot chat";
+
+/// Every word of the query must be in the text. An empty query matches everything.
+fn matches(query: &str, text: &str) -> bool {
+    let text = text.to_lowercase();
+    query
+        .to_lowercase()
+        .split_whitespace()
+        .all(|word| text.contains(word))
+}
+
+/// The last finished message as one line without markdown marks. A reply that is still streaming
+/// does not count, so the roster does not change with every word of it.
+fn preview(conv: &Conv) -> String {
+    if let Some(request) = &conv.request {
+        return request.title().to_string();
+    }
+    if !conv.loaded {
+        return conv.stored_preview.clone();
+    }
+    let mut finished = conv.items.iter().rev().filter(|i| !Conv::is_streaming(i));
+    let last = finished.find_map(|item| match &item.body {
+        ItemBody::User { text, .. } => Some(text),
+        ItemBody::Reply { markdown, .. } => Some(markdown),
+        ItemBody::Receipt { .. } => None,
+    });
+    let line = last
+        .and_then(|text| text.lines().find(|l| !l.trim().is_empty()))
+        .unwrap_or_default();
+    line.trim_start_matches(['#', '-', '>', ' '])
+        .replace("**", "")
+        .replace('`', "")
+}
+
+fn path(world: &World, bot: &Bot, project_id: Option<&str>) -> String {
+    match project_id.and_then(|id| world.project(&bot.id, id)) {
+        Some(project) => format!("{} › {}", bot.name, project.name),
+        None => bot.name.clone(),
+    }
+}
+
+fn bot_of<'a>(world: &'a World, conv: &Conv) -> &'a Bot {
+    world.bot(&conv.bot_id).expect("a conversation has a bot")
+}
+
+fn sessions<'a>(world: &'a World, bot_id: &'a str) -> impl Iterator<Item = &'a Conv> {
+    world
+        .convs
+        .iter()
+        .filter(move |c| c.kind == ConversationKind::Session && c.bot_id == bot_id && !c.archived)
+}
+
+fn strongest(marks: impl Iterator<Item = Mark>) -> Mark {
+    marks.min_by_key(|m| rank(*m)).unwrap_or(Mark::None)
+}
+
+fn rank(mark: Mark) -> u8 {
+    match mark {
+        Mark::NeedsYou => 1,
+        Mark::Working => 2,
+        Mark::Unread => 3,
+        Mark::None => 4,
+    }
+}
+
+fn project_row(id: Option<&str>, name: &str, mut convs: Vec<&Conv>) -> ProjectRow {
+    // New sessions first, then needs you, working, unread, and the rest by recency.
+    convs.sort_by_key(|c| {
+        let group = if c.created > 0 { 0 } else { rank(c.mark()) };
+        (group, Reverse(c.created), Reverse(c.updated_ms))
+    });
+
+    let mut short: Vec<bool> = convs
+        .iter()
+        .map(|c| c.created > 0 || c.mark() != Mark::None)
+        .collect();
+    let mut rest: Vec<usize> = (0..convs.len()).filter(|i| !short[*i]).collect();
+    rest.sort_by_key(|i| Reverse(convs[*i].updated_ms));
+    let room = SHORT_LIST.saturating_sub(convs.len() - rest.len());
+    for i in rest.into_iter().take(room) {
+        short[i] = true;
+    }
+
+    ProjectRow {
+        id: id.map(str::to_string),
+        name: name.to_string(),
+        count: convs.len() as u32,
+        mark: strongest(convs.iter().map(|c| c.mark())),
+        sessions: convs
+            .iter()
+            .zip(short)
+            .map(|(c, in_short_list)| SessionRow {
+                conversation_id: c.id.clone(),
+                title: c.title.clone(),
+                time_ms: c.updated_ms,
+                mark: c.mark(),
+                unread: c.unread,
+                in_short_list,
+                archive: c.archive_state(),
+            })
+            .collect(),
+    }
+}
+
+fn bot_row(world: &World, bot: &Bot) -> BotRow {
+    let chat = world.conv(&bot.chat_id).expect("a bot has a bot chat");
+
+    let mut counts = SessionCounts::default();
+    for c in sessions(world, &bot.id) {
+        counts.needs_you += u32::from(c.request.is_some());
+        counts.working += u32::from(c.mark() == Mark::Working);
+        counts.unread += u32::from(c.unread);
+    }
+
+    let groups = world
+        .projects
+        .iter()
+        .filter(|p| p.bot_id == bot.id)
+        .map(|p| (Some(p.id.as_str()), p.name.as_str()))
+        .chain([(None, NO_PROJECT)]);
+    let projects = groups
+        .filter_map(|(id, name)| {
+            let convs: Vec<&Conv> = sessions(world, &bot.id)
+                .filter(|c| c.project_id.as_deref() == id)
+                .collect();
+            (!convs.is_empty()).then(|| project_row(id, name, convs))
+        })
+        .collect();
+
+    BotRow {
+        id: bot.id.clone(),
+        name: bot.name.clone(),
+        face: bot.face.clone(),
+        chat: BotChatRow {
+            conversation_id: chat.id.clone(),
+            preview: preview(chat),
+            time_ms: chat.updated_ms,
+            mark: chat.mark(),
+            unread: chat.unread,
+        },
+        sessions: counts,
+        projects,
+    }
+}
+
+/// The roster with revision 0. The core numbers it when it publishes.
+pub(crate) fn roster(world: &World) -> Roster {
+    let mut needs_you: Vec<NeedsYouRow> = world
+        .convs
+        .iter()
+        .filter(|c| !c.archived)
+        .filter_map(|c| {
+            let request = c.request.as_ref()?;
+            let bot = bot_of(world, c);
+            Some(NeedsYouRow {
+                conversation_id: c.id.clone(),
+                bot_id: bot.id.clone(),
+                face: bot.face.clone(),
+                asked: request.title().to_string(),
+                place: path(world, bot, c.project_id.as_deref()),
+                conversation_title: c.title.clone(),
+                since_ms: request.since_ms(),
+            })
+        })
+        .collect();
+    needs_you.sort_by_key(|n| n.since_ms);
+
+    Roster {
+        revision: 0,
+        needs_you,
+        bots: world.bots.iter().map(|b| bot_row(world, b)).collect(),
+        connection: Some(world.connection.clone()),
+    }
+}
+
+pub(crate) fn composer(world: &World, conv: &Conv) -> Composer {
+    Composer {
+        model_id: conv.model_id.clone(),
+        model_name: model_name(world, &conv.model_id),
+        effort: conv.effort,
+        turn_running: conv.status.is_some(),
+    }
+}
+
+fn model_name(world: &World, id: &str) -> String {
+    world
+        .model(id)
+        .map_or_else(|| id.to_string(), |m| m.name.clone())
+}
+
+pub(crate) fn conversation(world: &World, conv: &Conv) -> Conversation {
+    let bot = bot_of(world, conv);
+    let project = conv
+        .project_id
+        .as_deref()
+        .and_then(|id| world.project(&bot.id, id));
+    Conversation {
+        id: conv.id.clone(),
+        revision: conv.revision,
+        kind: conv.kind,
+        bot_id: bot.id.clone(),
+        bot_name: bot.name.clone(),
+        face: bot.face.clone(),
+        project_id: conv.project_id.clone(),
+        project_name: project.map(|p| p.name.clone()),
+        title: conv.title.clone(),
+        path: path(world, bot, conv.project_id.as_deref()),
+        items: conv.items.clone(),
+        first_new_item_id: conv.first_new_item_id.clone(),
+        status: conv.status.clone(),
+        queue: conv.queue.clone(),
+        request: conv.request.clone(),
+        composer: composer(world, conv),
+        archive: conv.archive_state(),
+    }
+}
+
+pub(crate) fn place(world: &World, place: &PlaceRef) -> Option<Place> {
+    let bot = world.bot(&place.bot_id)?;
+    let project = match &place.project_id {
+        Some(id) => Some(world.project(&bot.id, id)?),
+        None => None,
+    };
+    Some(Place {
+        bot_id: bot.id.clone(),
+        project_id: place.project_id.clone(),
+        bot_name: bot.name.clone(),
+        project_name: project.map(|p| p.name.clone()),
+        face: bot.face.clone(),
+        label: path(world, bot, place.project_id.as_deref()),
+    })
+}
+
+fn all_places(world: &World, query: &str) -> Vec<Place> {
+    world
+        .bots
+        .iter()
+        .flat_map(|bot| {
+            let projects = world.projects.iter().filter(|p| p.bot_id == bot.id);
+            [None]
+                .into_iter()
+                .chain(projects.map(|p| Some(p.id.clone())))
+                .map(|project_id| PlaceRef {
+                    bot_id: bot.id.clone(),
+                    project_id,
+                })
+        })
+        .filter_map(|r| place(world, &r))
+        .filter(|p| matches(query, &p.label))
+        .collect()
+}
+
+pub(crate) fn places(world: &World, query: &str) -> Places {
+    let recent = if query.trim().is_empty() {
+        world
+            .recent_places
+            .iter()
+            .filter_map(|r| place(world, r))
+            .collect()
+    } else {
+        Vec::new()
+    };
+    Places {
+        recent,
+        all: all_places(world, query),
+    }
+}
+
+pub(crate) fn models(world: &World, query: &str) -> ModelList {
+    let option = |m: &Model| ModelOption {
+        id: m.id.clone(),
+        name: m.name.clone(),
+        provider: m.provider.clone(),
+        recent: world.recent_model_ids.contains(&m.id),
+    };
+    let mut list = ModelList {
+        recent: Vec::new(),
+        groups: Vec::new(),
+        matches: Vec::new(),
+    };
+    if !query.trim().is_empty() {
+        list.matches = world
+            .models
+            .iter()
+            .filter(|m| matches(query, &format!("{} {}", m.name, m.provider)))
+            .map(option)
+            .collect();
+        return list;
+    }
+    list.recent = world
+        .recent_model_ids
+        .iter()
+        .filter_map(|id| world.model(id))
+        .map(option)
+        .collect();
+    for model in &world.models {
+        match list
+            .groups
+            .iter_mut()
+            .find(|g| g.provider == model.provider)
+        {
+            Some(group) => group.models.push(option(model)),
+            None => list.groups.push(ModelGroup {
+                provider: model.provider.clone(),
+                models: vec![option(model)],
+            }),
+        }
+    }
+    list
+}
+
+fn found(world: &World, conv: &Conv) -> FoundConversation {
+    let bot = bot_of(world, conv);
+    let bot_chat = conv.kind == ConversationKind::BotChat;
+    FoundConversation {
+        conversation_id: conv.id.clone(),
+        bot_id: bot.id.clone(),
+        face: bot.face.clone(),
+        title: if bot_chat {
+            bot.name.clone()
+        } else {
+            conv.title.clone()
+        },
+        path: if bot_chat {
+            BOT_CHAT.to_string()
+        } else {
+            path(world, bot, conv.project_id.as_deref())
+        },
+        time_ms: conv.updated_ms,
+        mark: conv.mark(),
+    }
+}
+
+pub(crate) fn search(world: &World, query: &str) -> SearchResults {
+    let empty = query.trim().is_empty();
+    let hit = |conv: &&Conv| {
+        let place = path(world, bot_of(world, conv), conv.project_id.as_deref());
+        matches(query, &format!("{} {place} {}", conv.title, preview(conv)))
+    };
+    let of_kind = |kind| {
+        world
+            .convs
+            .iter()
+            .filter(move |c| c.kind == kind && !c.archived)
+            .filter(hit)
+    };
+
+    let mut sessions: Vec<&Conv> = of_kind(ConversationKind::Session).collect();
+    sessions.sort_by_key(|c| Reverse(c.updated_ms));
+    if empty {
+        sessions.truncate(RECENT_SESSIONS_IN_FINDER);
+    }
+
+    let archived = world
+        .convs
+        .iter()
+        .filter(|c| c.archived)
+        .filter(hit)
+        .map(|c| {
+            let bot = bot_of(world, c);
+            FoundMore {
+                conversation_id: Some(c.id.clone()),
+                face: Some(bot.face.clone()),
+                title: c.title.clone(),
+                path: path(world, bot, c.project_id.as_deref()),
+                time_ms: c.updated_ms,
+                reason: "Archived".to_string(),
+            }
+        });
+    let others = world
+        .other_results
+        .iter()
+        .filter(|o| !empty && matches(query, &format!("{} {}", o.title, o.path)))
+        .map(|o| FoundMore {
+            conversation_id: None,
+            face: world.bot(&o.bot_id).map(|b| b.face.clone()),
+            title: o.title.clone(),
+            path: o.path.clone(),
+            time_ms: o.time_ms,
+            reason: o.reason.clone(),
+        });
+
+    let mut new_session = if empty {
+        Vec::new()
+    } else {
+        all_places(world, query)
+    };
+    new_session.truncate(PLACES_IN_SEARCH);
+
+    SearchResults {
+        bot_chats: of_kind(ConversationKind::BotChat)
+            .map(|c| found(world, c))
+            .collect(),
+        sessions: sessions.into_iter().map(|c| found(world, c)).collect(),
+        new_session,
+        more: archived.chain(others).collect(),
+    }
+}

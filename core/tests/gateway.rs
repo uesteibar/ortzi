@@ -1,0 +1,616 @@
+//! The gateway backend against a fake gateway, through the public handle. The turns are the
+//! recorded ones of both gateway versions.
+
+mod support;
+
+use std::sync::Arc;
+use std::thread::sleep;
+use std::time::{Duration, Instant};
+
+use ortzi_core::*;
+use serde_json::{Value, json};
+use support::fake_gateway::{FakeGateway, State, TOKEN};
+use support::{Harness, Recorder, transcript};
+
+const VERSIONS: [&str; 2] = ["1.0.5", "1.1.2"];
+const PATIENCE: Duration = Duration::from_secs(10);
+const CHAT: &str = "chat-alpha";
+/// 2026-12-28, in seconds, as the gateway gives times.
+const THEN: f64 = 1_798_490_000.0;
+
+fn wait_for(what: &str, mut done: impl FnMut() -> bool) {
+    let deadline = Instant::now() + PATIENCE;
+    while !done() {
+        assert!(Instant::now() < deadline, "never happened: {what}");
+        sleep(Duration::from_millis(10));
+    }
+}
+
+fn profile(name: &str, chat: Option<&str>) -> Value {
+    let canonical = chat.map(|id| json!({"id": id, "preview": "Hi.", "last_active": THEN}));
+    json!({"name": name, "display_name": "", "canonical_session": canonical})
+}
+
+fn session(id: &str, profile: &str, title: &str, minutes: f64) -> Value {
+    json!({
+        "id": id, "profile": profile, "source": "local", "title": title, "preview": "Go.",
+        "hidden": 0, "archived": false, "last_active": THEN - minutes * 60.0,
+    })
+}
+
+fn project(id: &str, label: &str, sessions: &[&str]) -> Value {
+    json!({"id": id, "label": label, "isNoProject": false, "sessionIds": sessions})
+}
+
+fn row(id: u32, role: &str, text: &str) -> Value {
+    json!({"row_id": id, "role": role, "text": text, "timestamp": THEN - 10.0})
+}
+
+fn state(extra_session: &str) -> State {
+    State {
+        profiles: vec![
+            profile("alpha", Some(CHAT)),
+            profile("beta", Some("chat-beta")),
+            profile("default", None),
+        ],
+        sessions: vec![
+            session(extra_session, "alpha", "Slow talk", 1.0),
+            session("atlas-1", "alpha", "Plan the atlas index", 2.0),
+            session("atlas-2", "alpha", "Draw the atlas", 3.0),
+            session("borealis-1", "alpha", "Northern lights", 4.0),
+            session(CHAT, "alpha", "Bot Chat", 0.0),
+            json!({"id": "cron-1", "profile": "alpha", "source": "cron", "title": "Nightly"}),
+        ],
+        projects: Some(vec![
+            project("p-atlas", "Atlas", &["atlas-1", "atlas-2"]),
+            project("p-borealis", "Borealis", &["borealis-1"]),
+        ]),
+        rows: [(
+            CHAT.to_string(),
+            json!([
+                row(1, "user", "Hello."),
+                row(2, "assistant", "Hi, how can I help?"),
+            ]),
+        )]
+        .into(),
+        ..State::default()
+    }
+}
+
+fn connect(gateway: &FakeGateway) -> Harness {
+    let recorder = Arc::new(Recorder::default());
+    let core = OrtziCore::gateway(recorder.clone(), gateway.url.clone(), TOKEN.to_string())
+        .expect("a core");
+    Harness {
+        core,
+        clock: Arc::new(ManualClock::new(0)),
+        recorder,
+    }
+}
+
+fn online(gateway: &FakeGateway) -> Harness {
+    let harness = connect(gateway);
+    harness.core.wait_online(PATIENCE).expect("online");
+    harness
+}
+
+fn projects(bot: &BotRow) -> Vec<(String, Vec<String>)> {
+    bot.projects
+        .iter()
+        .map(|p| {
+            let titles = p.sessions.iter().map(|s| s.title.clone()).collect();
+            (p.name.clone(), titles)
+        })
+        .collect()
+}
+
+#[test]
+fn it_waits_for_a_gateway_that_is_starting_and_signs_in_with_the_token() {
+    let gateway = FakeGateway::start(State {
+        starting: 1,
+        ..state("slow")
+    });
+
+    let harness = online(&gateway);
+
+    let said: Vec<(ConnectionState, Option<String>)> = harness
+        .connections()
+        .into_iter()
+        .map(|c| (c.state, c.message))
+        .collect();
+    assert_eq!(
+        said,
+        [
+            (
+                ConnectionState::Connecting,
+                Some("The gateway is starting".to_string())
+            ),
+            (ConnectionState::Online, None),
+        ]
+    );
+    let hello = gateway.called("client.hello");
+    assert_eq!(hello["capabilities"]["server_requests"], true);
+    assert_eq!(
+        gateway.called("client.capabilities")["client"]["name"],
+        "ortzi"
+    );
+    let seen = gateway.state.lock().unwrap().seen.clone();
+    assert!(
+        seen[0].ends_with(&format!("/api/ws?token={TOKEN}")),
+        "{seen:?}"
+    );
+}
+
+#[test]
+fn a_gateway_that_cannot_be_reached_shows_as_offline() {
+    // Nothing listens on port 1.
+    let recorder = Arc::new(Recorder::default());
+    let core = OrtziCore::gateway(recorder, "http://127.0.0.1:1".into(), TOKEN.into()).unwrap();
+
+    wait_for("offline", || {
+        core.roster().connection.map(|c| c.state) == Some(ConnectionState::Offline)
+    });
+
+    assert_eq!(
+        core.roster().connection.and_then(|c| c.message).as_deref(),
+        Some("The gateway cannot be reached")
+    );
+}
+
+#[test]
+fn the_roster_has_the_bots_with_their_sessions_by_project() {
+    let gateway = FakeGateway::start(state("slow"));
+
+    let harness = online(&gateway);
+
+    let roster = harness.roster();
+    let names: Vec<&str> = roster.bots.iter().map(|b| b.name.as_str()).collect();
+    assert_eq!(names, ["alpha", "beta", "default"]);
+    let alpha = harness.bot("alpha");
+    assert_eq!(alpha.chat.conversation_id, CHAT);
+    assert_eq!(alpha.chat.preview, "Hi, how can I help?");
+    assert!(!alpha.chat.unread, "at the start everything is read");
+    assert_eq!(
+        projects(&alpha),
+        [
+            ("Atlas", vec!["Plan the atlas index", "Draw the atlas"]),
+            ("Borealis", vec!["Northern lights"]),
+            ("No project", vec!["Slow talk"]),
+        ]
+        .map(|(name, titles)| (
+            name.to_string(),
+            titles.into_iter().map(str::to_string).collect()
+        ))
+    );
+    assert_eq!(harness.bot("default").projects, []);
+}
+
+#[test]
+fn without_the_project_route_every_session_is_without_a_project() {
+    let gateway = FakeGateway::start(State {
+        projects: None,
+        ..state("slow")
+    });
+
+    let harness = online(&gateway);
+
+    let groups = projects(&harness.bot("alpha"));
+    assert_eq!(groups.len(), 1);
+    assert_eq!(groups[0].0, "No project");
+    assert_eq!(groups[0].1.len(), 4);
+}
+
+/// The frames of a recorded scenario after its prompt, and the rows it read at the end.
+fn recorded_turn(version: &str) -> (String, String, Vec<Value>, Value) {
+    let path = format!(
+        "{}/../fixtures/{version}/b-plain-turn.jsonl",
+        env!("CARGO_MANIFEST_DIR")
+    );
+    let text = std::fs::read_to_string(path).unwrap();
+    let mut lines = text
+        .lines()
+        .map(|l| serde_json::from_str::<Value>(l).unwrap());
+    let submit = lines
+        .find(|l| l["frame"]["method"] == "prompt.submit")
+        .unwrap();
+    let params = &submit["frame"]["params"];
+    let session = params["session_id"].as_str().unwrap().to_string();
+    let submission = params["submission_id"].as_str().unwrap().to_string();
+    let mut events = Vec::new();
+    let mut rows = Value::Null;
+    for line in lines {
+        let frame = &line["frame"];
+        if frame["method"] == "event" {
+            events.push(frame.clone());
+        } else if frame["result"]["rows"].is_array() {
+            rows = frame["result"]["rows"].clone();
+        }
+    }
+    (session, submission, events, rows)
+}
+
+fn with_submission(value: &Value, recorded: &str, sent: &str) -> Value {
+    serde_json::from_str(&value.to_string().replace(recorded, sent)).unwrap()
+}
+
+#[test]
+fn a_plain_turn_streams_into_one_reply_and_ends_as_the_store_has_it() {
+    for version in VERSIONS {
+        let (id, recorded, events, rows) = recorded_turn(version);
+        let gateway = FakeGateway::start(state(&id));
+        let harness = online(&gateway);
+        harness.core.open_conversation(id.clone()).unwrap();
+        harness.core.wait_loaded(&id, PATIENCE).unwrap();
+        let chat_before = harness.bot("alpha").chat;
+
+        let asked = "Say something slowly. [[stream 6 0.3]]";
+        harness.core.send(id.clone(), asked.into()).unwrap();
+        let sent = gateway.called("prompt.submit");
+        assert_eq!(sent["profile"], "alpha");
+        assert_eq!(sent["text"], asked);
+        let submission = sent["submission_id"].as_str().unwrap().to_string();
+        gateway
+            .state
+            .lock()
+            .unwrap()
+            .rows
+            .insert(id.clone(), with_submission(&rows, &recorded, &submission));
+        for event in &events {
+            gateway.emit(&with_submission(event, &recorded, &submission));
+        }
+        // The state changes before the listener has heard the last of it: wait for both.
+        wait_for("the end of the turn", || {
+            let now = harness.conversation(&id);
+            now.status.is_none() && harness.replay(&id).0 == now
+        });
+
+        // His bubble, the status line, the reply that grows, the end.
+        let mut seen = Vec::new();
+        for patch in harness.patches(&id) {
+            let what = match patch.change {
+                Change::ItemAdded { item } => match item.body {
+                    ItemBody::User { .. } => "his bubble".to_string(),
+                    ItemBody::Reply { streaming, .. } => format!("reply, streaming {streaming}"),
+                    ItemBody::Receipt { text } => text,
+                },
+                Change::TextAppended { .. } => "more text".to_string(),
+                Change::ItemReplaced { .. } => "reply settles".to_string(),
+                Change::StatusChanged { status } => {
+                    status.map_or("no status".to_string(), |s| s.text)
+                }
+                Change::ComposerChanged { composer } => {
+                    format!("turn running {}", composer.turn_running)
+                }
+                other => format!("{other:?}"),
+            };
+            if seen.last() != Some(&what) {
+                seen.push(what);
+            }
+        }
+        // Whether it can be archived and whether a turn runs change along with these.
+        seen.retain(|what| !what.starts_with("turn running") && !what.starts_with("Archive"));
+        assert_eq!(
+            seen,
+            [
+                "his bubble",
+                "Starting",
+                "Working",
+                "reply, streaming true",
+                "Writing the reply",
+                "more text",
+                // One update from the stored rows: the reply settles and the status line goes.
+                "reply settles",
+                "no status",
+            ],
+            "{version}"
+        );
+
+        let live = harness.conversation(&id);
+        assert_eq!(
+            transcript(&live),
+            [
+                format!("user: {asked}"),
+                "reply: part1 part2 part3 part4 part5 part6".to_string()
+            ]
+        );
+        assert_eq!(harness.replay(&id).0, live, "the patches add up");
+        assert_eq!(harness.bot("alpha").chat, chat_before);
+
+        // A core that reads it from the store has the same items, ids included.
+        let fresh = online(&gateway);
+        fresh.core.wait_loaded(&id, PATIENCE).unwrap();
+        let ids = |c: &Conversation| -> Vec<(String, ItemBody)> {
+            c.items
+                .iter()
+                .map(|i| (i.id.clone(), i.body.clone()))
+                .collect()
+        };
+        assert_eq!(ids(&fresh.conversation(&id)), ids(&live));
+    }
+}
+
+#[test]
+fn text_around_a_tool_is_one_reply_and_the_status_line_names_the_tool() {
+    let gateway = FakeGateway::start(state("slow"));
+    let harness = online(&gateway);
+    harness.core.open_conversation("slow".into()).unwrap();
+    harness.core.wait_loaded("slow", PATIENCE).unwrap();
+    harness.core.send("slow".into(), "Go.".into()).unwrap();
+    let sent = gateway.called("prompt.submit");
+    let status = || harness.conversation("slow").status.map(|s| s.text);
+    let say = |kind: &str, payload: Value| gateway.event(Some("slow"), kind, payload);
+    let text = |text: &str, segment: u32, offset: u32| json!({"text": text, "turn_id": "t1", "segment": segment, "offset": offset});
+
+    say("message.start", json!({"turn_id": "t1"}));
+    say("message.delta", text("Check", 0, 0));
+    say("tool.generating", json!({"name": "terminal"}));
+    say("message.interim", text("Checking.", 0, 0));
+    wait_for("the tool in the status line", || {
+        status().as_deref() == Some("Running a command")
+    });
+    say("tool.complete", json!({"name": "terminal"}));
+    say("message.delta", text("\n\nDone.", 1, 0));
+    wait_for("the second text", || {
+        transcript_of(&harness, "slow") == ["user: Go.", "replying: Checking."]
+            && reply(&harness, "slow") == "Checking.\n\nDone."
+    });
+    // What the gateway saved by now.
+    let submission = sent["submission_id"].clone();
+    let mut asked = row(1, "user", "Go.");
+    asked["display_metadata"] = json!({"submission_id": submission});
+    gateway.state.lock().unwrap().rows.insert(
+        "slow".into(),
+        json!([
+            asked,
+            row(2, "assistant", "Checking."),
+            row(3, "assistant", "Done.")
+        ]),
+    );
+    say(
+        "message.complete",
+        json!({"text": "Done.", "persisted_turn": {
+            "submission_id": submission, "final_assistant_row_id": 3,
+        }}),
+    );
+
+    wait_for("the end", || {
+        transcript_of(&harness, "slow")[1].starts_with("reply:")
+    });
+    assert_eq!(reply(&harness, "slow"), "Checking.\n\nDone.");
+    assert_eq!(harness.conversation("slow").items.len(), 2);
+}
+
+/// The gateway's last words about a turn can arrive before its rows do.
+#[test]
+fn the_status_line_stays_until_the_stored_turn_is_there() {
+    let gateway = FakeGateway::start(state("slow"));
+    let harness = online(&gateway);
+    harness.core.open_conversation("slow".into()).unwrap();
+    harness.core.wait_loaded("slow", PATIENCE).unwrap();
+    gateway.state.lock().unwrap().hold_transcripts = true;
+    harness.core.send("slow".into(), "Go.".into()).unwrap();
+    let submission = gateway.called("prompt.submit")["submission_id"].clone();
+    let mut asked = row(1, "user", "Go.");
+    asked["display_metadata"] = json!({"submission_id": submission});
+    let rows = json!([asked, row(2, "assistant", "Done.")]);
+    gateway
+        .state
+        .lock()
+        .unwrap()
+        .rows
+        .insert("slow".into(), rows);
+    let say = |kind: &str, payload: Value| gateway.event(Some("slow"), kind, payload);
+
+    say("message.start", json!({"turn_id": "t1"}));
+    say(
+        "message.complete",
+        json!({"text": "Done.", "persisted_turn": {
+            "submission_id": submission, "final_assistant_row_id": 2,
+        }}),
+    );
+    say("session.info", json!({"running": false}));
+    // Events are handled in order: once this one is answered, the two above are done.
+    gateway.event(None, "sessions.changed", json!({}));
+    gateway.called("profiles.list");
+
+    let waiting = harness.conversation("slow");
+    assert!(waiting.status.is_some() && waiting.composer.turn_running);
+
+    gateway.release_transcripts();
+    wait_for("the end", || harness.conversation("slow").status.is_none());
+    let done = harness.conversation("slow");
+    assert_eq!(transcript(&done), ["user: Go.", "reply: Done."]);
+}
+
+#[test]
+fn a_turn_whose_rows_never_come_keeps_what_it_showed() {
+    let gateway = FakeGateway::start(state("slow"));
+    let harness = online(&gateway);
+    harness.core.open_conversation("slow".into()).unwrap();
+    harness.core.wait_loaded("slow", PATIENCE).unwrap();
+    harness.core.send("slow".into(), "Go.".into()).unwrap();
+    gateway.called("prompt.submit");
+    let say = |kind: &str, payload: Value| gateway.event(Some("slow"), kind, payload);
+
+    say("message.start", json!({"turn_id": "t1"}));
+    say("message.complete", json!({"text": "Done."}));
+
+    wait_for("the end", || harness.conversation("slow").status.is_none());
+    let done = harness.conversation("slow");
+    assert_eq!(transcript(&done), ["user: Go.", "reply: Done."]);
+}
+
+fn transcript_of(harness: &Harness, id: &str) -> Vec<String> {
+    transcript(&harness.conversation(id))
+}
+
+fn reply(harness: &Harness, id: &str) -> String {
+    match harness.conversation(id).items.pop().map(|i| i.body) {
+        Some(ItemBody::Reply { markdown, .. }) => markdown,
+        other => panic!("no reply: {other:?}"),
+    }
+}
+
+#[test]
+fn a_working_session_shows_at_the_session_and_leaves_the_bot_chat_alone() {
+    let gateway = FakeGateway::start(state("slow"));
+    let harness = online(&gateway);
+    let chat_before = harness.bot("alpha").chat;
+
+    gateway.state.lock().unwrap().active.insert(
+        "alpha".into(),
+        vec![json!({"id": "atlas-1", "session_key": "atlas-1", "status": "working"})],
+    );
+    gateway.event(None, "sessions.changed", json!({}));
+
+    wait_for("the working mark", || {
+        harness.session("alpha", "atlas-1").map(|s| s.mark) == Some(Mark::Working)
+    });
+    let alpha = harness.bot("alpha");
+    assert_eq!(alpha.sessions.working, 1);
+    assert_eq!(alpha.chat, chat_before);
+}
+
+#[test]
+fn a_waiting_session_needs_him_and_says_what_it_asks() {
+    let mut state = state("slow");
+    state.active.insert(
+        "alpha".into(),
+        vec![json!({"id": "atlas-1", "session_key": "atlas-1", "status": "waiting"})],
+    );
+    state.prompts = vec![json!({
+        "kind": "clarify", "prompt_id": "q1", "question": "Which index?",
+        "choices": ["By name", "By place"],
+    })];
+    let gateway = FakeGateway::start(state);
+
+    let harness = online(&gateway);
+
+    let asked: Vec<(String, String, String)> = harness
+        .roster()
+        .needs_you
+        .into_iter()
+        .map(|r| (r.conversation_id, r.asked, r.place))
+        .collect();
+    assert_eq!(
+        asked,
+        [(
+            "atlas-1".to_string(),
+            "Which index?".to_string(),
+            "alpha › Atlas".to_string()
+        )]
+    );
+}
+
+#[test]
+fn a_reply_that_comes_while_the_conversation_is_closed_is_unread() {
+    let gateway = FakeGateway::start(state("slow"));
+    let harness = online(&gateway);
+
+    {
+        let mut state = gateway.state.lock().unwrap();
+        state.profiles[0]["canonical_session"]["last_active"] = json!(THEN + 60.0);
+        let mut said = row(3, "assistant", "The report is ready.");
+        said["timestamp"] = json!(THEN + 60.0);
+        state
+            .rows
+            .get_mut(CHAT)
+            .unwrap()
+            .as_array_mut()
+            .unwrap()
+            .push(said);
+    }
+    gateway.event(None, "sessions.changed", json!({}));
+
+    wait_for("the unread mark", || harness.bot("alpha").chat.unread);
+}
+
+/// The gateway saves a reply a moment after the activity time it lists for the session.
+#[test]
+fn what_is_there_at_start_is_read() {
+    let mut state = state("slow");
+    let mut said = row(3, "assistant", "The report is ready.");
+    said["timestamp"] = json!(THEN + 0.7);
+    state
+        .rows
+        .get_mut(CHAT)
+        .unwrap()
+        .as_array_mut()
+        .unwrap()
+        .push(said);
+    let gateway = FakeGateway::start(state);
+    let harness = online(&gateway);
+
+    harness.core.wait_loaded(CHAT, PATIENCE).unwrap();
+
+    assert!(!harness.bot("alpha").chat.unread);
+}
+
+#[test]
+fn what_is_not_built_yet_is_refused() {
+    let mut state = state("slow");
+    state.active.insert(
+        "alpha".into(),
+        vec![json!({"id": "atlas-1", "session_key": "atlas-1", "status": "working"})],
+    );
+    let gateway = FakeGateway::start(state);
+    let harness = online(&gateway);
+    let core = &harness.core;
+    let id = || "atlas-1".to_string();
+    let not_built = Err(OrtziError::Refused {
+        reason: "Not built yet".into(),
+    });
+
+    let intents = [
+        // Steer: a message into a running turn.
+        core.send(id(), "Also this.".into()),
+        core.queue(id(), "Later.".into()),
+        core.stop(id()),
+        core.resume_queue(id()),
+        core.edit_queued(id(), "x".into(), "y".into()),
+        core.remove_queued(id(), "x".into()),
+        core.answer_approval(id(), "x".into(), ApprovalDecision::Deny),
+        core.answer_question(id(), "x".into(), "y".into()),
+        core.set_model(id(), "x".into()),
+        core.set_effort(id(), Effort::Low),
+        core.archive(id()),
+        core.restore(id()),
+        core.send("chat:default".into(), "Hello.".into()),
+    ];
+
+    for (number, result) in intents.into_iter().enumerate() {
+        assert_eq!(result, not_built, "intent {number}");
+    }
+    let place = PlaceRef {
+        bot_id: "alpha".into(),
+        project_id: None,
+    };
+    assert_eq!(
+        core.create_session(place, "New.".into(), None, None)
+            .map(|_| ()),
+        not_built
+    );
+}
+
+#[test]
+fn a_lost_connection_shows_and_ends_the_turn() {
+    let gateway = FakeGateway::start(state("slow"));
+    let harness = online(&gateway);
+    harness.core.open_conversation("slow".into()).unwrap();
+    harness.core.wait_loaded("slow", PATIENCE).unwrap();
+    harness.core.send("slow".into(), "Go.".into()).unwrap();
+    gateway.called("prompt.submit");
+
+    gateway.drop_clients();
+
+    wait_for("offline", || {
+        harness.roster().connection.map(|c| c.state) == Some(ConnectionState::Offline)
+    });
+    assert_eq!(harness.conversation("slow").status, None);
+    assert_eq!(
+        harness.core.send("slow".into(), "Again.".into()),
+        Err(OrtziError::Refused {
+            reason: "Not connected".into()
+        })
+    );
+}

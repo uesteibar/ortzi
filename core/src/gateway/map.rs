@@ -1,0 +1,264 @@
+//! From the words of the gateway to the words of the view models.
+
+use std::collections::BTreeMap;
+
+use super::wire::Row;
+use crate::view::{Face, FaceShape, Item, ItemBody};
+
+pub(crate) const WORKING: &str = "Working";
+pub(crate) const WRITING: &str = "Writing the reply";
+
+const SHAPES: [FaceShape; 7] = [
+    FaceShape::Circle,
+    FaceShape::Squircle,
+    FaceShape::Pill,
+    FaceShape::Triangle,
+    FaceShape::Hexagon,
+    FaceShape::Cloud,
+    FaceShape::Drop,
+];
+const COLORS: [&str; 8] = [
+    "#1d1d1f", "#7a5af5", "#9b9ba1", "#16a36a", "#f0483e", "#2f8ef0", "#f5a524", "#f2701d",
+];
+
+const USER: &str = "user";
+const ASSISTANT: &str = "assistant";
+const STEER: &str = "steer";
+/// A user row of another kind is a note that the gateway wrote in his name.
+const HIS_KINDS: [&str; 2] = [STEER, "skill_invocation"];
+const UNSHOWN_KINDS: [&str; 2] = ["hidden", "internal_notification"];
+
+/// What the status line says while a tool runs.
+pub(crate) fn status_phrase(tool: &str) -> &'static str {
+    match tool {
+        "terminal" | "process" => "Running a command",
+        "execute_code" => "Running code",
+        "read_file" => "Reading a file",
+        "write_file" | "patch" => "Editing a file",
+        "search_files" => "Searching files",
+        "session_search" => "Searching past conversations",
+        "web_search" => "Searching the web",
+        "web_extract" => "Reading a web page",
+        "delegate_task" => "Delegating",
+        "todo" => "Planning",
+        "memory" => "Updating its memory",
+        "skill_view" | "skills_list" => "Reading a skill",
+        "vision_analyze" => "Looking at a picture",
+        "image_generate" => "Making a picture",
+        _ if tool.starts_with("browser_") => "Using the browser",
+        _ => WORKING,
+    }
+}
+
+/// The same id gives the same face, on every device and after every start.
+pub(crate) fn face(id: &str) -> Face {
+    // FNV-1a: small, and the same in every build.
+    let hash = id.bytes().fold(0xcbf2_9ce4_8422_2325_u64, |hash, byte| {
+        (hash ^ u64::from(byte)).wrapping_mul(0x0100_0000_01b3)
+    });
+    let shapes = SHAPES.len() as u64;
+    Face {
+        shape: SHAPES[(hash % shapes) as usize],
+        color: COLORS[(hash / shapes % COLORS.len() as u64) as usize].to_string(),
+    }
+}
+
+pub(crate) fn millis(seconds: f64) -> i64 {
+    (seconds * 1000.0) as i64
+}
+
+fn submission(row: &Row) -> Option<&str> {
+    row.display_metadata.as_ref()?.submission_id.as_deref()
+}
+
+fn is_said(row: &Row) -> bool {
+    row.role == ASSISTANT
+        && row
+            .display_kind
+            .as_deref()
+            .is_none_or(|k| !UNSHOWN_KINDS.contains(&k))
+        && row.text.as_deref().is_some_and(|t| !t.trim().is_empty())
+}
+
+/// When the bot last said something, leaving out the running turn. A reply item has the time it
+/// began, so this is what tells whether there is something new.
+pub(crate) fn last_reply_ms(rows: &BTreeMap<i64, Row>, running: Option<&str>) -> Option<i64> {
+    rows.values()
+        .take_while(|row| running.is_none() || submission(row) != running)
+        .filter(|row| is_said(row))
+        .filter_map(|row| row.timestamp.map(millis))
+        .max()
+}
+
+/// Whether the rows have the message that was sent with this submission id.
+pub(crate) fn has_message(rows: &BTreeMap<i64, Row>, submission_id: &str) -> bool {
+    rows.values()
+        .any(|row| row.role == USER && submission(row) == Some(submission_id))
+}
+
+/// The id of the bubble of a message sent with this submission id.
+pub(crate) fn bubble_id(submission_id: &str) -> String {
+    format!("u:{submission_id}")
+}
+
+/// The id of the reply that follows a message.
+pub(crate) fn reply_id(after: &str) -> String {
+    format!("a:{after}")
+}
+
+/// The text of a reply: what the bot said before and after its tools, as paragraphs.
+pub(crate) fn paragraphs<'a>(parts: impl Iterator<Item = &'a str>) -> String {
+    let parts: Vec<&str> = parts.map(str::trim).filter(|p| !p.is_empty()).collect();
+    parts.join("\n\n")
+}
+
+/// The items of the stored rows, in row order. The rows of the running turn are left out: the
+/// live items stand for them. `running` is its submission id.
+pub(crate) fn items(rows: &BTreeMap<i64, Row>, running: Option<&str>) -> Vec<Item> {
+    let mut items: Vec<Item> = Vec::new();
+    let mut said: Vec<&str> = Vec::new();
+    let mut reply: Option<(String, i64)> = None;
+    let mut last_user: Option<String> = None;
+
+    let close = |said: &mut Vec<&str>, reply: &mut Option<(String, i64)>, items: &mut Vec<_>| {
+        if let Some((id, time_ms)) = reply.take() {
+            items.push(Item {
+                id,
+                time_ms,
+                body: ItemBody::Reply {
+                    markdown: paragraphs(said.drain(..)),
+                    streaming: false,
+                },
+            });
+        }
+    };
+
+    for (row_id, row) in rows {
+        if running.is_some() && submission(row) == running {
+            break;
+        }
+        let text = row.text.as_deref().unwrap_or_default();
+        if text.trim().is_empty() {
+            continue;
+        }
+        let kind = row.display_kind.as_deref();
+        let time_ms = row.timestamp.map(millis).unwrap_or_default();
+        match row.role.as_str() {
+            USER if kind.is_none_or(|k| HIS_KINDS.contains(&k)) => {
+                close(&mut said, &mut reply, &mut items);
+                let steer = kind == Some(STEER);
+                let id = submission(row)
+                    .filter(|_| !steer)
+                    .map(bubble_id)
+                    .filter(|id| items.iter().all(|i: &Item| i.id != *id))
+                    .unwrap_or_else(|| format!("r:{row_id}"));
+                last_user = Some(id.clone());
+                items.push(Item {
+                    id,
+                    time_ms,
+                    body: ItemBody::User {
+                        text: text.to_string(),
+                        steer,
+                        voice_seconds: None,
+                    },
+                });
+            }
+            ASSISTANT if is_said(row) => {
+                reply.get_or_insert_with(|| {
+                    let id = last_user
+                        .as_deref()
+                        .map_or_else(|| reply_id(&format!("r{row_id}")), reply_id);
+                    (id, time_ms)
+                });
+                said.push(text);
+            }
+            _ => {}
+        }
+    }
+    close(&mut said, &mut reply, &mut items);
+    items
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::gateway::recorded::{self, Line};
+    use crate::gateway::wire::Transcript;
+
+    /// The last transcript that a scenario read.
+    fn stored(version: &str, scenario: &str) -> BTreeMap<i64, Row> {
+        let mut pages = recorded::scenario(version, scenario)
+            .into_iter()
+            .filter_map(|line| match line {
+                Line::Response { result, .. } => serde_json::from_value::<Transcript>(result).ok(),
+                _ => None,
+            });
+        let page = pages.next_back().expect("a transcript");
+        page.rows
+            .into_iter()
+            .filter_map(|row| Some((row.row_id?, row)))
+            .collect()
+    }
+
+    fn lines(items: &[Item]) -> Vec<String> {
+        items
+            .iter()
+            .map(|item| match &item.body {
+                ItemBody::User { text, steer, .. } => {
+                    format!("{}: {text}", if *steer { "steer" } else { "user" })
+                }
+                ItemBody::Reply { markdown, .. } => format!("reply: {markdown}"),
+                ItemBody::Receipt { text } => format!("receipt: {text}"),
+            })
+            .collect()
+    }
+
+    #[test]
+    fn a_steer_splits_the_reply_and_the_row_order_wins_over_the_times() {
+        for version in recorded::VERSIONS {
+            let parts: Vec<String> = (1..=20).map(|n| format!("part{n}")).collect();
+
+            let items = items(&stored(version, "c-steer"), None);
+
+            assert_eq!(
+                lines(&items),
+                [
+                    "user: Work. [[tool 4 | Running the tool first.]] [[stream 20 0.3]]"
+                        .to_string(),
+                    "reply: Running the tool first.".to_string(),
+                    "steer: STEER also check the logs".to_string(),
+                    format!("reply: {}", parts.join(" ")),
+                ],
+                "{version}"
+            );
+        }
+    }
+
+    fn row(role: &str, text: &str, kind: Option<&str>) -> Row {
+        Row {
+            row_id: None,
+            role: role.to_string(),
+            text: Some(text.to_string()),
+            timestamp: None,
+            display_kind: kind.map(str::to_string),
+            display_metadata: None,
+        }
+    }
+
+    #[test]
+    fn text_around_a_tool_is_one_reply_and_notes_of_the_gateway_stay_out() {
+        let rows = BTreeMap::from([
+            (1, row(USER, "Go.", None)),
+            (2, row(ASSISTANT, "Checking.", None)),
+            (3, row("tool", "{}", None)),
+            (4, row(USER, "[model changed]", Some("model_switch"))),
+            (5, row(ASSISTANT, "secret", Some("hidden"))),
+            (6, row(ASSISTANT, "\n\nDone.", None)),
+        ]);
+
+        assert_eq!(
+            lines(&items(&rows, None)),
+            ["user: Go.", "reply: Checking.\n\nDone."]
+        );
+    }
+}

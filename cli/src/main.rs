@@ -1,0 +1,188 @@
+//! `ortzi`: the core in a terminal, and the dev bridge for the desktop UI and for tests.
+
+mod serve;
+
+use std::path::PathBuf;
+use std::process::ExitCode;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, mpsc};
+use std::time::Duration;
+
+use clap::{Args, Parser, Subcommand};
+use ortzi_core::{
+    Change, Conversation, ConversationPatch, CoreListener, OrtziCore, Push, Roster, bridge::Call,
+};
+
+const TOKEN_VAR: &str = "ORTZI_TOKEN";
+const NO_TOKEN: &str = "A gateway needs its token: set ORTZI_TOKEN or give --token-file";
+/// How long a command waits for the gateway: it may still be starting.
+const PATIENCE: Duration = Duration::from_secs(30);
+
+#[derive(Parser)]
+#[command(about = "Ortzi core in a terminal")]
+struct Cli {
+    #[command(flatten)]
+    backend: Backend,
+    #[command(subcommand)]
+    command: Command,
+}
+
+/// Which core: a Hermes gateway, or without one the fixture.
+#[derive(Args)]
+struct Backend {
+    /// The http or https address of a Hermes gateway. Its session token comes from ORTZI_TOKEN.
+    #[arg(long, global = true)]
+    gateway: Option<String>,
+    /// A file that holds the session token, in place of ORTZI_TOKEN.
+    #[arg(long, global = true)]
+    token_file: Option<PathBuf>,
+}
+
+impl Backend {
+    fn token(&self) -> Result<String, String> {
+        let token = match &self.token_file {
+            Some(file) => std::fs::read_to_string(file)
+                .map_err(|error| format!("{}: {error}", file.display()))?,
+            None => std::env::var(TOKEN_VAR).map_err(|_| NO_TOKEN.to_string())?,
+        };
+        Ok(token.trim().to_string())
+    }
+
+    fn open(&self, listener: Arc<dyn CoreListener>) -> Result<Arc<OrtziCore>, String> {
+        match &self.gateway {
+            Some(url) => {
+                OrtziCore::gateway(listener, url.clone(), self.token()?).map_err(|e| e.to_string())
+            }
+            None => Ok(OrtziCore::fixture(listener)),
+        }
+    }
+
+    /// A core that has its roster.
+    fn online(&self, listener: Arc<dyn CoreListener>) -> Result<Arc<OrtziCore>, String> {
+        let core = self.open(listener)?;
+        core.wait_online(PATIENCE).map_err(|e| e.to_string())?;
+        Ok(core)
+    }
+}
+
+#[derive(Subcommand)]
+enum Command {
+    /// Print the roster.
+    Roster {
+        /// JSON is the only format.
+        #[arg(long)]
+        json: bool,
+    },
+    /// Print one conversation.
+    Conversation {
+        id: String,
+        /// JSON is the only format.
+        #[arg(long)]
+        json: bool,
+    },
+    /// Send a message and print, one JSON line each, the conversation and its patches until the
+    /// turn ends.
+    Send { id: String, text: String },
+    /// Serve the core on a WebSocket on 127.0.0.1.
+    Serve {
+        /// 0 takes a free port.
+        #[arg(long)]
+        port: u16,
+    },
+}
+
+struct Silent;
+
+impl CoreListener for Silent {
+    fn roster_changed(&self, _: Roster) {}
+    fn conversation_opened(&self, _: Conversation) {}
+    fn conversation_changed(&self, _: ConversationPatch) {}
+}
+
+/// Prints the conversation that `send` opened, and says when its turn has ended.
+struct Printer {
+    running: AtomicBool,
+    ended: mpsc::Sender<()>,
+}
+
+impl Printer {
+    fn print(&self, push: Push, running: Option<bool>) {
+        println!(
+            "{}",
+            serde_json::to_string(&push).expect("view models serialise")
+        );
+        if let Some(running) = running
+            && self.running.swap(running, Ordering::SeqCst)
+            && !running
+        {
+            let _ = self.ended.send(());
+        }
+    }
+}
+
+impl CoreListener for Printer {
+    fn roster_changed(&self, _: Roster) {}
+
+    fn conversation_opened(&self, conversation: Conversation) {
+        let running = conversation.composer.turn_running;
+        self.print(Push::Conversation(conversation), Some(running));
+    }
+
+    fn conversation_changed(&self, patch: ConversationPatch) {
+        let running = match &patch.change {
+            Change::ComposerChanged { composer } => Some(composer.turn_running),
+            _ => None,
+        };
+        self.print(Push::Patch(patch), running);
+    }
+}
+
+fn print(backend: &Backend, call: Call) -> Result<(), String> {
+    let core = backend.online(Arc::new(Silent))?;
+    if let Call::Conversation { conversation_id } = &call {
+        core.wait_loaded(conversation_id, PATIENCE)
+            .map_err(|e| e.to_string())?;
+    }
+    let result = call.run(&core).map_err(|e| e.to_string())?;
+    println!("{result:#}");
+    Ok(())
+}
+
+fn send(backend: &Backend, id: String, text: String) -> Result<(), String> {
+    let (ended, end) = mpsc::channel();
+    let printer = Printer {
+        running: AtomicBool::new(false),
+        ended,
+    };
+    let core = backend.online(Arc::new(printer))?;
+    let run = || {
+        core.wait_loaded(&id, PATIENCE)?;
+        core.open_conversation(id.clone())?;
+        core.send(id.clone(), text)
+    };
+    run().map_err(|e| e.to_string())?;
+    end.recv().map_err(|e| e.to_string())
+}
+
+#[tokio::main]
+async fn main() -> ExitCode {
+    let Cli { backend, command } = Cli::parse();
+    let result = match command {
+        Command::Roster { .. } => print(&backend, Call::Roster {}),
+        Command::Conversation { id, .. } => print(
+            &backend,
+            Call::Conversation {
+                conversation_id: id,
+            },
+        ),
+        Command::Send { id, text } => send(&backend, id, text),
+        Command::Serve { port } => serve::serve(port, |hub| backend.open(hub)).await,
+    };
+    match result {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(error) => {
+            eprintln!("{error}");
+            ExitCode::FAILURE
+        }
+    }
+}

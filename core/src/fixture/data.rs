@@ -1,0 +1,568 @@
+//! The sample content of `docs/mocks/r3/shared/data.js`. All of it is invented. In the mock it is
+//! true at one moment, so here every time is counted back from the moment the core starts.
+
+use crate::state::{Bot, Conv, Model, OtherResult, Project, World};
+use crate::view::*;
+
+const MINUTE: i64 = 60_000;
+const HOUR: i64 = 60 * MINUTE;
+const DAY: i64 = 24 * HOUR;
+
+const DEFAULT_MODEL: &str = "Opus 5.6";
+
+const BOTS: [(&str, &str, FaceShape, &str); 8] = [
+    ("juno", "Juno", FaceShape::Squircle, "#1d1d1f"),
+    ("orbit", "Orbit", FaceShape::Circle, "#7a5af5"),
+    ("sentinel", "Sentinel", FaceShape::Cloud, "#9b9ba1"),
+    ("civic", "Civic", FaceShape::Hexagon, "#16a36a"),
+    ("ledger", "Ledger", FaceShape::Pill, "#f0483e"),
+    ("mirren", "Mirren", FaceShape::Drop, "#2f8ef0"),
+    ("vesta", "Vesta", FaceShape::Triangle, "#f5a524"),
+    ("tinker", "Tinker", FaceShape::Circle, "#f2701d"),
+];
+
+const PROJECTS: [(&str, &str, &str); 8] = [
+    ("p_meridian", "orbit", "Meridian"),
+    ("p_ortzi", "orbit", "Ortzi"),
+    ("p_harbor", "orbit", "Harbor"),
+    ("p_home", "juno", "Home"),
+    ("p_paperwork", "juno", "Paperwork"),
+    ("p_devbox", "sentinel", "Devbox"),
+    ("p_homeserver", "sentinel", "Home server"),
+    ("p_2026", "ledger", "2026"),
+];
+
+/// Bot, age of the last message, last reply (empty when the chat has its own transcript).
+const BOT_CHATS: [(&str, i64, &str); 8] = [
+    ("juno", 6 * MINUTE, ""),
+    ("orbit", 12 * MINUTE, ""),
+    ("sentinel", 0, ""),
+    ("civic", 2 * DAY, "The summary is in the folder."),
+    ("ledger", 3 * DAY, "Done."),
+    ("mirren", 4 * DAY, "Merged. The preview is up."),
+    ("vesta", 5 * DAY, "Noted for Monday."),
+    ("tinker", 7 * DAY, "OK."),
+];
+
+/// Id, bot, project (empty for none), title, age.
+const SESSIONS: [(&str, &str, &str, &str, i64); 22] = [
+    (
+        "s_mer378",
+        "orbit",
+        "p_meridian",
+        "MER-378 · Saved views: server",
+        0,
+    ),
+    (
+        "s_mer377",
+        "orbit",
+        "p_meridian",
+        "MER-377 · Workspace switch opens the last page",
+        4 * MINUTE,
+    ),
+    (
+        "s_mer366",
+        "orbit",
+        "p_meridian",
+        "MER-366 · Saved views: contract",
+        2 * HOUR,
+    ),
+    (
+        "s_mer357",
+        "orbit",
+        "p_meridian",
+        "MER-357 · Due reminders",
+        DAY,
+    ),
+    (
+        "s_mer342",
+        "orbit",
+        "p_meridian",
+        "MER-342 · Cloud plan",
+        2 * DAY,
+    ),
+    ("s_ortzi_audit", "orbit", "p_ortzi", "Protocol audit", 0),
+    (
+        "s_ortzi_stack",
+        "orbit",
+        "p_ortzi",
+        "UI stack research",
+        25 * MINUTE,
+    ),
+    ("s_ortzi_shape", "orbit", "p_ortzi", "Shaping", HOUR),
+    (
+        "s_harbor_pub",
+        "orbit",
+        "p_harbor",
+        "Publish the site",
+        6 * DAY,
+    ),
+    ("s_harbor_bug", "orbit", "p_harbor", "Bug bash", 7 * DAY),
+    ("s_cron", "orbit", "", "Quick question about cron", 3 * DAY),
+    ("s_talk", "orbit", "", "Talk outline", 9 * DAY),
+    ("s_gift", "juno", "p_home", "Gift ideas", 3 * HOUR),
+    ("s_trip", "juno", "p_home", "Weekend in Lisbon", 2 * DAY),
+    (
+        "s_forms",
+        "juno",
+        "p_paperwork",
+        "Forms for January",
+        6 * DAY,
+    ),
+    (
+        "s_docker",
+        "sentinel",
+        "p_devbox",
+        "Rootless Docker migration",
+        DAY,
+    ),
+    (
+        "s_disk",
+        "sentinel",
+        "p_devbox",
+        "Disk usage report",
+        2 * DAY,
+    ),
+    (
+        "s_backup",
+        "sentinel",
+        "p_homeserver",
+        "Backup schedule",
+        8 * DAY,
+    ),
+    ("s_q4", "ledger", "p_2026", "Q4 summary", 3 * DAY),
+    // The last three are archived long ago: the finder shows them under "More".
+    (
+        "",
+        "orbit",
+        "p_meridian",
+        "MER-203 · Android activity screen",
+        6 * DAY,
+    ),
+    (
+        "",
+        "orbit",
+        "p_meridian",
+        "MER-90 · Push notifications",
+        8 * DAY,
+    ),
+    ("", "orbit", "p_harbor", "Harbor redesign", 13 * DAY),
+];
+
+/// Titles of the older Meridian sessions, so that "All 41" is real.
+const OLDER: [&str; 18] = [
+    "Board: one column per swipe",
+    "Inbox: read all",
+    "Daily view on My issues",
+    "Pulse",
+    "Native notifications",
+    "Desktop app updater",
+    "Android activity screen",
+    "Epic archive",
+    "Recurring issues",
+    "Search reaches every page",
+    "Member avatars",
+    "Quiet hours",
+    "Project icons",
+    "Issue links",
+    "Long-press menu on rows",
+    "Comment replies",
+    "Markdown checklists",
+    "Due dates in REST",
+];
+const OLDER_COUNT: usize = 36;
+
+/// One session is long, to try the speed of a shell. It is old, so it stays out of the way.
+const LONG_ID: &str = "s_long";
+const LONG_BOT: &str = "sentinel";
+const LONG_TITLE: &str = "Home server migration log";
+const LONG_AGE: i64 = 40 * DAY;
+const LONG_ITEMS: usize = 2_000;
+/// His messages and the replies of the long session take turns through these.
+const LONG_ASKED: [&str; 4] = [
+    "What is next on the list?",
+    "Move the photo library now.",
+    "Did the checksums match?",
+    "Write down what changed.",
+];
+const LONG_ANSWERED: [&str; 4] = [
+    "Next is the backup job.",
+    "The library is moved. I checked a sample of the files and they open.\n\n- Albums are as before.\n- The old copy stays until you say otherwise.",
+    "They match. The log has one line per file:\n\n```sh\nsha256sum --check library.sums\n```",
+    "Noted in the migration page: the new paths, the job that runs each night, and how to go back if something is wrong. Nothing else on the server depends on the old paths, and the next restart will prove it.",
+];
+
+fn long_session(now_ms: i64) -> Conv {
+    let updated_ms = now_ms - LONG_AGE;
+    let mut long = conv(
+        LONG_ID,
+        LONG_BOT,
+        ConversationKind::Session,
+        LONG_TITLE,
+        updated_ms,
+    );
+    long.items = (0..LONG_ITEMS)
+        .map(|n| {
+            // A message of his, then its reply.
+            let turn = n / 2;
+            Item {
+                id: format!("i_long_{n}"),
+                time_ms: updated_ms - (LONG_ITEMS - 1 - n) as i64 * MINUTE,
+                body: if n % 2 == 0 {
+                    user(LONG_ASKED[turn % LONG_ASKED.len()])
+                } else {
+                    reply(LONG_ANSWERED[turn % LONG_ANSWERED.len()])
+                },
+            }
+        })
+        .collect();
+    long
+}
+
+/// Provider and model names.
+const MODELS: [(&str, &[&str]); 7] = [
+    (
+        "Anthropic",
+        &[
+            "Fable 5.2",
+            "Opus 5.6",
+            "Opus 5.5",
+            "Sonnet 5.6",
+            "Haiku 5.5",
+        ],
+    ),
+    (
+        "OpenAI",
+        &["GPT-6.2 Sol", "GPT-6.2 Luna", "GPT-5.6 Sol", "GPT-5.6 Tera"],
+    ),
+    ("xAI", &["Grok 4.6", "Grok Build 4.6"]),
+    ("Google", &["Gemini 3.5 Pro", "Gemini 3.5 Flash"]),
+    (
+        "OpenCode Go",
+        &["GLM 5.3", "Kimi K3", "Qwen 4 Coder", "DeepSeek V4"],
+    ),
+    (
+        "OpenRouter",
+        &[
+            "Llama 5 405B",
+            "Mistral Large 3",
+            "Command R7",
+            "Nova Pro 2",
+            "Hermes 5 70B",
+        ],
+    ),
+    ("Ollama", &["Qwen 4 32B (local)", "Gemma 4 27B (local)"]),
+];
+const RECENT_MODELS: [&str; 3] = [DEFAULT_MODEL, "Fable 5.2", "GPT-6.2 Sol"];
+
+fn slug(text: &str) -> String {
+    text.to_lowercase()
+        .replace(['(', ')'], "")
+        .replace(' ', "-")
+}
+
+fn model_id(name: &str) -> String {
+    let provider = MODELS
+        .iter()
+        .find(|(_, names)| names.contains(&name))
+        .map_or("", |(provider, _)| provider);
+    format!("{}/{}", slug(provider), slug(name))
+}
+
+fn conv(id: &str, bot: &str, kind: ConversationKind, title: &str, updated_ms: i64) -> Conv {
+    Conv {
+        id: id.to_string(),
+        bot_id: bot.to_string(),
+        kind,
+        project_id: None,
+        title: title.to_string(),
+        updated_ms,
+        items: Vec::new(),
+        status: None,
+        queue: Queue::default(),
+        request: None,
+        model_id: model_id(DEFAULT_MODEL),
+        effort: match kind {
+            ConversationKind::BotChat => Effort::Medium,
+            ConversationKind::Session => Effort::High,
+        },
+        unread: false,
+        archived: false,
+        unread_before_archive: false,
+        created: 0,
+        first_new_item_id: None,
+        revision: 0,
+        loaded: true,
+        stored_preview: String::new(),
+    }
+}
+
+fn user(text: &str) -> ItemBody {
+    ItemBody::User {
+        text: text.to_string(),
+        steer: false,
+        voice_seconds: None,
+    }
+}
+
+fn steer(text: &str) -> ItemBody {
+    ItemBody::User {
+        text: text.to_string(),
+        steer: true,
+        voice_seconds: None,
+    }
+}
+
+fn reply(markdown: &str) -> ItemBody {
+    ItemBody::Reply {
+        markdown: markdown.to_string(),
+        streaming: false,
+    }
+}
+
+/// Conversation, minutes before the start, item.
+fn transcripts() -> Vec<(&'static str, i64, ItemBody)> {
+    vec![
+        ("c_orbit", 20, user("How is the Ortzi research going?")),
+        ("c_orbit", 20, reply("Two of four reports are in. The protocol audit and the stack research still run in their own sessions under Ortzi.")),
+        ("c_orbit", 19, user("Tell me here when all four are in.")),
+        ("c_orbit", 12, reply("Both research reports are in. Every item works without a plugin, except push.\n\n- Push needs a small relay next to the gateway.\n- The steer bug is on the client side, so a new app can fix it.\n- The gateway here is six releases behind upstream.\n\nThe reports are in `docs/research/`.")),
+        ("s_mer378", 28, user("Take MER-378. It is the server part of saved views: REST, MCP and events.")),
+        ("s_mer378", 27, reply("Plan, in three steps:\n\n- Views become a thing a project owns: create, change, reorder, delete, restore.\n- They appear in the snapshot and in the feeds.\n- `list_issues` accepts a view.\n\nEach step has its own tests. I stop before the pull request.")),
+        ("s_mer378", 12, user("Go.")),
+        ("s_mer378", 6, reply("Views are a project's own thing now. Create, change, reorder, delete and restore work over REST, with tests.\n\nNext I change `list_issues` so that it takes a view id and drops the old filter parameters.")),
+        ("s_mer378", 5, steer("Keep the old filter parameters working for one release.")),
+        ("s_mer378", 1, ItemBody::Reply {
+            markdown: "Understood. The old parameters stay and map to an unsaved view, so both paths run the same query.\n\n```http\nGET /api/issues?view=v_41\nGET /api/issues?status=todo&assignee=me   # still answers, same rows\n```\n\nI added a test that compares the rows of both paths.".to_string(),
+            streaming: true,
+        }),
+        ("s_mer377", 10, user("Rebase MER-377 on main and push it, the branch is behind.")),
+        ("s_mer377", 4, reply("The branch is rebased on main with no conflicts. All checks pass on the rebased commits.\n\nThe remote still has the old commits, so the push must replace them.")),
+        ("c_juno", 9, user("Book the car inspection for me, any morning in the next two weeks.")),
+        ("c_juno", 6, reply("The station has two morning slots in that range.")),
+        ("c_sentinel", 3, user("Check last night's backup of the home server.")),
+        ("s_ortzi_audit", 4, user("Audit the gateway protocol against the wishlist. Sources only, no changes.")),
+        ("s_ortzi_stack", 50, user("Which UI stack fits a Rust core on desktop and Android?")),
+        ("s_ortzi_stack", 25, reply("Pure-Rust UI is not ready on Android for a text-heavy chat. Use native Compose there.\n\nOn desktop the report ranks two options: a native Rust UI, or a web UI in a Tauri shell. The second is the one you already ship.")),
+    ]
+}
+
+/// A turn that runs: conversation, seconds since it started, steps as (seconds ago, text).
+type Running = (&'static str, i64, &'static [(i64, &'static str)]);
+
+const RUNNING: [Running; 3] = [
+    (
+        "s_mer378",
+        662,
+        &[
+            (660, "Read the contract and 6 source files"),
+            (600, "Wrote the views table and its routes"),
+            (420, "Ran the tests: 2 failed"),
+            (360, "Fixed the reorder route"),
+            (240, "Kept the old filter parameters"),
+            (120, "Running the server tests"),
+        ],
+    ),
+    (
+        "c_sentinel",
+        134,
+        &[
+            (134, "Listed last night's snapshots"),
+            (60, "Comparing the snapshot with the source"),
+        ],
+    ),
+    (
+        "s_ortzi_audit",
+        220,
+        &[
+            (220, "Opened the protocol file"),
+            (120, "Reading the gateway source"),
+        ],
+    ),
+];
+
+pub(super) fn world(now_ms: i64) -> World {
+    let bots = BOTS
+        .iter()
+        .map(|(id, name, shape, color)| Bot {
+            id: id.to_string(),
+            name: name.to_string(),
+            face: Face {
+                shape: *shape,
+                color: color.to_string(),
+            },
+            chat_id: format!("c_{id}"),
+        })
+        .collect();
+    let projects: Vec<Project> = PROJECTS
+        .iter()
+        .map(|(id, bot, name)| Project {
+            id: id.to_string(),
+            bot_id: bot.to_string(),
+            name: name.to_string(),
+        })
+        .collect();
+
+    let mut convs = Vec::new();
+    let mut other_results = Vec::new();
+    for (bot, age, last_reply) in BOT_CHATS {
+        let mut chat = conv(
+            &format!("c_{bot}"),
+            bot,
+            ConversationKind::BotChat,
+            "Bot chat",
+            now_ms - age,
+        );
+        if !last_reply.is_empty() {
+            chat.items.push(Item {
+                id: format!("i_{bot}"),
+                time_ms: now_ms - age,
+                body: reply(last_reply),
+            });
+        }
+        convs.push(chat);
+    }
+    for (id, bot, project, title, age) in SESSIONS {
+        if id.is_empty() {
+            let bot_name = BOTS.iter().find(|b| b.0 == bot).map_or("", |b| b.1);
+            let project_name = PROJECTS.iter().find(|p| p.0 == project).map_or("", |p| p.2);
+            other_results.push(OtherResult {
+                bot_id: bot.to_string(),
+                title: title.to_string(),
+                path: format!("{bot_name} › {project_name}"),
+                time_ms: now_ms - age,
+                reason: "Archived".to_string(),
+            });
+            continue;
+        }
+        let mut session = conv(id, bot, ConversationKind::Session, title, now_ms - age);
+        session.project_id = (!project.is_empty()).then(|| project.to_string());
+        convs.push(session);
+    }
+    for (bot, title, age) in [
+        ("orbit", "Saved searches idea", 26 * DAY),
+        ("juno", "Fonts for the talk", 30 * DAY),
+    ] {
+        other_results.push(OtherResult {
+            bot_id: bot.to_string(),
+            title: title.to_string(),
+            path: BOTS
+                .iter()
+                .find(|b| b.0 == bot)
+                .map_or("", |b| b.1)
+                .to_string(),
+            time_ms: now_ms - age,
+            reason: "Chat".to_string(),
+        });
+    }
+
+    let mut number = 341;
+    for i in 0..OLDER_COUNT {
+        // Three a day, from 20 December back. The mock's "today" is the 28th.
+        let age = (8 + (i / 3) as i64) * DAY + (i % 3) as i64 * MINUTE;
+        let mut session = conv(
+            &format!("s_mer{number}"),
+            "orbit",
+            ConversationKind::Session,
+            &format!("MER-{number} · {}", OLDER[i % OLDER.len()]),
+            now_ms - age,
+        );
+        session.project_id = Some("p_meridian".to_string());
+        convs.push(session);
+        number -= if i % 3 == 0 { 3 } else { 2 };
+    }
+    convs.push(long_session(now_ms));
+
+    let mut world = World {
+        connection: Connection {
+            state: ConnectionState::Online,
+            message: None,
+        },
+        bots,
+        projects,
+        convs,
+        models: MODELS
+            .iter()
+            .flat_map(|(provider, names)| {
+                names.iter().map(|name| Model {
+                    id: model_id(name),
+                    name: name.to_string(),
+                    provider: provider.to_string(),
+                })
+            })
+            .collect(),
+        recent_model_ids: RECENT_MODELS.iter().map(|n| model_id(n)).collect(),
+        default_model_id: model_id(DEFAULT_MODEL),
+        recent_places: [
+            ("orbit", Some("p_meridian")),
+            ("orbit", Some("p_ortzi")),
+            ("juno", None),
+        ]
+        .map(|(bot, project)| PlaceRef {
+            bot_id: bot.to_string(),
+            project_id: project.map(str::to_string),
+        })
+        .to_vec(),
+        other_results,
+        next_id: 0,
+    };
+
+    for (id, minutes, body) in transcripts() {
+        let item_id = world.mint("i");
+        let conv = world.conv_mut(id).expect("a seeded conversation");
+        conv.items.push(Item {
+            id: item_id,
+            time_ms: now_ms - minutes * MINUTE,
+            body,
+        });
+    }
+    for (id, started, steps) in RUNNING {
+        let conv = world.conv_mut(id).expect("a seeded conversation");
+        conv.status = Some(StatusLine {
+            text: steps.last().map_or("", |s| s.1).to_string(),
+            started_at_ms: now_ms - started * 1000,
+            steps: steps
+                .iter()
+                .map(|(ago, text)| Step {
+                    at_ms: now_ms - ago * 1000,
+                    text: text.to_string(),
+                })
+                .collect(),
+        });
+    }
+
+    for (id, unread) in [("c_orbit", true), ("s_ortzi_stack", true)] {
+        world.conv_mut(id).expect("a seeded conversation").unread = unread;
+    }
+    let queued_id = world.mint("q");
+    let running = world.conv_mut("s_mer378").expect("a seeded conversation");
+    running.queue.messages.push(QueuedMessage {
+        id: queued_id,
+        text: "When it is green, open the pull request.".to_string(),
+    });
+
+    world
+        .conv_mut("s_mer377")
+        .expect("a seeded conversation")
+        .request = Some(Request::Approval {
+        id: "r_mer377".to_string(),
+        title: "Orbit wants to run a command".to_string(),
+        command: "git push --force-with-lease origin mer-377".to_string(),
+        reason: "The branch is rebased. The remote still has the old commits.".to_string(),
+        since_ms: now_ms - 4 * MINUTE,
+    });
+    world
+        .conv_mut("c_juno")
+        .expect("a seeded conversation")
+        .request = Some(Request::Question {
+        id: "r_juno".to_string(),
+        title: "Which slot do I book for the car inspection?".to_string(),
+        choices: vec![
+            "Thu 31 Dec, 10:30".to_string(),
+            "Fri 8 Jan, 12:00".to_string(),
+        ],
+        since_ms: now_ms - 6 * MINUTE,
+    });
+
+    world
+}

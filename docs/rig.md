@@ -1,0 +1,154 @@
+# The rig
+
+A rig is a throwaway Hermes gateway on loopback: its own checkout of upstream Hermes, its own
+virtual environment, its own `HERMES_HOME` and a scripted fake model. It never touches the live
+Hermes and calls no model service. Everything it creates is under `.rig/`, which Git ignores.
+
+## Use it
+
+It needs Linux, `just`, `git` and `/usr/bin/python3`. The first `rig-up` of a ref needs the network
+to clone Hermes and install its locked dependencies.
+
+```sh
+just -f tools/rig/rig.just rig-up <name> [ref]      # start; prints one JSON line
+just -f tools/rig/rig.just rig-smoke <name> [a b …] # run the scenarios, all by default
+just -f tools/rig/rig.just rig-status               # one line per rig
+just -f tools/rig/rig.just rig-down <name>          # stop what rig-up started
+just -f tools/rig/rig.just rig-prove                # two rigs share nothing
+```
+
+Once the root `justfile` imports `rig.just`, drop the `-f tools/rig/rig.just`.
+
+- `ref` is a tag or a commit. The default is `1eb1c8f2a3ce` (1.0.5), the commit the live install ran
+  when the rig was written. It is a constant in `tools/rig/rig.py`; the rig does not look at the
+  live install.
+- The JSON line holds `name`, `ref`, `sha`, `version`, `http_url`, `ws_url`, `auth`, `home` and
+  `pids`. It is also in `.rig/homes/<name>/rig.json`.
+- Sign in with the rig's own session token: `?token=<token>` on the WebSocket (subprotocol
+  `hermes-gateway-v1`), `Authorization: Bearer <token>` on REST.
+- A second `rig-up` of a running rig prints the same line and starts nothing.
+- `rig-down` keeps the home for its logs (`logs/` for Hermes, `rig-logs/` for the processes and the
+  model's requests). The next `rig-up` of that name deletes it and starts clean.
+- `rig-smoke` **rewrites** `fixtures/<gateway version>/`. Record from a fresh rig.
+
+### What a rig holds
+
+| Bot | Chats and projects |
+| --- | --- |
+| `alpha` | A hidden `Bot Chat`; project `Atlas` with 2 sessions; project `Borealis` with 1; 1 session without a project |
+| `beta` | A hidden `Bot Chat` |
+
+A `default` profile exists too: Hermes always has it.
+
+## The fake model
+
+`tools/rig/fake_model.py` does what the prompt says. A marker in the prompt text is one model call;
+markers run in order.
+
+| Marker | The model call |
+| --- | --- |
+| `[[say TEXT]]` | Replies `TEXT`. |
+| `[[stream N D]]` | Streams `N` chunks (`part1 `, `part2 `, …), `D` seconds apart. At most 400 chunks and 5 s. |
+| `[[tool SECONDS \| TEXT]]` | Says `TEXT`, then calls `terminal` with `sleep SECONDS` (at most 60). A steer can arrive meanwhile. |
+| `[[run TAG \| TEXT]]` | Says `TEXT`, then runs `rm -rf ./ortzi-rig-scratch-TAG`, which makes Hermes ask for approval. The path does not exist. |
+| `[[ask QUESTION \| A \| B]]` | Calls `clarify` with a question and choices. |
+
+`| TEXT` is optional on `tool` and `run`. When the markers run out the reply is
+`rig: done. last tool said: …`, or `rig: done.` if no tool ran. A request without tools gets `ok`.
+
+Example: `Work. [[tool 4 | Running the tool first.]] [[stream 20 0.3]]`
+
+## The smoke and the fixtures
+
+`tools/rig/smoke.py` prints `PASS`, `FAIL` or `SKIP` and a reason for each scenario, and writes every
+frame to `fixtures/<version>/<scenario>.jsonl`:
+
+```json
+{"viewer": "a", "dir": "send", "frame": {"jsonrpc": "2.0", "id": "a1", "method": "client.hello", "params": {}}}
+{"viewer": "a", "dir": "rest", "path": "/api/profiles/projects/tree", "response": {}}
+```
+
+Local paths, the host name and the kernel release are replaced by `<rig-home>`, `<repo>`,
+`<user-home>`, `<host>` and `<kernel>`.
+
+## Findings
+
+Where the real gateway differs from the research notes (kept outside this repository), or says something
+the research does not. `file:n` is line `n` of a file in `fixtures/1.0.5/` unless another version is
+named. Everything here was seen on 1.0.5 and again on 1.1.2 unless it says otherwise.
+
+### The three questions
+
+1. **What does the first viewer receive when the second viewer steers?** Only the ordinary events of
+   the turn: `tool.complete`, `agent.step`, `message.delta`, `message.interim`, `session.info` and so
+   on, to `message.complete`. No event names the steer or carries its text
+   (`h-two-viewers.jsonl`: viewer `b` steers at :44, its reply is :54; no event on `a` has the text).
+2. **When does the steer row appear in the stored transcript?** **After the turn.** The tool row is
+   readable while the reply after it still streams, the steer row is not
+   (`c-steer.jsonl`: every poll from :51 to :93 gives `user, assistant, tool`; `message.complete` is
+   :98; the poll at :102 has `user, assistant, tool, user/steer, assistant`).
+3. **Do approvals arrive as events or JSON-RPC requests?** As **events**: `approval.request`, then
+   `approval.settled` (`f-approval.jsonl:22`, `:27`). Questions too: `clarify.request`,
+   `clarify.settled` (`g-question.jsonl:21`, `:24`). No server request arrived in any scenario.
+
+### Differences from the research
+
+| # | Research says | The gateway does | Evidence |
+| --- | --- | --- | --- |
+| 1 | Another device polls `session.transcript` after a tool batch to find the new steer row (W3, marked as inference; "untested" at the end). | It cannot: the row is not there until the turn ends. Another viewer learns of a steer only then, from the rows or `persisted_turn.user_row_ids`. | `c-steer.jsonl:51-102` |
+| 2 | Without `client.capabilities {server_requests:true}`, "approvals are withdrawn" (W5, (b)). | A client that sends neither `client.hello` nor `client.capabilities` still gets `approval.request`, can answer it, and the turn goes on. Sudo, secret and batch questions, the actual server requests, were not provoked. | `f-approval.jsonl:91`, `:95` |
+| 3 | Messaging sessions are excluded by allowing the sources `desktop, gui, tui, cli, acp` (W1). | A session created with `source:"gui"` is stored as `source:"local"`, `created_source:"desktop"`. **That allowlist would hide every session Ortzi creates.** `session.active_list` says `gui` for the live ones and `local` for the idle bot chat. | `a-sign-in.jsonl:11`, `:14`; `i-working-state.jsonl:27` |
+| 4 | `session.list {scope:"stored"}` gives `source, running, workspace, cwd, pinned` and drops hidden sessions (W1). | `scope:"stored"` returned **no rows** for these sessions. The default (live) scope returns them with `id, message_count, model, running, session_id, source, started_at, title` only, the hidden `Bot Chat` included. Closed and legacy sessions were not tried. REST `/api/profiles/sessions` does drop hidden ones and has `cwd` and `workspace`. | `a-sign-in.jsonl:11`, `:13`, `:14` |
+| 5 | Stored rows have `row_id` (W3). | Tool rows in `session.transcript` have no `row_id` and no result: `name, context, args, tool_call_id`. The result is only in the live `tool.complete`. | `c-steer.jsonl:104` |
+
+### Not in the research
+
+- **Order rows by `row_id`, not `timestamp`.** The steer row (`row_id` 16) has a later timestamp
+  than the assistant row after it (17). `c-steer.jsonl:104`.
+- **Two row shapes.** `session.resume` returns `messages` with `content`; `session.transcript`
+  returns `rows` with `text`. `j-reconnect.jsonl:38`, `c-steer.jsonl:104`.
+- **Reconnect.** `client.hello` with watermarks and `session.events.since` replay what was missed,
+  but no live event arrives until `session.resume`. The mid-turn snapshot holds only the user row and
+  no `inflight`, so the text streamed so far comes only from the replay. `j-reconnect.jsonl:31`, `:38`.
+  A replay that the ring has truncated was not tried.
+- **A session without a `cwd` is not "without a project".** It takes `terminal.cwd` and shows in an
+  automatic project named after that folder. Only a `cwd` that Hermes cannot group, here the rig's
+  `HOME`, lands under "no project". Seen in the project tree after a smoke run; the committed
+  fixtures come from a fresh rig and have no automatic project.
+- **The gateway is not ready when the port opens.** It closes the socket with `4513 gateway_starting`
+  for a while. A client should retry. Not recorded in a fixture.
+- **Token sign-in echoes no subprotocol.** The client offers `hermes-gateway-v1`, the server selects
+  none (scenario `a` prints `subprotocol=None`; the handshake is not a frame, so no fixture has it).
+  Ticket sign-in was not tried.
+- **Hermes puts `AGENTS.md` into the prompt** from the session's `cwd` up to the nearest folder that
+  holds `.git`. A rig puts an empty `.git` in its home so that this repository's rules stay out.
+
+### Confirmed
+
+- No live marker for a steer, and `session.steer` answers `queued` (`c-steer.jsonl:26`).
+- The steer is stored as `role:user, display_kind:"steer"` after the tool row, and
+  `persisted_turn.user_row_ids` lists the prompt, then the steer (`c-steer.jsonl:98`, `:104`).
+- Stop with `hold_queue` ends the turn as `outcome:"cancelled"`, `status:"interrupted"`; the queued
+  prompt waits for `prompt.resume_queue` (`e-held-queue.jsonl:33`, `:37`).
+
+## 1.0.5 against 1.1.2
+
+All ten scenarios pass on both. Differences seen in the recorded traffic:
+
+| What | 1.1.2 | Evidence in `fixtures/1.1.2/` |
+| --- | --- | --- |
+| **Replay merges deltas** | Consecutive `message.delta` events come back as one, with the last `seq`, the first `offset` and the joined text. 1.0.5 returns each. **A jump in `seq` in a replay is not a gap: place text by `offset`.** | `j-reconnect.jsonl:30` (1.0.5: `:31`) |
+| Capability | New: `slash-exec-attachments-v1` | `a-sign-in.jsonl` |
+| `gateway.ready` | New: `hud_origin`, `observe_computer`, `replay_paging` | any |
+| `client.capabilities` reply | New: `device_bridge_allowlist`, `device_bridge_hardware` | `j-reconnect.jsonl` |
+| Turn start | `turn_started_at` in `session.create`, `session.resume`, `session.info`, `session.active_list` rows | `i-working-state.jsonl` |
+| `message.start` | New: `user_text`, `user_submission_id` | `b-plain-turn.jsonl` |
+| `session.steer` reply | New: `submission_id` | `c-steer.jsonl:26` |
+| `approval.request` | New: `boundary`, `created_at`, `deadline_at`, `runs_on`, `why` | `f-approval.jsonl:22` |
+| `clarify.request` | New: `created_at`, `deadline_at` | `g-question.jsonl:20` |
+| Others | `session.usage` adds `prompt_cache_miss`; `pending[]` in `session.resume` adds `detached_hold` | — |
+
+No field or capability of 1.0.5 was missing from the 1.1.2 recordings.
+
+The `message.start` `user_text` field may let another viewer show the prompt at once. That was not
+tried.

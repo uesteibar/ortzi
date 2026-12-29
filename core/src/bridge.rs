@@ -1,0 +1,187 @@
+//! The handle as data, for a shell that speaks JSON: `{method, params}` in, a result value out.
+//! `ortzi serve` puts it on a WebSocket. See `docs/seam.md`.
+
+use std::sync::Arc;
+
+use serde::{Deserialize, Serialize};
+use serde_json::{Value, json};
+use ts_rs::TS;
+
+use crate::{ApprovalDecision, Effort, OrtziCore, OrtziError, PlaceRef};
+
+#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+#[serde(
+    tag = "method",
+    content = "params",
+    rename_all = "camelCase",
+    rename_all_fields = "camelCase"
+)]
+pub enum Call {
+    Roster {},
+    Conversation {
+        conversation_id: String,
+    },
+    Search {
+        query: String,
+    },
+    Places {
+        query: String,
+    },
+    Models {
+        query: String,
+    },
+    Draft {
+        place: PlaceRef,
+    },
+    OpenConversation {
+        conversation_id: String,
+    },
+    CloseConversation {
+        conversation_id: String,
+    },
+    Send {
+        conversation_id: String,
+        text: String,
+    },
+    Queue {
+        conversation_id: String,
+        text: String,
+    },
+    EditQueued {
+        conversation_id: String,
+        message_id: String,
+        text: String,
+    },
+    RemoveQueued {
+        conversation_id: String,
+        message_id: String,
+    },
+    Stop {
+        conversation_id: String,
+    },
+    ResumeQueue {
+        conversation_id: String,
+    },
+    AnswerApproval {
+        conversation_id: String,
+        request_id: String,
+        decision: ApprovalDecision,
+    },
+    AnswerQuestion {
+        conversation_id: String,
+        request_id: String,
+        answer: String,
+    },
+    SetModel {
+        conversation_id: String,
+        model_id: String,
+    },
+    SetEffort {
+        conversation_id: String,
+        effort: Effort,
+    },
+    Archive {
+        conversation_id: String,
+    },
+    Restore {
+        conversation_id: String,
+    },
+    MarkUnread {
+        conversation_id: String,
+    },
+    MarkRead {
+        conversation_id: String,
+    },
+    CreateSession {
+        place: PlaceRef,
+        text: String,
+        #[ts(optional)]
+        model_id: Option<String>,
+        #[ts(optional)]
+        effort: Option<Effort>,
+    },
+}
+
+impl Call {
+    /// Reads `method` and `params` of a request. Missing `params` count as none.
+    pub fn parse(request: &Value) -> Result<Self, OrtziError> {
+        let params = request.get("params").cloned().unwrap_or_else(|| json!({}));
+        let call = json!({"method": request.get("method"), "params": params});
+        serde_json::from_value(call).map_err(|error| OrtziError::Invalid {
+            reason: error.to_string(),
+        })
+    }
+
+    /// Runs the call. Intents answer `null`, `createSession` answers the new conversation's id.
+    pub fn run(self, core: &Arc<OrtziCore>) -> Result<Value, OrtziError> {
+        fn value(result: impl Serialize) -> Result<Value, OrtziError> {
+            serde_json::to_value(result).map_err(|error| OrtziError::Invalid {
+                reason: error.to_string(),
+            })
+        }
+        fn done(result: Result<(), OrtziError>) -> Result<Value, OrtziError> {
+            result.map(|()| Value::Null)
+        }
+        match self {
+            Call::Roster {} => value(core.roster()),
+            Call::Conversation { conversation_id } => value(core.conversation(conversation_id)?),
+            Call::Search { query } => value(core.search(query)),
+            Call::Places { query } => value(core.places(query)),
+            Call::Models { query } => value(core.models(query)),
+            Call::Draft { place } => value(core.draft(place)?),
+            Call::OpenConversation { conversation_id } => {
+                done(core.open_conversation(conversation_id))
+            }
+            Call::CloseConversation { conversation_id } => {
+                done(core.close_conversation(conversation_id))
+            }
+            Call::Send {
+                conversation_id,
+                text,
+            } => done(core.send(conversation_id, text)),
+            Call::Queue {
+                conversation_id,
+                text,
+            } => done(core.queue(conversation_id, text)),
+            Call::EditQueued {
+                conversation_id,
+                message_id,
+                text,
+            } => done(core.edit_queued(conversation_id, message_id, text)),
+            Call::RemoveQueued {
+                conversation_id,
+                message_id,
+            } => done(core.remove_queued(conversation_id, message_id)),
+            Call::Stop { conversation_id } => done(core.stop(conversation_id)),
+            Call::ResumeQueue { conversation_id } => done(core.resume_queue(conversation_id)),
+            Call::AnswerApproval {
+                conversation_id,
+                request_id,
+                decision,
+            } => done(core.answer_approval(conversation_id, request_id, decision)),
+            Call::AnswerQuestion {
+                conversation_id,
+                request_id,
+                answer,
+            } => done(core.answer_question(conversation_id, request_id, answer)),
+            Call::SetModel {
+                conversation_id,
+                model_id,
+            } => done(core.set_model(conversation_id, model_id)),
+            Call::SetEffort {
+                conversation_id,
+                effort,
+            } => done(core.set_effort(conversation_id, effort)),
+            Call::Archive { conversation_id } => done(core.archive(conversation_id)),
+            Call::Restore { conversation_id } => done(core.restore(conversation_id)),
+            Call::MarkUnread { conversation_id } => done(core.mark_unread(conversation_id)),
+            Call::MarkRead { conversation_id } => done(core.mark_read(conversation_id)),
+            Call::CreateSession {
+                place,
+                text,
+                model_id,
+                effort,
+            } => value(core.create_session(place, text, model_id, effort)?),
+        }
+    }
+}

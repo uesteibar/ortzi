@@ -1,0 +1,80 @@
+// Every test has its own `ortzi serve`, so it starts from the same fixture state.
+import { spawn } from 'node:child_process';
+import { resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { test as base, expect, type Page } from '@playwright/test';
+import { preview } from 'vite';
+
+const UI = fileURLToPath(new URL('..', import.meta.url));
+const TARGET = process.env.CARGO_TARGET_DIR ?? resolve(UI, '../../target');
+
+/** A core on a free port. `stop` ends the process. */
+export async function startCore() {
+  const child = spawn(resolve(TARGET, 'debug/ortzi'), ['serve', '--port', '0'], {
+    stdio: ['ignore', 'pipe', 'inherit'],
+  });
+  const address = await new Promise<string>((done, fail) => {
+    let out = '';
+    child.on('error', fail);
+    child.on('exit', (code) => fail(new Error(`ortzi serve ended with ${code}`)));
+    child.stdout.on('data', (data) => {
+      out += String(data);
+      const found = /listening on (ws:\/\/\S+)/.exec(out);
+      if (found) done(found[1]!);
+    });
+  });
+  const stop = () =>
+    new Promise<void>((done) => {
+      child.removeAllListeners('exit');
+      child.once('exit', () => done());
+      child.kill();
+    });
+  return { address, stop };
+}
+
+/** The built UI on a free port. */
+export async function startSite() {
+  const server = await preview({ root: UI, preview: { port: 0 }, logLevel: 'error' });
+  const address = server.httpServer.address();
+  if (!address || typeof address === 'string') throw new Error('The preview server has no port');
+  return { url: `http://127.0.0.1:${address.port}`, stop: () => server.close() };
+}
+
+type Fixtures = { core: string; app: Page; problems: string[] };
+type WorkerFixtures = { site: string };
+
+export const test = base.extend<Fixtures, WorkerFixtures>({
+  site: [
+    async ({}, use) => {
+      const site = await startSite();
+      await use(site.url);
+      await site.stop();
+    },
+    { scope: 'worker' },
+  ],
+  core: async ({}, use) => {
+    const core = await startCore();
+    await use(core.address);
+    await core.stop();
+  },
+  /** Console errors and uncaught exceptions. Every test ends with none. */
+  problems: async ({ page }, use) => {
+    const problems: string[] = [];
+    page.on('console', (m) => void (m.type() === 'error' && problems.push(m.text())));
+    page.on('pageerror', (e) => void problems.push(e.message));
+    await use(problems);
+    expect(problems).toEqual([]);
+  },
+  app: async ({ page, site, core, problems }, use) => {
+    void problems;
+    await page.goto(`${site}/?bridge=${encodeURIComponent(core)}`);
+    await expect(botRow(page, 'Orbit')).toBeVisible();
+    await use(page);
+  },
+});
+
+export { expect };
+
+export const bots = (page: Page) => page.getByRole('navigation', { name: 'Bots' });
+export const botRow = (page: Page, name: string) =>
+  bots(page).getByRole('button', { name: new RegExp(`^${name}\\.`) });

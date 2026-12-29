@@ -1,0 +1,65 @@
+//! Ortzi core: the view models the shells draw and the intents they send.
+//!
+//! `OrtziCore` is the one handle. The shells draw what it gives and send intents to it. All
+//! protocol and ordering logic lives behind it.
+
+use serde::{Deserialize, Serialize};
+use ts_rs::TS;
+
+mod backend;
+pub mod bridge;
+mod clock;
+mod fixture;
+mod gateway;
+mod handle;
+mod patch;
+mod project;
+mod state;
+mod view;
+
+pub use clock::{Clock, ManualClock, SystemClock};
+pub use handle::OrtziCore;
+pub use view::*;
+
+uniffi::setup_scaffolding!();
+
+/// What the core pushes. A shell implements it and draws what it gets.
+#[uniffi::export(with_foreign)]
+pub trait CoreListener: Send + Sync {
+    /// A whole new roster.
+    fn roster_changed(&self, roster: Roster);
+    /// The snapshot of a conversation that was opened. Patches for it follow.
+    fn conversation_opened(&self, conversation: Conversation);
+    fn conversation_changed(&self, patch: ConversationPatch);
+}
+
+/// A push as data, for a shell that receives JSON.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(tag = "event", content = "payload", rename_all = "camelCase")]
+// Pushes are moved once to their listener: boxing the large variants would buy nothing.
+#[allow(clippy::large_enum_variant)]
+pub enum Push {
+    Roster(Roster),
+    Conversation(Conversation),
+    Patch(ConversationPatch),
+}
+
+#[derive(
+    Debug, Clone, PartialEq, Eq, thiserror::Error, uniffi::Error, Serialize, Deserialize, TS,
+)]
+#[serde(
+    tag = "type",
+    rename_all = "camelCase",
+    rename_all_fields = "camelCase"
+)]
+pub enum OrtziError {
+    /// No conversation, request, queued message, model or place with this id.
+    #[error("not found: {id}")]
+    NotFound { id: String },
+    /// The core does not do this now. `reason` can be shown to the user.
+    #[error("{reason}")]
+    Refused { reason: String },
+    /// A request that the bridge cannot read.
+    #[error("invalid request: {reason}")]
+    Invalid { reason: String },
+}

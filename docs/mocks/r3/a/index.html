@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<script>
+  // Round 3: this folder is the phone app. At 700 px or wider the desktop app (../b/) takes over, before anything paints.
+  // It runs after the viewport meta: before it, a phone reports its fallback width (980).
+  if (window.innerWidth >= 700) { document.documentElement.style.display = 'none'; window.location.replace('../b/index.html' + window.location.hash); }
+</script>
+<meta name="color-scheme" content="light">
+<title>Ortzi · phone</title>
+<link rel="stylesheet" href="../shared/tokens.css">
+<link rel="stylesheet" href="app.css?v=1798507668">
+</head>
+<body data-screen="conv" data-view="home">
+<div class="app" id="app">
+  <div class="sysbar" aria-hidden="true"><span id="systime"></span><span class="sys-r"><i class="sys-sig"></i><i class="sys-bat"></i></span></div>
+  <aside class="nav" id="nav" aria-label="Bots and sessions"></aside>
+  <main class="main" id="main"></main>
+  <div class="gest" aria-hidden="true"><i></i></div>
+</div>
+<div class="push" id="push"></div>
+<div id="layer"></div>
+<script src="../shared/icons.js"></script>
+<script src="../shared/data.js"></script>
+<script src="../shared/avatars.js"></script>
+<script>window.REVIEW = { dir: 'a' }</script>
+<script src="../shared/review.js"></script>
+<script src="app.js?v=1798507668"></script>
+</body>
+</html>

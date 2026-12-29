@@ -1,0 +1,89 @@
+package com.uesteibar.ortzi
+
+import uniffi.ortzi_core.Effort
+import java.time.Instant
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+import java.time.temporal.ChronoUnit
+import java.util.Locale
+
+data class SessionTitleParts(
+    val key: String?,
+    val title: String,
+)
+
+object Formatting {
+    private val keyPattern = Regex("^[A-Z]+-\\d+$")
+    private val clockFormatter = DateTimeFormatter.ofPattern("HH:mm", Locale.US)
+    private val weekdayFormatter = DateTimeFormatter.ofPattern("EEE", Locale.US)
+    private val dayMonthFormatter = DateTimeFormatter.ofPattern("d MMM", Locale.US)
+
+    fun splitSessionTitle(raw: String): SessionTitleParts {
+        val sep = raw.indexOf(" · ")
+        if (sep > 0) {
+            val prefix = raw.substring(0, sep)
+            if (keyPattern.matches(prefix)) {
+                return SessionTitleParts(key = prefix, title = raw.substring(sep + 3))
+            }
+        }
+        return SessionTitleParts(key = null, title = raw)
+    }
+
+    fun splitPath(path: String): List<String> =
+        path.split(" › ").filter { it.isNotEmpty() }
+
+    fun effortLabel(effort: Effort): String = when (effort) {
+        Effort.LOW -> "Low"
+        Effort.MEDIUM -> "Medium"
+        Effort.HIGH -> "High"
+    }
+
+    fun formatClock(timeMs: Long, zoneId: ZoneId = ZoneId.systemDefault()): String =
+        Instant.ofEpochMilli(timeMs).atZone(zoneId).format(clockFormatter)
+
+    fun formatElapsed(startedAtMs: Long, nowMs: Long): String {
+        val totalSec = ((nowMs - startedAtMs) / 1000L).coerceAtLeast(0L)
+        val minutes = totalSec / 60L
+        val seconds = totalSec % 60L
+        return if (minutes > 0L) {
+            "${minutes}m ${seconds.toString().padStart(2, '0')}s"
+        } else {
+            "${seconds}s"
+        }
+    }
+
+    fun formatWaiting(sinceMs: Long, nowMs: Long): String {
+        val diffSec = ((nowMs - sinceMs) / 1000L).coerceAtLeast(0L)
+        return when {
+            diffSec < 60L -> "now"
+            diffSec < 3600L -> "${diffSec / 60L} min"
+            diffSec < 86400L -> "${diffSec / 3600L} h"
+            else -> "${diffSec / 86400L} d"
+        }
+    }
+
+    fun formatRelativeTime(
+        timeMs: Long,
+        nowMs: Long,
+        zoneId: ZoneId = ZoneId.systemDefault(),
+    ): String {
+        val diffSec = ((nowMs - timeMs) / 1000L).coerceAtLeast(0L)
+        if (diffSec < 60L) return "now"
+        if (diffSec < 3600L) return "${diffSec / 60L} min"
+        val thenDate = Instant.ofEpochMilli(timeMs).atZone(zoneId).toLocalDate()
+        val nowDate = Instant.ofEpochMilli(nowMs).atZone(zoneId).toLocalDate()
+        val dayDiff = ChronoUnit.DAYS.between(thenDate, nowDate)
+        return when {
+            dayDiff == 0L -> "${diffSec / 3600L} h"
+            dayDiff == 1L -> "Yesterday"
+            dayDiff in 2L..6L -> thenDate.format(weekdayFormatter)
+            else -> thenDate.format(dayMonthFormatter)
+        }
+    }
+
+    fun projectKey(botId: String, projectId: String?): String =
+        "$botId:${projectId ?: "none"}"
+
+    fun draftPlaceKey(botId: String, projectId: String?): String =
+        "draft:$botId:${projectId ?: "none"}"
+}

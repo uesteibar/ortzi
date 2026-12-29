@@ -1,0 +1,118 @@
+//! The seam toward the gateway. The core sends commands; a backend changes the state in return,
+//! either with the events it hands back or, later, through `OrtziCore::update`.
+//! The core owns every rule: what a send means, where a steer splits, what the queue does.
+
+use crate::OrtziError;
+use crate::state::{Conv, World};
+use crate::view::{ApprovalDecision, Effort, PlaceRef};
+
+/// What the user did, for the gateway to carry out. A backend reads only some of the fields.
+#[allow(dead_code)]
+pub(crate) enum Command {
+    CreateSession {
+        conversation_id: String,
+        place: PlaceRef,
+        text: String,
+        model_id: String,
+        effort: Effort,
+    },
+    /// Somebody looks at this conversation: have its items.
+    Load {
+        conversation_id: String,
+    },
+    Prompt {
+        conversation_id: String,
+        /// The id of his bubble, which the core has added.
+        item_id: String,
+        text: String,
+    },
+    Steer {
+        conversation_id: String,
+        text: String,
+    },
+    Stop {
+        conversation_id: String,
+    },
+    AnswerApproval {
+        conversation_id: String,
+        request_id: String,
+        decision: ApprovalDecision,
+    },
+    AnswerQuestion {
+        conversation_id: String,
+        request_id: String,
+        answer: String,
+    },
+    SetModel {
+        conversation_id: String,
+        model_id: String,
+    },
+    SetEffort {
+        conversation_id: String,
+        effort: Effort,
+    },
+    SetArchived {
+        conversation_id: String,
+        archived: bool,
+    },
+    SetUnread {
+        conversation_id: String,
+        unread: bool,
+    },
+}
+
+/// What happened in a conversation.
+#[derive(Debug, Clone)]
+pub(crate) enum Event {
+    /// The running turn took the steer: the reply splits here.
+    SteerAccepted {
+        conversation_id: String,
+        text: String,
+    },
+    /// What the running turn does now.
+    Status {
+        conversation_id: String,
+        text: String,
+    },
+    /// More reply text. It opens a new reply when none is open.
+    ReplyDelta {
+        conversation_id: String,
+        text: String,
+    },
+    TurnEnded {
+        conversation_id: String,
+    },
+}
+
+pub(crate) trait Backend: Send {
+    /// What exists when the core starts.
+    fn load(&mut self, now_ms: i64) -> World;
+
+    /// Carries out a command. The events returned have happened already.
+    fn command(&mut self, command: Command, now_ms: i64) -> Vec<Event>;
+
+    /// When the next later event is due.
+    fn next_due_ms(&self) -> Option<i64> {
+        None
+    }
+
+    /// The events due at that time or earlier, in order.
+    fn take_due(&mut self, _due_ms: i64) -> Vec<Event> {
+        Vec::new()
+    }
+
+    /// The id of the bubble of a message he sends now.
+    fn bubble_id(&mut self, world: &mut World) -> String {
+        world.mint("i")
+    }
+
+    /// Refuses a send that this backend cannot carry out.
+    fn accepts_send(&self, _world: &World, _conv: &Conv) -> Result<(), OrtziError> {
+        Ok(())
+    }
+
+    /// Whether every intent works. A backend that is not complete yet takes messages only.
+    fn complete(&self) -> bool {
+        true
+    }
+}

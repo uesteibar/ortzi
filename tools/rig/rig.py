@@ -1,0 +1,419 @@
+#!/usr/bin/env python3
+"""Throwaway Hermes gateways for tests: ``up``, ``down``, ``status``. Stdlib only, Linux only.
+
+Everything lives under ``<repo>/.rig/``. No rig process inherits the caller's environment, and
+nothing here reads or writes ``~/.hermes``.
+"""
+
+from __future__ import annotations
+
+import argparse
+import contextlib
+import fcntl
+import json
+import os
+import re
+import secrets
+import shutil
+import signal
+import socket
+import subprocess
+import sys
+import time
+import urllib.request
+from pathlib import Path
+
+TOOLS = Path(__file__).resolve().parent
+REPO = TOOLS.parents[1]
+RIG = REPO / ".rig"
+UPSTREAM = "https://github.com/NousResearch/hermes-agent"
+# The commit the live install ran on 2026-12-29 (v1.0.5+104). Pinned, so no rig code ever looks
+# inside the live install.
+DEFAULT_REF = "1eb1c8f2a3cec6c36792f89a80dffb2ffc00492e"
+LIVE_GATEWAY_PORT = 9119
+TAG_VAR = "ORTZI_RIG_TAG"
+EXTRAS = ("web", "mcp")
+
+
+# --- processes ------------------------------------------------------------------------------
+
+def start_ticks(pid):
+    """Kernel start time of *pid*, or None once it is gone (or a zombie)."""
+    try:
+        fields = Path(f"/proc/{pid}/stat").read_text().rsplit(")", 1)[1].split()
+    except OSError:
+        return None
+    return None if fields[0] == "Z" else int(fields[19])
+
+
+def cmdline(pid):
+    try:
+        return Path(f"/proc/{pid}/cmdline").read_bytes().decode(errors="replace").split("\0")[:-1]
+    except OSError:
+        return []
+
+
+def tagged_pids(tag):
+    """Live processes that inherited this rig's tag: the only extra processes we may stop."""
+    needle = f"{TAG_VAR}={tag}".encode() + b"\0"
+    found = []
+    for entry in Path("/proc").iterdir():
+        if not entry.name.isdigit() or int(entry.name) == os.getpid():
+            continue
+        try:
+            environ = (entry / "environ").read_bytes()
+        except OSError:
+            continue
+        if needle in b"\0" + environ and start_ticks(int(entry.name)) is not None:
+            found.append(int(entry.name))
+    return found
+
+
+def is_ours(record):
+    """The recorded process, not a later one that reused its pid."""
+    return start_ticks(record["pid"]) == record["start_ticks"]
+
+
+def wait_gone(pids, timeout):
+    deadline = time.monotonic() + timeout
+    while pids and time.monotonic() < deadline:
+        time.sleep(0.1)
+        pids = [pid for pid in pids if start_ticks(pid) is not None]
+    return pids
+
+
+def signal_pid(pid, sig):
+    with contextlib.suppress(ProcessLookupError):
+        os.kill(pid, sig)
+
+
+def stop(state):
+    """Stop the recorded roots newest first, then any tagged child they left behind."""
+    stopped = []
+    for record in reversed(state.get("procs", [])):
+        if not is_ours(record):
+            continue
+        if cmdline(record["pid"]) != record["cmdline"] and record["pid"] not in tagged_pids(state["tag"]):
+            print(f"rig: pid {record['pid']} no longer looks like {record['name']}; left alone", file=sys.stderr)
+            continue
+        signal_pid(record["pid"], signal.SIGTERM)
+        if wait_gone([record["pid"]], 10):
+            signal_pid(record["pid"], signal.SIGKILL)
+            wait_gone([record["pid"]], 3)
+        stopped.append(record["pid"])
+    strays = tagged_pids(state["tag"])
+    for pid in strays:
+        signal_pid(pid, signal.SIGTERM)
+    for pid in wait_gone(strays, 5):
+        signal_pid(pid, signal.SIGKILL)
+    wait_gone(strays, 3)
+    return stopped + strays
+
+
+def spawn(state, name, argv, env, cwd, logs):
+    log = logs / f"{name}.log"
+    with open(log, "ab") as out:
+        proc = subprocess.Popen(argv, env=env, cwd=cwd, stdin=subprocess.DEVNULL, stdout=out,
+                                stderr=subprocess.STDOUT, start_new_session=True)
+    ticks = start_ticks(proc.pid)
+    if ticks is None:
+        raise SystemExit(f"rig: {name} exited at once; see {log}")
+    record = {"name": name, "pid": proc.pid, "start_ticks": ticks, "cmdline": argv, "log": str(log)}
+    state["procs"].append(record)
+    save(state)
+    return record
+
+
+def free_port(taken):
+    while True:
+        with socket.socket() as sock:
+            sock.bind(("127.0.0.1", 0))
+            port = sock.getsockname()[1]
+        if port != LIVE_GATEWAY_PORT and port not in taken:
+            return port
+
+
+def wait_listening(port, record, timeout):
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        if not is_ours(record):
+            raise SystemExit(f"rig: {record['name']} exited before it listened; see {record['log']}")
+        with socket.socket() as sock:
+            if sock.connect_ex(("127.0.0.1", port)) == 0:
+                return
+        time.sleep(0.25)
+    raise SystemExit(f"rig: {record['name']} did not listen on {port}; see {record['log']}")
+
+
+# --- source and dependencies ----------------------------------------------------------------
+
+def tool_env(**extra):
+    """The environment of git and uv: nothing of the caller's, so no live Hermes path leaks in."""
+    home = RIG / "tools" / "home"
+    home.mkdir(parents=True, exist_ok=True)
+    return {"PATH": "/usr/bin:/bin", "HOME": str(home), "LANG": "C.UTF-8", **extra}
+
+
+def run(argv, cwd=None, env=None, timeout=900):
+    done = subprocess.run([str(a) for a in argv], cwd=cwd, env=env or tool_env(), capture_output=True,
+                          text=True, timeout=timeout, stdin=subprocess.DEVNULL)
+    if done.returncode:
+        raise SystemExit(f"rig: {' '.join(map(str, argv))} failed:\n{done.stderr[-3000:]}")
+    return done.stdout.strip()
+
+
+def log(message):
+    print(f"rig: {message}", file=sys.stderr, flush=True)
+
+
+@contextlib.contextmanager
+def locked(name):
+    (RIG / "locks").mkdir(parents=True, exist_ok=True)
+    with open(RIG / "locks" / f"{name}.lock", "a") as handle:
+        fcntl.flock(handle, fcntl.LOCK_EX)
+        yield
+
+
+def checkout(ref):
+    """(tree, sha) of our own checkout of upstream at *ref*."""
+    repo = RIG / "src" / "repo"
+    with locked("src"):
+        if not repo.exists():
+            log(f"cloning {UPSTREAM}")
+            repo.parent.mkdir(parents=True, exist_ok=True)
+            run(["git", "clone", "--quiet", "--filter=blob:none", "--no-checkout", UPSTREAM, repo])
+        try:
+            sha = run(["git", "-C", repo, "rev-parse", "--verify", f"{ref}^{{commit}}"])
+        except SystemExit:
+            log(f"fetching {ref}")
+            run(["git", "-C", repo, "fetch", "--quiet", "--tags", "origin"])
+            sha = run(["git", "-C", repo, "rev-parse", "--verify", f"{ref}^{{commit}}"])
+        tree = RIG / "src" / sha[:12]
+        if not (tree / ".git").exists():
+            log(f"checking out {ref} ({sha[:12]})")
+            run(["git", "-C", repo, "worktree", "add", "--quiet", "--detach", tree, sha])
+    return tree, sha
+
+
+def ensure_venv(tree, sha):
+    """The checkout's own virtual environment, from its lock file."""
+    venv = RIG / "venvs" / sha[:12]
+    done = venv / ".rig-synced"
+    with locked(f"venv-{sha[:12]}"):
+        if not done.exists():
+            uv = RIG / "tools" / "uvenv" / "bin" / "uv"
+            if not uv.exists():
+                log("installing uv into .rig/tools")
+                run(["/usr/bin/python3", "-m", "venv", uv.parents[1]])
+                run([uv.parent / "pip", "install", "--quiet", "--no-cache-dir", "uv"])
+            log(f"installing dependencies of {sha[:12]}")
+            extras = [arg for extra in EXTRAS for arg in ("--extra", extra)]
+            run([uv, "sync", "--no-config", "--frozen", "--no-install-project", *extras,
+                 "--python", "/usr/bin/python3"], cwd=tree,
+                env=tool_env(UV_CACHE_DIR=str(RIG / "cache" / "uv"), UV_PROJECT_ENVIRONMENT=str(venv),
+                             UV_PYTHON_DOWNLOADS="never"))
+            done.write_text(sha + "\n")
+    return venv / "bin" / "python"
+
+
+# --- one rig --------------------------------------------------------------------------------
+
+def home_of(name):
+    if not re.fullmatch(r"[a-z0-9][a-z0-9-]{0,31}", name):
+        raise SystemExit("rig: a rig name is lower case letters, digits and dashes")
+    return RIG / "homes" / name
+
+
+def load(name):
+    path = home_of(name) / "rig.json"
+    return json.loads(path.read_text()) if path.exists() else None
+
+
+def save(state):
+    path = Path(state["home"]) / "rig.json"
+    temp = path.with_suffix(".tmp")
+    temp.write_text(json.dumps(state, indent=1))
+    temp.chmod(0o600)
+    temp.replace(path)
+
+
+def alive(state):
+    return bool(state) and bool(state.get("ready")) and all(is_ours(r) for r in state["procs"])
+
+
+def config_yaml(model_port, workspace):
+    """A rig profile's config: the loopback fake model, manual approvals, nothing that calls out."""
+    return f"""model:
+  provider: custom
+  base_url: http://127.0.0.1:{model_port}/v1
+  api_key: fake
+  default: fake-model
+  context_length: 131072
+agent:
+  api_max_retries: 1
+approvals:
+  mode: manual
+auxiliary:
+  title_generation:
+    enabled: false
+gateway:
+  multiplex_profiles: true
+terminal:
+  cwd: {workspace}
+nous:
+  guest: false
+telemetry:
+  shared_metrics:
+    enabled: false
+    send: false
+    offer_version: 2
+"""
+
+
+def gateway_env(state, tree, python):
+    home = Path(state["home"])
+    box = home / "os"
+    dirs = {key: box / key for key in ("home", "config", "state", "cache", "data", "run", "locks", "tmp")}
+    for path in dirs.values():
+        path.mkdir(parents=True, exist_ok=True)
+    dirs["run"].chmod(0o700)
+    # Outbound HTTP goes to a dead loopback port: a rig can reach its fake model and nothing else.
+    dead = "http://127.0.0.1:9"
+    return {
+        "HOME": str(dirs["home"]), "HERMES_HOME": str(home), "HERMES_RUNTIME_DIR": str(RIG / "tools" / "pm"),
+        "HERMES_GATEWAY_LOCK_DIR": str(dirs["locks"]), "TMPDIR": str(dirs["tmp"]),
+        "XDG_CONFIG_HOME": str(dirs["config"]), "XDG_STATE_HOME": str(dirs["state"]),
+        "XDG_CACHE_HOME": str(dirs["cache"]), "XDG_DATA_HOME": str(dirs["data"]),
+        "XDG_RUNTIME_DIR": str(dirs["run"]), "PATH": f"{python.parent}:/usr/bin:/bin", "LANG": "C.UTF-8",
+        "PYTHONPATH": str(tree), "PYTHONDONTWRITEBYTECODE": "1",
+        # The rig's folders sit inside this repository; git must not discover it from there.
+        "GIT_CEILING_DIRECTORIES": str(RIG),
+        "HTTP_PROXY": dead, "HTTPS_PROXY": dead, "http_proxy": dead, "https_proxy": dead,
+        "NO_PROXY": "127.0.0.1,localhost,::1", "no_proxy": "127.0.0.1,localhost,::1",
+        "HERMES_DASHBOARD_SESSION_TOKEN": state["token"], TAG_VAR: state["tag"],
+    }
+
+
+def summary(state):
+    keys = ("name", "ref", "sha", "version", "http_url", "ws_url", "auth", "home")
+    return {**{k: state[k] for k in keys}, "pids": {r["name"]: r["pid"] for r in state["procs"]}}
+
+
+def gateway_version(state):
+    request = urllib.request.Request(state["http_url"] + "/api/status",
+                                     headers={"Authorization": f"Bearer {state['token']}"})
+    opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+    with opener.open(request, timeout=30) as response:
+        return json.load(response).get("version") or "unknown"
+
+
+def up(name, ref):
+    home = home_of(name)
+    with locked(f"rig-{name}"):
+        old = load(name)
+        if alive(old):
+            if ref and ref != old["ref"]:
+                raise SystemExit(f"rig: {name} runs {old['ref']}; `down` it before switching to {ref}")
+            return summary(old)
+        if old:
+            stop(old)
+        if home.exists():
+            # A home is throwaway: start each run from a clean one.
+            shutil.rmtree(home)
+        ref = ref or DEFAULT_REF
+        tree, sha = checkout(ref)
+        python = ensure_venv(tree, sha)
+        home.mkdir(parents=True)
+        workspace = home / "workspace"
+        workspace.mkdir()
+        # Hermes reads AGENTS.md and friends from the nearest folder holding `.git` down to the
+        # cwd. An empty one stops it at the rig's home; git itself ignores an empty `.git`.
+        (home / ".git").mkdir()
+        taken = {port for other in states() for port in other.get("ports", [])}
+        model_port = free_port(taken)
+        web_port = free_port(taken | {model_port})
+        state = {"name": name, "ref": ref, "sha": sha, "version": None, "home": str(home), "tree": str(tree),
+                 "python": str(python), "workspace": str(workspace), "ports": [model_port, web_port],
+                 "http_url": f"http://127.0.0.1:{web_port}", "ws_url": f"ws://127.0.0.1:{web_port}/api/ws",
+                 "token": secrets.token_hex(24), "tag": secrets.token_hex(8), "procs": [], "ready": False}
+        state["auth"] = {"type": "session-token", "token": state["token"],
+                         "http": "Authorization: Bearer <token>", "ws": "?token=<token>"}
+        save(state)
+        try:
+            start(state, tree, python, model_port, web_port)
+        except BaseException:
+            log(f"start failed; logs are in {home / 'logs'}")
+            stop(state)
+            raise
+        return summary(state)
+
+
+def start(state, tree, python, model_port, web_port):
+    home, env = Path(state["home"]), gateway_env(state, tree, python)
+    logs = home / "rig-logs"
+    logs.mkdir()
+    (home / "config.yaml").write_text(config_yaml(model_port, state["workspace"]))
+    cli = [str(python), "-m", "hermes_cli.main"]
+    fake = spawn(state, "fake-model",
+                 [str(python), str(TOOLS / "fake_model.py"), str(model_port), str(logs / "model-requests.jsonl")],
+                 env, home, logs)
+    wait_listening(model_port, fake, 20)
+    log("creating the bots")
+    for bot in ("alpha", "beta"):
+        run([*cli, "profile", "create", bot, "--no-alias", "--no-skills"], cwd=home, env=env, timeout=120)
+        (home / "profiles" / bot / "config.yaml").write_text(config_yaml(model_port, state["workspace"]))
+    log("starting the gateway")
+    spawn(state, "gateway", [*cli, "gateway", "run", "--force"], env, home, logs)
+    serve = spawn(state, "serve", [*cli, "serve", "--isolated", "--skip-build", "--host", "127.0.0.1",
+                                   "--port", str(web_port)], env, home, logs)
+    wait_listening(web_port, serve, 180)
+    log("seeding")
+    run([python, TOOLS / "seed.py", state["name"]], env=env, cwd=home, timeout=300)
+    state["version"] = gateway_version(state)
+    state["ready"] = True
+    save(state)
+
+
+def states():
+    return [json.loads(p.read_text()) for p in sorted((RIG / "homes").glob("*/rig.json"))]
+
+
+def down(name):
+    with locked(f"rig-{name}"):
+        state = load(name)
+        if not state:
+            raise SystemExit(f"rig: no rig named {name}")
+        stopped = stop(state)
+        left = tagged_pids(state["tag"])
+        state["ready"] = False
+        save(state)
+        return {"name": name, "stopped": stopped, "left": left}
+
+
+def status():
+    for state in states():
+        live = [r["name"] for r in state["procs"] if is_ours(r)]
+        word = "up" if alive(state) else ("partial" if live else "down")
+        print(f"{state['name']}\t{word}\t{state['version'] or '-'}\t{state['sha'][:12]}\t{state['http_url']}\t"
+              f"pids={','.join(str(r['pid']) for r in state['procs'] if is_ours(r)) or '-'}")
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    sub = parser.add_subparsers(dest="command", required=True)
+    up_parser = sub.add_parser("up")
+    up_parser.add_argument("name")
+    up_parser.add_argument("ref", nargs="?", default="")
+    sub.add_parser("down").add_argument("name")
+    sub.add_parser("status")
+    args = parser.parse_args()
+    if args.command == "up":
+        print(json.dumps(up(args.name, args.ref)))
+    elif args.command == "down":
+        print(json.dumps(down(args.name)))
+    else:
+        status()
+
+
+if __name__ == "__main__":
+    main()

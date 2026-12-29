@@ -1,0 +1,212 @@
+# Ortzi · design
+
+The owner approved this design on 2026-12-29, on mock round 3: "I genuinely love this".
+
+## Source of truth
+
+- **Phone:** `mocks/r3/a/` (`index.html`, `app.css`, `app.js`).
+- **Desktop:** `mocks/r3/b/`.
+- **Shared:** `mocks/r3/shared/` holds `tokens.css`, `icons.js` (Lucide 1.96.0), `avatars.js` (the faces) and `data.js` (sample content only).
+- **See them:** `python3 -m http.server --bind 127.0.0.1 --directory docs/mocks`, then open `/r3/index.html`. The page shows every screen below. A mock picks its layout by width: 700 px or less is the phone.
+- **Authority:** this file first, then the round 3 mock. The mock code is a reference for look and behaviour. It is not code to ship.
+
+Screens by hash (add to `a/index.html` or `b/index.html`):
+- `#home`, `#home?folded=1` (projects collapsed), `#bot?id=civic` (a bot without sessions)
+- `#chat` (a running turn with a steer and a queued message), `#chat?demo=1` (live composer), `#chat?details=1` (steps), `#chat?voice=1`, `#chat?model=1`, `#chat?model=1&mq=son`
+- `#approval`, `#question`
+- `#new?bot=orbit&project=p_meridian` (draft), `#places` (place picker)
+- `#finder`, `#finder?q=saved`
+- Phone only: `#home?swipe=1`, `#home?archived=1`, `#push`
+
+## Taste (binding)
+
+- Light theme only. White backgrounds and neutral greys. Never beige, cream, warm grey or pastel.
+- Monochrome with a grey accent. One colour, magenta, with one meaning: needs you.
+- Minimal and app-like. Hairlines, type and space. No boxes around rows, no cards, no shadow except on popovers and sheets.
+- Calm, sparse motion: 120 to 320 ms, ease-out, only for a real state change. No bounce. The working mark is the only loop, small and slow. With reduced motion, no animation.
+- No number or label that does not help a decision.
+- Copy: concrete, calm, sentence case, English, no emoji, no filler.
+- His references: the Grok bot Mac app (`mocks/r3/refs/grokbot-mac.png`, but light) and `https://openbot.run/`.
+
+## Tokens
+
+Take every value from `mocks/r3/shared/tokens.css`. The main ones:
+
+- Surfaces: `--bg #ffffff`, `--sunk #f6f6f6`, `--sunk2 #eeeeee`, hairlines `--line #e7e7e7` and `--line2 #f0f0f0`.
+- Ink: `--ink #141414`, `--ink2 #555555`, `--ink3 #8b8b8b`, `--ink4 #c7c7c7`.
+- Selection is ink at low alpha (`--sel`, `--sel2`). A primary button is an ink fill with white text.
+- Needs you: `--att #c000b8`. Errors and Deny: `--bad #c43a1f`.
+- Radius: 6, 10 (rows, inputs), 14 (cards), 20 (composer, sheets).
+- Type: Allo variable for everything, system mono for code. Desktop base 14 px, phone base 16 px. Tabular numerals.
+- Icons: Lucide only. 16 px in rows, 18 px in bars.
+
+## Marks and faces
+
+- One mark per row, the strongest of: **needs you** (magenta dot), **working** (a small, slow, neutral animated mark), **unread** (solid ink dot). Idle shows nothing.
+- A **face** is a shape, a colour and eyes, with no tile or ring. Each bot has a fixed face. The faces are the only other colour in the app. `avatars.js` is a static port of the Hermes bot faces (MIT).
+- Face sizes: 48 px in a phone bot row, 44 px in the rail and in a desktop bot row, 24 to 28 px in headers, 20 to 24 px in small rows.
+
+## The bot row
+
+- Tall, two lines. Phone: 72 px. Desktop list mode: 64 px.
+- Line 1: the name (weight 500) and the time at the right in grey.
+- Line 2: one line of the last message of the bot chat in grey, then the mark of the bot chat.
+- Unread: the name and the preview go to ink. Needs you: the preview is the request title in ink. No magenta text.
+- Selected: a soft rounded fill. No border.
+- These marks show the bot chat only (product rule 1).
+
+## Needs you
+
+- Phone: a section pinned at the top of home. Desktop: one round button with the count at the top of the rail, which opens a small panel.
+- Each row: what is asked, where, and how long it waits. It opens the conversation with the request card visible.
+- With nothing waiting, the section or button does not exist.
+
+## Phone: the tree
+
+- Home is one list: Needs you, then the bots.
+- A tap on a bot row opens its bot chat. A 48 px target at the right opens the bot in place.
+- Inside an open bot: a grey "New session" row first, then the project headers, then the sessions under each header. A bot without sessions shows only the "New session" row.
+- The row of the open bot sticks to the top while its sessions scroll.
+- A project shows its active sessions (needs you, working, unread), filled up to three rows with the most recent, then "All 41", which opens the rest in place and turns into "Show less".
+- A session row shows the title and its mark. It shows no time.
+- A collapsed bot with work in its sessions shows one quiet line for it, only when there is something to say.
+- Every row and target is at least 48 px high.
+- A conversation takes the whole screen: a top bar with the Up arrow, the face, the title and "+". System Back returns to home.
+- It must read as Android: no bottom tab bar, no "‹ Back" text button.
+
+## Desktop: the rail, then the sessions
+
+- **The rail** (72 px): one face per bot in a 56 px target. The selected bot has a soft rounded fill.
+  - Top right of a face: the mark of the bot chat, with a 2 px white ring.
+  - Bottom right, smaller and quieter: the mark of the sessions. Grey when sessions work or have unread replies, magenta when a session needs him. The two marks never merge.
+  - Hover or keyboard focus on another bot shows a card: name, time, the preview, and one line such as "Sessions · 1 needs you · 2 working". The selected bot shows no card.
+  - The rail also holds the Needs-you button, the finder button and "+".
+- **List mode** (248 px): the same column as bot rows. A button and ⌘B switch the modes. The rail is the default, and the choice is remembered.
+- **The sessions column** (280 px): the bot's face and name, a "+", a pinned two-line "Bot chat" row, a filter field, then every project with its sessions, active first, with sticky project headers.
+- ⌘\ closes and opens the sessions column. When it is closed, a breadcrumb in the chat header ("Orbit › Meridian › MER-378") shows the place and opens it again. The choice is kept per bot.
+- **A bot without sessions has no sessions column.** The chat takes the room, and its header has a "New session" button with a text label. When the first session starts, the column comes in.
+- Widths: the chat starts at 352 px with the column, at 72 px without it, and at 528 px in list mode.
+- The column opens and closes in 220 ms. The text column of the chat stays centred in the room that is left.
+
+## Chat
+
+- His messages: a sunk rounded bubble at the right. The bot's replies: plain text on white at the left, in a column of about 760 px at most.
+- A steer looks like his message with a small steer mark.
+- Times are hidden until hover (desktop) or tap (phone).
+- **The status line** sits at the tail while a turn runs: the working mark, what the bot does now in plain words, and the elapsed time. It replaces itself and never stacks. A click or tap opens the recent steps, in a popover on desktop and a bottom sheet on the phone.
+- **Steer:** a message sent while the turn runs closes the current reply where it is and shows after it. All later text goes into a new reply below.
+- **Queue:** a queued message sits in a tray directly above the composer, with edit and remove. It enters the transcript when its turn starts.
+- **Composer:** text field, attach, microphone, a model chip such as "Opus 5.6 · High", send.
+  - While a turn runs, Enter sends a steer. Queue is a visible second choice. With an empty composer, the send button is Stop.
+  - Stop ends the turn, removes the status line and holds the queue ("Queue held", with Resume).
+- **Voice note:** a recording state with a timer, a live waveform, discard and send. Monochrome.
+
+## Requests
+
+- **Approval:** a card docked directly above the composer, so it cannot scroll away. It shows the title, the full command in mono and the one-line reason. Actions in this order: Deny (quiet), Always in this session (secondary), Allow once (primary). On desktop ⌘↵ allows once.
+- **Question:** the same dock, with the question, the choices as buttons and a text field for another answer.
+- Magenta marks the card with an edge or a mark. It never fills the card.
+- After an answer, the card becomes a one-line receipt in the transcript, such as "Allowed once · 23:41".
+
+## New session
+
+A new session is a **draft**: an empty chat for one place, with the cursor in the composer. The first message creates the session. No dialog and nothing to confirm.
+
+- The draft: the face, the title "New session", the place as a quiet chip with a chevron ("Orbit › Meridian" or "Civic"), one grey line ("The session starts with your first message."), and the composer.
+- After the first message, the conversation shows with his bubble and the status line. The session is first in its project and works. Back or Esc does not return to the empty draft.
+- Leaving an empty draft: Esc on desktop, Back on the phone. Typed text stays for that place during the visit.
+- A tap on the chip opens the place picker. A pick changes the bot and the project together, and the typed text stays.
+
+Entry points on the phone:
+- The "New session" row inside an open bot: that bot, no project.
+- "+" at the right of a project header: that project.
+- "+" in the top bar of a conversation: the same bot and project.
+- "+" in the top bar of home: the place picker.
+- A long press on a bot row: "New session" in the sheet.
+
+Entry points on desktop:
+- "+" in the header of the sessions column: this bot, no project.
+- "+" at the right of a project header, on hover and on keyboard focus: that project.
+- The "New session" button of a bot without sessions: that bot.
+- ⌘N: the place of the open conversation.
+- "+" in the rail, and ⇧⌘N: the place picker.
+- The finder: a group "New session" for a query that matches a place.
+- Each tooltip names the place: "New session in Orbit › Meridian".
+
+**The place picker** is one flat list with one pick: a search field, the three recent places, then every place. A row is a small face and "Orbit › Meridian"; a bot without a project shows "No project" in grey. On desktop it is the finder in a mode that shows only places. On the phone it is a tall bottom sheet, and the keyboard stays down until he taps the field.
+
+## Model picker
+
+- A search field at the top, "Search models". Desktop: it has the focus. Phone: no focus, so the keyboard stays down.
+- Empty query: Recent (three models), then the providers as quiet group labels. The model of this conversation has a check mark.
+- With a query: a flat list of matches with the provider at the right. The first match is highlighted. ↑ ↓ move, Enter picks and closes, Esc clears the query first and then closes.
+- No match: one line, "No model matches" plus the query.
+- Effort is a segmented control below the list. It is always visible, and only the list scrolls.
+- Desktop: a popover of at most 420 px. Phone: a sheet of about 70 % of the screen.
+
+## Projects collapse
+
+- A project header is a chevron, the name and the count. The whole header toggles. The "+" is its own target.
+- A collapsed project keeps its count and shows one mark for what is inside: needs you, then working, then unread.
+- The choice is remembered per project. Default: open.
+- A session opened from the finder, a push or Needs you opens its project.
+- Desktop keys on a header: ← collapses, → opens, Enter and Space toggle.
+- The height changes in about 180 ms.
+
+## Archive and read state
+
+- Only an idle session can be archived. A working session, a session that needs him and a bot chat cannot.
+- **Phone, swipe left on an idle session:** the row follows the finger. Past 40 % of the row width, or with a fast flick, the background turns ink and a release archives. Below that, the row returns.
+  - After the archive, the list closes the gap, the count changes, and a snackbar shows "Archived", the title and Undo for 5 seconds.
+  - A refused swipe: the row gives at most 56 px and shows only an icon, then returns. The snackbar says why ("Working. Stop it first"), without Undo.
+- **Phone, swipe right:** mark unread or read. A bot row accepts this too.
+- **Phone, safety:** a touch that starts less than 24 px from a screen edge is ignored, because that is the system back gesture. A swipe starts only after 10 px of clearly horizontal movement, so the list still scrolls.
+- A swipe is never the only way: a long press opens a sheet with Open, Mark unread and Archive.
+- **Desktop:** on hover or keyboard focus of an idle session row, the time gives its place to an Archive button. `E` archives the focused row. A toast shows "Archived", the title and Undo for 5 seconds. ⌘Z also undoes it.
+
+## Finder
+
+- Desktop: ⌘K opens a centred panel of about 640 px. Phone: the search icon in the top bar opens a full-screen search.
+- Empty query: "Bot chats", then recent "Sessions". With a query: matches, then "New session" for a matching place (at most three rows), then a dimmed "More" group with archived sessions and the reason on each row.
+- Each row: mark, title, path, time. ↑ ↓ move, ↵ opens, Esc closes.
+
+## Push on the phone
+
+- An approval or a question: a notification with what is asked and where. A tap opens the conversation with the card docked.
+- A reply in a bot chat: a notification with the bot and the start of the reply. A tap opens the bot chat.
+- The mock (`#push`) also shows the actions Deny and Allow once on the approval, and Reply on the bot chat. These actions are a stretch goal in v1 (`plan.md`, increment 4).
+
+## Desktop keys
+
+⌘K finder · ⌘N new session here · ⇧⌘N new session in a place · ⌘B rail or list · ⌘\ sessions column · `E` archive · ⌘Z undo archive · ⌘↵ allow once · ⌘1 to ⌘8 bot chats · arrows and Enter in lists · ← → between the columns · Esc closes.
+
+The mock binds Ctrl for ⌘, and Alt+N and Alt+Shift+N for the two new-session keys, because the browser owns ⌘N.
+
+## Accepted as built
+
+The owner approved round 3 as a whole. He did not comment on these points one by one. They are cheap to change:
+
+- The phone tree shows no session times. The finder still shows them.
+- A new session sorts above the needs-you rows of its project.
+- The chat shifts sideways on desktop when he moves between a bot with sessions and a bot without.
+- The look of the faces.
+- The rule that only an idle session can be archived.
+
+## Not designed yet
+
+The mocks do not cover these. When the build reaches one, propose the smallest design that follows this file, and show it to the owner:
+
+- First run: the gateway address and sign-in. The app icon.
+- Connection states: offline, reconnecting, the gateway is down, a send failed, a quota error with its reset time.
+- Empty states: no bots, a bot chat with no messages.
+- Content in messages: code blocks, tables, images, files, long output. What the attach button offers.
+- Sudo and secret prompts from the gateway, which are a different kind of request.
+- A line `::preview{file=…}` in a reply. The gateway may send it, and Ortzi does not render HTML UI.
+- How unread state and the recent lists stay equal on two devices.
+- A narrow desktop window.
+- Android details: notification channels, predictive back, the keyboard over the composer and the sheets.
+
+## Not checked in the mock
+
+- A real phone and a real keyboard. Reduced motion. The ⌘ variants of the keys.
+- How the opening and closing of the sessions column feels to the eye.

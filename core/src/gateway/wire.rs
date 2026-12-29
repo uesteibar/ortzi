@@ -1,0 +1,402 @@
+//! The messages of the gateway that Ortzi uses, written by hand. Every type takes unknown fields
+//! and missing optional ones: the gateway grows.
+
+use serde::de::IgnoredAny;
+use serde::{Deserialize, Deserializer};
+use serde_json::Value;
+
+/// Every JSON-RPC method the core calls. `contract/` is checked against this list.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Method {
+    Hello,
+    Capabilities,
+    Profiles,
+    ActiveSessions,
+    Resume,
+    Transcript,
+    Submit,
+}
+
+impl Method {
+    #[cfg(test)]
+    pub const ALL: [Method; 7] = [
+        Method::Hello,
+        Method::Capabilities,
+        Method::Profiles,
+        Method::ActiveSessions,
+        Method::Resume,
+        Method::Transcript,
+        Method::Submit,
+    ];
+
+    pub fn name(self) -> &'static str {
+        match self {
+            Method::Hello => "client.hello",
+            Method::Capabilities => "client.capabilities",
+            Method::Profiles => "profiles.list",
+            Method::ActiveSessions => "session.active_list",
+            Method::Resume => "session.resume",
+            Method::Transcript => "session.transcript",
+            Method::Submit => "prompt.submit",
+        }
+    }
+}
+
+/// One frame from the gateway: a response, an event, or a request of its own.
+#[derive(Debug, Deserialize)]
+pub(crate) struct Frame {
+    pub id: Option<Value>,
+    pub method: Option<String>,
+    pub params: Option<Value>,
+    pub result: Option<Value>,
+    pub error: Option<IgnoredAny>,
+}
+
+pub(crate) const EVENT: &str = "event";
+
+#[derive(Debug, Clone, Deserialize)]
+pub(crate) struct Event {
+    #[serde(rename = "type")]
+    pub kind: String,
+    /// The live id of the session, not the stored one. Absent on global events.
+    pub session_id: Option<String>,
+    #[serde(default)]
+    pub payload: Value,
+}
+
+/// What an event says, for the kinds that Ortzi reads.
+#[derive(Debug)]
+pub(crate) enum Signal {
+    /// Something in the roster changed.
+    RosterChanged,
+    TurnStarted {
+        turn_id: Option<String>,
+    },
+    Delta(TextPlace),
+    /// The full text of a segment that is not the last one.
+    Interim(TextPlace),
+    ToolStarted {
+        name: String,
+    },
+    ToolEnded,
+    Complete(Complete),
+    Running(bool),
+    Other,
+}
+
+#[derive(Debug, Default, Deserialize)]
+#[serde(default)]
+pub(crate) struct TextPlace {
+    pub text: String,
+    pub turn_id: Option<String>,
+    pub segment: u32,
+    /// Where the text goes in its segment, in UTF-16 units.
+    pub offset: usize,
+}
+
+#[derive(Debug, Default, Deserialize)]
+#[serde(default)]
+pub(crate) struct Complete {
+    pub text: Option<String>,
+    pub persisted_turn: Option<PersistedTurn>,
+}
+
+#[derive(Debug, Default, Deserialize)]
+#[serde(default)]
+pub(crate) struct PersistedTurn {
+    pub submission_id: Option<String>,
+    pub final_assistant_row_id: Option<i64>,
+}
+
+#[derive(Default, Deserialize)]
+#[serde(default)]
+struct Tool {
+    name: Option<String>,
+    tool_name: Option<String>,
+}
+
+#[derive(Default, Deserialize)]
+#[serde(default)]
+struct Info {
+    running: Option<bool>,
+}
+
+impl Event {
+    pub fn signal(&self) -> Signal {
+        fn read<T: for<'de> Deserialize<'de> + Default>(payload: &Value) -> T {
+            T::deserialize(payload).unwrap_or_default()
+        }
+        let kind = self.kind.as_str();
+        match kind {
+            "sessions.changed" | "projects.changed" => Signal::RosterChanged,
+            "message.start" => Signal::TurnStarted {
+                turn_id: read::<TextPlace>(&self.payload).turn_id,
+            },
+            "message.delta" => Signal::Delta(read(&self.payload)),
+            "message.interim" => Signal::Interim(read(&self.payload)),
+            "message.complete" => Signal::Complete(read(&self.payload)),
+            "tool.generating" | "tool.start" => {
+                let tool: Tool = read(&self.payload);
+                Signal::ToolStarted {
+                    name: tool.name.or(tool.tool_name).unwrap_or_default(),
+                }
+            }
+            "tool.complete" => Signal::ToolEnded,
+            "session.info" => read::<Info>(&self.payload)
+                .running
+                .map_or(Signal::Other, Signal::Running),
+            _ if kind.starts_with("approval.") || kind.starts_with("clarify.") => {
+                Signal::RosterChanged
+            }
+            _ => Signal::Other,
+        }
+    }
+}
+
+// ---- results
+
+#[derive(Debug, Deserialize)]
+pub(crate) struct Profiles {
+    pub profiles: Vec<Profile>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub(crate) struct Profile {
+    pub name: String,
+    pub display_name: Option<String>,
+    pub canonical_session: Option<CanonicalSession>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub(crate) struct CanonicalSession {
+    pub id: String,
+    /// The session that carries it on after a compression.
+    pub resolved_id: Option<String>,
+    pub preview: Option<String>,
+    pub last_active: Option<f64>,
+}
+
+#[derive(Debug, Deserialize)]
+pub(crate) struct ActiveSessions {
+    pub sessions: Vec<ActiveSession>,
+}
+
+#[derive(Debug, Deserialize)]
+pub(crate) struct ActiveSession {
+    pub id: String,
+    pub session_key: Option<String>,
+    pub status: Option<String>,
+}
+
+#[derive(Debug, Deserialize)]
+pub(crate) struct Resumed {
+    /// The live id, which events carry.
+    pub session_id: String,
+    #[serde(default)]
+    pub prompts: Vec<PendingPrompt>,
+    pub info: Option<SessionInfo>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub(crate) struct SessionInfo {
+    pub model: Option<String>,
+}
+
+/// What a waiting session asks.
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(default)]
+pub(crate) struct PendingPrompt {
+    pub kind: String,
+    pub prompt_id: String,
+    pub command: Option<String>,
+    pub description: Option<String>,
+    pub question: Option<String>,
+    pub choices: Option<Vec<String>>,
+}
+
+#[derive(Debug, Deserialize)]
+pub(crate) struct Transcript {
+    pub rows: Vec<Row>,
+    /// The page replaces what was read before.
+    #[serde(default)]
+    pub reset: bool,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub(crate) struct Row {
+    /// The order of the conversation. Tool rows have none.
+    pub row_id: Option<i64>,
+    pub role: String,
+    pub text: Option<String>,
+    /// Seconds. It does not give the order.
+    pub timestamp: Option<f64>,
+    pub display_kind: Option<String>,
+    pub display_metadata: Option<DisplayMetadata>,
+}
+
+#[derive(Debug, Clone, Default, Deserialize)]
+pub(crate) struct DisplayMetadata {
+    pub submission_id: Option<String>,
+}
+
+#[derive(Debug, Deserialize)]
+pub(crate) struct Submitted {
+    pub status: Option<String>,
+}
+
+// ---- REST
+
+/// `GET /api/profiles/sessions`
+#[derive(Debug, Deserialize)]
+pub(crate) struct SessionList {
+    pub sessions: Vec<StoredSession>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub(crate) struct StoredSession {
+    pub id: String,
+    pub profile: String,
+    pub source: Option<String>,
+    pub title: Option<String>,
+    pub preview: Option<String>,
+    #[serde(default, deserialize_with = "flag")]
+    pub hidden: bool,
+    #[serde(default, deserialize_with = "flag")]
+    pub archived: bool,
+    pub last_active: Option<f64>,
+    pub model: Option<String>,
+}
+
+/// `GET /api/profiles/projects/tree`
+#[derive(Debug, Deserialize)]
+pub(crate) struct ProjectTree {
+    pub projects: Vec<TreeProject>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct TreeProject {
+    pub id: String,
+    pub label: String,
+    #[serde(default)]
+    pub is_no_project: bool,
+    #[serde(default)]
+    pub session_ids: Vec<String>,
+    #[serde(default)]
+    pub preview_sessions: Vec<TreeSession>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub(crate) struct TreeSession {
+    pub id: String,
+}
+
+/// The store writes its flags as 0 and 1.
+fn flag<'de, D: Deserializer<'de>>(deserializer: D) -> Result<bool, D::Error> {
+    let value = Value::deserialize(deserializer)?;
+    Ok(value.as_bool().unwrap_or(value.as_i64().unwrap_or(0) != 0))
+}
+
+#[cfg(test)]
+mod tests {
+    use std::collections::{BTreeMap, BTreeSet};
+
+    use super::*;
+    use crate::gateway::recorded::{self, Line};
+
+    fn parses<T: for<'de> Deserialize<'de>>(value: &Value, what: &str) {
+        if let Err(error) = T::deserialize(value) {
+            panic!("{what}: {error}");
+        }
+    }
+
+    #[test]
+    fn the_recorded_traffic_of_both_versions_parses() {
+        for version in recorded::VERSIONS {
+            let mut read = BTreeSet::new();
+            for scenario in recorded::scenarios(version) {
+                let mut asked = BTreeMap::new();
+                for line in scenario {
+                    match line {
+                        Line::Sent { id, method } => {
+                            asked.insert(id, method);
+                        }
+                        Line::Rest { path, response } if path.contains("/sessions?") => {
+                            parses::<SessionList>(&response, &path);
+                            read.insert("sessions".to_string());
+                        }
+                        Line::Rest { path, response } => {
+                            parses::<ProjectTree>(&response, &path);
+                            read.insert("tree".to_string());
+                        }
+                        Line::Event(event) => {
+                            let what = format!("{version} {}", event.kind);
+                            match event.signal() {
+                                Signal::Delta(place) | Signal::Interim(place) => {
+                                    assert!(!place.text.is_empty(), "{what}");
+                                    assert!(place.turn_id.is_some(), "{what}");
+                                }
+                                Signal::Complete(complete) => {
+                                    assert!(complete.text.is_some(), "{what}");
+                                }
+                                Signal::ToolStarted { name } => assert!(!name.is_empty()),
+                                _ => {}
+                            }
+                            read.insert(event.kind.clone());
+                        }
+                        Line::Response { id, result } => {
+                            let Some(method) = asked.get(&id) else {
+                                continue;
+                            };
+                            let what = format!("{version} {method}");
+                            let used = Method::ALL.into_iter().find(|m| m.name() == method);
+                            match used {
+                                Some(Method::Profiles) => parses::<Profiles>(&result, &what),
+                                Some(Method::ActiveSessions) => {
+                                    parses::<ActiveSessions>(&result, &what);
+                                }
+                                Some(Method::Resume) => parses::<Resumed>(&result, &what),
+                                Some(Method::Transcript) => parses::<Transcript>(&result, &what),
+                                Some(Method::Submit) => parses::<Submitted>(&result, &what),
+                                _ => continue,
+                            }
+                            read.insert(method.clone());
+                        }
+                    }
+                }
+            }
+            for wanted in [
+                "profiles.list",
+                "session.active_list",
+                "session.resume",
+                "session.transcript",
+                "prompt.submit",
+                "message.delta",
+                "message.interim",
+                "message.complete",
+                "tool.start",
+                "sessions",
+                "tree",
+            ] {
+                assert!(read.contains(wanted), "{version} never showed {wanted}");
+            }
+        }
+    }
+
+    #[test]
+    fn the_pinned_contract_has_every_method_that_the_core_calls() {
+        let contract: Value = serde_json::from_str(include_str!(
+            "../../../contract/gateway-contract.openrpc.json"
+        ))
+        .unwrap();
+        // The file declares methods in two lists. A method may stand in either.
+        let known: BTreeSet<&str> = ["methods", "x-canonical-methods"]
+            .iter()
+            .flat_map(|list| contract[list].as_array().unwrap())
+            .filter_map(|m| m["name"].as_str())
+            .collect();
+        for method in Method::ALL {
+            assert!(known.contains(method.name()), "{} is gone", method.name());
+        }
+    }
+}

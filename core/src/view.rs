@@ -1,0 +1,466 @@
+//! What the shells draw. Plain data: it crosses to Kotlin through UniFFI and to TypeScript as
+//! camelCase JSON. All times are epoch milliseconds, and every list is already in display order.
+
+use serde::{Deserialize, Serialize};
+use ts_rs::TS;
+
+/// The one mark of a row: the strongest of needs you, working and unread.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS, uniffi::Enum)]
+#[serde(rename_all = "camelCase")]
+pub enum Mark {
+    NeedsYou,
+    Working,
+    Unread,
+    None,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS, uniffi::Enum)]
+#[serde(rename_all = "camelCase")]
+pub enum FaceShape {
+    Circle,
+    Squircle,
+    Pill,
+    Triangle,
+    Hexagon,
+    Cloud,
+    Drop,
+}
+
+/// A bot's face. The shell draws the eyes (see `docs/mocks/r3/shared/avatars.js`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS, uniffi::Record)]
+#[serde(rename_all = "camelCase")]
+pub struct Face {
+    pub shape: FaceShape,
+    /// `#rrggbb`
+    pub color: String,
+}
+
+/// Whether a conversation is archived, and whether it can be. `reason` says why not.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS, uniffi::Record)]
+#[serde(rename_all = "camelCase")]
+pub struct Archive {
+    pub archived: bool,
+    pub allowed: bool,
+    pub reason: Option<String>,
+}
+
+// ---- roster
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS, uniffi::Record)]
+#[serde(rename_all = "camelCase")]
+pub struct Roster {
+    /// Grows with every change. A shell keeps the highest it has seen.
+    pub revision: u64,
+    /// Longest wait first. Empty: there is no Needs-you section.
+    pub needs_you: Vec<NeedsYouRow>,
+    pub bots: Vec<BotRow>,
+    /// Whether the rows above are live. The fixture is always online. The core always sends it.
+    /// It is optional so that a roster that a shell builds itself needs none: that means online.
+    #[ts(optional)]
+    #[uniffi(default = None)]
+    pub connection: Option<Connection>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS, uniffi::Enum)]
+#[serde(rename_all = "camelCase")]
+pub enum ConnectionState {
+    /// No roster from the gateway yet.
+    Connecting,
+    Online,
+    Offline,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS, uniffi::Record)]
+#[serde(rename_all = "camelCase")]
+pub struct Connection {
+    pub state: ConnectionState,
+    /// Short, and fit to show.
+    pub message: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS, uniffi::Record)]
+#[serde(rename_all = "camelCase")]
+pub struct NeedsYouRow {
+    pub conversation_id: String,
+    pub bot_id: String,
+    pub face: Face,
+    /// What is asked: the title of the request.
+    pub asked: String,
+    /// "Orbit" or "Orbit › Meridian".
+    pub place: String,
+    pub conversation_title: String,
+    pub since_ms: i64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS, uniffi::Record)]
+#[serde(rename_all = "camelCase")]
+pub struct BotRow {
+    pub id: String,
+    pub name: String,
+    pub face: Face,
+    /// The bot chat, and nothing else (product rule 1).
+    pub chat: BotChatRow,
+    /// What happens in the bot's sessions. It never changes `chat`.
+    pub sessions: SessionCounts,
+    /// Projects that have sessions. The group without a project is last. Empty: no sessions.
+    pub projects: Vec<ProjectRow>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS, uniffi::Record)]
+#[serde(rename_all = "camelCase")]
+pub struct BotChatRow {
+    pub conversation_id: String,
+    /// One line: the last message, or the request title when the bot chat needs you.
+    pub preview: String,
+    pub time_ms: i64,
+    pub mark: Mark,
+    pub unread: bool,
+}
+
+#[derive(
+    Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, TS, uniffi::Record,
+)]
+#[serde(rename_all = "camelCase")]
+pub struct SessionCounts {
+    pub needs_you: u32,
+    pub working: u32,
+    pub unread: u32,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS, uniffi::Record)]
+#[serde(rename_all = "camelCase")]
+pub struct ProjectRow {
+    /// Null for the group without a project.
+    pub id: Option<String>,
+    pub name: String,
+    pub count: u32,
+    /// One mark for what is inside, shown on a collapsed header.
+    pub mark: Mark,
+    pub sessions: Vec<SessionRow>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS, uniffi::Record)]
+#[serde(rename_all = "camelCase")]
+pub struct SessionRow {
+    pub conversation_id: String,
+    pub title: String,
+    pub time_ms: i64,
+    pub mark: Mark,
+    pub unread: bool,
+    /// Part of the phone's short list of a project: the active sessions, filled up to three.
+    pub in_short_list: bool,
+    pub archive: Archive,
+}
+
+// ---- conversation
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS, uniffi::Enum)]
+#[serde(rename_all = "camelCase")]
+pub enum ConversationKind {
+    BotChat,
+    Session,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS, uniffi::Record)]
+#[serde(rename_all = "camelCase")]
+pub struct Conversation {
+    pub id: String,
+    /// The revision of the last patch that this snapshot includes.
+    pub revision: u64,
+    pub kind: ConversationKind,
+    pub bot_id: String,
+    pub bot_name: String,
+    pub face: Face,
+    pub project_id: Option<String>,
+    pub project_name: Option<String>,
+    /// "Bot chat", or the title of the session.
+    pub title: String,
+    /// "Orbit" or "Orbit › Meridian".
+    pub path: String,
+    pub items: Vec<Item>,
+    /// The reply that was unread when the conversation was opened.
+    pub first_new_item_id: Option<String>,
+    /// Set while a turn runs. It sits below the last item.
+    pub status: Option<StatusLine>,
+    pub queue: Queue,
+    pub request: Option<Request>,
+    pub composer: Composer,
+    pub archive: Archive,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS, uniffi::Record)]
+#[serde(rename_all = "camelCase")]
+pub struct Item {
+    pub id: String,
+    pub time_ms: i64,
+    pub body: ItemBody,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS, uniffi::Enum)]
+#[serde(
+    tag = "type",
+    rename_all = "camelCase",
+    rename_all_fields = "camelCase"
+)]
+pub enum ItemBody {
+    /// His message.
+    User {
+        text: String,
+        steer: bool,
+        /// Set for a voice note: its length. `text` is then the transcript.
+        voice_seconds: Option<u32>,
+    },
+    /// The bot's reply.
+    Reply { markdown: String, streaming: bool },
+    /// What is left of an answered request, such as "Allowed once".
+    Receipt { text: String },
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS, uniffi::Record)]
+#[serde(rename_all = "camelCase")]
+pub struct StatusLine {
+    pub text: String,
+    pub started_at_ms: i64,
+    /// Oldest first. The last one is what happens now.
+    pub steps: Vec<Step>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS, uniffi::Record)]
+#[serde(rename_all = "camelCase")]
+pub struct Step {
+    pub at_ms: i64,
+    pub text: String,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, TS, uniffi::Record)]
+#[serde(rename_all = "camelCase")]
+pub struct Queue {
+    /// Stop holds the queue until he resumes it.
+    pub held: bool,
+    pub messages: Vec<QueuedMessage>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS, uniffi::Record)]
+#[serde(rename_all = "camelCase")]
+pub struct QueuedMessage {
+    pub id: String,
+    pub text: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS, uniffi::Enum)]
+#[serde(
+    tag = "type",
+    rename_all = "camelCase",
+    rename_all_fields = "camelCase"
+)]
+pub enum Request {
+    Approval {
+        id: String,
+        title: String,
+        command: String,
+        reason: String,
+        since_ms: i64,
+    },
+    /// A free text answer is always allowed besides the choices.
+    Question {
+        id: String,
+        title: String,
+        choices: Vec<String>,
+        since_ms: i64,
+    },
+}
+
+impl Request {
+    pub fn id(&self) -> &str {
+        match self {
+            Request::Approval { id, .. } | Request::Question { id, .. } => id,
+        }
+    }
+
+    pub fn title(&self) -> &str {
+        match self {
+            Request::Approval { title, .. } | Request::Question { title, .. } => title,
+        }
+    }
+
+    pub fn since_ms(&self) -> i64 {
+        match self {
+            Request::Approval { since_ms, .. } | Request::Question { since_ms, .. } => *since_ms,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS, uniffi::Enum)]
+#[serde(rename_all = "camelCase")]
+pub enum ApprovalDecision {
+    Deny,
+    AllowSession,
+    AllowOnce,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS, uniffi::Enum)]
+#[serde(rename_all = "camelCase")]
+pub enum Effort {
+    Low,
+    Medium,
+    High,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS, uniffi::Record)]
+#[serde(rename_all = "camelCase")]
+pub struct Composer {
+    pub model_id: String,
+    pub model_name: String,
+    pub effort: Effort,
+    pub turn_running: bool,
+}
+
+// ---- patches
+
+/// One change to an open conversation.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS, uniffi::Record)]
+#[serde(rename_all = "camelCase")]
+pub struct ConversationPatch {
+    pub conversation_id: String,
+    /// One more than the revision before it.
+    pub revision: u64,
+    pub change: Change,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS, uniffi::Enum)]
+#[serde(
+    tag = "type",
+    rename_all = "camelCase",
+    rename_all_fields = "camelCase"
+)]
+pub enum Change {
+    /// A new item, below the last one.
+    ItemAdded {
+        item: Item,
+    },
+    /// More text at the end of a reply.
+    TextAppended {
+        item_id: String,
+        text: String,
+    },
+    ItemReplaced {
+        item: Item,
+    },
+    StatusChanged {
+        status: Option<StatusLine>,
+    },
+    QueueChanged {
+        queue: Queue,
+    },
+    RequestChanged {
+        request: Option<Request>,
+    },
+    ComposerChanged {
+        composer: Composer,
+    },
+    ArchiveChanged {
+        archive: Archive,
+    },
+}
+
+// ---- places, models, search
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS, uniffi::Record)]
+#[serde(rename_all = "camelCase")]
+pub struct PlaceRef {
+    pub bot_id: String,
+    pub project_id: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS, uniffi::Record)]
+#[serde(rename_all = "camelCase")]
+pub struct Place {
+    pub bot_id: String,
+    pub project_id: Option<String>,
+    pub bot_name: String,
+    pub project_name: Option<String>,
+    pub face: Face,
+    /// "Civic" or "Orbit › Meridian".
+    pub label: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS, uniffi::Record)]
+#[serde(rename_all = "camelCase")]
+pub struct Places {
+    /// The three last used. Empty when there is a query.
+    pub recent: Vec<Place>,
+    /// Every place, or the matches of the query.
+    pub all: Vec<Place>,
+}
+
+/// What a new session's empty screen needs.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS, uniffi::Record)]
+#[serde(rename_all = "camelCase")]
+pub struct Draft {
+    pub place: Place,
+    pub composer: Composer,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS, uniffi::Record)]
+#[serde(rename_all = "camelCase")]
+pub struct ModelOption {
+    pub id: String,
+    pub name: String,
+    pub provider: String,
+    pub recent: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS, uniffi::Record)]
+#[serde(rename_all = "camelCase")]
+pub struct ModelGroup {
+    pub provider: String,
+    pub models: Vec<ModelOption>,
+}
+
+/// Without a query: `recent` and `groups`. With one: `matches`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS, uniffi::Record)]
+#[serde(rename_all = "camelCase")]
+pub struct ModelList {
+    pub recent: Vec<ModelOption>,
+    pub groups: Vec<ModelGroup>,
+    pub matches: Vec<ModelOption>,
+}
+
+/// The finder's groups, in the order they show.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS, uniffi::Record)]
+#[serde(rename_all = "camelCase")]
+pub struct SearchResults {
+    pub bot_chats: Vec<FoundConversation>,
+    pub sessions: Vec<FoundConversation>,
+    /// "New session in …" for places that match, at most three.
+    pub new_session: Vec<Place>,
+    /// The dimmed "More" group.
+    pub more: Vec<FoundMore>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS, uniffi::Record)]
+#[serde(rename_all = "camelCase")]
+pub struct FoundConversation {
+    pub conversation_id: String,
+    pub bot_id: String,
+    pub face: Face,
+    /// The bot's name for a bot chat.
+    pub title: String,
+    /// "Bot chat", or the place of the session.
+    pub path: String,
+    pub time_ms: i64,
+    pub mark: Mark,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS, uniffi::Record)]
+#[serde(rename_all = "camelCase")]
+pub struct FoundMore {
+    /// Set when the conversation can be restored.
+    pub conversation_id: Option<String>,
+    pub face: Option<Face>,
+    pub title: String,
+    pub path: String,
+    pub time_ms: i64,
+    /// Why it is in this group, such as "Archived".
+    pub reason: String,
+}

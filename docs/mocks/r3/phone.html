@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Ortzi mocks · phone frame</title>
+<link rel="stylesheet" href="shared/tokens.css">
+<style>
+  body { background: #fafafa; min-height: 100vh; display: grid; grid-template-columns: 220px auto 1fr; gap: 40px; padding: 32px 40px; align-items: start; }
+  nav h1 { font-size: 15px; font-weight: 650; margin-bottom: 4px; }
+  nav p { color: var(--ink3); font-size: 12.5px; margin-bottom: 18px; }
+  nav h2 { font-size: 11.5px; font-weight: 560; color: var(--ink3); margin: 16px 0 6px; }
+  nav a { display: block; padding: 6px 10px; border-radius: 8px; color: var(--ink2); }
+  nav a:hover { background: var(--sel); }
+  nav a.on { background: var(--ink); color: #fff; }
+  .device { width: 414px; height: 868px; padding: 12px; border-radius: 44px; background: #141414; box-shadow: 0 30px 60px -30px rgba(0,0,0,.4); }
+  .device iframe { width: 390px; height: 844px; border: 0; border-radius: 32px; background: #fff; display: block; }
+  .note { color: var(--ink3); font-size: 12.5px; max-width: 36ch; padding-top: 6px; }
+</style>
+</head>
+<body>
+<nav>
+  <h1>Phone frame</h1>
+  <p>390 × 844. Sample content. Drag with the mouse to swipe.</p>
+  <h2>Screen</h2>
+  <div id="views"></div>
+  <h2>Review</h2>
+  <a href="index.html">All screens on one page</a>
+</nav>
+<div class="device"><iframe id="f" title="Phone mock"></iframe></div>
+<p class="note">The frame is an iframe at phone width, so the page shows its phone layout. On a real phone open the direction's own page instead: this frame page redirects there.</p>
+<script>
+(function () {
+  // Round 2: the phone has one direction (the tree, folder a/).
+  var VIEWS = [['home', 'Home'], ['home?folded=1', 'Projects collapsed'], ['new?bot=orbit&project=p_meridian', 'New session'], ['places', 'New session in\u2026'], ['chat?model=1&mq=son', 'Model search'],
+    ['home?swipe=1', 'Swipe to archive'], ['chat', 'Chat, with a steer'], ['approval', 'Approval'], ['question', 'Question'], ['finder', 'Finder'], ['push', 'Push']];
+  var dir = 'a';
+  function hashView() { return window.location.hash.replace(/^#/, '') || 'home'; }
+  if (window.innerWidth < 700) { window.location.replace(dir + '/index.html#' + hashView()); return; }
+  var frame = document.getElementById('f');
+  function paint() {
+    var v = hashView(), base = v.split('?')[0];
+    frame.src = dir + '/index.html#' + v;
+    var exact = VIEWS.some(function (x) { return x[0] === v; });
+    document.getElementById('views').innerHTML = VIEWS.map(function (x) {
+      return '<a class="' + ((exact ? x[0] === v : x[0] === base) ? 'on' : '') + '" href="#' + x[0] + '">' + x[1] + '</a>'; }).join('');
+  }
+  window.addEventListener('hashchange', function () { frame.src = 'about:blank'; setTimeout(paint, 30); });
+  paint();
+})();
+</script>
+</body>
+</html>

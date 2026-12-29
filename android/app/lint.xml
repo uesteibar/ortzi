@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<lint>
+    <!-- UniFFI generated bindings guard java.lang.ref.Cleaner behind a runtime Class.forName check. -->
+    <issue id="NewApi">
+        <ignore path="src/generated/kotlin/uniffi/ortzi_core/ortzi_core.kt" />
+    </issue>
+</lint>

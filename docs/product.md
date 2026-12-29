@@ -1,0 +1,77 @@
+# Ortzi · product
+
+This file is the product contract. A change to it needs the owner's decision.
+
+## What Ortzi is
+
+An opinionated client app for a self-hosted Hermes Agent gateway. It is for the owner first. It has only what he needs, the way he needs it. For everything else he opens the official app.
+
+## Why it exists
+
+- **Navigation.** He wants bots first, then each bot's sessions by project, and a fast finder. No current app has this.
+- **The phone.** He wants a push when a bot waits for him or answers in a bot chat, and voice notes.
+- **Trust.** Current apps show messages in the wrong order, show "working" on the wrong chat, and let approvals go unseen.
+- **Noise.** Tool calls and thinking blocks fill the screen.
+- Speed is not a pain today. It is a quality bar: the app must feel instant.
+
+He builds it even if the official apps fix their bugs. His navigation, noise level and notification rules are taste that upstream will not ship.
+
+## Words
+
+- **Bot:** a named Hermes agent with its own memory and skills (a Hermes profile). He has about eight.
+- **Bot chat:** the one permanent conversation of a bot.
+- **Session:** any other conversation of a bot. It belongs to one project or to none.
+- **Project:** a group of sessions of one bot.
+- **Conversation:** a bot chat or a session.
+- **Place:** where a new session starts: a bot, or a bot and a project.
+- **Needs you:** a conversation where an approval or a question waits for him.
+
+## Product rules
+
+1. **State belongs to the conversation.** A bot row shows the state of its bot chat only. Work in the bot's sessions never makes the bot chat look busy. Session work may show as a second, quieter mark that cannot be confused with the first.
+2. **Order is always correct.** The same bubbles show in the same order while a turn runs, after a reconnect and from stored history. A steer closes the reply above it, and the reply continues in a new bubble below.
+3. **Low noise.** The transcript shows his messages, the bot's replies, steers, voice notes and the receipt of an answered request. It never shows tool calls, thinking, token counts or cost. A running turn shows one status line, and the line leaves no trace.
+4. **A request cannot be missed.** An approval or a question shows in "Needs you" wherever it is, stays docked above the composer, and reaches the phone as a push.
+5. **The place comes from where he is.** Nobody picks a bot and then a project to start a session.
+6. **Stock gateway only.** Ortzi uses the gateway's own protocol. It needs no Hermes plugin, and it works next to the official apps on the same sessions.
+7. **Nothing depends on upstream.** No contribution to Hermes, no plugin for the official app, no fork of it.
+
+## v1
+
+**Platforms:** Android and macOS, equally important. Linux desktop ships but is not gated. iPad comes later.
+
+**In v1**
+- Bots, bot chats, and sessions by project, with a working state per session.
+- Chat with correct order, the status line, stop, steer and queue.
+- Model and effort switch, with a searchable model picker.
+- Approvals and questions in the app and by push. Push for bot-chat replies.
+- A new session in one step, in a bot or in a project.
+- Archive a session. Mark a conversation unread or read.
+- The finder: ⌘K on desktop, search on the phone.
+- Voice notes, through the gateway's own transcription.
+
+**Next (not in v1)**
+- Quota tally, auto-continue after a quota reset, the sidebar on the left or the right.
+
+**Not built (he opens the official app)**
+- Agent Screen, HTML UI in chat, settings, group chats, dark theme.
+
+## Stop rules
+
+- **(a) Use.** Two weeks after go, he chats from Ortzi daily on the phone and on the desktop, or the project stops. Go is the day the PM session starts.
+- **(b) Upkeep.** A Hermes upgrade costs at most one day of fixes.
+
+## Accepted decisions
+
+Decided by the owner on 2026-12-28 and 2026-12-29.
+
+1. One Rust core holds protocol, state and rules. Rust is a means, not a goal.
+2. Android is native Jetpack Compose on the core, through UniFFI.
+3. Desktop is a web UI in a Tauri shell on the core. Snappiness is a hard bar. If Tauri misses the speed gate on macOS, GPUI is the fallback, and that switch is his decision.
+4. A small daemon of his own runs next to the gateway. The stock `hooks.outbound` webhook feeds it. No Hermes plugin.
+5. **Push relay:** the proof of concept uses a relay that the owner already runs for another app. This is temporary. After he approves the proof of concept, Ortzi gets its own relay.
+6. Audience: The owner first. v1 builds nothing for other users, but keeps the seams: no hard-coded host, a relay URL from configuration, standard sign-in.
+7. The phone layout is the tree. The desktop layout is the rail of faces, then a sessions column.
+8. The design is mock round 3 (`design.md`).
+9. The core and both shells are built in parallel from day one.
+10. The PM session merges its own pull requests. Up to three coding workers run at the same time.

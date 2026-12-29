@@ -1,0 +1,172 @@
+import { describe, expect, it } from 'vitest';
+import { createCoreStore } from './store';
+import type { CoreHandlers, CoreTransport } from './transport';
+import type { BotRow, Call, Change, Conversation, Item, Push, Roster } from './types';
+
+function fakeCore() {
+  const calls: Call[] = [];
+  let handlers!: CoreHandlers;
+  const transport: CoreTransport = {
+    start: (h) => {
+      handlers = h;
+    },
+    call: (call) => {
+      calls.push(call);
+      return Promise.resolve(null);
+    },
+  };
+  const store = createCoreStore(transport);
+  return {
+    store,
+    calls,
+    push: (push: Push) => handlers.push(push),
+    connect: () => handlers.connected(),
+    disconnect: () => handlers.disconnected(),
+    methods: () => calls.map((c) => c.method),
+  };
+}
+
+const reply = (id: string, markdown: string): Item => ({
+  id,
+  timeMs: 1,
+  body: { type: 'reply', markdown, streaming: true },
+});
+
+function conversation(id: string, items: Item[], revision = 1): Conversation {
+  return {
+    id,
+    revision,
+    kind: 'botChat',
+    botId: 'orbit',
+    botName: 'Orbit',
+    face: { shape: 'circle', color: '#7a5af5' },
+    projectId: null,
+    projectName: null,
+    title: 'Bot chat',
+    path: '',
+    items,
+    firstNewItemId: null,
+    status: null,
+    queue: { held: false, messages: [] },
+    request: null,
+    composer: { modelId: 'm', modelName: 'Model', effort: 'high', turnRunning: false },
+    archive: { archived: false, allowed: false, reason: null },
+  };
+}
+
+const bot = (id: string, preview: string): BotRow => ({
+  id,
+  name: id,
+  face: { shape: 'circle', color: '#000000' },
+  chat: { conversationId: `c_${id}`, preview, timeMs: 1, mark: 'none', unread: false },
+  sessions: { needsYou: 0, working: 0, unread: 0 },
+  projects: [],
+});
+
+const roster = (revision: number, bots: BotRow[]): Roster => ({ revision, needsYou: [], bots });
+
+const patch = (revision: number, change: Change, conversationId = 'a'): Push => ({
+  event: 'patch',
+  payload: { conversationId, revision, change },
+});
+
+function opened(items: Item[]) {
+  const core = fakeCore();
+  core.connect();
+  core.store.open('a');
+  core.push({ event: 'conversation', payload: conversation('a', items) });
+  return core;
+}
+
+const markdownOf = (item: Item | undefined) =>
+  item?.body.type === 'reply' ? item.body.markdown : undefined;
+
+describe('patches', () => {
+  it('appends streamed text to one item and leaves the others as they were', () => {
+    const core = opened([reply('i1', 'old'), reply('i2', 'He')]);
+    const before = core.store.getState().conversation!;
+
+    core.push(patch(2, { type: 'textAppended', itemId: 'i2', text: 'llo' }));
+
+    const after = core.store.getState().conversation!;
+    expect(markdownOf(after.items[1])).toBe('Hello');
+    expect(after.items[0]).toBe(before.items[0]);
+    expect(after.queue).toBe(before.queue);
+  });
+
+  it('ignores a patch that it already holds or that is for another conversation', () => {
+    const core = opened([reply('i1', 'a')]);
+    const before = core.store.getState().conversation;
+
+    core.push(patch(1, { type: 'textAppended', itemId: 'i1', text: 'x' }));
+    core.push(patch(2, { type: 'textAppended', itemId: 'i1', text: 'x' }, 'other'));
+
+    expect(core.store.getState().conversation).toBe(before);
+  });
+
+  it('asks for a new snapshot when a revision is missing', () => {
+    const core = opened([reply('i1', 'a')]);
+    core.calls.length = 0;
+
+    core.push(patch(3, { type: 'textAppended', itemId: 'i1', text: 'x' }));
+
+    expect(core.calls).toEqual([{ method: 'openConversation', params: { conversationId: 'a' } }]);
+    expect(markdownOf(core.store.getState().conversation!.items[0])).toBe('a');
+  });
+});
+
+describe('the roster', () => {
+  it('keeps the highest revision, and accepts a lower one after a reconnect', () => {
+    const core = fakeCore();
+    core.connect();
+    core.push({ event: 'roster', payload: roster(5, [bot('orbit', 'five')]) });
+    core.push({ event: 'roster', payload: roster(4, [bot('orbit', 'four')]) });
+    expect(core.store.getState().roster!.revision).toBe(5);
+
+    core.disconnect();
+    core.connect();
+    core.push({ event: 'roster', payload: roster(0, [bot('orbit', 'zero')]) });
+
+    expect(core.store.getState().roster!.bots[0]!.chat.preview).toBe('zero');
+  });
+
+  it('keeps the rows that did not change, so their components do not draw again', () => {
+    const core = fakeCore();
+    core.connect();
+    core.push({ event: 'roster', payload: roster(1, [bot('juno', 'm'), bot('orbit', 't')]) });
+    const [juno, orbit] = core.store.getState().roster!.bots;
+
+    core.push({ event: 'roster', payload: roster(2, [bot('orbit', 'new'), bot('juno', 'm')]) });
+
+    const after = core.store.getState().roster!.bots;
+    expect(after[1]).toBe(juno);
+    expect(after[0]).not.toBe(orbit);
+    expect(after[0]!.face).toBe(orbit!.face);
+  });
+});
+
+describe('the open conversation', () => {
+  it('closes the one that leaves the screen and ignores its late snapshot', () => {
+    const core = opened([reply('i1', 'a')]);
+    core.calls.length = 0;
+
+    core.store.open('b');
+    core.push({ event: 'conversation', payload: conversation('a', [], 9) });
+
+    expect(core.calls).toEqual([
+      { method: 'closeConversation', params: { conversationId: 'a' } },
+      { method: 'openConversation', params: { conversationId: 'b' } },
+    ]);
+    expect(core.store.getState().conversation!.revision).toBe(1);
+  });
+
+  it('is opened again after a reconnect', () => {
+    const core = opened([]);
+    core.disconnect();
+    core.calls.length = 0;
+
+    core.connect();
+
+    expect(core.methods()).toEqual(['openConversation']);
+  });
+});

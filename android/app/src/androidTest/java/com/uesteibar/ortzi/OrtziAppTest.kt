@@ -1,0 +1,287 @@
+package com.uesteibar.ortzi
+
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onAllNodesWithContentDescription
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.test.performTextInput
+import androidx.test.espresso.Espresso
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+
+@RunWith(AndroidJUnit4::class)
+class OrtziAppTest {
+
+    @get:Rule
+    val rule = createAndroidComposeRule<MainActivity>()
+
+    @Test
+    fun productRule1_orbitRowShowsUnreadAndNotWorkingWhileSessionsWork() {
+        rule.onNodeWithTag("bot_row_orbit").assertIsDisplayed()
+
+        val orbitMark = rule.onNodeWithTag("bot_mark_orbit", useUnmergedTree = true)
+        orbitMark.assertIsDisplayed()
+        val markDesc = orbitMark.fetchSemanticsNode().config[SemanticsProperties.ContentDescription]
+        assertEquals(listOf("Unread reply"), markDesc)
+
+        // Quiet line under collapsed Orbit shows session work separately.
+        rule.onNodeWithTag("else_orbit").assertIsDisplayed()
+        rule.onNodeWithText("2 working", substring = true).assertIsDisplayed()
+        rule.onNodeWithText("1 needs you", substring = true).assertIsDisplayed()
+    }
+
+    @Test
+    fun needsYou_hasTwoRowsAndEachOpensRightConversationWithCard() {
+        val junoNeed = rule.onNodeWithTag("need_c_juno")
+        val merNeed = rule.onNodeWithTag("need_s_mer377")
+        junoNeed.assertIsDisplayed()
+        merNeed.assertIsDisplayed()
+
+        // Open Juno question from Needs you
+        junoNeed.performClick()
+        rule.waitUntil(5_000) {
+            rule.onAllNodes(hasTestTag("request_card")).fetchSemanticsNodes().isNotEmpty()
+        }
+        rule.onNodeWithText("Which slot do I book for the car inspection?").assertIsDisplayed()
+        rule.onNodeWithText("Thu 31 Dec, 10:30").assertIsDisplayed()
+        rule.onNodeWithText("Fri 8 Jan, 12:00").assertIsDisplayed()
+
+        // Return home and open MER-377 approval from Needs you
+        rule.onNodeWithTag("chat_up").performClick()
+        rule.waitUntil(5_000) {
+            rule.onAllNodes(hasTestTag("need_s_mer377")).fetchSemanticsNodes().isNotEmpty()
+        }
+        rule.onNodeWithTag("need_s_mer377").performClick()
+        rule.waitUntil(5_000) {
+            rule.onAllNodes(hasTestTag("request_card")).fetchSemanticsNodes().isNotEmpty()
+        }
+        rule.onNodeWithText("Orbit wants to run a command").assertIsDisplayed()
+        rule.onNodeWithText("git push --force-with-lease origin mer-377").assertIsDisplayed()
+        rule.onNodeWithText("Allow once").assertIsDisplayed()
+    }
+
+    @Test
+    fun openOrbit_collapseMeridianKeepsCountAndOneMarkAndSurvivesRestart() {
+        // Open Orbit in place
+        rule.onNodeWithTag("bot_toggle_orbit").performClick()
+        rule.waitUntil(5_000) {
+            rule.onAllNodes(hasTestTag("project_row_orbit:p_meridian")).fetchSemanticsNodes().isNotEmpty()
+        }
+        rule.onNodeWithTag("session_s_mer378").assertIsDisplayed()
+        rule.onNodeWithTag("session_s_mer377").assertIsDisplayed()
+
+        // Collapse Meridian
+        rule.onNodeWithTag("project_toggle_orbit:p_meridian").performClick()
+        rule.waitUntil(5_000) {
+            rule.onAllNodes(hasTestTag("session_s_mer378")).fetchSemanticsNodes().isEmpty()
+        }
+
+        // Count "41" and one Needs-you mark stay visible on the collapsed header
+        rule.onNodeWithTag("project_toggle_orbit:p_meridian").assertIsDisplayed()
+        rule.onNodeWithText("41").assertIsDisplayed()
+        val projectMark = rule.onNodeWithTag("project_mark_orbit:p_meridian", useUnmergedTree = true)
+        projectMark.assertIsDisplayed()
+        assertEquals(
+            listOf("Needs you"),
+            projectMark.fetchSemanticsNode().config[SemanticsProperties.ContentDescription],
+        )
+
+        // Simulate app restart (fresh OrtziState + Activity recreation reading SharedPreferences)
+        InstrumentationRegistry.getInstrumentation().runOnMainSync {
+            (rule.activity.application as OrtziApp).recreateStateForRestart()
+        }
+        rule.activityRule.scenario.recreate()
+        rule.waitForIdle()
+
+        // Orbit is still open and Meridian is still collapsed with count and mark
+        rule.onNodeWithTag("project_row_orbit:p_meridian").assertIsDisplayed()
+        rule.onNodeWithText("41").assertIsDisplayed()
+        rule.onNodeWithTag("project_mark_orbit:p_meridian", useUnmergedTree = true).assertIsDisplayed()
+        rule.onAllNodes(hasTestTag("session_s_mer378")).assertCountEquals(0)
+    }
+
+    @Test
+    fun steerOrderOnScreen_oldReplyThenSteerThenNewReplyThenStatusLine() {
+        openSession("orbit", "s_mer378")
+
+        val steerText = "Use a feature flag first"
+        rule.onNodeWithTag("composer_input").performTextInput(steerText)
+        rule.onNodeWithText("Queue").assertIsDisplayed()
+        rule.onNodeWithContentDescription("Send as a steer").assertIsDisplayed().performClick()
+
+        // Wait for the new streamed reply to appear below the steer
+        rule.waitUntil(8_000) {
+            rule.onAllNodes(hasText("Understood. I apply", substring = true))
+                .fetchSemanticsNodes().isNotEmpty()
+        }
+
+        // Verify top-to-bottom Y order on screen:
+        // old reply -> steer -> new reply -> status line
+        val oldReplyTop = rule.onNodeWithText("I added a test that compares", substring = true)
+            .fetchSemanticsNode().boundsInRoot.top
+        val steerTop = rule.onNodeWithText(steerText)
+            .fetchSemanticsNode().boundsInRoot.top
+        val newReplyTop = rule.onNodeWithText("Understood. I apply", substring = true)
+            .fetchSemanticsNode().boundsInRoot.top
+        val statusTop = rule.onNodeWithTag("status_line")
+            .fetchSemanticsNode().boundsInRoot.top
+
+        assertTrue("Expected oldReply ($oldReplyTop) < steer ($steerTop)", oldReplyTop < steerTop)
+        assertTrue("Expected steer ($steerTop) < newReply ($newReplyTop)", steerTop < newReplyTop)
+        assertTrue("Expected newReply ($newReplyTop) < status ($statusTop)", newReplyTop < statusTop)
+    }
+
+    @Test
+    fun queue_inTrayNotTranscript_stopHoldsAndResumeTurnsIntoBubble() {
+        openSession("orbit", "s_mer378")
+
+        val queuedText = "When it is green, open the pull request."
+        // Visible in queue tray and NOT in transcript items
+        rule.onNodeWithTag("queue_tray").assertIsDisplayed()
+        rule.onNodeWithText(queuedText).assertIsDisplayed()
+        val transcriptNode = rule.onNodeWithTag("transcript_list").fetchSemanticsNode()
+        val hasInTranscript = transcriptNode.children.any { child ->
+            child.config.getOrElseNullable(SemanticsProperties.Text) { null }
+                ?.any { it.text.contains(queuedText) } == true
+        }
+        assertTrue("Queued message must not be in transcript", !hasInTranscript)
+
+        // With empty composer while turn runs, action button is Stop
+        rule.onNodeWithContentDescription("Stop the turn").assertIsDisplayed().performClick()
+
+        // Queue is now held with Resume button, and status line is gone
+        rule.waitUntil(5_000) {
+            rule.onAllNodes(hasText("Queue held")).fetchSemanticsNodes().isNotEmpty()
+        }
+        rule.onAllNodes(hasTestTag("status_line")).assertCountEquals(0)
+        rule.onNodeWithTag("resume_queue_button").assertIsDisplayed().performClick()
+
+        // Queue tray disappears and the queued message becomes a user bubble in the transcript
+        rule.waitUntil(5_000) {
+            rule.onAllNodes(hasTestTag("queue_tray")).fetchSemanticsNodes().isEmpty()
+        }
+        rule.onNodeWithText(queuedText).assertIsDisplayed()
+    }
+
+    @Test
+    fun approval_allowOnceDismissesCardShowsReceiptAndRemovesFromNeedsYou() {
+        rule.onNodeWithTag("need_s_mer377").performClick()
+        rule.waitUntil(5_000) {
+            rule.onAllNodes(hasTestTag("request_card")).fetchSemanticsNodes().isNotEmpty()
+        }
+
+        rule.onNodeWithText("Allow once").performClick()
+
+        rule.waitUntil(5_000) {
+            rule.onAllNodes(hasTestTag("request_card")).fetchSemanticsNodes().isEmpty()
+        }
+        rule.onNodeWithText("Allowed once ·", substring = true).assertIsDisplayed()
+
+        // Navigate back to home: Needs you now has only Juno (one row less)
+        rule.onNodeWithTag("chat_up").performClick()
+        rule.waitUntil(5_000) {
+            rule.onAllNodes(hasTestTag("home_list")).fetchSemanticsNodes().isNotEmpty()
+        }
+        rule.onNodeWithTag("need_c_juno").assertIsDisplayed()
+        rule.onAllNodes(hasTestTag("need_s_mer377")).assertCountEquals(0)
+    }
+
+    @Test
+    fun systemBack_returnsFromConversationToHome() {
+        rule.onNodeWithTag("bot_hit_orbit").performClick()
+        rule.waitUntil(5_000) {
+            rule.onAllNodes(hasTestTag("chat_screen")).fetchSemanticsNodes().isNotEmpty()
+        }
+
+        Espresso.pressBack()
+
+        rule.waitUntil(5_000) {
+            rule.onAllNodes(hasTestTag("home_list")).fetchSemanticsNodes().isNotEmpty()
+        }
+        rule.onNodeWithTag("bot_row_orbit").assertIsDisplayed()
+    }
+
+    @Test
+    fun allClickableTargetsAreAtLeast48DpOnHomeAndInChat() {
+        val density = rule.activity.resources.displayMetrics.density
+
+        // Home screen with Orbit expanded
+        rule.onNodeWithTag("bot_toggle_orbit").performClick()
+        rule.waitForIdle()
+        assertAllClickTargetsAtLeast48Dp("home", density)
+
+        // Chat screen: running turn with steer, status line, queue tray, composer
+        rule.onNodeWithTag("session_s_mer378").performClick()
+        rule.waitUntil(5_000) {
+            rule.onAllNodes(hasTestTag("chat_screen")).fetchSemanticsNodes().isNotEmpty()
+        }
+        assertAllClickTargetsAtLeast48Dp("chat_s_mer378", density)
+
+        // Approval card screen
+        rule.onNodeWithTag("chat_up").performClick()
+        rule.waitUntil(5_000) {
+            rule.onAllNodes(hasTestTag("need_s_mer377")).fetchSemanticsNodes().isNotEmpty()
+        }
+        rule.onNodeWithTag("need_s_mer377").performClick()
+        rule.waitUntil(5_000) {
+            rule.onAllNodes(hasTestTag("request_card")).fetchSemanticsNodes().isNotEmpty()
+        }
+        assertAllClickTargetsAtLeast48Dp("chat_approval", density)
+
+        // Question card screen
+        rule.onNodeWithTag("chat_up").performClick()
+        rule.waitUntil(5_000) {
+            rule.onAllNodes(hasTestTag("need_c_juno")).fetchSemanticsNodes().isNotEmpty()
+        }
+        rule.onNodeWithTag("need_c_juno").performClick()
+        rule.waitUntil(5_000) {
+            rule.onAllNodes(hasTestTag("request_card")).fetchSemanticsNodes().isNotEmpty()
+        }
+        assertAllClickTargetsAtLeast48Dp("chat_question", density)
+    }
+
+    private fun openSession(botId: String, sessionId: String) {
+        rule.onNodeWithTag("bot_toggle_$botId").performClick()
+        rule.waitUntil(5_000) {
+            rule.onAllNodes(hasTestTag("session_$sessionId")).fetchSemanticsNodes().isNotEmpty()
+        }
+        rule.onNodeWithTag("session_$sessionId").performClick()
+        rule.waitUntil(5_000) {
+            rule.onAllNodes(hasTestTag("chat_screen")).fetchSemanticsNodes().isNotEmpty()
+        }
+    }
+
+    private fun assertAllClickTargetsAtLeast48Dp(screen: String, density: Float) {
+        val nodes = rule.onAllNodes(hasClickAction(), useUnmergedTree = false)
+            .fetchSemanticsNodes()
+        assertTrue("Expected clickable nodes on $screen", nodes.isNotEmpty())
+        val violations = mutableListOf<String>()
+        for (node in nodes) {
+            val wDp = node.layoutInfo.width / density
+            val hDp = node.layoutInfo.height / density
+            if (wDp < 47.9f || hDp < 47.9f) {
+                val tag = node.config.getOrElseNullable(SemanticsProperties.TestTag) { null }
+                val desc = node.config.getOrElseNullable(SemanticsProperties.ContentDescription) { null }
+                val text = node.config.getOrElseNullable(SemanticsProperties.Text) { null }
+                violations.add("$screen: tag=$tag desc=$desc text=$text size=${wDp}x${hDp}dp")
+            }
+        }
+        assertTrue("Clickable targets smaller than 48dp:\n${violations.joinToString("\n")}", violations.isEmpty())
+    }
+}

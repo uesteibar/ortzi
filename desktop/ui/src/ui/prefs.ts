@@ -1,0 +1,53 @@
+// What only this screen remembers. It is kept in localStorage and never reaches the core.
+import { useSyncExternalStore } from 'react';
+
+const KEY = 'ortzi.ui';
+
+export interface Prefs {
+  /** The bots column: a rail of faces or a list with names. */
+  bots: 'rail' | 'list';
+  /** Collapsed projects, by `foldKey`. */
+  folded: Record<string, boolean>;
+  /** The bots whose sessions column he closed. */
+  closed: Record<string, boolean>;
+  /** The conversation to show again after a reload. */
+  lastId: string | null;
+}
+
+export const foldKey = (botId: string, projectId: string | null) => `${botId}|${projectId ?? ''}`;
+
+function load(): Prefs {
+  const fresh: Prefs = { bots: 'rail', folded: {}, closed: {}, lastId: null };
+  try {
+    return { ...fresh, ...(JSON.parse(localStorage.getItem(KEY) ?? '{}') as Partial<Prefs>) };
+  } catch {
+    return fresh; // storage is blocked or holds something else
+  }
+}
+
+let prefs: Prefs | null = null;
+const listeners = new Set<() => void>();
+
+export function getPrefs(): Prefs {
+  return (prefs ??= load());
+}
+
+export function setPrefs(change: (now: Prefs) => Partial<Prefs>) {
+  const now = getPrefs();
+  prefs = { ...now, ...change(now) };
+  try {
+    localStorage.setItem(KEY, JSON.stringify(prefs));
+  } catch {
+    // It then lasts until the window closes.
+  }
+  for (const listener of listeners) listener();
+}
+
+function subscribe(listener: () => void) {
+  listeners.add(listener);
+  return () => void listeners.delete(listener);
+}
+
+export function usePrefs<T>(select: (prefs: Prefs) => T): T {
+  return useSyncExternalStore(subscribe, () => select(getPrefs()));
+}

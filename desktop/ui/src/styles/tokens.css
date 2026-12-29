@@ -1,0 +1,73 @@
+/* Tokens and base, from docs/mocks/r3/shared/tokens.css. */
+@font-face { font-family: "Allo"; src: url("../fonts/AlloVariable.woff2") format("woff2"); font-weight: 100 900; font-display: block; }
+
+:root {
+  color-scheme: light;
+
+  /* Surfaces: white and neutral greys. No warm tint anywhere. */
+  --bg: #ffffff;
+  --sunk: #f6f6f6;      /* sidebar, wells, user bubble */
+  --sunk2: #eeeeee;     /* hover on sunk, pressed */
+  --line: #e7e7e7;      /* hairline */
+  --line2: #f0f0f0;     /* faint hairline */
+
+  /* Ink */
+  --ink: #141414;
+  --ink2: #555555;
+  --ink3: #8b8b8b;
+  --ink4: #c7c7c7;
+
+  /* The accent is grey: selection and focus use ink at low alpha. */
+  --sel: rgba(20, 20, 20, .06);
+  --sel2: rgba(20, 20, 20, .10);
+  --focus: #141414;
+
+  /* Magenta has ONE meaning: something needs you (approval, question). */
+  --att: #c000b8;
+  --att-soft: rgba(192, 0, 184, .07);
+  --att-line: rgba(192, 0, 184, .28);
+
+  --bad: #c43a1f;       /* errors and Deny only */
+
+  /* Shape */
+  --r1: 6px; --r2: 10px; --r3: 14px; --r4: 20px;
+  --sh-pop: 0 1px 1px rgba(0,0,0,.04), 0 6px 16px rgba(0,0,0,.07), 0 24px 48px -24px rgba(0,0,0,.20);
+  --sh-card: 0 1px 1px rgba(0,0,0,.03), 0 2px 6px rgba(0,0,0,.04);
+
+  /* Motion: calm and sparse. */
+  --out: cubic-bezier(.22, 1, .36, 1);
+  --t1: 120ms; --t2: 200ms; --t3: 320ms;
+
+  /* Type */
+  --font: "Allo", system-ui, sans-serif;
+  --mono: ui-monospace, "SF Mono", "JetBrains Mono", Menlo, Consolas, monospace;
+  --fs: 14px;           /* desktop base; phone layout sets 16px */
+}
+
+* { box-sizing: border-box; margin: 0; padding: 0; }
+html { -webkit-text-size-adjust: 100%; }
+body {
+  font-family: var(--font); font-size: var(--fs); line-height: 1.5; color: var(--ink); background: var(--bg);
+  font-variation-settings: "ROND" 30; font-optical-sizing: auto; font-variant-numeric: tabular-nums;
+  -webkit-font-smoothing: antialiased; text-rendering: optimizeLegibility;
+}
+button, input, textarea { font: inherit; color: inherit; }
+button { background: none; border: 0; cursor: pointer; text-align: inherit; }
+a { color: inherit; text-decoration: none; }
+::selection { background: rgba(20, 20, 20, .14); }
+:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; border-radius: var(--r1); }
+code, pre, kbd { font-family: var(--mono); font-size: .92em; }
+
+.lucide { display: inline-block; flex: none; vertical-align: -0.16em; }
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration: .001ms !important; animation-iteration-count: 1 !important; transition-duration: .001ms !important; scroll-behavior: auto !important; }
+}
+
+/* Bot rows and the rail. */
+:root {
+  --bot-h: 64px;        /* height of a bot row */
+  --bot-av: 44px;       /* face in a bot row */
+  --rail-w: 72px;       /* the bots column as a rail of faces */
+  --rail-av: 44px;      /* face in the rail */
+}

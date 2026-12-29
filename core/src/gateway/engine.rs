@@ -1,0 +1,510 @@
+//! The loop that talks to the gateway. It never waits for the network itself: each call runs as a
+//! task of its own, which reports back into the one inbox.
+
+use std::collections::HashMap;
+use std::sync::{Arc, Mutex, Weak};
+use std::time::{Duration, Instant};
+
+use serde_json::json;
+use tokio::sync::mpsc;
+use tokio::time::{interval, sleep};
+
+use super::link::{self, Address, Incoming, LinkError, Rest, Rpc};
+use super::map;
+use super::session::{Listing, Sessions, Statuses};
+use super::wire::{
+    ActiveSessions, Method, Profile, Profiles, ProjectTree, Resumed, SessionList, Signal,
+    Submitted, Transcript,
+};
+use crate::OrtziCore;
+use crate::view::{Connection, ConnectionState, Item, ItemBody};
+
+const SESSIONS_PATH: &str = "api/profiles/sessions?profile=all&limit=500";
+const TREE_PATH: &str = "api/profiles/projects/tree";
+const NEWEST_ROWS: u32 = 200;
+const TICK: Duration = Duration::from_millis(250);
+/// Changes often come in bursts.
+const REFRESH_GAP: Duration = Duration::from_millis(500);
+/// How often the gateway is asked what works and what waits.
+const POLL: Duration = Duration::from_secs(2);
+const FIRST_RETRY: Duration = Duration::from_millis(200);
+const LONGEST_RETRY: Duration = Duration::from_secs(3);
+
+const STARTING: &str = "The gateway is starting";
+const UNREACHABLE: &str = "The gateway cannot be reached";
+const UNAUTHORIZED: &str = "The gateway refused the token";
+const UNREADABLE: &str = "The gateway gave no roster";
+const LOST: &str = "Connection lost";
+
+/// What the core asks for.
+pub(crate) enum Order {
+    Load {
+        conversation_id: String,
+    },
+    Submit {
+        conversation_id: String,
+        submission_id: String,
+        text: String,
+    },
+}
+
+/// What a task reports.
+enum Note {
+    Link(Incoming),
+    Listed(Result<Box<Listing>, LinkError>),
+    Polled(Option<Statuses>),
+    /// A conversation's rows, and when they were asked for.
+    Read(String, Instant, Result<Transcript, LinkError>),
+    Attached {
+        conversation_id: String,
+        live_id: String,
+        model: Option<String>,
+    },
+    SubmitFailed(String),
+}
+
+pub(crate) fn bubble(id: String, now_ms: i64, text: &str) -> Item {
+    Item {
+        id,
+        time_ms: now_ms,
+        body: ItemBody::User {
+            text: text.to_string(),
+            steer: false,
+            voice_seconds: None,
+        },
+    }
+}
+
+/// A connected gateway.
+#[derive(Clone)]
+struct Gateway {
+    rpc: Rpc,
+    rest: Rest,
+    notes: mpsc::UnboundedSender<Note>,
+}
+
+impl Gateway {
+    fn note(&self, note: Note) {
+        // The inbox closes when the engine stops: then there is nobody to tell.
+        let _ = self.notes.send(note);
+    }
+
+    /// Attaches to a session, so that its events arrive here.
+    async fn attach(&self, profile: &str, id: &str) -> Result<Resumed, LinkError> {
+        let params = json!({"profile": profile, "session_id": id, "omit_messages": true});
+        let resumed: Resumed = self.rpc.call(Method::Resume, params).await?;
+        self.note(Note::Attached {
+            conversation_id: id.to_string(),
+            live_id: resumed.session_id.clone(),
+            model: resumed.info.as_ref().and_then(|i| i.model.clone()),
+        });
+        Ok(resumed)
+    }
+
+    async fn page(&self, profile: &str, id: &str) -> Result<Transcript, LinkError> {
+        let params = json!({
+            "profile": profile, "session_id": id, "limit": NEWEST_ROWS, "order": "latest",
+        });
+        self.rpc.call(Method::Transcript, params).await
+    }
+
+    async fn read(&self, profile: &str, id: &str) {
+        let asked = Instant::now();
+        let page = self.page(profile, id).await;
+        self.note(Note::Read(id.to_string(), asked, page));
+    }
+
+    async fn submit(&self, profile: &str, id: &str, submission_id: &str, text: &str) {
+        let sent = async {
+            let live_id = self.attach(profile, id).await?.session_id;
+            let params = json!({
+                "profile": profile, "session_id": live_id,
+                "submission_id": submission_id, "text": text,
+            });
+            let answer: Submitted = self.rpc.call(Method::Submit, params).await?;
+            match answer.status.as_deref() {
+                Some("error" | "rejected") => Err(LinkError::Failed),
+                _ => Ok(()),
+            }
+        };
+        if sent.await.is_err() {
+            self.note(Note::SubmitFailed(id.to_string()));
+        }
+    }
+
+    async fn statuses(&self, profiles: &[String]) -> Result<Statuses, LinkError> {
+        let mut statuses = Statuses::new();
+        for profile in profiles {
+            let params = json!({"profile": profile});
+            let active: ActiveSessions = self.rpc.call(Method::ActiveSessions, params).await?;
+            for session in active.sessions {
+                if let Some(status) = session.status {
+                    statuses.insert(session.session_key.unwrap_or(session.id), status);
+                }
+            }
+        }
+        Ok(statuses)
+    }
+
+    /// `listed` says what was read before. A bot chat that changed since comes with its rows, so
+    /// that the roster has its preview and its mark at once.
+    async fn listing(&self, listed: HashMap<String, i64>) -> Result<Listing, LinkError> {
+        let started = Instant::now();
+        let profiles: Profiles = self.rpc.call(Method::Profiles, json!({})).await?;
+        let sessions: SessionList = self.rest.get(SESSIONS_PATH).await?;
+        let tree: Option<ProjectTree> = self.rest.get(TREE_PATH).await.ok();
+        let profiles = profiles.profiles;
+        let names: Vec<String> = profiles.iter().map(|p| p.name.clone()).collect();
+        let statuses = self.statuses(&names).await?;
+
+        let mut prompts = HashMap::new();
+        for (key, status) in &statuses {
+            if status != "waiting" {
+                continue;
+            }
+            if let Some((profile, id)) = owner(key, &profiles, &sessions)
+                && let Ok(resumed) = self.attach(&profile, &id).await
+            {
+                prompts.insert(id, resumed.prompts);
+            }
+        }
+        let mut pages = Vec::new();
+        for profile in &profiles {
+            let Some(chat) = &profile.canonical_session else {
+                continue;
+            };
+            let last_ms = chat.last_active.map(map::millis).unwrap_or_default();
+            if listed.get(&chat.id).is_none_or(|seen| last_ms > *seen)
+                && let Ok(page) = self.page(&profile.name, &chat.id).await
+            {
+                pages.push((chat.id.clone(), page));
+            }
+        }
+        Ok(Listing {
+            profiles,
+            sessions: sessions.sessions,
+            tree,
+            statuses,
+            prompts,
+            pages,
+            started,
+        })
+    }
+}
+
+/// The profile and the conversation of a session key.
+fn owner(key: &str, profiles: &[Profile], sessions: &SessionList) -> Option<(String, String)> {
+    let chat = profiles.iter().find_map(|p| {
+        let chat = p.canonical_session.as_ref()?;
+        (chat.id == key || chat.resolved_id.as_deref() == Some(key))
+            .then(|| (p.name.clone(), chat.id.clone()))
+    });
+    chat.or_else(|| {
+        let session = sessions.sessions.iter().find(|s| s.id == key)?;
+        Some((session.profile.clone(), session.id.clone()))
+    })
+}
+
+pub(crate) struct Engine {
+    core: Weak<OrtziCore>,
+    sessions: Arc<Mutex<Sessions>>,
+    address: Address,
+    /// Live session id → conversation id.
+    attached: HashMap<String, String>,
+    profiles: Vec<String>,
+    statuses: Statuses,
+    /// The roster is out of date.
+    dirty: bool,
+    refreshing: bool,
+    polling: bool,
+    refreshed: Instant,
+    polled: Instant,
+}
+
+impl Engine {
+    pub fn new(core: Weak<OrtziCore>, sessions: Arc<Mutex<Sessions>>, address: Address) -> Self {
+        let now = Instant::now();
+        Self {
+            core,
+            sessions,
+            address,
+            attached: HashMap::new(),
+            profiles: Vec::new(),
+            statuses: Statuses::new(),
+            dirty: true,
+            refreshing: false,
+            polling: false,
+            refreshed: now.checked_sub(REFRESH_GAP).unwrap_or(now),
+            polled: now,
+        }
+    }
+
+    /// Runs until the core is gone.
+    pub async fn run(mut self, mut orders: mpsc::UnboundedReceiver<Order>) {
+        let (notes, mut inbox) = mpsc::unbounded_channel();
+        let Some(rpc) = self.connect(&notes, &mut orders).await else {
+            return;
+        };
+        let mut gateway = Some(Gateway {
+            rpc,
+            rest: Rest::new(self.address.clone()),
+            notes,
+        });
+        let mut tick = interval(TICK);
+        loop {
+            tokio::select! {
+                order = orders.recv() => {
+                    let (Some(order), Some(core)) = (order, self.core.upgrade()) else {
+                        return;
+                    };
+                    self.order(&core, gateway.as_ref(), order);
+                }
+                note = inbox.recv() => {
+                    let (Some(note), Some(core)) = (note, self.core.upgrade()) else {
+                        return;
+                    };
+                    if matches!(note, Note::Link(Incoming::Closed)) {
+                        gateway = None;
+                        self.lost(&core);
+                    } else if let Some(gateway) = &gateway {
+                        self.note(&core, gateway, note);
+                    }
+                }
+                _ = tick.tick() => {
+                    if self.core.strong_count() == 0 {
+                        return;
+                    }
+                    if let Some(gateway) = &gateway {
+                        self.tick(gateway);
+                    }
+                }
+            }
+        }
+    }
+
+    /// Tries until it is connected. `None` when the core is gone first.
+    async fn connect(
+        &self,
+        notes: &mpsc::UnboundedSender<Note>,
+        orders: &mut mpsc::UnboundedReceiver<Order>,
+    ) -> Option<Rpc> {
+        let mut wait = FIRST_RETRY;
+        loop {
+            let notes = notes.clone();
+            let incoming = move |incoming| notes.send(Note::Link(incoming)).is_ok();
+            let error = match link::connect(&self.address, incoming).await {
+                Ok(rpc) => return Some(rpc),
+                Err(error) => error,
+            };
+            let (state, message) = match error {
+                LinkError::Starting => (ConnectionState::Connecting, STARTING),
+                LinkError::Unauthorized => (ConnectionState::Offline, UNAUTHORIZED),
+                LinkError::Unreachable | LinkError::Failed => {
+                    (ConnectionState::Offline, UNREACHABLE)
+                }
+            };
+            self.connection(&*self.core.upgrade()?, state, Some(message));
+            let delay = wait;
+            let pause = async move {
+                // A refused token stays refused.
+                if error == LinkError::Unauthorized {
+                    std::future::pending::<()>().await;
+                }
+                sleep(delay).await;
+            };
+            tokio::pin!(pause);
+            loop {
+                tokio::select! {
+                    () = &mut pause => break,
+                    order = orders.recv() => { order?; }
+                }
+            }
+            wait = (wait * 2).min(LONGEST_RETRY);
+        }
+    }
+
+    fn sessions(&self) -> std::sync::MutexGuard<'_, Sessions> {
+        super::lock(&self.sessions)
+    }
+
+    fn connection(&self, core: &OrtziCore, state: ConnectionState, message: Option<&str>) {
+        core.update(|world, _, _| {
+            world.connection = Connection {
+                state,
+                message: message.map(str::to_string),
+            };
+        });
+    }
+
+    fn lost(&mut self, core: &OrtziCore) {
+        self.attached.clear();
+        core.update(|world, _, _| self.sessions().connection_lost(world));
+        self.connection(core, ConnectionState::Offline, Some(LOST));
+    }
+
+    fn order(&mut self, core: &OrtziCore, gateway: Option<&Gateway>, order: Order) {
+        match order {
+            Order::Load { conversation_id } => {
+                let profile = self
+                    .sessions()
+                    .profile(&conversation_id)
+                    .map(str::to_string);
+                match (gateway.cloned(), profile) {
+                    (Some(gateway), Some(profile)) => {
+                        tokio::spawn(async move {
+                            // Without the events the rows are still worth having.
+                            let _ = gateway.attach(&profile, &conversation_id).await;
+                            gateway.read(&profile, &conversation_id).await;
+                        });
+                    }
+                    _ => core.update(|world, _, _| {
+                        self.sessions()
+                            .settle(world, &conversation_id, Instant::now());
+                    }),
+                }
+            }
+            Order::Submit {
+                conversation_id,
+                submission_id,
+                text,
+            } => {
+                let profile = self
+                    .sessions()
+                    .profile(&conversation_id)
+                    .map(str::to_string);
+                match (gateway.cloned(), profile) {
+                    (Some(gateway), Some(profile)) => {
+                        tokio::spawn(async move {
+                            gateway
+                                .submit(&profile, &conversation_id, &submission_id, &text)
+                                .await;
+                        });
+                    }
+                    _ => core.update(|world, _, _| {
+                        self.sessions().submit_failed(world, &conversation_id);
+                    }),
+                }
+            }
+        }
+    }
+
+    fn read(&self, gateway: &Gateway, conversation_id: String) {
+        let profile = self
+            .sessions()
+            .profile(&conversation_id)
+            .map(str::to_string);
+        if let Some(profile) = profile {
+            let gateway = gateway.clone();
+            tokio::spawn(async move { gateway.read(&profile, &conversation_id).await });
+        }
+    }
+
+    fn note(&mut self, core: &OrtziCore, gateway: &Gateway, note: Note) {
+        match note {
+            Note::Link(Incoming::Closed) => {}
+            Note::Link(Incoming::Event(event)) => {
+                let signal = event.signal();
+                if matches!(signal, Signal::RosterChanged) {
+                    self.dirty = true;
+                    return;
+                }
+                let Some(id) = event
+                    .session_id
+                    .and_then(|s| self.attached.get(&s).cloned())
+                else {
+                    return;
+                };
+                let read = core.update(|world, _, now_ms| {
+                    self.sessions().apply_signal(world, &id, signal, now_ms)
+                });
+                if read {
+                    self.read(gateway, id);
+                }
+            }
+            Note::Listed(Ok(listing)) => {
+                self.refreshing = false;
+                self.profiles = listing.profiles.iter().map(|p| p.name.clone()).collect();
+                self.statuses = listing.statuses.clone();
+                let read = core.update(|world, is_open, now_ms| {
+                    let read = self
+                        .sessions()
+                        .apply_listing(world, *listing, is_open, now_ms);
+                    world.connection = Connection {
+                        state: ConnectionState::Online,
+                        message: None,
+                    };
+                    read
+                });
+                for id in read {
+                    self.read(gateway, id);
+                }
+            }
+            Note::Listed(Err(_)) => {
+                self.refreshing = false;
+                self.dirty = true;
+                core.update(|world, _, _| {
+                    if world.connection.state == ConnectionState::Connecting {
+                        world.connection.message = Some(UNREADABLE.to_string());
+                    }
+                });
+            }
+            Note::Polled(statuses) => {
+                self.polling = false;
+                if let Some(statuses) = statuses
+                    && statuses != self.statuses
+                {
+                    self.statuses = statuses;
+                    self.dirty = true;
+                }
+            }
+            Note::Read(id, asked, page) => core.update(|world, is_open, _| {
+                let mut sessions = self.sessions();
+                if let Ok(page) = page {
+                    sessions.apply_page(world, &id, page, is_open);
+                }
+                sessions.settle(world, &id, asked);
+            }),
+            Note::Attached {
+                conversation_id,
+                live_id,
+                model,
+            } => {
+                if let Some(model) = model {
+                    core.update(|world, _, _| {
+                        if let Some(conv) = world.conv_mut(&conversation_id) {
+                            conv.model_id = model;
+                        }
+                    });
+                }
+                self.attached.insert(live_id, conversation_id);
+            }
+            Note::SubmitFailed(id) => core.update(|world, _, _| {
+                self.sessions().submit_failed(world, &id);
+            }),
+        }
+    }
+
+    fn tick(&mut self, gateway: &Gateway) {
+        if self.dirty && !self.refreshing && self.refreshed.elapsed() >= REFRESH_GAP {
+            self.dirty = false;
+            self.refreshing = true;
+            self.refreshed = Instant::now();
+            let gateway = gateway.clone();
+            let listed = self.sessions().listed();
+            tokio::spawn(async move {
+                let listing = gateway.listing(listed).await.map(Box::new);
+                gateway.note(Note::Listed(listing));
+            });
+        }
+        if !self.polling && !self.profiles.is_empty() && self.polled.elapsed() >= POLL {
+            self.polling = true;
+            self.polled = Instant::now();
+            let gateway = gateway.clone();
+            let profiles = self.profiles.clone();
+            tokio::spawn(async move {
+                let statuses = gateway.statuses(&profiles).await.ok();
+                gateway.note(Note::Polled(statuses));
+            });
+        }
+    }
+}

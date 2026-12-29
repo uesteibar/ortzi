@@ -1,0 +1,115 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Ortzi · mocks, round 3</title>
+<link rel="stylesheet" href="shared/tokens.css">
+<style>
+  body { background: #fafafa; padding: 40px 40px 120px; }
+  .wrap { max-width: 1640px; margin: 0 auto; }
+  header h1 { font-size: 26px; font-weight: 680; letter-spacing: -.01em; }
+  header .sub { color: var(--ink2); margin-top: 4px; max-width: 80ch; }
+  .tag { display: inline-flex; align-items: center; height: 22px; padding: 0 9px; border-radius: 11px; background: var(--sunk2); color: var(--ink2); font-size: 12px; font-weight: 560; margin-left: 10px; vertical-align: 4px; }
+  .lnk { color: var(--ink); font-weight: 560; border-bottom: 1px solid var(--ink4); }
+  .lnk:hover { border-color: var(--ink); }
+
+  .new { margin: 22px 0 0; padding: 0; list-style: none; color: var(--ink2); max-width: 92ch; }
+  .new li { padding: 3px 0 3px 18px; position: relative; }
+  .new li::before { content: ""; position: absolute; left: 2px; top: 12px; width: 6px; height: 6px; border-radius: 50%; background: var(--ink4); }
+  .new b { color: var(--ink); font-weight: 560; }
+
+  h2.part { margin-top: 64px; font-size: 20px; font-weight: 660; }
+  h2.part + p { color: var(--ink2); margin-top: 4px; max-width: 86ch; }
+
+  .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 28px 24px; margin-top: 20px; }
+  .card h4 { font-size: 13.5px; font-weight: 600; color: var(--ink); display: flex; justify-content: space-between; gap: 12px; }
+  .card h4 a { font-size: 12.5px; font-weight: 500; color: var(--ink2); flex: none; }
+  .card h4 a:hover { color: var(--ink); }
+  .card p { font-size: 12.5px; color: var(--ink3); margin: 2px 0 8px; min-height: 19px; }
+  .desk { position: relative; width: 100%; aspect-ratio: 1440 / 900; background: #fff; border: 1px solid var(--line); border-radius: 12px; overflow: hidden; box-shadow: var(--sh-card); }
+  .desk iframe { position: absolute; left: 0; top: 0; width: 1440px; height: 900px; border: 0; transform-origin: 0 0; }
+
+  .phones { display: flex; flex-wrap: wrap; gap: 26px 22px; margin-top: 20px; }
+  .ph { width: 250px; }
+  .ph h4 { font-size: 12.5px; font-weight: 560; color: var(--ink); margin-bottom: 2px; }
+  .ph p { font-size: 12.5px; color: var(--ink3); min-height: 38px; margin-bottom: 8px; }
+  .ph a.open { display: block; margin-top: 8px; font-size: 12.5px; color: var(--ink2); }
+  .ph a.open:hover { color: var(--ink); }
+  .phone { width: 250px; height: 530px; padding: 8px; border-radius: 30px; background: #141414; }
+  .phone .clip { width: 234px; height: 514px; border-radius: 22px; overflow: hidden; position: relative; background: #fff; }
+  .phone iframe { position: absolute; left: 0; top: 0; width: 390px; height: 857px; border: 0; transform: scale(.6); transform-origin: 0 0; }
+
+  footer { margin-top: 72px; color: var(--ink3); font-size: 12.5px; max-width: 90ch; }
+  @media (max-width: 900px) { body { padding: 20px 16px 80px; } .grid { grid-template-columns: 1fr; } }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <h1>Ortzi · mocks, round 3 <span class="tag">Sample content</span></h1>
+    <p class="sub">One app now: the rail of faces on the desktop, the tree on the phone. This round answers your four notes. Bot and project names are real; every message, title, time, state and model list is invented.</p>
+  </header>
+
+  <ul class="new">
+    <li><b>No sessions, no sessions column.</b> A bot that has only its bot chat gets the whole width. Try Civic.</li>
+    <li><b>A new session starts where you are.</b> A "+" on the bot or on a project opens an empty chat for that place. The first message creates the session.</li>
+    <li><b>The model picker has a search.</b></li>
+    <li><b>Projects collapse</b>, and a collapsed project still shows when something inside works or needs you.</li>
+  </ul>
+
+  <h2 class="part">Desktop</h2>
+  <p>Frames are live: click inside them. In the browser, ⌘K and ⌘N belong to the browser: use Ctrl+K, and Alt+N for a new session.</p>
+  <div class="grid" id="desk"></div>
+
+  <h2 class="part">Phone</h2>
+  <p>Drag with the mouse to swipe.</p>
+  <div class="phones" id="phones"></div>
+
+  <footer>
+    <p>Not in this round: settings, dark theme, quota, the bot's remote screen, HTML widgets.</p>
+  </footer>
+</div>
+
+<script>
+(function () {
+  var DESK = [
+    ['home', 'A bot with sessions', 'Orbit: the rail, then its sessions by project.'],
+    ['bot?id=civic', 'A bot with no sessions', 'Civic has only its bot chat, so the sessions column is not there.'],
+    ['new?bot=orbit&project=p_meridian', 'New session in a project', 'From the "+" on the Meridian header. Type and send to create it.'],
+    ['places', 'New session from anywhere', 'The rail "+": one list of places, recent first, one pick.'],
+    ['home?folded=1', 'Projects collapsed', 'Meridian still shows that a session needs you.'],
+    ['chat?model=1&mq=son', 'Model search', 'The query "son".'],
+    ['chat', 'Chat, with a steer', 'Unchanged: the reply continues below the steer.'],
+    ['approval', 'Approval', 'Unchanged.']
+  ];
+  document.getElementById('desk').innerHTML = DESK.map(function (d) {
+    return '<div class="card"><h4><span>' + d[1] + '</span><a href="b/index.html#' + d[0] + '">Open</a></h4><p>' + d[2] + '</p>' +
+      '<div class="desk"><iframe loading="lazy" title="Desktop: ' + d[1] + '" src="b/index.html#' + d[0] + '"></iframe></div></div>';
+  }).join('');
+
+  var PHONES = [
+    ['home', 'Home', 'Each open bot starts with "New session". Each project has a "+".'],
+    ['home?folded=1', 'Projects collapsed', 'The header keeps the count and one mark.'],
+    ['new?bot=orbit&project=p_meridian', 'New session', 'An empty chat for Orbit › Meridian.'],
+    ['places', 'New session from home', 'The "+" at the top: one list, one pick.'],
+    ['chat?model=1&mq=son', 'Model search', 'The query "son".'],
+    ['bot?id=civic', 'A bot with no sessions', 'Its bot chat, with a "+" at the top.'],
+    ['home?swipe=1', 'Swipe to archive', 'Unchanged.'],
+    ['chat', 'Chat, with a steer', 'Unchanged.']
+  ];
+  document.getElementById('phones').innerHTML = PHONES.map(function (p) {
+    return '<div class="ph"><h4>' + p[1] + '</h4><p>' + p[2] + '</p><div class="phone"><div class="clip"><iframe loading="lazy" title="Phone: ' + p[1] + '" src="a/index.html#' + p[0] + '"></iframe></div></div>' +
+      '<a class="open" href="phone.html#' + p[0] + '">Open at full size</a></div>';
+  }).join('');
+
+  function fit() {
+    document.querySelectorAll('.desk').forEach(function (el) { el.querySelector('iframe').style.transform = 'scale(' + (el.clientWidth / 1440) + ')'; });
+  }
+  fit();
+  window.addEventListener('resize', fit);
+  if (window.ResizeObserver) new ResizeObserver(fit).observe(document.querySelector('.wrap'));
+})();
+</script>
+</body>
+</html>

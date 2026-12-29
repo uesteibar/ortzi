@@ -1,0 +1,1172 @@
+package com.uesteibar.ortzi.ui
+
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.zIndex
+import com.uesteibar.ortzi.Formatting
+import com.uesteibar.ortzi.OrtziState
+import com.uesteibar.ortzi.R
+import com.uesteibar.ortzi.theme.OrtziBaseTextStyle
+import com.uesteibar.ortzi.theme.OrtziColors
+import com.uesteibar.ortzi.theme.OrtziWeights
+import kotlinx.coroutines.delay
+import uniffi.ortzi_core.ApprovalDecision
+import uniffi.ortzi_core.Composer
+import uniffi.ortzi_core.Conversation
+import uniffi.ortzi_core.ConversationKind
+import uniffi.ortzi_core.Item
+import uniffi.ortzi_core.ItemBody
+import uniffi.ortzi_core.Mark
+import uniffi.ortzi_core.PlaceRef
+import uniffi.ortzi_core.Queue
+import uniffi.ortzi_core.Request
+import uniffi.ortzi_core.StatusLine
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun ChatScreen(
+    conversation: Conversation,
+    state: OrtziState,
+    onBack: () -> Unit,
+    onNewSessionHere: (PlaceRef) -> Unit,
+    onOpenModelSheet: () -> Unit = {},
+    modifier: Modifier = Modifier,
+) {
+    var nowMs by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    var shownTimeIds by remember(conversation.id) { mutableStateOf(emptySet<String>()) }
+    var showStepsSheet by remember(conversation.id) { mutableStateOf(false) }
+
+    val status = conversation.status
+    LaunchedEffect(status != null) {
+        while (true) {
+            delay(if (status != null) 1_000L else 30_000L)
+            nowMs = System.currentTimeMillis()
+        }
+    }
+
+    LaunchedEffect(status) {
+        if (status == null) {
+            showStepsSheet = false
+        }
+    }
+
+    val listState = rememberLazyListState()
+    val totalListItems = conversation.items.size + (if (status != null) 1 else 0)
+    val tailTextLength = (conversation.items.lastOrNull()?.body as? ItemBody.Reply)?.markdown?.length ?: 0
+
+    LaunchedEffect(conversation.id, totalListItems, tailTextLength) {
+        if (totalListItems > 0) {
+            listState.scrollToItem(totalListItems - 1)
+        }
+    }
+
+    Column(
+        modifier = modifier
+            .fillMaxSize()
+            .background(OrtziColors.Bg)
+            .statusBarsPadding()
+            .navigationBarsPadding()
+            .imePadding()
+            .testTag("chat_screen"),
+    ) {
+        ChatTopBar(
+            conversation = conversation,
+            onBack = onBack,
+            onNewSessionHere = {
+                onNewSessionHere(
+                    PlaceRef(botId = conversation.botId, projectId = conversation.projectId),
+                )
+            },
+        )
+
+        LazyColumn(
+            state = listState,
+            modifier = Modifier
+                .weight(1f)
+                .fillMaxWidth()
+                .testTag("transcript_list"),
+            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 24.dp),
+        ) {
+            if (conversation.items.isEmpty() && status == null) {
+                item(key = "empty") {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(top = 96.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(
+                            text = "No messages in this conversation",
+                            fontSize = 13.5.sp,
+                            color = OrtziColors.Ink3,
+                        )
+                    }
+                }
+            }
+
+            items(
+                items = conversation.items,
+                key = { it.id },
+            ) { item ->
+                TranscriptRow(
+                    item = item,
+                    showTime = item.id in shownTimeIds,
+                    onToggleTime = {
+                        shownTimeIds = if (item.id in shownTimeIds) {
+                            shownTimeIds - item.id
+                        } else {
+                            shownTimeIds + item.id
+                        }
+                    },
+                )
+            }
+
+            if (status != null) {
+                item(key = "status_line") {
+                    StatusLineRow(
+                        status = status,
+                        nowMs = nowMs,
+                        onClick = { showStepsSheet = true },
+                    )
+                }
+            }
+        }
+
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(start = 12.dp, end = 12.dp, bottom = 6.dp),
+        ) {
+            val request = conversation.request
+            if (request != null) {
+                RequestCard(
+                    request = request,
+                    nowMs = nowMs,
+                    onApprovalDecision = { decision ->
+                        state.answerApproval(conversation.id, request.idOrEmpty(), decision)
+                    },
+                    onQuestionAnswer = { answer ->
+                        state.answerQuestion(conversation.id, request.idOrEmpty(), answer)
+                    },
+                )
+                Spacer(modifier = Modifier.height(10.dp))
+            }
+
+            if (conversation.queue.messages.isNotEmpty()) {
+                QueueTray(
+                    queue = conversation.queue,
+                    onResume = { state.resumeQueue(conversation.id) },
+                    onEdit = { id, text -> state.beginEditQueued(conversation.id, id, text) },
+                    onRemove = { id -> state.removeQueued(conversation.id, id) },
+                    modifier = Modifier.offset(y = 1.dp),
+                )
+            }
+
+            ComposerBox(
+                botName = conversation.botName,
+                composer = conversation.composer,
+                draft = state.draftFor(conversation.id),
+                isEditingQueued = state.editingQueuedId != null,
+                onDraftChange = { state.updateDraft(conversation.id, it) },
+                onSubmit = { state.submitComposer(conversation.id) },
+                onQueue = { state.queueComposer(conversation.id) },
+                onCancelEdit = { state.cancelEditQueued(conversation.id) },
+                onOpenModelSheet = onOpenModelSheet,
+                modifier = Modifier.zIndex(1f),
+            )
+        }
+    }
+
+    if (showStepsSheet && status != null) {
+        val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+        ModalBottomSheet(
+            onDismissRequest = { showStepsSheet = false },
+            sheetState = sheetState,
+            containerColor = OrtziColors.Bg,
+            scrimColor = Color(0x4D141414),
+            shape = RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp),
+            dragHandle = {
+                Box(
+                    modifier = Modifier
+                        .padding(top = 12.dp, bottom = 10.dp)
+                        .size(width = 32.dp, height = 4.dp)
+                        .clip(RoundedCornerShape(2.dp))
+                        .background(OrtziColors.Ink4),
+                )
+            },
+        ) {
+            StepsSheetContent(status = status)
+        }
+    }
+}
+
+private fun Request.idOrEmpty(): String = when (this) {
+    is Request.Approval -> id
+    is Request.Question -> id
+}
+
+@Composable
+private fun ChatTopBar(
+    conversation: Conversation,
+    onBack: () -> Unit,
+    onNewSessionHere: () -> Unit,
+) {
+    val isBotChat = conversation.kind == ConversationKind.BOT_CHAT
+    val title = if (isBotChat) conversation.botName else conversation.title
+
+    Column(modifier = Modifier.fillMaxWidth()) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(64.dp)
+                .padding(horizontal = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            OrtziIconButton(
+                resId = R.drawable.ic_arrow_left,
+                contentDescription = "Back",
+                onClick = onBack,
+                iconSize = 24.dp,
+                tint = OrtziColors.Ink,
+                modifier = Modifier.testTag("chat_up"),
+            )
+            Box(
+                modifier = Modifier.padding(start = 2.dp, end = 8.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                BotFace(face = conversation.face, size = 24.dp)
+            }
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = title,
+                    fontSize = 17.sp,
+                    lineHeight = 22.sp,
+                    fontWeight = OrtziWeights.SemiBold,
+                    color = OrtziColors.Ink,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                if (isBotChat) {
+                    Text(
+                        text = "Bot chat",
+                        fontSize = 13.sp,
+                        lineHeight = 17.sp,
+                        color = OrtziColors.Ink3,
+                        maxLines = 1,
+                    )
+                } else {
+                    PathInline(
+                        path = conversation.path,
+                        fontSize = 13.sp,
+                        color = OrtziColors.Ink3,
+                    )
+                }
+            }
+            OrtziIconButton(
+                resId = R.drawable.ic_plus,
+                contentDescription = "New session in ${conversation.path}",
+                onClick = onNewSessionHere,
+                iconSize = 22.dp,
+                tint = OrtziColors.Ink,
+                modifier = Modifier.testTag("chat_plus"),
+            )
+        }
+        HorizontalDivider(thickness = 1.dp, color = OrtziColors.Line2)
+    }
+}
+
+@Composable
+private fun TranscriptRow(
+    item: Item,
+    showTime: Boolean,
+    onToggleTime: () -> Unit,
+) {
+    when (val body = item.body) {
+        is ItemBody.Receipt -> {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 18.dp)
+                    .testTag("receipt_${item.id}"),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(7.dp),
+            ) {
+                OrtziIcon(
+                    resId = R.drawable.ic_check,
+                    contentDescription = null,
+                    size = 14.dp,
+                    tint = OrtziColors.Ink3,
+                )
+                Text(
+                    text = "${body.text} · ${Formatting.formatClock(item.timeMs)}",
+                    fontSize = 12.5.sp,
+                    lineHeight = 18.sp,
+                    color = OrtziColors.Ink3,
+                )
+            }
+        }
+
+        is ItemBody.User -> {
+            val interaction = remember { MutableInteractionSource() }
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 20.dp)
+                    .heightIn(min = 48.dp)
+                    .clickable(
+                        interactionSource = interaction,
+                        indication = null,
+                        onClick = onToggleTime,
+                    )
+                    .testTag("msg_${item.id}"),
+                horizontalAlignment = Alignment.End,
+                verticalArrangement = Arrangement.Center,
+            ) {
+                BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
+                    val bubbleMaxWidth = maxWidth * 0.86f
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.End,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        if (body.steer) {
+                            Row(
+                                modifier = Modifier
+                                    .padding(end = 10.dp)
+                                    .testTag("steer_tag_${item.id}"),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                            ) {
+                                OrtziIcon(
+                                    resId = R.drawable.ic_corner_down_right,
+                                    contentDescription = null,
+                                    size = 13.dp,
+                                    tint = OrtziColors.Ink3,
+                                )
+                                Text(
+                                    text = "Steer",
+                                    fontSize = 11.5.sp,
+                                    fontWeight = OrtziWeights.MediumStrong,
+                                    color = OrtziColors.Ink3,
+                                )
+                            }
+                        }
+                        Box(
+                            modifier = Modifier
+                                .widthIn(max = bubbleMaxWidth)
+                                .clip(RoundedCornerShape(20.dp))
+                                .background(OrtziColors.Sunk)
+                                .padding(horizontal = 14.dp, vertical = 10.dp),
+                        ) {
+                            Text(
+                                text = formatInlineMarkdown(body.text, OrtziColors.BubbleInlineCodeBg),
+                                fontSize = 16.sp,
+                                lineHeight = 24.sp,
+                                color = OrtziColors.Ink,
+                            )
+                        }
+                    }
+                }
+                if (showTime) {
+                    Text(
+                        text = Formatting.formatClock(item.timeMs),
+                        fontSize = 12.sp,
+                        lineHeight = 14.sp,
+                        color = OrtziColors.Ink3,
+                        modifier = Modifier.padding(top = 5.dp, end = 6.dp),
+                    )
+                }
+            }
+        }
+
+        is ItemBody.Reply -> {
+            val interaction = remember { MutableInteractionSource() }
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 20.dp)
+                    .heightIn(min = 48.dp)
+                    .clickable(
+                        interactionSource = interaction,
+                        indication = null,
+                        onClick = onToggleTime,
+                    )
+                    .testTag("msg_${item.id}"),
+            ) {
+                MarkdownReply(markdown = body.markdown)
+                if (showTime) {
+                    Text(
+                        text = Formatting.formatClock(item.timeMs),
+                        fontSize = 12.sp,
+                        lineHeight = 14.sp,
+                        color = OrtziColors.Ink3,
+                        modifier = Modifier.padding(top = 5.dp),
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun StatusLineRow(
+    status: StatusLine,
+    nowMs: Long,
+    onClick: () -> Unit,
+) {
+    Row(
+        modifier = Modifier
+            .padding(top = 6.dp)
+            .height(48.dp)
+            .widthIn(min = 48.dp)
+            .clip(RoundedCornerShape(10.dp))
+            .clickable(role = Role.Button, onClick = onClick)
+            .padding(end = 10.dp)
+            .semantics { contentDescription = "Show the recent steps" }
+            .testTag("status_line"),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(9.dp),
+    ) {
+        WorkingSpinner()
+        Text(
+            text = status.text,
+            fontSize = 15.sp,
+            lineHeight = 20.sp,
+            color = OrtziColors.Ink2,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f, fill = false),
+        )
+        Text(
+            text = Formatting.formatElapsed(status.startedAtMs, nowMs),
+            fontSize = 15.sp,
+            lineHeight = 20.sp,
+            color = OrtziColors.Ink3,
+            maxLines = 1,
+        )
+    }
+}
+
+@Composable
+private fun StepsSheetContent(status: StatusLine) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .navigationBarsPadding()
+            .padding(start = 16.dp, end = 16.dp, bottom = 24.dp)
+            .testTag("steps_sheet"),
+    ) {
+        Text(
+            text = "Recent steps",
+            fontSize = 13.sp,
+            fontWeight = OrtziWeights.MediumStrong,
+            color = OrtziColors.Ink3,
+            modifier = Modifier.padding(start = 6.dp, end = 6.dp, top = 2.dp, bottom = 6.dp),
+        )
+        status.steps.forEachIndexed { index, step ->
+            val isLast = index == status.steps.lastIndex
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 44.dp)
+                    .padding(horizontal = 6.dp, vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Text(
+                    text = Formatting.formatClock(step.atMs),
+                    fontSize = 13.5.sp,
+                    color = OrtziColors.Ink3,
+                    modifier = Modifier.width(44.dp),
+                )
+                Text(
+                    text = step.text,
+                    fontSize = 15.5.sp,
+                    lineHeight = 21.sp,
+                    color = if (isLast) OrtziColors.Ink else OrtziColors.Ink2,
+                    modifier = Modifier.weight(1f),
+                )
+                if (isLast) {
+                    WorkingSpinner()
+                }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun RequestCard(
+    request: Request,
+    nowMs: Long,
+    onApprovalDecision: (ApprovalDecision) -> Unit,
+    onQuestionAnswer: (String) -> Unit,
+) {
+    val title = when (request) {
+        is Request.Approval -> request.title
+        is Request.Question -> request.title
+    }
+    val sinceMs = when (request) {
+        is Request.Approval -> request.sinceMs
+        is Request.Question -> request.sinceMs
+    }
+
+    Surface(
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("request_card"),
+        shape = RoundedCornerShape(14.dp),
+        color = OrtziColors.Bg,
+        border = BorderStroke(1.dp, OrtziColors.AttLine),
+    ) {
+        Column(modifier = Modifier.padding(14.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(9.dp),
+            ) {
+                StatusMark(mark = Mark.NEEDS_YOU)
+                Text(
+                    text = title,
+                    fontSize = 16.sp,
+                    lineHeight = 22.sp,
+                    fontWeight = OrtziWeights.SemiBold,
+                    color = OrtziColors.Ink,
+                    modifier = Modifier.weight(1f),
+                )
+                Text(
+                    text = Formatting.formatWaiting(sinceMs, nowMs),
+                    fontSize = 12.sp,
+                    color = OrtziColors.Ink3,
+                )
+            }
+
+            when (request) {
+                is Request.Approval -> {
+                    Box(
+                        modifier = Modifier
+                            .padding(top = 10.dp)
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(OrtziColors.Sunk)
+                            .padding(horizontal = 12.dp, vertical = 9.dp),
+                    ) {
+                        Text(
+                            text = request.command,
+                            fontFamily = FontFamily.Monospace,
+                            fontSize = 13.sp,
+                            lineHeight = 20.sp,
+                            color = OrtziColors.Ink,
+                        )
+                    }
+                    if (request.reason.isNotBlank()) {
+                        Text(
+                            text = request.reason,
+                            fontSize = 15.sp,
+                            lineHeight = 22.sp,
+                            color = OrtziColors.Ink2,
+                            modifier = Modifier.padding(top = 10.dp),
+                        )
+                    }
+                    Spacer(modifier = Modifier.height(12.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        QuietButton(
+                            label = "Deny",
+                            onClick = { onApprovalDecision(ApprovalDecision.DENY) },
+                        )
+                        SecondaryButton(
+                            label = "Always in this session",
+                            onClick = { onApprovalDecision(ApprovalDecision.ALLOW_SESSION) },
+                            modifier = Modifier.weight(1f),
+                        )
+                    }
+                    Spacer(modifier = Modifier.height(8.dp))
+                    PrimaryButton(
+                        label = "Allow once",
+                        onClick = { onApprovalDecision(ApprovalDecision.ALLOW_ONCE) },
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
+
+                is Request.Question -> {
+                    var freeAnswer by remember(request.id) { mutableStateOf("") }
+                    if (request.choices.isNotEmpty()) {
+                        Spacer(modifier = Modifier.height(12.dp))
+                        if (request.choices.size == 2) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                request.choices.forEach { choice ->
+                                    SecondaryButton(
+                                        label = choice,
+                                        onClick = { onQuestionAnswer(choice) },
+                                        modifier = Modifier.weight(1f),
+                                    )
+                                }
+                            }
+                        } else {
+                            FlowRow(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                request.choices.forEach { choice ->
+                                    SecondaryButton(
+                                        label = choice,
+                                        onClick = { onQuestionAnswer(choice) },
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    Spacer(modifier = Modifier.height(8.dp))
+                    var inputFocused by remember { mutableStateOf(false) }
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(50.dp)
+                            .clip(RoundedCornerShape(12.dp))
+                            .border(
+                                width = 1.dp,
+                                color = if (inputFocused) OrtziColors.Ink4 else OrtziColors.Line,
+                                shape = RoundedCornerShape(12.dp),
+                            )
+                            .padding(start = 14.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                    BasicTextField(
+                        value = freeAnswer,
+                        onValueChange = { freeAnswer = it },
+                        singleLine = true,
+                        textStyle = OrtziBaseTextStyle.copy(
+                            fontSize = 16.sp,
+                            color = OrtziColors.Ink,
+                        ),
+                        cursorBrush = SolidColor(OrtziColors.Ink),
+                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
+                        keyboardActions = KeyboardActions(
+                            onSend = {
+                                if (freeAnswer.isNotBlank()) {
+                                    val text = freeAnswer
+                                    freeAnswer = ""
+                                    onQuestionAnswer(text)
+                                }
+                            },
+                        ),
+                        decorationBox = { innerTextField ->
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .heightIn(min = 48.dp),
+                                contentAlignment = Alignment.CenterStart,
+                            ) {
+                                if (freeAnswer.isEmpty()) {
+                                    Text(
+                                        text = "Another answer",
+                                        fontSize = 16.sp,
+                                        color = OrtziColors.Ink3,
+                                    )
+                                }
+                                innerTextField()
+                            }
+                        },
+                        modifier = Modifier
+                            .weight(1f)
+                            .heightIn(min = 48.dp)
+                            .onFocusChanged { inputFocused = it.isFocused }
+                            .testTag("question_input"),
+                    )
+                        Box(
+                            contentAlignment = Alignment.Center,
+                            modifier = Modifier
+                                .size(48.dp)
+                                .clip(CircleShape)
+                                .clickable(
+                                    role = Role.Button,
+                                    onClick = {
+                                        if (freeAnswer.isNotBlank()) {
+                                            val text = freeAnswer
+                                            freeAnswer = ""
+                                            onQuestionAnswer(text)
+                                        }
+                                    },
+                                )
+                                .semantics { contentDescription = "Send the answer" },
+                        ) {
+                            Box(
+                                contentAlignment = Alignment.Center,
+                                modifier = Modifier
+                                    .size(36.dp)
+                                    .clip(CircleShape)
+                                    .background(OrtziColors.Ink),
+                            ) {
+                                OrtziIcon(
+                                    resId = R.drawable.ic_arrow_up,
+                                    contentDescription = null,
+                                    size = 15.dp,
+                                    tint = OrtziColors.Bg,
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun QueueTray(
+    queue: Queue,
+    onResume: () -> Unit,
+    onEdit: (String, String) -> Unit,
+    onRemove: (String) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Surface(
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(horizontal = 14.dp)
+            .testTag("queue_tray"),
+        shape = RoundedCornerShape(topStart = 12.dp, topEnd = 12.dp),
+        color = OrtziColors.Sunk,
+        border = BorderStroke(1.dp, OrtziColors.Line),
+    ) {
+        Column(modifier = Modifier.padding(start = 14.dp)) {
+            queue.messages.forEachIndexed { index, msg ->
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 48.dp)
+                        .testTag("queue_item_${msg.id}"),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    if (index == 0) {
+                        Text(
+                            text = if (queue.held) "Queue held" else "Queued",
+                            fontSize = 13.sp,
+                            fontWeight = OrtziWeights.MediumStrong,
+                            color = OrtziColors.Ink3,
+                            modifier = Modifier.padding(end = 8.dp),
+                        )
+                    }
+                    Text(
+                        text = msg.text,
+                        fontSize = 14.5.sp,
+                        color = OrtziColors.Ink2,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f),
+                    )
+                    if (index == 0 && queue.held) {
+                        SecondaryButton(
+                            label = "Resume",
+                            onClick = onResume,
+                            fontSize = 14.5f,
+                            horizontalPadding = 12.dp,
+                            modifier = Modifier
+                                .padding(horizontal = 4.dp)
+                                .testTag("resume_queue_button"),
+                        )
+                    }
+                    OrtziIconButton(
+                        resId = R.drawable.ic_pencil,
+                        contentDescription = "Edit queued message",
+                        onClick = { onEdit(msg.id, msg.text) },
+                        iconSize = 15.dp,
+                        tint = OrtziColors.Ink3,
+                    )
+                    OrtziIconButton(
+                        resId = R.drawable.ic_x,
+                        contentDescription = "Remove queued message",
+                        onClick = { onRemove(msg.id) },
+                        iconSize = 15.dp,
+                        tint = OrtziColors.Ink3,
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+internal fun ComposerBox(
+    botName: String,
+    composer: Composer,
+    draft: String,
+    isEditingQueued: Boolean,
+    onDraftChange: (String) -> Unit,
+    onSubmit: () -> Unit,
+    onQueue: () -> Unit,
+    onCancelEdit: () -> Unit,
+    onOpenModelSheet: () -> Unit = {},
+    focusRequester: FocusRequester? = null,
+    modifier: Modifier = Modifier,
+) {
+    var focused by remember { mutableStateOf(false) }
+    val hasText = draft.trim().isNotEmpty()
+    val turnRunning = composer.turnRunning
+    val mode = when {
+        isEditingQueued -> "save"
+        turnRunning && hasText -> "steer"
+        turnRunning -> "stop"
+        else -> "send"
+    }
+    val placeholder = when {
+        isEditingQueued -> "Edit queued message"
+        turnRunning -> "Steer $botName"
+        else -> "Message $botName"
+    }
+
+    Surface(
+        modifier = modifier
+            .fillMaxWidth()
+            .testTag("composer_box"),
+        shape = RoundedCornerShape(20.dp),
+        color = OrtziColors.Bg,
+        border = BorderStroke(1.dp, if (focused) OrtziColors.Ink4 else OrtziColors.Line),
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(top = 2.dp),
+        ) {
+            BasicTextField(
+                value = draft,
+                onValueChange = onDraftChange,
+                textStyle = OrtziBaseTextStyle.copy(
+                    fontSize = 16.sp,
+                    lineHeight = 24.sp,
+                    color = OrtziColors.Ink,
+                ),
+                cursorBrush = SolidColor(OrtziColors.Ink),
+                decorationBox = { innerTextField ->
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 48.dp, max = 168.dp)
+                            .padding(horizontal = 16.dp, vertical = 12.dp),
+                        contentAlignment = Alignment.CenterStart,
+                    ) {
+                        if (draft.isEmpty()) {
+                            Text(
+                                text = placeholder,
+                                fontSize = 16.sp,
+                                lineHeight = 24.sp,
+                                color = OrtziColors.Ink3,
+                            )
+                        }
+                        innerTextField()
+                    }
+                },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 48.dp, max = 168.dp)
+                    .then(if (focusRequester != null) Modifier.focusRequester(focusRequester) else Modifier)
+                    .onFocusChanged { focused = it.isFocused }
+                    .testTag("composer_input"),
+            )
+
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(start = 2.dp, end = 4.dp, bottom = 2.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                OrtziIconButton(
+                    resId = R.drawable.ic_paperclip,
+                    contentDescription = "Attach a file",
+                    onClick = {},
+                    iconSize = 18.dp,
+                    tint = OrtziColors.Ink,
+                )
+
+                Row(
+                    modifier = Modifier
+                        .height(48.dp)
+                        .widthIn(min = 48.dp)
+                        .clip(RoundedCornerShape(8.dp))
+                        .clickable(role = Role.Button, onClick = onOpenModelSheet)
+                        .padding(horizontal = 6.dp)
+                        .testTag("model_chip"),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                ) {
+                    Text(
+                        text = "${composer.modelName} · ${Formatting.effortLabel(composer.effort)}",
+                        fontSize = 14.sp,
+                        fontWeight = OrtziWeights.Medium,
+                        color = OrtziColors.Ink2,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    OrtziIcon(
+                        resId = R.drawable.ic_chevron_down,
+                        contentDescription = null,
+                        size = 14.dp,
+                        tint = OrtziColors.Ink3,
+                    )
+                }
+
+                Spacer(modifier = Modifier.weight(1f))
+
+                if (isEditingQueued) {
+                    QuietButton(
+                        label = "Cancel",
+                        onClick = onCancelEdit,
+                        horizontalPadding = 12.dp,
+                    )
+                } else if (turnRunning && hasText) {
+                    QuietButton(
+                        label = "Queue",
+                        onClick = onQueue,
+                        horizontalPadding = 12.dp,
+                        modifier = Modifier.testTag("queue_button"),
+                    )
+                } else if (!hasText) {
+                    OrtziIconButton(
+                        resId = R.drawable.ic_mic,
+                        contentDescription = "Record a voice note",
+                        onClick = {},
+                        iconSize = 18.dp,
+                        tint = OrtziColors.Ink,
+                    )
+                }
+
+                ComposerActionButton(
+                    mode = mode,
+                    enabled = mode != "send" || hasText,
+                    onClick = onSubmit,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun ComposerActionButton(
+    mode: String,
+    enabled: Boolean,
+    onClick: () -> Unit,
+) {
+    val label = when (mode) {
+        "stop" -> "Stop the turn"
+        "steer" -> "Send as a steer"
+        "save" -> "Save queued message"
+        else -> "Send"
+    }
+    Box(
+        contentAlignment = Alignment.Center,
+        modifier = Modifier
+            .height(48.dp)
+            .widthIn(min = 48.dp)
+            .clip(RoundedCornerShape(24.dp))
+            .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
+            .semantics { contentDescription = label }
+            .testTag("composer_action"),
+    ) {
+        when (mode) {
+            "steer", "save" -> {
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier
+                        .height(40.dp)
+                        .clip(RoundedCornerShape(20.dp))
+                        .background(OrtziColors.Ink)
+                        .padding(horizontal = 16.dp),
+                ) {
+                    Text(
+                        text = if (mode == "steer") "Steer" else "Save",
+                        fontSize = 15.sp,
+                        fontWeight = OrtziWeights.MediumStrong,
+                        color = OrtziColors.Bg,
+                    )
+                }
+            }
+
+            "stop" -> {
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier
+                        .size(40.dp)
+                        .clip(CircleShape)
+                        .background(OrtziColors.Ink),
+                ) {
+                    OrtziIcon(
+                        resId = R.drawable.ic_square,
+                        contentDescription = null,
+                        size = 11.dp,
+                        tint = OrtziColors.Bg,
+                    )
+                }
+            }
+
+            else -> {
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier
+                        .size(40.dp)
+                        .clip(CircleShape)
+                        .background(if (enabled) OrtziColors.Ink else OrtziColors.Sunk2),
+                ) {
+                    OrtziIcon(
+                        resId = R.drawable.ic_arrow_up,
+                        contentDescription = null,
+                        size = 16.dp,
+                        tint = if (enabled) OrtziColors.Bg else OrtziColors.Ink4,
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun QuietButton(
+    label: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    horizontalPadding: androidx.compose.ui.unit.Dp = 16.dp,
+) {
+    Box(
+        contentAlignment = Alignment.Center,
+        modifier = modifier
+            .height(48.dp)
+            .widthIn(min = 48.dp)
+            .clip(RoundedCornerShape(12.dp))
+            .clickable(role = Role.Button, onClick = onClick)
+            .padding(horizontal = horizontalPadding),
+    ) {
+        Text(
+            text = label,
+            fontSize = 15.sp,
+            fontWeight = OrtziWeights.MediumStrong,
+            color = OrtziColors.Ink2,
+            maxLines = 1,
+        )
+    }
+}
+
+@Composable
+private fun SecondaryButton(
+    label: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    fontSize: Float = 15f,
+    horizontalPadding: androidx.compose.ui.unit.Dp = 16.dp,
+) {
+    Box(
+        contentAlignment = Alignment.Center,
+        modifier = modifier
+            .height(48.dp)
+            .widthIn(min = 48.dp)
+            .clip(RoundedCornerShape(12.dp))
+            .background(OrtziColors.Bg)
+            .border(1.dp, OrtziColors.Line, RoundedCornerShape(12.dp))
+            .clickable(role = Role.Button, onClick = onClick)
+            .padding(horizontal = horizontalPadding),
+    ) {
+        Text(
+            text = label,
+            fontSize = fontSize.sp,
+            fontWeight = OrtziWeights.MediumStrong,
+            color = OrtziColors.Ink,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+    }
+}
+
+@Composable
+private fun PrimaryButton(
+    label: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Box(
+        contentAlignment = Alignment.Center,
+        modifier = modifier
+            .height(48.dp)
+            .widthIn(min = 48.dp)
+            .clip(RoundedCornerShape(12.dp))
+            .background(OrtziColors.Ink)
+            .clickable(role = Role.Button, onClick = onClick)
+            .padding(horizontal = 16.dp),
+    ) {
+        Text(
+            text = label,
+            fontSize = 15.sp,
+            fontWeight = OrtziWeights.MediumStrong,
+            color = OrtziColors.Bg,
+            maxLines = 1,
+        )
+    }
+}

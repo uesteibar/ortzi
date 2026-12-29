@@ -1,0 +1,47 @@
+// The patch rule of docs/seam.md.
+import type { Change, Conversation, ConversationPatch, Item } from './types';
+
+/** `gap`: a revision is missing, so only a new snapshot helps. */
+export type Patched = Conversation | 'ignore' | 'gap';
+
+export function applyPatch(held: Conversation | null, patch: ConversationPatch): Patched {
+  if (held?.id !== patch.conversationId || patch.revision <= held.revision) return 'ignore';
+  if (patch.revision > held.revision + 1) return 'gap';
+  return { ...held, ...changed(held, patch.change), revision: patch.revision };
+}
+
+// Items are never removed or moved, and the one that changes is near the end.
+function replace(items: Item[], id: string, next: (item: Item) => Item): Item[] {
+  const at = items.findLastIndex((item) => item.id === id);
+  if (at < 0) return items;
+  const copy = items.slice();
+  copy[at] = next(items[at]!);
+  return copy;
+}
+
+function changed(held: Conversation, change: Change): Partial<Conversation> {
+  switch (change.type) {
+    case 'itemAdded':
+      return { items: [...held.items, change.item] };
+    case 'textAppended':
+      return {
+        items: replace(held.items, change.itemId, (item) =>
+          item.body.type === 'reply'
+            ? { ...item, body: { ...item.body, markdown: item.body.markdown + change.text } }
+            : item,
+        ),
+      };
+    case 'itemReplaced':
+      return { items: replace(held.items, change.item.id, () => change.item) };
+    case 'statusChanged':
+      return { status: change.status };
+    case 'queueChanged':
+      return { queue: change.queue };
+    case 'requestChanged':
+      return { request: change.request };
+    case 'composerChanged':
+      return { composer: change.composer };
+    case 'archiveChanged':
+      return { archive: change.archive };
+  }
+}

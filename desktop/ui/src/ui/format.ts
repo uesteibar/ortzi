@@ -1,0 +1,41 @@
+// How times read, as the mock writes them.
+const MINUTE = 60_000;
+const HOUR = 60 * MINUTE;
+const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+
+const pad = (n: number) => String(n).padStart(2, '0');
+
+const startOfDay = (ms: number) => new Date(ms).setHours(0, 0, 0, 0);
+
+/** When a conversation last moved. */
+export function when(timeMs: number, now: number): string {
+  const age = now - timeMs;
+  if (age < MINUTE) return 'now';
+  if (age < HOUR) return `${Math.floor(age / MINUTE)} min`;
+  const days = Math.round((startOfDay(now) - startOfDay(timeMs)) / (24 * HOUR));
+  if (days === 0) return `${Math.floor(age / HOUR)} h`;
+  if (days === 1) return 'Yesterday';
+  const date = new Date(timeMs);
+  if (days < 7) return WEEKDAYS[date.getDay()]!;
+  return `${date.getDate()} ${MONTHS[date.getMonth()]}`;
+}
+
+/** How long a request has waited. */
+export function since(sinceMs: number, now: number): string {
+  const age = now - sinceMs;
+  return age < HOUR ? `${Math.max(1, Math.floor(age / MINUTE))} min` : `${Math.floor(age / HOUR)} h`;
+}
+
+/** How long the running turn has taken. */
+export function elapsed(startedAtMs: number, now: number): string {
+  const seconds = Math.max(0, Math.floor((now - startedAtMs) / 1000));
+  const minutes = Math.floor(seconds / 60);
+  return minutes ? `${minutes}m ${pad(seconds % 60)}s` : `${seconds}s`;
+}
+
+/** The time of day of a message or a step. */
+export function clock(timeMs: number): string {
+  const date = new Date(timeMs);
+  return `${pad(date.getHours())}:${pad(date.getMinutes())}`;
+}

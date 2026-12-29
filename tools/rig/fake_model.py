@@ -1,0 +1,151 @@
+#!/usr/bin/env python3
+"""Scripted OpenAI-compatible model for rig gateways. Loopback only, stdlib only.
+
+A test scripts a turn through the prompt text. Each ``[[...]]`` marker is one model call, served
+in order; ``docs/rig.md`` has the grammar. Usage: fake_model.py <port> <requests.jsonl>
+"""
+
+import json
+import re
+import shlex
+import sys
+import threading
+import time
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+MODEL = "fake-model"
+STEP = re.compile(r"\[\[(say|stream|tool|run|ask)\b([^\]]*)\]\]")
+STEER_LEAD = "[OUT-OF-BAND USER MESSAGE"
+CHUNK_CHARS = 8
+MAX_STREAM_CHUNKS = 400
+MAX_DELAY_SECONDS = 5.0
+MAX_TOOL_SECONDS = 60.0
+TOOL_EXCERPT_CHARS = 300
+
+
+def text_of(message):
+    content = message.get("content")
+    if isinstance(content, list):
+        return "".join(part.get("text", "") for part in content if isinstance(part, dict))
+    return content or ""
+
+
+def script_of(messages):
+    """(steps, model calls already made) for the newest prompt. Steers are not prompts."""
+    for index in range(len(messages) - 1, -1, -1):
+        message = messages[index]
+        if message.get("role") != "user" or STEER_LEAD in text_of(message):
+            continue
+        done = sum(1 for later in messages[index + 1:] if later.get("role") == "assistant")
+        return STEP.findall(text_of(message)), done
+    return [], 0
+
+
+def plan(messages):
+    """What the model answers: {"chunks", "delay"} and optionally {"tool": (name, args)}."""
+    steps, done = script_of(messages)
+    if done >= len(steps):
+        last = next((text_of(m) for m in reversed(messages) if m.get("role") == "tool"), "")
+        reply = f"rig: done. last tool said: {last[:TOOL_EXCERPT_CHARS]}" if last else "rig: done."
+        return {"chunks": split(reply), "delay": 0.0}
+    kind, rest = steps[done]
+    args = [part.strip() for part in rest.split("|")]
+    if kind == "say":
+        return {"chunks": split(rest.strip()), "delay": 0.0}
+    if kind == "stream":
+        count, delay = rest.split()
+        chunks = [f"part{i} " for i in range(1, min(int(count), MAX_STREAM_CHUNKS) + 1)]
+        return {"chunks": chunks, "delay": min(float(delay), MAX_DELAY_SECONDS)}
+    text = split(args[1]) if kind in ("tool", "run") and len(args) > 1 else []
+    if kind == "tool":
+        seconds = min(float(args[0]), MAX_TOOL_SECONDS)
+        command = f"sleep {seconds:g} && echo rig-tool-finished"
+        return {"chunks": text, "delay": 0.0, "tool": ("terminal", {"command": command})}
+    if kind == "run":
+        # The only destructive-looking command the rig can produce: a relative scratch name that
+        # does not exist, so an allowed run removes nothing.
+        target = "./ortzi-rig-scratch-" + re.sub(r"[^a-z0-9]", "", args[0].lower())[:32]
+        return {"chunks": text, "delay": 0.0, "tool": ("terminal", {"command": f"rm -rf {shlex.quote(target)}"})}
+    return {"chunks": [], "delay": 0.0, "tool": ("clarify", {"questions": [{"question": args[0], "choices": args[1:]}]})}
+
+
+def split(text):
+    return [text[i:i + CHUNK_CHARS] for i in range(0, len(text), CHUNK_CHARS)]
+
+
+class Handler(BaseHTTPRequestHandler):
+    log_path = None
+    lock = threading.Lock()
+
+    def _json(self, payload):
+        body = json.dumps(payload).encode()
+        self.send_response(200)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def do_GET(self):
+        self._json({"object": "list", "data": [{"id": MODEL, "object": "model", "context_length": 131072}]})
+
+    def do_POST(self):
+        request = json.loads(self.rfile.read(int(self.headers.get("Content-Length") or 0)) or b"{}")
+        messages = request.get("messages") or []
+        # Requests without tools are auxiliary calls (titles, summaries): never a scripted step.
+        main = bool(request.get("tools"))
+        answer = plan(messages) if main else {"chunks": ["ok"], "delay": 0.0}
+        with self.lock, open(self.log_path, "a", encoding="utf-8") as log:
+            log.write(json.dumps({"t": time.time(), "path": self.path, "main": main, "messages": len(messages),
+                                  "last_role": messages[-1].get("role") if messages else None,
+                                  "tool": answer.get("tool", [None])[0]}) + "\n")
+        call = None
+        if "tool" in answer:
+            name, args = answer["tool"]
+            call = {"id": f"call_rig_{time.time_ns()}", "type": "function",
+                    "function": {"name": name, "arguments": json.dumps(args)}}
+        finish = "tool_calls" if call else "stop"
+        usage = {"prompt_tokens": 100, "completion_tokens": 20, "total_tokens": 120}
+        if not request.get("stream"):
+            time.sleep(answer["delay"] * len(answer["chunks"]))
+            message = {"role": "assistant", "content": "".join(answer["chunks"])}
+            if call:
+                message["tool_calls"] = [call]
+            return self._json({"id": "rig", "object": "chat.completion", "created": 0, "model": MODEL,
+                               "usage": usage,
+                               "choices": [{"index": 0, "message": message, "finish_reason": finish}]})
+        try:
+            self._stream(answer, call, finish, usage)
+        except (BrokenPipeError, ConnectionResetError):
+            pass  # an interrupted turn closes the stream
+
+    def _stream(self, answer, call, finish, usage):
+        self.send_response(200)
+        self.send_header("Content-Type", "text/event-stream")
+        self.end_headers()
+
+        def send(delta, finish_reason=None, **extra):
+            chunk = {"id": "rig", "object": "chat.completion.chunk", "created": 0, "model": MODEL,
+                     "choices": [{"index": 0, "delta": delta, "finish_reason": finish_reason}], **extra}
+            self.wfile.write(f"data: {json.dumps(chunk)}\n\n".encode())
+            self.wfile.flush()
+
+        send({"role": "assistant", "content": ""})
+        for piece in answer["chunks"]:
+            time.sleep(answer["delay"])
+            send({"content": piece})
+        if call:
+            send({"tool_calls": [{"index": 0, **call}]})
+        send({}, finish, usage=usage)
+        self.wfile.write(b"data: [DONE]\n\n")
+
+    def log_message(self, format, *args):
+        pass
+
+
+def main():
+    port, Handler.log_path = int(sys.argv[1]), sys.argv[2]
+    ThreadingHTTPServer(("127.0.0.1", port), Handler).serve_forever()
+
+
+if __name__ == "__main__":
+    main()
