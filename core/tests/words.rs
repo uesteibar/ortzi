@@ -185,6 +185,8 @@ fn a_message_of_his_that_waits_reads_the_same() {
     let gateway = FakeGateway::start(state("slow"));
     let harness = opened(&gateway, CHAT);
     gateway.called("session.resume");
+    // The core reads the rows once it has the answer: from then on it hears the events.
+    gateway.called("session.transcript");
     let waits = json!({
         "admission_id": "a1", "input_id": "i1", "status": "queued", "steering": false,
         "text": "Then @url:`https://example.org/q`",
