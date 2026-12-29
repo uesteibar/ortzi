@@ -24,6 +24,7 @@ One handle, `OrtziCore`, and one listener, `CoreListener`.
 | `answerApproval(id, requestId, decision)` | `deny`, `allowSession`, `allowOnce` |
 | `answerQuestion(id, requestId, answer)` | |
 | `setModel(id, modelId)` / `setEffort(id, effort)` | |
+| `renameSession(id, title)` | a new name for a session. See "A rename" for when it is refused |
 | `archive(id)` / `restore(id)` | only an idle session can be archived |
 | `markUnread(id)` / `markRead(id)` | closing a conversation also marks it read |
 | `draft(place)` | `Draft`: the new session screen |
@@ -77,6 +78,7 @@ running turn is a steer.
 | `textAppended` | append `text` to the `markdown` of the reply `itemId` |
 | `itemReplaced` | replace the item with the same id |
 | `olderChanged` | replace `hasOlder` |
+| `titleChanged` | replace `title` |
 | `statusChanged`, `queueChanged`, `requestChanged`, `composerChanged`, `archiveChanged` | replace that field |
 
 A patch never removes or moves an item: when that happens, a new `conversation` snapshot comes
@@ -87,6 +89,23 @@ The status line goes below the last item. A roster carries its own `revision`: k
 While a request waits, `status` is null and `composer.turnRunning` stays true: the turn does run.
 A shell looks at `request` before `turnRunning`, and shows neither "Steer" nor Stop next to the
 card. The status line returns when the request is answered or settled.
+
+## Messages between bots
+
+- An item `{ "type": "peer", "from", "markdown" }` is a message that another bot sent to this one.
+  `from` is that bot's display name. A shell shows one quiet line that opens to the message.
+- `reply` has `to`: the display name of the bot that this reply answers, `null` for a reply to him.
+- A `peer` item is not a message of his, is never the preview on home, and never is
+  `firstNewItemId`. The reply that answers it is, as any reply.
+
+## A rename
+
+- `renameSession` waits for the gateway, at most four seconds. The new name then comes as
+  `titleChanged` and in the roster. A rename on another device comes the same way when the gateway
+  tells of it.
+- It is `refused` for a bot chat, an empty name, a name of more than 100 characters, while offline,
+  and when the gateway does not take the name. The gateway gives no reason for that last one;
+  another session with the same name is the usual cause.
 
 ## A long conversation
 

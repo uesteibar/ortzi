@@ -274,3 +274,9 @@ Choices made while building, where the documents did not decide. One line of rea
 - **Incoming conversation patches coalesce in `OrtziState` and flush at most once per `Choreographer` frame through `PatchApplier.applyBatch`.** Avoids copying the full item list or recomposing per patch during bursts and streaming.
 - **Pre-parsed markdown blocks and inline `AnnotatedString`s live in bounded pure-Kotlin LRU caches (`256` entries), and elapsed-time tickers live inside `StatusLineRow` and `RequestCard`.** Keeps scrolling, recycling, and streaming free of redundant markdown parsing and full-screen timer recompositions.
 - **Opening with `firstNewItemId` hides the `LazyColumn` via `graphicsLayer { alpha = 0f }` for the 1–2 layout frames needed to align the unread reply's top edge to the viewport top (or stay at the newest message if already within the last screen).** Eliminates any visible jump on open while keeping variable-height rows pixel-aligned.
+
+## I1 · core 10, messages between bots and renaming a session
+
+- **A message of another bot is known by the gateway's own signature line** (`Message from 🤖 name (@handle): …`, or the older `[Message from agent 'name']`), and `from` is the name in it; a line that he typed without those forms stays his.
+- **The gateway's `[no reply needed]` mark is not part of the message.**
+- **The core words a refused rename itself**, because the gateway answers only "internal error"; it also refuses a name over 100 characters, the gateway's limit.
