@@ -21,8 +21,9 @@ export function DraftPane() {
   const closed = usePrefs((p) => !!(place && p.closed[place.botId]));
   const key = place ? draftKey(place) : '';
   const sent = useSent(key);
+  const making = useCore((s) => s.making.has(key));
   if (!place) return null;
-  const held = sent.some((note) => note.reason === null);
+  const held = making || sent.some((note) => note.reason === null);
   const { botId, projectId, botName, face, label } = place;
 
   return (

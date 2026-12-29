@@ -42,7 +42,7 @@ internal fun SwipeableHomeRow(
     canArchive: Boolean,
     unread: Boolean,
     excludeRight: Dp = 0.dp,
-    onArchiveCommit: () -> Boolean,
+    onArchiveCommit: (onResult: (Boolean) -> Unit) -> Unit,
     onArchiveRefused: () -> Unit,
     onToggleUnread: () -> Unit,
     modifier: Modifier = Modifier,
@@ -178,15 +178,18 @@ internal fun SwipeableHomeRow(
                                 targetValue = -rowWidth,
                                 animationSpec = tween(180, easing = FastOutSlowInEasing),
                             )
-                            val committed = latestOnArchiveCommit()
-                            if (!committed) {
-                                offsetX.animateTo(
-                                    targetValue = 0f,
-                                    animationSpec = tween(200, easing = FastOutSlowInEasing),
-                                )
+                            latestOnArchiveCommit { committed ->
+                                scope.launch {
+                                    if (!committed) {
+                                        offsetX.animateTo(
+                                            targetValue = 0f,
+                                            animationSpec = tween(200, easing = FastOutSlowInEasing),
+                                        )
+                                    }
+                                    armed = false
+                                    activeSwipe = false
+                                }
                             }
-                            armed = false
-                            activeSwipe = false
                         }
                     } else if (!cancelled && lastDx < 0f && !canLeft && -lastDx > refusedMinDragPx) {
                         scope.launch {

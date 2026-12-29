@@ -159,7 +159,7 @@ fun HomeScreen(
                                 canArchive = false,
                                 unread = bot.chat.unread,
                                 excludeRight = 56.dp,
-                                onArchiveCommit = { false },
+                                onArchiveCommit = { onResult -> onResult(false) },
                                 onArchiveRefused = {
                                     state.archiveConversation(bot.chat.conversationId, bot.name)
                                 },
@@ -263,8 +263,8 @@ fun HomeScreen(
                                             rowKey = "ses_${session.conversationId}",
                                             canArchive = session.archive.allowed,
                                             unread = session.unread,
-                                            onArchiveCommit = {
-                                                state.archiveConversation(session.conversationId, session.title)
+                                            onArchiveCommit = { onResult ->
+                                                state.archiveConversation(session.conversationId, session.title, onResult)
                                             },
                                             onArchiveRefused = {
                                                 state.archiveConversation(session.conversationId, session.title)

@@ -305,3 +305,22 @@ Choices made while building, where the documents did not decide. One line of rea
 - **A project shows under the bot that declares it:** gateway 1.1.2 can list more agents for a project, and Ortzi does not show it under them.
 - **The tasks of a chat are `process.list` and `subagent.list`, read on open, when a tool, turn or sub-agent ends, and every 5 s while an open chat has one:** the official app does the same, because the gateway says nothing when a process ends by itself. A failed sub-agent is not a task.
 - **A bot's name is its title, else its profile's display name, else `Hermes` or the profile's name with capitals,** the order of the official apps and of the gateway's message signature. A name that a client of theirs keeps only for itself is not on the gateway.
+
+## I0 · drift 1
+
+- **What Ortzi uses is read from `core/src/gateway/wire.rs`** (`Method::name` and `Event::signal`), so there is no second list; the check fails loudly if the file changes shape.
+- **A method or event counts as used by its name**, so any change of its shape, an added optional field too, gives "changed and used"; the field lines say whether it matters.
+- **A release is a `vN.N.N` tag, the highest number winning**; upstream's older date tags are left out.
+- **The scheduled run adds the core's live suite to the contract diff, within 20 minutes; the desktop suite stays local** (it needs the Tauri libraries and a browser).
+- **The weekly run is red only for a release with no committed result in `docs/drift/`**, so that it does not stay red while the gateway stays behind; a committed "a fix first" passes too, because somebody has seen it.
+
+## I3 · Android 14
+
+- **All waiting or gateway-bound core calls (`createSession`, `send`, `renameSession`, `loadOlder`, approvals/questions, queue/stop, archive/restore, model/effort, unread/read, open/close, gateway connect/close) run off the main thread on one single-threaded FIFO worker (`CoreCommandWorker`), while voice-note sends run on a second FIFO worker.** Preserves strict call order (two sends reach the core in order) and prevents slow 30–56 s gateway calls from causing ANRs without letting a transcribing voice note stall other conversations.
+- **Debug builds turn on `StrictMode` thread policy (`detectCustomSlowCalls`, `detectNetwork`, `detectDiskReads`, `detectDiskWrites`, `penaltyLog`) in `OrtziApp.onCreate`, and startup voice-file cleanup runs on the worker.** Flags accidental main-thread slow/disk/network calls during testing without crashing release builds.
+
+## Desktop 14: no call that waits on the main thread
+
+- **The core takes a call in two parts, `Call::begin`: what decides the order happens at once, and the wait is handed back to run elsewhere.** An app that only moved a whole call to another thread could let what was sent second overtake what was sent first. It covers a voice note, a new session and a rename; the other calls are done in the first part.
+- **The desktop app has one command for calls, `core_call`, which begins on the main thread and answers from another one only when there is something to wait for.** This replaces the separate voice command.
+- **While a session is being made, the send control shows the working mark, greyed, and the field still takes text.** The mocks have no such state.

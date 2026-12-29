@@ -1,6 +1,6 @@
 # Ortzi · rules for every agent
 
-Ortzi is an opinionated client app for a self-hosted Hermes Agent gateway, for Android and macOS. One person owns it and uses it all day.
+Ortzi is an opinionated client app for a self-hosted Hermes Agent gateway, for Android and macOS. One person owns it and uses it all day. The repository is public and open source: see the rule on private details below.
 
 ## Read first
 
@@ -18,6 +18,13 @@ Ortzi is an opinionated client app for a self-hosted Hermes Agent gateway, for A
 - **Never touch the live Hermes.** Do not write, run or restart anything under `~/.hermes`, and do not connect to a Hermes gateway that you did not start as a rig. Port 9119 is never yours. Test against a rig gateway. You may read the Hermes source in `~/.hermes/hermes-agent`. Never read a profile's data, configuration or credentials.
 - **`python3` on this machine's `PATH` is the live Hermes.** Use `/usr/bin/python3`, or a virtual environment of your own.
 - **No secrets.** Do not read, print or copy a credential. Do not put one in the repository, a log, a fixture or a picture.
+- **This repository is public and open source.** Everything that you commit or post can be read by anyone, and stays in the history. Keep personal and private details out of the code, the tests, the fixtures, the documents, the commit messages, the branch names and the pull requests:
+  - no home folder paths, user names, host names or network addresses of a real machine;
+  - no names of real people, and no names or content of real bots, projects, sessions or messages;
+  - no keys of a private issue tracker, and no links to a private service;
+  - no picture of a real gateway or a real conversation. Take pictures from the fixture or from a rig only.
+  - Test data is made up. Never copy it from a real gateway.
+  - Before you push, read your own diff, commit messages and pull request text for the above. If something private is already pushed, stop and tell the PM. Do not rewrite the history yourself.
 - **All protocol and ordering logic lives in the core.** A shell draws view models and sends intents.
 - **The design is binding.** Take values from `docs/mocks/r3/shared/tokens.css`. White and neutral greys, magenta only for "needs you", calm motion. The mock code is a reference, not code to copy.
 - **A design gap is not yours to fill in silence.** Use the smallest design that fits `docs/design.md`, and name it in your report.

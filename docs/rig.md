@@ -24,6 +24,7 @@ Once the root `justfile` imports `rig.just`, drop the `-f tools/rig/rig.just`.
 - `ref` is a tag or a commit. The default is `1eb1c8f2a3ce` (1.0.5), the commit the live install ran
   when the rig was written. It is a constant in `tools/rig/rig.py`; the rig does not look at the
   live install.
+- `just drift [ref]` runs the live suites on rigs at a newer release and compares its contract with the pin: `docs/upgrade.md`.
 - The JSON line holds `name`, `ref`, `sha`, `version`, `http_url`, `ws_url`, `auth`, `home` and
   `pids`. It is also in `.rig/homes/<name>/rig.json`.
 - Sign in with the rig's own session token: `?token=<token>` on the WebSocket (subprotocol

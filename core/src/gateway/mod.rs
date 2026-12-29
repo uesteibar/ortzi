@@ -360,17 +360,17 @@ impl Backend for GatewayBackend {
         if title.chars().count() > TITLE_LIMIT {
             return Err(refused(TITLE_TOO_LONG));
         }
-        let orders = self.orders.clone();
         let sessions = self.sessions.clone();
         let conversation_id = conv.id.clone();
-        let change = session::Change::rename(title);
+        // Sent as the call is taken, so that renames go in the order of the calls. Only the
+        // answer is waited for.
+        let (reply, answer) = std::sync::mpsc::channel();
+        let _ = self.orders.send(Order::Rename {
+            conversation_id: conversation_id.clone(),
+            change: session::Change::rename(title),
+            reply,
+        });
         Ok(Some(Box::new(move || {
-            let (reply, answer) = std::sync::mpsc::channel();
-            let _ = orders.send(Order::Rename {
-                conversation_id: conversation_id.clone(),
-                change,
-                reply,
-            });
             match answer.recv_timeout(RENAME_PATIENCE) {
                 Ok(true) => {
                     lock(&sessions).renamed(&conversation_id);
