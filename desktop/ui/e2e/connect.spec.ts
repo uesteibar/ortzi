@@ -211,6 +211,8 @@ test('inside the app the Mac keys do what the design says', async ({ first: page
   const sessions = page.getByRole('complementary', { name: 'Sessions' });
 
   await page.keyboard.press('Meta+2');
+  await expect(title).toHaveText('Sentinel');
+  await page.keyboard.press('Meta+1');
   await expect(title).toHaveText('Orbit');
   await page.keyboard.press('Meta+k');
   await expect(page.getByRole('dialog', { name: 'Search' })).toBeVisible();

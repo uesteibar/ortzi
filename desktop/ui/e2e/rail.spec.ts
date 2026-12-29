@@ -40,6 +40,8 @@ test('⌘B shows names, remembers it, and Ctrl+B goes back', async ({ app }) => 
 });
 
 test('another bot explains itself on hover', async ({ app }) => {
+  // The bot on screen has no card.
+  await botRow(app, 'Juno').click();
   await botRow(app, 'Orbit').hover();
   const card = app.getByRole('tooltip');
   await expect(card).toContainText('Orbit');
