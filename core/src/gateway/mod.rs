@@ -17,13 +17,13 @@ use std::thread;
 use tokio::sync::mpsc;
 use uuid::Uuid;
 
-use self::engine::{Engine, Order};
+use self::engine::{Answer, Engine, Order};
 use self::link::Address;
 use self::session::Sessions;
 use crate::backend::{Backend, Command, Event};
 use crate::handle::{NOT_BUILT, refused};
 use crate::state::{Conv, World};
-use crate::view::{Connection, ConnectionState};
+use crate::view::{ApprovalDecision, Connection, ConnectionState};
 use crate::{CoreListener, OrtziCore, OrtziError, SystemClock};
 
 const NOT_CONNECTED: &str = "Not connected";
@@ -38,6 +38,39 @@ struct GatewayBackend {
 
 fn lock(sessions: &Mutex<Sessions>) -> MutexGuard<'_, Sessions> {
     sessions.lock().expect("the sessions")
+}
+
+/// What the gateway calls the three ways of answering an approval.
+const DENY: &str = "deny";
+const ALLOW_SESSION: &str = "session";
+const ALLOW_ONCE: &str = "once";
+
+impl GatewayBackend {
+    /// The core has closed the request and written the receipt, which now takes its place.
+    fn answer(
+        &mut self,
+        world: &mut World,
+        conversation_id: String,
+        request_id: String,
+        answer: Answer,
+    ) {
+        let receipt = world
+            .conv(&conversation_id)
+            .and_then(|c| c.items.last().cloned());
+        let Some(receipt) = receipt else {
+            return;
+        };
+        let receipt_id = receipt.id.clone();
+        let generation =
+            lock(&self.sessions).answered(world, &conversation_id, &request_id, receipt);
+        let _ = self.orders.send(Order::Respond {
+            conversation_id,
+            request_id,
+            receipt_id,
+            answer,
+            generation,
+        });
+    }
 }
 
 /// The id that a message is sent with, which its stored row then carries.
@@ -156,6 +189,25 @@ impl Backend for GatewayBackend {
                     generation,
                 });
             }
+            Command::AnswerApproval {
+                conversation_id,
+                request_id,
+                decision,
+            } => {
+                let choice = match decision {
+                    ApprovalDecision::Deny => DENY,
+                    ApprovalDecision::AllowSession => ALLOW_SESSION,
+                    ApprovalDecision::AllowOnce => ALLOW_ONCE,
+                };
+                self.answer(world, conversation_id, request_id, Answer::Approval(choice));
+            }
+            Command::AnswerQuestion {
+                conversation_id,
+                request_id,
+                answer,
+            } => {
+                self.answer(world, conversation_id, request_id, Answer::Question(answer));
+            }
             Command::ResumeQueue { conversation_id } => {
                 lock(&self.sessions).resume_queue(world, &conversation_id);
                 let _ = self.orders.send(Order::ResumeQueue { conversation_id });
@@ -182,8 +234,8 @@ impl Backend for GatewayBackend {
         if world.connection.state != ConnectionState::Online {
             return Err(refused(NOT_CONNECTED));
         }
-        // Queue, answers and a first bot chat come later.
-        if conv.request.is_some() || session::is_placeholder(&conv.id) {
+        // A first bot chat comes later.
+        if session::is_placeholder(&conv.id) {
             return Err(refused(NOT_BUILT));
         }
         Ok(())

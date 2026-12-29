@@ -830,7 +830,6 @@ impl OrtziCore {
             ApprovalDecision::AllowOnce => "Allowed once",
         };
         self.run(|inner, now_ms| {
-            inner.built()?;
             inner.settle(
                 &conversation_id,
                 &request_id,
@@ -857,7 +856,6 @@ impl OrtziCore {
         answer: String,
     ) -> Result<(), OrtziError> {
         self.run(|inner, now_ms| {
-            inner.built()?;
             inner.answer_question(&conversation_id, &request_id, &answer, now_ms)
         })
     }

@@ -68,6 +68,8 @@ struct Thread {
     generation: Option<u64>,
     /// The turn id of the last turn that started.
     turn_id: Option<String>,
+    /// The requests that are answered or over: news that is older must not show them again.
+    settled: HashSet<String>,
     /// The gateway runs a turn.
     busy: bool,
     /// The newest reply he saw, or the last activity at start.
@@ -576,6 +578,11 @@ impl Sessions {
         now_ms: i64,
     ) -> bool {
         let thread = self.threads.entry(id.to_string()).or_default();
+        let bot_name = world
+            .conv(id)
+            .and_then(|c| world.bots.iter().find(|b| b.id == c.bot_id))
+            .map(|b| b.name.clone())
+            .unwrap_or_default();
         let Some(conv) = world.conv_mut(id) else {
             return false;
         };
@@ -624,6 +631,19 @@ impl Sessions {
             }
             Signal::ToolStarted { name } => conv.set_status(now_ms, map::status_phrase(&name)),
             Signal::ToolEnded => conv.set_status(now_ms, WORKING),
+            Signal::Asked(prompt) => {
+                if !thread.settled.contains(&prompt.prompt_id) {
+                    let asked =
+                        request(&bot_name, id, Some(&prompt), conv.request.as_ref(), now_ms);
+                    conv.request = Some(asked);
+                }
+            }
+            Signal::Settled(prompt_id) => {
+                if conv.request.as_ref().is_some_and(|r| r.id() == prompt_id) {
+                    conv.request = None;
+                }
+                thread.settled.insert(prompt_id);
+            }
             Signal::Complete(Complete {
                 text,
                 persisted_turn,
@@ -679,6 +699,41 @@ impl Sessions {
         }
         self.compose(world, id);
         read
+    }
+
+    /// He answered what the turn waited for: the receipt stands where the reply is now, and the
+    /// turn goes on. Returns the run that waits.
+    pub fn answered(
+        &mut self,
+        world: &mut World,
+        id: &str,
+        request_id: &str,
+        receipt: Item,
+    ) -> Option<u64> {
+        let thread = self.threads.get_mut(id)?;
+        thread.settled.insert(request_id.to_string());
+        let now_ms = receipt.time_ms;
+        if let Some(turn) = thread.receiving() {
+            turn.cut(receipt);
+            if let Some(conv) = world.conv_mut(id) {
+                conv.set_status(now_ms, WORKING);
+            }
+        }
+        let generation = thread.generation;
+        self.compose(world, id);
+        generation
+    }
+
+    /// The answer did not reach the gateway. The next listing says whether it still asks.
+    pub fn answer_failed(&mut self, world: &mut World, id: &str, request_id: &str, receipt: &str) {
+        let Some(thread) = self.threads.get_mut(id) else {
+            return;
+        };
+        thread.settled.remove(request_id);
+        for turn in &mut thread.turns {
+            turn.uncut(receipt);
+        }
+        self.compose(world, id);
     }
 
     /// He stops the turn: what was said stays, and what waits is held. Returns the run to stop.
@@ -779,15 +834,26 @@ impl Sessions {
             }
 
             let busy = BUSY.contains(&status);
-            conv.request = (status == WAITING).then(|| {
-                let bot = world.bots.iter().find(|b| b.id == conv.bot_id);
-                request(
-                    bot.map_or("", |b| &b.name),
-                    &id,
-                    listing.prompts.get(&id).and_then(|p| p.first()),
-                    conv.request.as_ref(),
-                    now_ms,
-                )
+            // A listing can be older than his answer: what is settled does not come back.
+            let listed = listing.prompts.get(&id).map_or(&[][..], Vec::as_slice);
+            let open = listed
+                .iter()
+                .find(|p| !thread.settled.contains(&p.prompt_id));
+            let answered = open.is_none() && !listed.is_empty();
+            let before = conv.request.take();
+            conv.request = (status == WAITING && !answered).then(|| match (open, before) {
+                // It came by an event and the listing does not say what it is.
+                (None, Some(before)) => before,
+                (open, before) => {
+                    let bot = world.bots.iter().find(|b| b.id == conv.bot_id);
+                    request(
+                        bot.map_or("", |b| &b.name),
+                        &id,
+                        open,
+                        before.as_ref(),
+                        now_ms,
+                    )
+                }
             });
             if thread.running().is_none() {
                 if !busy {

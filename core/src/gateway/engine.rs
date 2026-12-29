@@ -75,6 +75,20 @@ pub(crate) enum Order {
         conversation_id: String,
         generation: Option<u64>,
     },
+    Respond {
+        conversation_id: String,
+        request_id: String,
+        /// The item that says what he answered.
+        receipt_id: String,
+        answer: Answer,
+        generation: Option<u64>,
+    },
+}
+
+/// What he answered to the request of a turn.
+pub(crate) enum Answer {
+    Approval(&'static str),
+    Question(String),
 }
 
 /// The reason with which the gateway refuses to steer a turn that is over.
@@ -111,6 +125,11 @@ enum Note {
     },
     StopFailed {
         conversation_id: String,
+    },
+    AnswerFailed {
+        conversation_id: String,
+        request_id: String,
+        receipt_id: String,
     },
     SubmitFailed {
         conversation_id: String,
@@ -291,6 +310,32 @@ impl Gateway {
                 conversation_id: id.to_string(),
             });
         }
+    }
+
+    async fn respond(
+        &self,
+        profile: &str,
+        id: &str,
+        request_id: &str,
+        answer: &Answer,
+        generation: Option<u64>,
+    ) -> bool {
+        let _turn = self.turnstile.lock().await;
+        let sent = async {
+            let resumed = self.attach(profile, id).await?;
+            let mut params = json!({
+                "profile": profile, "session_id": resumed.session_id,
+                "execution_generation": resumed.state.execution_generation.or(generation),
+                "prompt_id": request_id,
+            });
+            let (method, key, value) = match answer {
+                Answer::Approval(choice) => (Method::ApprovalRespond, "choice", *choice),
+                Answer::Question(text) => (Method::ClarifyRespond, "answer", text.as_str()),
+            };
+            params[key] = value.into();
+            self.rpc.call::<Value>(method, params).await
+        };
+        sent.await.is_ok()
     }
 
     async fn resume_queue(&self, profile: &str, id: &str) {
@@ -669,6 +714,39 @@ impl Engine {
                     self.sessions().stop_failed(world, &conversation_id, now_ms);
                 }),
             },
+            Order::Respond {
+                conversation_id,
+                request_id,
+                receipt_id,
+                answer,
+                generation,
+            } => match self.reach(gateway, &conversation_id) {
+                (Some(gateway), Some(profile)) => {
+                    tokio::spawn(async move {
+                        let sent = gateway
+                            .respond(&profile, &conversation_id, &request_id, &answer, generation)
+                            .await;
+                        if !sent {
+                            gateway.note(Note::AnswerFailed {
+                                conversation_id,
+                                request_id,
+                                receipt_id,
+                            });
+                        }
+                    });
+                }
+                _ => {
+                    core.update(|world, _, _| {
+                        self.sessions().answer_failed(
+                            world,
+                            &conversation_id,
+                            &request_id,
+                            &receipt_id,
+                        );
+                    });
+                    self.dirty = true;
+                }
+            },
             Order::ResumeQueue { conversation_id } => match self.reach(gateway, &conversation_id) {
                 (Some(gateway), Some(profile)) => {
                     tokio::spawn(async move {
@@ -711,6 +789,10 @@ impl Engine {
                 if matches!(signal, Signal::RosterChanged) {
                     self.dirty = true;
                     return;
+                }
+                // The roster says which conversations wait, also those that are not attached.
+                if matches!(signal, Signal::Asked(_) | Signal::Settled(_)) {
+                    self.dirty = true;
                 }
                 let Some(id) = event
                     .session_id
@@ -815,6 +897,21 @@ impl Engine {
             Note::StopFailed { conversation_id } => core.update(|world, _, now_ms| {
                 self.sessions().stop_failed(world, &conversation_id, now_ms);
             }),
+            Note::AnswerFailed {
+                conversation_id,
+                request_id,
+                receipt_id,
+            } => {
+                core.update(|world, _, _| {
+                    self.sessions().answer_failed(
+                        world,
+                        &conversation_id,
+                        &request_id,
+                        &receipt_id,
+                    );
+                });
+                self.dirty = true;
+            }
             Note::SubmitFailed {
                 conversation_id,
                 submission_id,

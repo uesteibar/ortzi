@@ -2,7 +2,7 @@
 
 mod support;
 
-use ortzi_core::ItemBody;
+use ortzi_core::{ApprovalDecision, ItemBody, Request};
 use serde_json::{Value, json};
 use support::fake_gateway::FakeGateway;
 use support::recording::Recording;
@@ -24,20 +24,206 @@ fn store(gateway: &FakeGateway, session: &str, rows: Value) {
     state.rows.insert(session.to_string(), rows);
 }
 
-/// Sends the first recorded prompt and takes the id that the core gave it.
-fn send_first(gateway: &FakeGateway, harness: &Harness, recording: &mut Recording) -> String {
+/// Sends the first recorded prompt and takes the id that the core gave it. Returns what was sent.
+fn send_first(gateway: &FakeGateway, harness: &Harness, recording: &mut Recording) -> Value {
     let recorded = recording.calls("prompt.submit")[0].clone();
-    let asked = text(&recorded, "text").to_string();
     harness
         .core
-        .send(recording.session.clone(), asked.clone())
+        .send(recording.session.clone(), text(&recorded, "text").into())
         .unwrap();
     let sent = gateway.called("prompt.submit");
     recording.rename(
         text(&recorded, "submission_id"),
         text(&sent, "submission_id"),
     );
-    asked
+    sent
+}
+
+/// The ids of the rows that the recorded end of a turn names, at these places among them.
+fn stored_rows<const N: usize>(recording: &Recording, complete: usize, at: [usize; N]) -> [u32; N] {
+    let event = recording.events(complete..complete + 1).remove(0);
+    let ids = &event["params"]["payload"]["persisted_turn"]["row_ids"];
+    at.map(|i| ids[i].as_u64().expect("a row id") as u32)
+}
+
+fn needs(harness: &Harness) -> Vec<String> {
+    let needs = harness.roster().needs_you;
+    needs.into_iter().map(|n| n.conversation_id).collect()
+}
+
+#[test]
+fn an_approval_is_answered_and_its_receipt_stays_where_he_gave_it() {
+    let answers = [
+        (ApprovalDecision::AllowOnce, "once", "Allowed once"),
+        (
+            ApprovalDecision::AllowSession,
+            "session",
+            "Allowed in this session",
+        ),
+        (ApprovalDecision::Deny, "deny", "Denied"),
+    ];
+    for version in VERSIONS {
+        for (decision, choice, receipt) in answers {
+            let mut recording = Recording::of(version, "f-approval");
+            let session = recording.session.clone();
+            let gateway = FakeGateway::start(state(&session));
+            let harness = opened(&gateway, &session);
+            let sent = send_first(&gateway, &harness, &mut recording);
+            let user = format!("user: {}", text(&sent, "text"));
+
+            let answer_at = recording.at("approval.respond", 0);
+            emit(&gateway, recording.events(0..answer_at));
+            wait_for("the request", || {
+                harness.conversation(&session).request.is_some()
+            });
+            let Some(Request::Approval {
+                id,
+                title,
+                command,
+                reason,
+                ..
+            }) = harness.conversation(&session).request
+            else {
+                panic!("an approval");
+            };
+            assert!(title.ends_with("wants to run a command"), "{title}");
+            assert_eq!(command, "rm -rf ./ortzi-rig-scratch-once", "{version}");
+            assert_eq!(reason, "recursive delete", "{version}");
+            assert_eq!(needs(&harness), [session.as_str()], "{version}");
+
+            // What he writes now waits for the turn to end.
+            harness.core.send(session.clone(), "Later.".into()).unwrap();
+            assert_eq!(queued(&harness, &session), ["Later."], "{version}");
+            assert_eq!(gateway.called("prompt.submit")["queued"], true);
+
+            harness
+                .core
+                .answer_approval(session.clone(), id.clone(), decision)
+                .unwrap();
+            let receipt = format!("receipt: {receipt}");
+            let answered = [user.as_str(), "reply: About to clean.", &receipt];
+            assert_eq!(transcript(&harness.conversation(&session)), answered);
+            assert!(harness.conversation(&session).request.is_none());
+            assert!(needs(&harness).is_empty(), "{version}");
+            let call = gateway.called("approval.respond");
+            assert_eq!(call["choice"], choice, "{version}");
+            assert_eq!(call["prompt_id"], id.as_str(), "{version}");
+            assert_eq!(call["execution_generation"], 1, "{version}");
+
+            let complete = recording.event_at("message.complete", 0);
+            let [own, about, last] = stored_rows(&recording, complete, [0, 1, 3]);
+            let rows = json!([
+                his_row(own, &sent),
+                row(about, "assistant", "About to clean."),
+                row(last, "assistant", "Finished."),
+            ]);
+            store(&gateway, &session, rows);
+            emit(&gateway, recording.events(answer_at..complete));
+            wait_for("the reply", || {
+                transcript(&harness.conversation(&session)).len() == 4
+            });
+            let ids_during = ids(&harness, &session);
+            emit(&gateway, recording.events(complete..recording.end()));
+            let after = [answered[0], answered[1], answered[2], "reply: Finished."];
+            wait_for_lines(&harness, &session, &after);
+            assert_eq!(ids(&harness, &session), ids_during, "{version}: no jumps");
+        }
+    }
+}
+
+#[test]
+fn a_question_is_answered_by_a_choice_or_by_what_he_types() {
+    for version in VERSIONS {
+        for typed in [false, true] {
+            let mut recording = Recording::of(version, "g-question");
+            let session = recording.session.clone();
+            let gateway = FakeGateway::start(state(&session));
+            let harness = opened(&gateway, &session);
+            let sent = send_first(&gateway, &harness, &mut recording);
+            let user = format!("user: {}", text(&sent, "text"));
+
+            let answer_at = recording.at("clarify.respond", 0);
+            emit(&gateway, recording.events(0..answer_at));
+            wait_for("the question", || {
+                harness.conversation(&session).request.is_some()
+            });
+            let Some(Request::Question {
+                id, title, choices, ..
+            }) = harness.conversation(&session).request
+            else {
+                panic!("a question");
+            };
+            assert_eq!(title, "Which colour?", "{version}");
+            assert_eq!(choices, ["red (Recommended)", "blue"], "{version}");
+            assert_eq!(needs(&harness), [session.as_str()], "{version}");
+
+            if typed {
+                harness.core.send(session.clone(), "blue".into()).unwrap();
+            } else {
+                harness
+                    .core
+                    .answer_question(session.clone(), id.clone(), "blue".into())
+                    .unwrap();
+            }
+            let answered = [user.as_str(), "receipt: Answered: blue"];
+            assert_eq!(transcript(&harness.conversation(&session)), answered);
+            assert!(harness.conversation(&session).request.is_none());
+            let call = gateway.called("clarify.respond");
+            assert_eq!(call["answer"], "blue", "{version}");
+            assert_eq!(call["prompt_id"], id.as_str(), "{version}");
+            assert_eq!(call["execution_generation"], 1, "{version}");
+
+            let complete = recording.event_at("message.complete", 0);
+            let [own, last] = stored_rows(&recording, complete, [0, 3]);
+            let rows = json!([
+                his_row(own, &sent),
+                row(last, "assistant", "Thanks. Stored."),
+            ]);
+            store(&gateway, &session, rows);
+            emit(&gateway, recording.events(answer_at..recording.end()));
+            let after = [answered[0], answered[1], "reply: Thanks. Stored."];
+            wait_for_lines(&harness, &session, &after);
+            wait_for("the end", || status(&harness, &session).is_none());
+        }
+    }
+}
+
+#[test]
+fn a_request_that_is_settled_goes_and_does_not_come_back() {
+    let gateway = FakeGateway::start(state("slow"));
+    let harness = mid_turn(&gateway, "slow");
+    let prompt = json!({"kind": "approval", "prompt_id": "p1", "command": "rm x"});
+    let ask = || gateway.event(Some("slow"), "approval.request", prompt.clone());
+    let waiting = || harness.conversation("slow").request.is_some();
+
+    // Another client answers it: no receipt here.
+    ask();
+    wait_for("the request", waiting);
+    gateway.event(Some("slow"), "approval.settled", json!({"prompt_id": "p1"}));
+    wait_for("no request", || !waiting());
+    let before = ["user: Go.", "replying: First."];
+    assert_eq!(transcript(&harness.conversation("slow")), before);
+
+    // A listing that is older than his answer still has it.
+    let prompt = json!({"kind": "approval", "prompt_id": "p2", "command": "rm y"});
+    gateway.event(Some("slow"), "approval.request", prompt.clone());
+    wait_for("the request", waiting);
+    harness
+        .core
+        .answer_approval("slow".into(), "p2".into(), ApprovalDecision::AllowOnce)
+        .unwrap();
+    {
+        let mut state = gateway.state.lock().unwrap();
+        let waits = json!({"id": "slow", "status": "waiting"});
+        state.active.insert("alpha".into(), vec![waits]);
+        state.prompts = vec![prompt];
+        state.sessions[1]["title"] = json!("Renamed");
+    }
+    gateway.event(None, "sessions.changed", json!({}));
+    wait_for("the new listing", || {
+        format!("{:?}", harness.roster()).contains("Renamed")
+    });
+    assert!(!waiting());
 }
 
 const STEER_REPLY: &str = "part1 part2 part3 part4 part5 part6 part7 part8 part9 part10 part11 part12 \
@@ -50,8 +236,8 @@ fn a_steer_splits_the_reply_at_once_and_the_stored_rows_keep_the_split() {
         let session = recording.session.clone();
         let gateway = FakeGateway::start(state(&session));
         let harness = opened(&gateway, &session);
-        let asked = send_first(&gateway, &harness, &mut recording);
-        let user = format!("user: {asked}");
+        let sent = send_first(&gateway, &harness, &mut recording);
+        let user = format!("user: {}", text(&sent, "text"));
         let steer = text(recording.calls("session.steer")[0], "text").to_string();
         let steered = format!("steer: {steer}");
 
@@ -197,10 +383,10 @@ fn a_queued_message_waits_out_of_the_transcript_and_then_gets_a_turn_of_its_own(
         let session = recording.session.clone();
         let gateway = FakeGateway::start(state(&session));
         let harness = opened(&gateway, &session);
-        let asked = send_first(&gateway, &harness, &mut recording);
+        let sent = send_first(&gateway, &harness, &mut recording);
         let recorded = recording.calls("prompt.submit")[1].clone();
         let next = text(&recorded, "text").to_string();
-        let user = format!("user: {asked}");
+        let user = format!("user: {}", text(&sent, "text"));
 
         let at = recording.at("prompt.submit", 1);
         emit(&gateway, recording.events(0..at));

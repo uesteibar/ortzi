@@ -19,11 +19,13 @@ pub(crate) enum Method {
     Cancel,
     ResumeQueue,
     Interrupt,
+    ApprovalRespond,
+    ClarifyRespond,
 }
 
 impl Method {
     #[cfg(test)]
-    pub const ALL: [Method; 12] = [
+    pub const ALL: [Method; 14] = [
         Method::Hello,
         Method::Capabilities,
         Method::Profiles,
@@ -36,6 +38,8 @@ impl Method {
         Method::Cancel,
         Method::ResumeQueue,
         Method::Interrupt,
+        Method::ApprovalRespond,
+        Method::ClarifyRespond,
     ];
 
     pub fn name(self) -> &'static str {
@@ -52,6 +56,8 @@ impl Method {
             Method::Cancel => "prompt.cancel",
             Method::ResumeQueue => "prompt.resume_queue",
             Method::Interrupt => "session.interrupt",
+            Method::ApprovalRespond => "approval.respond",
+            Method::ClarifyRespond => "clarify.respond",
         }
     }
 }
@@ -102,6 +108,10 @@ pub(crate) enum Signal {
         name: String,
     },
     ToolEnded,
+    /// The turn waits for him: an approval or a question.
+    Asked(PendingPrompt),
+    /// Somebody settled it, or the gateway gave up waiting.
+    Settled(String),
     Complete(Complete),
     /// The state of the session: whether it runs, and what it has taken in.
     Info(Info),
@@ -184,8 +194,9 @@ impl Event {
             }
             "tool.complete" => Signal::ToolEnded,
             "session.info" => Signal::Info(read(&self.payload)),
-            _ if kind.starts_with("approval.") || kind.starts_with("clarify.") => {
-                Signal::RosterChanged
+            "approval.request" | "clarify.request" => Signal::Asked(read(&self.payload)),
+            "approval.settled" | "clarify.settled" => {
+                Signal::Settled(read::<PendingPrompt>(&self.payload).prompt_id)
             }
             _ => Signal::Other,
         }
@@ -405,7 +416,9 @@ mod tests {
                                     | Method::ReplaceQueued
                                     | Method::Cancel
                                     | Method::ResumeQueue
-                                    | Method::Interrupt,
+                                    | Method::Interrupt
+                                    | Method::ApprovalRespond
+                                    | Method::ClarifyRespond,
                                 ) => {
                                     parses::<Submitted>(&result, &what);
                                 }
