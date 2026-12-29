@@ -12,6 +12,8 @@ use crate::Rig;
 
 /// Longer than the two seconds between the listings.
 const PAST_A_LISTING: Duration = Duration::from_secs(5);
+/// Long enough for the gateway to answer a change, and shorter than the command of the queue test.
+const PAST_THE_GATEWAY: Duration = Duration::from_secs(2);
 const PROJECT: &str = "Atlas";
 const SECOND_MODEL: &str = "fake-model-two";
 const RUNNING_A_COMMAND: &str = "Running a command";
@@ -59,6 +61,12 @@ fn needs(shell: &Shell, id: &str) -> bool {
 fn status<'a>(shell: &'a Shell, id: &str) -> Option<&'a str> {
     let status = shell.conversation(id).status.as_ref();
     status.map(|s| s.text.as_str())
+}
+
+/// The messages that wait, in their order.
+fn queued<'a>(shell: &'a Shell, id: &str) -> Vec<&'a str> {
+    let messages = shell.conversation(id).queue.messages.iter();
+    messages.map(|m| m.text.as_str()).collect()
 }
 
 /// Whether the last item of a conversation says `text`, or begins with it.
@@ -189,8 +197,11 @@ async fn steer(one: &mut Shell, rig: &Rig, place: &Value) {
         "reply: Checking.".into(),
         format!("steer: {steer}"),
     ];
-    assert_eq!(one.lines(&id)[2..], said);
-    assert!(one.conversation(&id).status.is_some());
+    // What an intent changes is waited for: its pushes are not ordered against its answer.
+    one.until("the steer below the reply", |s| {
+        s.lines(&id)[2..] == said && s.conversation(&id).status.is_some()
+    })
+    .await;
     println!("steer, at once: {:?}", &one.lines(&id)[2..]);
 
     one.until("a new reply streams below the steer", |s| {
@@ -243,10 +254,11 @@ async fn steer_without_a_tool(shell: &mut Shell, rig: &Rig, place: &Value) {
         })
         .await;
     send(shell, &id, "Shorter.").await;
-    assert_eq!(
-        shell.lines(&id).last().map(String::as_str),
-        Some("steer: Shorter.")
-    );
+    shell
+        .until("the steer", |s| {
+            s.lines(&id).contains(&"steer: Shorter.".to_string())
+        })
+        .await;
     ends(shell, &id, "reply: rig: done.").await;
     let fresh = reads_like_a_fresh_read(shell, rig, &id).await;
     let end = [
@@ -271,24 +283,26 @@ async fn queue(shell: &mut Shell, rig: &Rig, place: &Value) {
     for text in ["[[say Second.]]", "[[say Dropped.]]"] {
         shell.intent("queue", &id, json!({"text": text})).await;
     }
+    shell
+        .until("both wait", |s| {
+            s.conversation(&id).queue.messages.len() == 2
+        })
+        .await;
     let waiting = shell.conversation(&id).queue.messages.clone();
-    assert_eq!(waiting.len(), 2);
     let (kept, dropped) = (waiting[0].id.clone(), waiting[1].id.clone());
     let edit = json!({"messageId": kept, "text": "[[say Second, edited.]]"});
     shell.intent("editQueued", &id, edit).await;
     let remove = json!({"messageId": dropped});
     shell.intent("removeQueued", &id, remove).await;
-    let conversation = shell.conversation(&id);
-    let queued: Vec<&str> = conversation
-        .queue
-        .messages
-        .iter()
-        .map(|m| m.text.as_str())
-        .collect();
-    assert_eq!(queued, ["[[say Second, edited.]]"]);
+    let left = ["[[say Second, edited.]]"];
+    shell.until("the removal", |s| queued(s, &id) == left).await;
+    // The gateway has answered both calls by now: the removed one does not come back.
+    shell.listen(PAST_THE_GATEWAY).await;
+    assert_eq!(queued(shell, &id), left);
     assert!(!shell.lines(&id).iter().any(|l| l.contains("Second")));
     println!(
-        "queue: waits {queued:?}, items {:?}",
+        "queue: waits {:?}, items {:?}",
+        queued(shell, &id),
         &shell.lines(&id)[2..]
     );
 
@@ -317,13 +331,15 @@ async fn stop(shell: &mut Shell, rig: &Rig, place: &Value) {
         .intent("queue", &id, json!({"text": "[[say Later.]]"}))
         .await;
     shell.intent("stop", &id, json!({})).await;
+    shell
+        .until("the turn stops and the queue is held", |s| {
+            let conversation = s.conversation(&id);
+            conversation.status.is_none()
+                && conversation.queue.held
+                && ends_with(s, &id, "reply: part1")
+        })
+        .await;
     let conversation = shell.conversation(&id);
-    assert!(conversation.status.is_none() && conversation.queue.held);
-    assert!(
-        ends_with(shell, &id, "reply: part1"),
-        "{:?}",
-        shell.lines(&id)
-    );
     println!(
         "stop: held {:?}, items {:?}",
         conversation.queue.messages.len(),
@@ -351,6 +367,15 @@ fn request(shell: &Shell, id: &str) -> Option<Request> {
     shell.conversation(id).request.clone()
 }
 
+/// Waits for an answered request to leave the conversation and "Needs you".
+async fn request_goes(shell: &mut Shell, id: &str) {
+    shell
+        .until("the request goes", |s| {
+            request(s, id).is_none() && !needs(s, id)
+        })
+        .await;
+}
+
 /// Sends a prompt that makes the bot ask, and returns what it asks.
 async fn asked(shell: &mut Shell, id: &str, prompt: &str) -> Request {
     send(shell, id, prompt).await;
@@ -370,8 +395,7 @@ async fn approval(shell: &mut Shell, rig: &Rig, place: &Value, decision: &str, r
     println!("approval: {request:?}");
     let answer = json!({"requestId": request.id(), "decision": decision});
     shell.intent("answerApproval", &id, answer).await;
-    assert!(shell.conversation(&id).request.is_none());
-    assert!(!needs(shell, &id));
+    request_goes(shell, &id).await;
     ends(shell, &id, "reply: rig: done.").await;
     let live = shell.lines(&id);
     assert_eq!(
@@ -405,8 +429,7 @@ async fn question(shell: &mut Shell, place: &Value) {
     );
     let answer = json!({"requestId": request.id(), "answer": "chartreuse"});
     shell.intent("answerQuestion", &id, answer).await;
-    assert!(shell.conversation(&id).request.is_none());
-    assert!(!needs(shell, &id));
+    request_goes(shell, &id).await;
     ends(shell, &id, "reply: rig: done.").await;
     let live = shell.lines(&id);
     assert_eq!(live[3], "receipt: Answered: chartreuse");
@@ -451,14 +474,16 @@ async fn model_and_effort(shell: &mut Shell, rig: &Rig, place: &Value) {
     shell
         .intent("setEffort", &id, json!({"effort": "low"}))
         .await;
-    let after = shell.conversation(&id).composer.clone();
+    shell
+        .until("the composer shows the model and the effort", |s| {
+            let composer = &s.conversation(&id).composer;
+            (composer.model_name.as_str(), composer.effort) == (SECOND_MODEL, Effort::Low)
+        })
+        .await;
+    let after = &shell.conversation(&id).composer;
     println!(
         "model: {} {:?} -> {} {:?}",
         before.model_name, before.effort, after.model_name, after.effort
-    );
-    assert_eq!(
-        (after.model_name.as_str(), after.effort),
-        (SECOND_MODEL, Effort::Low)
     );
 
     let fresh = fresh_until(rig, &id, |c| {
@@ -483,7 +508,7 @@ async fn archive(shell: &mut Shell, rig: &Rig, place: &Value) {
     ends(shell, &id, "reply: Busy.").await;
 
     shell.intent("archive", &id, json!({})).await;
-    assert!(!listed(shell, &id));
+    shell.until("the session leaves", |s| !listed(s, &id)).await;
     let gone = |roster: ortzi_core::Roster| {
         let mut projects = roster.bots.into_iter().flat_map(|b| b.projects);
         !projects.any(|p| p.sessions.iter().any(|s| s.conversation_id == id))
