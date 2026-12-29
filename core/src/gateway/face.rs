@@ -50,6 +50,7 @@ pub(super) fn face(name: &str, ui_meta: Option<&Value>) -> Face {
     if first && picked("custom").and_then(Value::as_bool) != Some(true) {
         return Face {
             paths: Vec::new(),
+            image: None,
             shape: FIRST_SHAPE,
             color: FIRST_COLOR.to_string(),
         };
@@ -78,6 +79,7 @@ pub(super) fn face(name: &str, ui_meta: Option<&Value>) -> Face {
             shape: FaceShape::Circle,
             color,
             paths,
+            image: None,
         };
     }
     let shape = match saved {
@@ -92,6 +94,7 @@ pub(super) fn face(name: &str, ui_meta: Option<&Value>) -> Face {
         shape,
         color,
         paths: Vec::new(),
+        image: None,
     }
 }
 

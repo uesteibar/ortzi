@@ -14,4 +14,9 @@ color: string,
  * Empty: the shell draws `shape` in `color`, with the eyes of
  * `docs/mocks/r3/shared/avatars.js`. Else it draws these paths, in order, and nothing else.
  */
-paths: Array<FacePath>, };
+paths: Array<FacePath>, 
+/**
+ * The picture of the bot as a `data:` URL (png, jpeg or webp). When set, the shell draws it
+ * as the face and nothing else.
+ */
+image: string | null, };
