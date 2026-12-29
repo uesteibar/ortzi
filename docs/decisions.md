@@ -177,5 +177,6 @@ Choices made while building, where the documents did not decide. One line of rea
 
 - **A row that the gateway marks is told by its mark, any other note of the gateway only by the exact opening of its text.** A pasted process note with a question under it, or a note quoted in the middle of his message, stays his.
 - **A note that starts a turn has no bubble and ends the reply before it.** The bot's answer shows as a reply of its own, with the same id live and stored.
+- **The stored row of a note that started a turn is found by its words.** The gateway stores it under no submission id, and without it the live answer stayed beside the stored one.
 - **A preview or a session name of the gateway that opens like a note shows as none.** The gateway cuts it, so the rest of the note cannot be checked.
 - **A bot's face follows the rules of the official apps: the saved shape and colour, else the ones of its name.** A look that `Face` cannot say (a blobatar, an orb, a picture) keeps the face of the name, as an official app without that drawing does.

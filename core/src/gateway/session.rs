@@ -216,9 +216,13 @@ fn effort_named(name: &str) -> Option<Effort> {
 }
 
 impl Thread {
-    /// The submission id from whose row on the live turns stand for the rows.
-    fn live_from(&self) -> Option<&str> {
-        self.turns.first().map(|t| t.submission_id.as_str())
+    /// The row from which on the live turns stand for the rows.
+    fn live_from(&self) -> Option<i64> {
+        self.turns.first().and_then(|turn| self.message_row(turn))
+    }
+
+    fn message_row(&self, turn: &Turn) -> Option<i64> {
+        map::message_row(&self.rows, &turn.sent(), &self.kept)
     }
 
     fn items(&self) -> Vec<Item> {
@@ -247,7 +251,7 @@ impl Thread {
     fn stored(&self, turn: &Turn) -> bool {
         match turn.final_row {
             Some(row) => self.rows.contains_key(&row),
-            None => map::has_message(&self.rows, &turn.submission_id),
+            None => self.message_row(turn).is_some(),
         }
     }
 

@@ -332,6 +332,32 @@ async fn the_voice_note_of_a_shell_is_heard_and_sent_by_a_rig_gateway() {
 
 #[tokio::test(flavor = "multi_thread")]
 #[ignore = "needs a rig: just core-rig-test"]
+async fn the_note_of_a_background_process_is_no_message_of_his_on_a_rig_gateway() {
+    let rig = Rig::up();
+    let mut shell = Shell::start(&rig.url, &rig.token).await;
+    let place = json!({"botId": "alpha", "projectId": null});
+    let text = "[[later 3]] [[say Started.]]";
+    let id = shell.new_session(&place, text).await;
+    shell
+        .until("the answer to the note", |s| {
+            s.lines(&id).len() > 2 && over(s.conversation(&id))
+        })
+        .await;
+    let live = shell.lines(&id);
+    println!("live: {live:?}");
+
+    // The second reply is the answer to the note: he sent nothing that would start a turn.
+    assert_eq!(live.len(), 3, "{live:?}");
+    assert_eq!(
+        live[..2],
+        [format!("user: {text}"), "reply: Started.".into()]
+    );
+    assert!(live[2].starts_with("reply: rig: done."), "{}", live[2]);
+    assert_eq!(support::shell::lines(&rig.conversation(&id)), live);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "needs a rig: just core-rig-test"]
 async fn the_cli_reads_and_talks_to_a_rig_gateway() {
     let rig = Rig::up();
     support::intents::offer_a_second_model(&rig);

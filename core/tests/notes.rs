@@ -206,12 +206,9 @@ fn pending(admission: &str, input: &str, text: &str, status: &str) -> Value {
     })
 }
 
-#[test]
-fn a_turn_that_a_note_starts_shows_only_the_answer_and_keeps_its_id() {
-    let gateway = FakeGateway::start(state("slow"));
-    let harness = attached(&gateway);
+/// The gateway starts a turn for a note of its own, and the answer to it begins to arrive.
+fn answering_a_note(gateway: &FakeGateway) {
     let say = |kind, payload| gateway.event(Some(CHAT), kind, payload);
-
     let note = pending("a1", "i1", EXITED, "started");
     say("session.info", json!({"running": true, "pending": [note]}));
     gateway.emit(&json!({
@@ -223,25 +220,59 @@ fn a_turn_that_a_note_starts_shows_only_the_answer_and_keeps_its_id() {
     }));
     let delta = json!({"text": "Done.", "turn_id": "t1", "segment": 0, "offset": 0});
     say("message.delta", delta);
+}
 
-    let shown = ["user: Hello.", "reply: Hi, how can I help?"];
-    wait_for_lines(&harness, CHAT, &[shown[0], shown[1], "replying: Done."]);
+/// The rows of that turn. The gateway stores its own note under no submission id.
+fn answered_note() -> Vec<Value> {
+    let mut rows = hello();
+    rows.push(row(3, "user", EXITED));
+    rows.push(row(4, "assistant", "Done."));
+    rows
+}
+
+const BEFORE: [&str; 2] = ["user: Hello.", "reply: Hi, how can I help?"];
+
+#[test]
+fn a_turn_that_a_note_starts_shows_only_the_answer_once_and_keeps_its_id() {
+    let gateway = FakeGateway::start(state("slow"));
+    let harness = attached(&gateway);
+    answering_a_note(&gateway);
+    wait_for_lines(&harness, CHAT, &[BEFORE[0], BEFORE[1], "replying: Done."]);
     let live = ids(&harness, CHAT);
 
-    let mut rows = hello();
-    let mut stored_note = row(3, "user", EXITED);
-    stored_note["display_metadata"] = json!({"submission_id": "i1"});
-    rows.push(stored_note);
-    rows.push(row(4, "assistant", "Done."));
-    stored(&gateway, rows);
-    say(
+    stored(&gateway, answered_note());
+    let persisted = json!({"submission_id": "i1", "final_assistant_row_id": 4});
+    gateway.event(
+        Some(CHAT),
         "message.complete",
-        json!({"text": "Done.", "turn_id": "t1"}),
+        json!({"text": "Done.", "turn_id": "t1", "persisted_turn": persisted}),
     );
-    say("session.info", json!({"running": false, "pending": []}));
+    let idle = json!({"running": false, "pending": []});
+    gateway.event(Some(CHAT), "session.info", idle);
 
-    wait_for_lines(&harness, CHAT, &[shown[0], shown[1], "reply: Done."]);
+    wait_for_lines(&harness, CHAT, &[BEFORE[0], BEFORE[1], "reply: Done."]);
     assert_eq!(ids(&harness, CHAT), live);
+}
+
+#[test]
+fn rows_read_while_a_note_is_answered_do_not_show_the_answer_twice() {
+    let gateway = FakeGateway::start(state("slow"));
+    let harness = attached(&gateway);
+    answering_a_note(&gateway);
+    wait_for_lines(&harness, CHAT, &[BEFORE[0], BEFORE[1], "replying: Done."]);
+
+    let mut rows = answered_note();
+    // It shows that the rows were read.
+    rows[1] = row(2, "assistant", "Hi, how can I help today?");
+    stored(&gateway, rows);
+    listed(&gateway, "Done.", THEN + 60.0);
+
+    let after = [
+        BEFORE[0],
+        "reply: Hi, how can I help today?",
+        "replying: Done.",
+    ];
+    wait_for_lines(&harness, CHAT, &after);
 }
 
 #[test]

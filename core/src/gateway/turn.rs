@@ -91,6 +91,22 @@ impl Turn {
         !self.over
     }
 
+    pub fn bubble_id(&self) -> &str {
+        &self.bubble.id
+    }
+
+    /// What finds the row of its message.
+    pub fn sent(&self) -> map::Sent {
+        let words = match &self.bubble.body {
+            ItemBody::User { text, .. } => Some(text),
+            _ => None,
+        };
+        map::Sent {
+            submission_id: self.submission_id.clone(),
+            note: words.filter(|_| self.unsaid).cloned(),
+        }
+    }
+
     pub fn receives(&self) -> bool {
         !self.over && self.ended.is_none()
     }

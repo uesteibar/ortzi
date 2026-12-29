@@ -60,6 +60,7 @@ markers run in order.
 | `[[say TEXT]]` | Replies `TEXT`. |
 | `[[stream N D]]` | Streams `N` chunks (`part1 `, `part2 `, …), `D` seconds apart. At most 400 chunks and 5 s. |
 | `[[tool SECONDS \| TEXT]]` | Says `TEXT`, then calls `terminal` with `sleep SECONDS` (at most 60). A steer can arrive meanwhile. |
+| `[[later SECONDS]]` | Calls `terminal` with a background `sleep SECONDS` that notifies. When it ends, the gateway writes its note into the conversation and the model answers it. |
 | `[[run TAG \| TEXT]]` | Says `TEXT`, then runs `rm -rf ./ortzi-rig-scratch-TAG`, which makes Hermes ask for approval. The path does not exist. |
 | `[[ask QUESTION \| A \| B]]` | Calls `clarify` with a question and choices. |
 

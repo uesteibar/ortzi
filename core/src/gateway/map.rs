@@ -55,18 +55,34 @@ fn is_said(row: &Row) -> bool {
 
 /// When the bot last said something, leaving out the running turn. A reply item has the time it
 /// began, so this is what tells whether there is something new.
-pub(crate) fn last_reply_ms(rows: &BTreeMap<i64, Row>, running: Option<&str>) -> Option<i64> {
-    rows.values()
-        .take_while(|row| running.is_none() || submission(row) != running)
-        .filter(|row| is_said(row))
-        .filter_map(|row| row.timestamp.map(millis))
+pub(crate) fn last_reply_ms(rows: &BTreeMap<i64, Row>, running: Option<i64>) -> Option<i64> {
+    rows.iter()
+        .take_while(|(id, _)| Some(**id) != running)
+        .filter(|(_, row)| is_said(row))
+        .filter_map(|(_, row)| row.timestamp.map(millis))
         .max()
 }
 
-/// Whether the rows have the message that was sent with this submission id.
-pub(crate) fn has_message(rows: &BTreeMap<i64, Row>, submission_id: &str) -> bool {
-    rows.values()
-        .any(|row| row.role == USER && submission(row) == Some(submission_id))
+/// The message that a turn answers, as the rows are searched for it.
+pub(crate) struct Sent {
+    pub submission_id: String,
+    /// The words of a note of the gateway, which it stores under no submission id.
+    pub note: Option<String>,
+}
+
+/// The row of that message: the one under its submission id, else the newest one with the words
+/// of the note that no earlier turn was found for.
+pub(crate) fn message_row(rows: &BTreeMap<i64, Row>, sent: &Sent, kept: &Kept) -> Option<i64> {
+    let mut users = rows.iter().filter(|(_, row)| row.role == USER);
+    let id = sent.submission_id.as_str();
+    let named = users.clone().find(|(_, row)| submission(row) == Some(id));
+    let worded = || {
+        let note = sent.note.as_deref()?.trim();
+        users.rfind(|(id, row)| {
+            !kept.answered.contains_key(id) && row.text.as_deref().map(str::trim) == Some(note)
+        })
+    };
+    named.or_else(worded).map(|(id, _)| *id)
 }
 
 /// The id of the bubble of a message sent with this submission id.
@@ -103,7 +119,7 @@ pub(crate) struct Mark {
     /// The row that they follow.
     after_row: i64,
     /// Set for a turn that is not among the rows: they go when the rows have it.
-    unstored: Option<String>,
+    unstored: Option<Sent>,
     items: Vec<Item>,
 }
 
@@ -112,12 +128,15 @@ pub(crate) struct Mark {
 pub(crate) struct Kept {
     /// The id that the bubble of a row had while its turn was live.
     names: HashMap<i64, String>,
+    /// Row of a note without a submission id → the id that its bubble had while the answer to
+    /// it was live.
+    answered: HashMap<i64, String>,
     /// In row order.
     marks: Vec<Mark>,
 }
 
 impl Kept {
-    fn mark(&mut self, after_row: i64, unstored: Option<String>, items: Vec<Item>) {
+    fn mark(&mut self, after_row: i64, unstored: Option<Sent>, items: Vec<Item>) {
         self.marks.push(Mark {
             after_row,
             unstored,
@@ -130,6 +149,7 @@ impl Kept {
     /// The transcript was read anew: what is about rows that are no longer in it goes.
     pub fn forget_the_gone(&mut self, rows: &BTreeMap<i64, Row>) {
         self.names.retain(|row, _| rows.contains_key(row));
+        self.answered.retain(|row, _| rows.contains_key(row));
         // A mark after no row at all stood in a transcript that had none yet.
         self.marks
             .retain(|m| m.after_row == 0 || rows.contains_key(&m.after_row));
@@ -139,14 +159,14 @@ impl Kept {
     /// stood, and the steers that the gateway dropped.
     pub fn keep(&mut self, rows: &BTreeMap<i64, Row>, turn: &Turn) {
         let sent = Some(turn.submission_id.as_str());
-        let own = rows
-            .iter()
-            .find(|(_, row)| row.role == USER && submission(row) == sent);
-        let Some((&own, _)) = own else {
+        let Some(own) = message_row(rows, &turn.sent(), self) else {
             let last = rows.keys().next_back().copied().unwrap_or_default();
-            self.mark(last, Some(turn.submission_id.clone()), turn.items());
+            self.mark(last, Some(turn.sent()), turn.items());
             return;
         };
+        if rows.get(&own).and_then(submission) != sent {
+            self.answered.insert(own, turn.bubble_id().to_string());
+        }
         let end = turn.final_row.unwrap_or(i64::MAX);
         let is_named_steer = |row: &Row| {
             let id = submission(row);
@@ -208,8 +228,8 @@ impl Kept {
 }
 
 /// The items of the stored rows, in row order. The rows from the first live turn on are left
-/// out: the live items stand for them. `running` is its submission id.
-pub(crate) fn items(rows: &BTreeMap<i64, Row>, running: Option<&str>, kept: &Kept) -> Vec<Item> {
+/// out: the live items stand for them. `running` is the row of its message.
+pub(crate) fn items(rows: &BTreeMap<i64, Row>, running: Option<i64>, kept: &Kept) -> Vec<Item> {
     let mut items: Vec<Item> = Vec::new();
     let mut said: Vec<&str> = Vec::new();
     let mut reply: Option<(String, i64)> = None;
@@ -217,7 +237,10 @@ pub(crate) fn items(rows: &BTreeMap<i64, Row>, running: Option<&str>, kept: &Kep
     let mut marks = kept
         .marks
         .iter()
-        .filter(|m| m.unstored.as_ref().is_none_or(|s| !has_message(rows, s)))
+        .filter(|m| {
+            let stored = |sent| message_row(rows, sent, kept).is_some();
+            !m.unstored.as_ref().is_some_and(stored)
+        })
         .peekable();
 
     let close = |said: &mut Vec<&str>, reply: &mut Option<(String, i64)>, items: &mut Vec<_>| {
@@ -248,7 +271,7 @@ pub(crate) fn items(rows: &BTreeMap<i64, Row>, running: Option<&str>, kept: &Kep
             items.extend(mark.items.iter().cloned());
             last_user = after(mark);
         }
-        if running.is_some() && submission(row) == running {
+        if running == Some(*row_id) {
             break;
         }
         let text = row.text.as_deref().unwrap_or_default();
@@ -265,8 +288,9 @@ pub(crate) fn items(rows: &BTreeMap<i64, Row>, running: Option<&str>, kept: &Kep
             USER if note == Some(Note::StartsTurn) => {
                 close(&mut said, &mut reply, &mut items);
                 // Named as the live reply to it was, when this device saw it.
-                last_user = submission(row)
-                    .map(bubble_id)
+                let seen = kept.answered.get(row_id).cloned();
+                last_user = seen
+                    .or_else(|| submission(row).map(bubble_id))
                     .filter(|id| items.iter().all(|i: &Item| i.id != reply_id(id)));
             }
             USER if note.is_none() => {
