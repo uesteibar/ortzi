@@ -7,6 +7,7 @@ mod face;
 mod link;
 mod map;
 mod notes;
+mod pictures;
 mod queue;
 #[cfg(test)]
 mod recorded;

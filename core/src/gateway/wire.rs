@@ -10,6 +10,7 @@ pub(crate) enum Method {
     Hello,
     Capabilities,
     Profiles,
+    Picture,
     ActiveSessions,
     Resume,
     Transcript,
@@ -29,10 +30,11 @@ pub(crate) enum Method {
 
 impl Method {
     #[cfg(test)]
-    pub const ALL: [Method; 18] = [
+    pub const ALL: [Method; 19] = [
         Method::Hello,
         Method::Capabilities,
         Method::Profiles,
+        Method::Picture,
         Method::ActiveSessions,
         Method::Resume,
         Method::Transcript,
@@ -55,6 +57,7 @@ impl Method {
             Method::Hello => "client.hello",
             Method::Capabilities => "client.capabilities",
             Method::Profiles => "profiles.list",
+            Method::Picture => "profiles.get_asset",
             Method::ActiveSessions => "session.active_list",
             Method::Resume => "session.resume",
             Method::Transcript => "session.transcript",
@@ -241,6 +244,16 @@ pub(crate) struct Profile {
     pub canonical_session: Option<CanonicalSession>,
     /// What the official apps keep about the bot; its look is in here.
     pub ui_meta: Option<Value>,
+    /// The gateway stores a picture of it.
+    #[serde(default)]
+    pub has_avatar: bool,
+}
+
+/// The stored picture of a bot. Not `Debug`: it is never written to a log.
+#[derive(Deserialize)]
+pub(crate) struct Asset {
+    /// A `data:` URL.
+    pub data: Option<String>,
 }
 
 #[derive(Debug, Clone, Deserialize)]

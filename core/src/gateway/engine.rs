@@ -17,8 +17,8 @@ use super::map;
 use super::queue::Replacement;
 use super::session::{ABOUT_TO_START, Change, Listing, Reported, Sessions, Statuses, WAITING};
 use super::wire::{
-    ActiveSessions, Event, Method, ModelOptions, Profile, Profiles, ProjectTree, Replay, Resumed,
-    SessionList, Signal, Submitted, Transcript,
+    ActiveSessions, Asset, Event, Method, ModelOptions, Profile, Profiles, ProjectTree, Replay,
+    Resumed, SessionList, Signal, Submitted, Transcript,
 };
 use crate::OrtziCore;
 use crate::view::{Connection, ConnectionState, VoiceNote};
@@ -26,6 +26,8 @@ use crate::view::{Connection, ConnectionState, VoiceNote};
 const SESSIONS_PATH: &str = "api/profiles/sessions?profile=all&limit=500&archived=include";
 const TREE_PATH: &str = "api/profiles/projects/tree";
 const NEWEST_ROWS: u32 = 200;
+/// The stored file of a bot that is its picture.
+const AVATAR: &str = "avatar";
 const TICK: Duration = Duration::from_millis(250);
 /// Changes often come in bursts.
 const REFRESH_GAP: Duration = Duration::from_millis(500);
@@ -154,6 +156,8 @@ enum Note {
         answer: Box<Reported>,
     },
     Models(Vec<(String, ModelOptions)>),
+    /// A bot's stored picture. Not `Debug`: it is never written to a log.
+    Picture(String, Result<Asset, LinkError>),
     Changed {
         conversation_id: String,
         operation: &'static str,
@@ -616,6 +620,12 @@ impl Gateway {
         Ok(statuses)
     }
 
+    async fn picture(&self, bot: String) {
+        let params = json!({"name": bot, "asset": AVATAR});
+        let asset = self.rpc.call(Method::Picture, params).await;
+        self.note(Note::Picture(bot, asset));
+    }
+
     /// `listed` says what was read before. A bot chat that changed since comes with its rows, so
     /// that the roster has its preview and its mark at once.
     async fn listing(&self, listed: HashMap<String, i64>) -> Result<Listing, LinkError> {
@@ -848,6 +858,7 @@ impl Engine {
         self.online = true;
         self.dirty = true;
         self.models_read = false;
+        self.sessions().pictures.retry();
         for id in self.followed.clone() {
             self.catch_up(gateway, id);
         }
@@ -1226,6 +1237,11 @@ impl Engine {
                 self.refreshing = false;
                 self.profiles = listing.profiles.iter().map(|p| p.name.clone()).collect();
                 self.statuses = listing.statuses.clone();
+                let pictured = self.sessions().pictures.wanted(&listing.profiles);
+                for bot in pictured {
+                    let gateway = gateway.clone();
+                    tokio::spawn(async move { gateway.picture(bot).await });
+                }
                 let read = core.update(|world, is_open, now_ms| {
                     let read = self
                         .sessions()
@@ -1304,6 +1320,10 @@ impl Engine {
             Note::Models(options) => {
                 core.update(|world, _, _| self.sessions().apply_models(world, options));
             }
+            Note::Picture(bot, Ok(asset)) => {
+                core.update(|world, _, _| self.sessions().pictured(world, &bot, asset.data));
+            }
+            Note::Picture(bot, Err(_)) => self.sessions().pictures.failed(&bot),
             Note::Changed {
                 conversation_id,
                 operation,

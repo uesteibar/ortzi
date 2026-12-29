@@ -9,6 +9,7 @@ use serde_json::{Value, json};
 use super::face::face;
 use super::map::{self, Kept, WORKING, WRITING};
 use super::notes;
+use super::pictures::Pictures;
 use super::queue::{Replacement, Waiting};
 use super::turn::Turn;
 use super::wire::{
@@ -352,6 +353,7 @@ pub(crate) struct Sessions {
     start_ms: Option<i64>,
     /// Project id → its folder.
     folders: HashMap<String, String>,
+    pub pictures: Pictures,
 }
 
 /// A turn that is not told to its end.
@@ -1100,6 +1102,16 @@ impl Sessions {
         generation
     }
 
+    /// A bot's stored picture arrived. The roster was told without it.
+    pub fn pictured(&mut self, world: &mut World, bot: &str, stored: Option<String>) {
+        let Some(picture) = self.pictures.answered(bot, stored) else {
+            return;
+        };
+        if let Some(shown) = world.bots.iter_mut().find(|b| b.id == bot) {
+            shown.face.image = Some(picture);
+        }
+    }
+
     /// The models that the bots offer, and what each uses when nothing else is chosen.
     pub fn apply_models(&mut self, world: &mut World, offered: Vec<(String, ModelOptions)>) {
         world.models_listed += 1;
@@ -1209,7 +1221,7 @@ impl Sessions {
         is_open: &dyn Fn(&str) -> bool,
         now_ms: i64,
     ) -> Vec<String> {
-        let (bots, projects, wanted) = wanted(&listing);
+        let (bots, projects, wanted) = wanted(&listing, &self.pictures);
         let first = self.start_ms.is_none();
         let newest = wanted.iter().map(|w| w.last_ms).max().unwrap_or_default();
         let start_ms = *self.start_ms.get_or_insert(newest);
@@ -1358,7 +1370,7 @@ impl Sessions {
 }
 
 /// The bots, their projects and the conversations of a listing, in display order.
-fn wanted(listing: &Listing) -> (Vec<Bot>, Vec<Project>, Vec<Wanted>) {
+fn wanted(listing: &Listing, pictures: &Pictures) -> (Vec<Bot>, Vec<Project>, Vec<Wanted>) {
     let mut bots = Vec::new();
     let mut projects = Vec::new();
     let mut wanted = Vec::new();
@@ -1375,7 +1387,10 @@ fn wanted(listing: &Listing) -> (Vec<Bot>, Vec<Project>, Vec<Wanted>) {
                 .clone()
                 .filter(|n| !n.is_empty())
                 .unwrap_or_else(|| name.clone()),
-            face: face(&name, profile.ui_meta.as_ref()),
+            face: Face {
+                image: pictures.of(profile),
+                ..face(&name, profile.ui_meta.as_ref())
+            },
             chat_id: chat_id.clone(),
         });
         wanted.push(Wanted {

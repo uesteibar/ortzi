@@ -358,6 +358,30 @@ async fn the_note_of_a_background_process_is_no_message_of_his_on_a_rig_gateway(
 
 #[tokio::test(flavor = "multi_thread")]
 #[ignore = "needs a rig: just core-rig-test"]
+async fn the_picture_of_a_bot_on_a_rig_gateway_is_its_face() {
+    let rig = Rig::up();
+    // The file that the gateway itself writes when a picture is set: a PNG of one pixel, as far
+    // as its signature and its size.
+    let assets = rig.home.join("profiles/beta/assets");
+    let file = assets.join("avatar.png");
+    std::fs::create_dir_all(&assets).expect("the rig's assets");
+    std::fs::write(&file, b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR\0\0\0\x01\0\0\0\x01").expect("a picture");
+    let mut shell = Shell::start(&rig.url, &rig.token).await;
+
+    shell
+        .until("the picture of beta", |s| {
+            s.bot("beta").face.image.is_some()
+        })
+        .await;
+    let picture = shell.bot("beta").face.image.clone().expect("a picture");
+    println!("beta: a picture of {} characters", picture.len());
+    assert!(picture.starts_with("data:image/png;base64,iVBORw0KGgo"));
+    assert_eq!(shell.bot("alpha").face.image, None);
+    std::fs::remove_file(&file).expect("the picture goes");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "needs a rig: just core-rig-test"]
 async fn the_cli_reads_and_talks_to_a_rig_gateway() {
     let rig = Rig::up();
     support::intents::offer_a_second_model(&rig);

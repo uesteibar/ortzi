@@ -1,6 +1,6 @@
 //! A bot's face: the one that the official apps of the gateway draw for it. The gateway sends only
 //! what he picked, so their rules for the rest are applied here. A face that is not one of the
-//! flat shapes comes as paths. One that he uploaded as a picture is not drawn.
+//! flat shapes comes as paths. A picture that he uploaded comes apart (`pictures`), and wins.
 
 mod blobatar;
 mod marks;
@@ -34,7 +34,7 @@ const OLD_SHAPES: [(&str, FaceShape); 9] = [
     ("pebble", FaceShape::Circle),
 ];
 /// Where the official apps keep a bot's look in its `ui_meta`.
-const LOOK: &str = "hermes-bots";
+pub(super) const LOOK: &str = "hermes-bots";
 /// The profile that they dress in one look of their own until he picks another.
 const FIRST_PROFILE: &str = "default";
 const FIRST_SHAPE: FaceShape = FaceShape::Squircle;

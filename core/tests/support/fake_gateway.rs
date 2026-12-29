@@ -71,6 +71,8 @@ pub struct State {
     pub ticket: Option<String>,
     /// What a voice note is heard as. `None`: the gateway cannot transcribe.
     pub transcript: Option<String>,
+    /// Profile → its stored avatar, as a data URL.
+    pub pictures: HashMap<String, String>,
 }
 
 /// The name under which `called` gives a transcription request.
@@ -143,6 +145,12 @@ impl FakeGateway {
     /// Closes every connection.
     pub fn drop_clients(&self) {
         self.events.send(None).unwrap();
+    }
+
+    /// How many calls of a method arrived since the last look. Forgets all the calls.
+    pub fn calls(&self, method: &str) -> usize {
+        let arrived = self.requests.try_iter();
+        arrived.filter(|(name, _)| name == method).count()
     }
 
     /// The parameters of the next call of a method. Calls of other methods are passed over.
@@ -325,6 +333,15 @@ fn answer(state: &State, method: &str, params: &Value) -> Value {
     }
     match method {
         "profiles.list" => json!({"profiles": state.profiles}),
+        "profiles.get_asset" => {
+            match state
+                .pictures
+                .get(params["name"].as_str().unwrap_or_default())
+            {
+                Some(data) => json!({"found": true, "data": data}),
+                None => json!({"found": false}),
+            }
+        }
         "session.active_list" => {
             let profile = params["profile"].as_str().unwrap_or_default();
             json!({"sessions": state.active.get(profile).cloned().unwrap_or_default()})
