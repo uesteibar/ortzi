@@ -1,0 +1,238 @@
+// Where the conversation is scrolled to, and that no row is drawn over another. The fixture's
+// conversations are short, so the test stands between the core and the page: it puts tall rows
+// above them and pushes patches of its own.
+import type { Page } from '@playwright/test';
+import type { Change, Conversation, Item, Push } from '../src/core/types';
+import { botRow, expect, test as base } from './harness';
+
+const OLD_ROWS = 40;
+const TALL = Array.from({ length: 12 }, (_, i) => `Paragraph ${i} of a long reply.`).join('\n\n');
+
+const reply = (id: string, markdown: string, streaming = false): Item => ({
+  id,
+  timeMs: 0,
+  body: { type: 'reply', markdown, streaming },
+});
+
+/** Rows of very different heights, so that no guess of a height is right. */
+const older = (): Item[] =>
+  Array.from({ length: OLD_ROWS }, (_, i) =>
+    reply(`old-${i}`, i % 3 === 0 ? TALL : `Short reply ${i}.`),
+  );
+
+interface Wire {
+  /** The snapshot comes without items, and they follow as patches, as from a gateway. */
+  late: boolean;
+  push(change: Change): void;
+}
+
+const test = base.extend<{ wire: Wire }>({
+  wire: async ({ page, site, core, problems }, use) => {
+    void problems;
+    let id = '';
+    let revision = 0;
+    // The patches of the test take revisions, so those of the core move up by as many.
+    let ahead = 0;
+    let send: (message: Push) => void = () => {};
+    const wire: Wire = {
+      late: false,
+      push(change) {
+        ahead += 1;
+        revision += 1;
+        send({ event: 'patch', payload: { conversationId: id, revision, change } });
+      },
+    };
+    await page.routeWebSocket(core, (socket) => {
+      const server = socket.connectToServer();
+      send = (message) => socket.send(JSON.stringify(message));
+      server.onMessage((message) => {
+        const sent = JSON.parse(String(message)) as Push;
+        if (!('event' in sent)) return socket.send(message);
+        if (sent.event === 'patch' && sent.payload.conversationId === id) {
+          revision = sent.payload.revision + ahead;
+          return send({ event: 'patch', payload: { ...sent.payload, revision } });
+        }
+        if (sent.event !== 'conversation') return socket.send(message);
+        const held: Conversation = sent.payload;
+        const items = [...older(), ...held.items];
+        id = held.id;
+        ahead = 0;
+        revision = held.revision;
+        send({ event: 'conversation', payload: { ...held, items: wire.late ? [] : items } });
+        if (wire.late) for (const item of items) wire.push({ type: 'itemAdded', item });
+      });
+    });
+    // A window that is hidden is told of no size. A test says when this one is.
+    await page.addInitScript(() => {
+      const Observer = window.ResizeObserver;
+      window.ResizeObserver = class extends Observer {
+        constructor(report: ResizeObserverCallback) {
+          super((entries, observer) => {
+            if (!(window as { hidden_?: boolean }).hidden_) report(entries, observer);
+          });
+        }
+      };
+    });
+    await page.goto(`${site}/?bridge=${encodeURIComponent(core)}`);
+    await expect(botRow(page, 'Orbit')).toBeVisible();
+    await use(wire);
+  },
+});
+
+const main = (page: Page) => page.getByRole('main');
+const field = (page: Page) => main(page).getByRole('textbox', { name: 'Message' });
+const view = (page: Page) => main(page).locator('.scroll');
+const goDown = (page: Page) => main(page).getByRole('button', { name: /^Go to bottom/ });
+const lastBubble = (page: Page) => main(page).locator('.row.me').last();
+
+/** How far the view is from the bottom, in pixels. */
+const below = (page: Page) =>
+  view(page).evaluate((n) => Math.round(n.scrollHeight - n.scrollTop - n.clientHeight));
+const scrollTop = (page: Page) => view(page).evaluate((n) => n.scrollTop);
+const scrollUp = async (page: Page, by: number) => {
+  await view(page).hover();
+  await page.mouse.wheel(0, -by);
+  await expect.poll(() => below(page)).toBeGreaterThan(by - 50);
+};
+
+/** Pairs of rows that are drawn over each other. */
+const overlaps = (page: Page) =>
+  main(page)
+    .locator('.slot')
+    .evaluateAll((slots) => {
+      const boxes = slots
+        .map((s) => ({ box: s.getBoundingClientRect(), text: s.textContent!.slice(0, 30) }))
+        .sort((a, b) => a.box.top - b.box.top);
+      return boxes
+        .slice(1)
+        .flatMap((next, i) =>
+          next.box.top < boxes[i]!.box.bottom - 1 ? [`${boxes[i]!.text} / ${next.text}`] : [],
+        );
+    });
+
+/** An idle session: nothing but the test changes it. */
+async function open(page: Page) {
+  await botRow(page, 'Orbit').click();
+  await page
+    .getByRole('complementary', { name: 'Sessions' })
+    .getByRole('button', { name: /MER-366/ })
+    .click();
+  await expect(field(page)).toBeVisible();
+}
+
+/** What every painted frame of the conversation showed: the distance to the bottom. */
+const watchFrames = (page: Page) =>
+  page.evaluate(() => {
+    const frames: number[] = [];
+    (window as unknown as { frames_: number[] }).frames_ = frames;
+    const look = () => {
+      const n = document.querySelector('main .scroll');
+      if (n?.querySelector('.slot')) {
+        frames.push(Math.round(n.scrollHeight - n.scrollTop - n.clientHeight));
+      }
+      requestAnimationFrame(() => setTimeout(look));
+    };
+    look();
+  });
+const framesSeen = (page: Page) =>
+  page.evaluate(() => (window as unknown as { frames_: number[] }).frames_);
+
+for (const late of [false, true]) {
+  test(`a conversation opens at its newest message, ${late ? 'rows that follow' : 'rows at once'}`, async ({
+    page,
+    wire,
+  }) => {
+    wire.late = late;
+    await watchFrames(page);
+    await open(page);
+    await expect.poll(async () => (await framesSeen(page)).length).toBeGreaterThan(20);
+    expect(await below(page)).toBeLessThan(2);
+    expect((await framesSeen(page)).filter((distance) => distance > 1)).toEqual([]);
+  });
+}
+
+test('what he sends is wholly in view, and a reply that grows keeps it so', async ({
+  page,
+  wire,
+}) => {
+  await open(page);
+  await expect.poll(() => below(page)).toBeLessThan(2);
+
+  const lines = Array.from({ length: 8 }, (_, i) => `line ${i} of what he says`);
+  await field(page).fill(lines.join('\n'));
+  await field(page).press('Enter');
+  await expect(lastBubble(page)).toContainText('line 7 of what he says');
+  await expect(lastBubble(page)).toBeInViewport({ ratio: 1 });
+  await expect.poll(() => below(page)).toBeLessThan(2);
+
+  wire.push({ type: 'itemAdded', item: reply('new', 'It starts.', true) });
+  for (let i = 0; i < 5; i++) wire.push({ type: 'textAppended', itemId: 'new', text: `\n\n${TALL}` });
+  await expect(main(page).locator('.row.bot').last()).toContainText('Paragraph 11');
+  await expect.poll(() => below(page)).toBeLessThan(2);
+});
+
+test('after he scrolled up, nothing pulls him down', async ({ page, wire }) => {
+  await open(page);
+  await expect.poll(() => below(page)).toBeLessThan(2);
+  await scrollUp(page, 600);
+  const at = await scrollTop(page);
+
+  wire.push({ type: 'itemAdded', item: reply('new', 'It starts.', true) });
+  wire.push({ type: 'textAppended', itemId: 'new', text: `\n\n${TALL}` });
+  await expect.poll(() => below(page)).toBeGreaterThan(800);
+  expect(await scrollTop(page)).toBe(at);
+});
+
+test('far above the bottom, a button leads back and says that something is new', async ({
+  page,
+  wire,
+}) => {
+  await open(page);
+  await expect.poll(() => below(page)).toBeLessThan(2);
+  await expect(goDown(page)).toBeHidden();
+  await scrollUp(page, 300);
+  await expect(goDown(page)).toBeHidden();
+  await scrollUp(page, 1500);
+  await expect(goDown(page)).toHaveAccessibleName('Go to bottom');
+
+  wire.push({ type: 'itemAdded', item: reply('new', 'News from below.') });
+  await expect(goDown(page)).toHaveAccessibleName('Go to bottom, new messages below');
+  await goDown(page).click();
+  await expect.poll(() => below(page)).toBeLessThan(2);
+  await expect(goDown(page)).toBeHidden();
+  await expect(main(page).getByText('News from below.')).toBeInViewport();
+
+  await scrollUp(page, 1500);
+  await expect(goDown(page)).toHaveAccessibleName('Go to bottom');
+});
+
+test('rows that changed while the view was hidden are not drawn over each other', async ({
+  page,
+  wire,
+}) => {
+  await open(page);
+  await expect.poll(() => below(page)).toBeLessThan(2);
+  wire.push({ type: 'itemAdded', item: reply('grows', 'Short.', true) });
+  await expect(main(page).getByText('Short.', { exact: true })).toBeVisible();
+
+  const hidden = (value: boolean) =>
+    page.evaluate((v) => void ((window as { hidden_?: boolean }).hidden_ = v), value);
+  await hidden(true);
+  wire.push({ type: 'textAppended', itemId: 'grows', text: `\n\n${TALL}` });
+  wire.push({ type: 'itemReplaced', item: reply('old-39', TALL) });
+  wire.push({ type: 'itemAdded', item: reply('tall', TALL) });
+  wire.push({ type: 'textAppended', itemId: 'tall', text: `\n\n${TALL}` });
+  wire.push({ type: 'itemAdded', item: reply('last', 'The end.') });
+  await page.waitForTimeout(200);
+  await hidden(false);
+
+  await expect(main(page).getByText('The end.')).toBeInViewport();
+  await expect.poll(() => below(page)).toBeLessThan(2);
+  await expect.poll(() => overlaps(page)).toEqual([]);
+  // Up to the top, row by row.
+  for (let i = 0; i < 12; i++) {
+    await view(page).evaluate((n) => void (n.scrollTop -= n.clientHeight));
+    await page.waitForTimeout(50);
+    expect(await overlaps(page)).toEqual([]);
+  }
+});

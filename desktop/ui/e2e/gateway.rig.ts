@@ -43,7 +43,7 @@ test.describe.configure({ timeout: 120_000 });
 
 const main = (page: Page) => page.getByRole('main');
 const field = (page: Page) => main(page).getByRole('textbox', { name: 'Message' });
-const statusLine = (page: Page) => page.locator('button.status');
+const statusLine = (page: Page) => page.locator('.status');
 const sessions = (page: Page) => page.getByRole('complementary', { name: 'Sessions' });
 const project = (page: Page, name: string) => sessions(page).getByRole('region', { name });
 /** The row of the conversation on screen. */
@@ -84,7 +84,7 @@ async function recordStatus(page: Page) {
   await page.evaluate(() => {
     const seen = ((window as { statuses?: string[] }).statuses = [] as string[]);
     new MutationObserver(() => {
-      const text = document.querySelector('button.status > span:not([class])')?.textContent;
+      const text = document.querySelector('.status > span:not([class])')?.textContent;
       if (text && seen.at(-1) !== text) seen.push(text);
     }).observe(document.body, { childList: true, subtree: true, characterData: true });
   });

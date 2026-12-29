@@ -187,3 +187,11 @@ Choices made while building, where the documents did not decide. One line of rea
 - **In the app, a call with a voice note has its own command, off the main thread.** The core can take 30 s, and the window must not freeze.
 - **A voice bubble shows the transcript under the mock's row, and its play mark plays nothing.** The core keeps the words and the length, no audio.
 - **The bundle asks for `com.apple.security.device.audio-input`.** A signed app runs hardened and gets no microphone without it.
+
+## I2 · desktop 8
+
+- **The mounted rows are measured after every render, not only when the list library hears of a new size.** A hidden window hears of none, and a kept height draws rows over each other.
+- **Only a move up takes him off the tail, and 40 px from the end counts as on it.** Content that grows below him must not.
+- **"Go to bottom" shows from one view above the end and jumps without motion.** The smallest button that does the job; it is not in the mocks.
+- **Its dot means a new row or more reply text since he was last at the end.** A status change alone says nothing new.
+- **The column of bots has no scrollbar at either width.** It is one column.
