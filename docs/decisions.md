@@ -306,3 +306,8 @@ Choices made while building, where the documents did not decide. One line of rea
 - **A release is a `vN.N.N` tag, the highest number winning**; upstream's older date tags are left out.
 - **The scheduled run adds the core's live suite to the contract diff, within 20 minutes; the desktop suite stays local** (it needs the Tauri libraries and a browser).
 - **The weekly run is red only for a release with no committed result in `docs/drift/`**, so that it does not stay red while the gateway stays behind; a committed "a fix first" passes too, because somebody has seen it.
+
+## I3 · Android 14
+
+- **All waiting or gateway-bound core calls (`createSession`, `send`, `renameSession`, `loadOlder`, approvals/questions, queue/stop, archive/restore, model/effort, unread/read, open/close, gateway connect/close) run off the main thread on one single-threaded FIFO worker (`CoreCommandWorker`), while voice-note sends run on a second FIFO worker.** Preserves strict call order (two sends reach the core in order) and prevents slow 30–56 s gateway calls from causing ANRs without letting a transcribing voice note stall other conversations.
+- **Debug builds turn on `StrictMode` thread policy (`detectCustomSlowCalls`, `detectNetwork`, `detectDiskReads`, `detectDiskWrites`, `penaltyLog`) in `OrtziApp.onCreate`, and startup voice-file cleanup runs on the worker.** Flags accidental main-thread slow/disk/network calls during testing without crashing release builds.
