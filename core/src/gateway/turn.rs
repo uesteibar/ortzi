@@ -23,6 +23,8 @@ pub(super) struct Cut {
     pub item: Item,
     /// A steer that did not reach the bot.
     pub failed: bool,
+    /// The submission id of the row that a steer becomes, when the gateway said it.
+    pub stored_as: Option<String>,
     /// The last segment that had text, and how far its text had come.
     segment: u32,
     at: usize,
@@ -164,10 +166,18 @@ impl Turn {
         self.cuts.push(Cut {
             item,
             failed: false,
+            stored_as: None,
             segment,
             at,
             reply_ms: None,
         });
+    }
+
+    /// The gateway said under which submission id it stores a steer.
+    pub fn name_cut(&mut self, item_id: &str, stored_as: &str) {
+        if let Some(cut) = self.cuts.iter_mut().find(|c| c.item.id == item_id) {
+            cut.stored_as = Some(stored_as.to_string());
+        }
     }
 
     /// Takes a cut away again: the text around it is one reply.

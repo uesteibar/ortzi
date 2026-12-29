@@ -178,6 +178,12 @@ enum Note {
         conversation_id: String,
         submission_id: String,
     },
+    /// The gateway stores the row of a steer under a submission id of its own.
+    SteerNamed {
+        conversation_id: String,
+        submission_id: String,
+        stored_as: String,
+    },
     /// The turn was over before the steer arrived.
     SteerTooLate {
         conversation_id: String,
@@ -522,7 +528,23 @@ impl Gateway {
         };
         let conversation_id = id.to_string();
         match sent.await {
-            Ok(_) => {}
+            // No agent took it: it is the next message.
+            Ok(answer) if answer["delivered"] == json!(false) => {
+                self.note(Note::SteerTooLate {
+                    conversation_id,
+                    submission_id,
+                    text,
+                });
+            }
+            Ok(answer) => {
+                if let Some(stored_as) = answer["submission_id"].as_str() {
+                    self.note(Note::SteerNamed {
+                        conversation_id,
+                        submission_id,
+                        stored_as: stored_as.to_string(),
+                    });
+                }
+            }
             Err(error) if too_late(&error) => {
                 self.note(Note::SteerTooLate {
                     conversation_id,
@@ -1263,6 +1285,15 @@ impl Engine {
                 self.sessions()
                     .steer_failed(world, &conversation_id, &item_id);
             }),
+            Note::SteerNamed {
+                conversation_id,
+                submission_id,
+                stored_as,
+            } => {
+                let item_id = map::bubble_id(&submission_id);
+                self.sessions()
+                    .steer_named(&conversation_id, &item_id, &stored_as);
+            }
             Note::SteerTooLate {
                 conversation_id,
                 submission_id,

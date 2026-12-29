@@ -362,6 +362,77 @@ fn a_steer_with_no_tool_call_after_it_keeps_the_reply_above_it() {
 }
 
 #[test]
+fn a_steer_that_the_gateway_names_is_known_in_its_row_by_that_name() {
+    let mut state = state("slow");
+    state.answers.insert(
+        "session.steer".into(),
+        json!({"status": "queued", "submission_id": "named-by-the-gateway"}),
+    );
+    let gateway = FakeGateway::start(state);
+    let harness = mid_turn(&gateway, "slow");
+    harness
+        .core
+        .send("slow".into(), "Also this.".into())
+        .unwrap();
+    let say = |kind, payload| gateway.event(Some("slow"), kind, payload);
+    say(
+        "message.interim",
+        json!({"text": "", "turn_id": "t1", "segment": 0}),
+    );
+    let delta = json!({"text": "Second.", "turn_id": "t1", "segment": 1, "offset": 0});
+    say("message.delta", delta);
+    let lines = [
+        "user: Go.",
+        "reply: First.",
+        "steer: Also this.",
+        "replying: Second.",
+    ];
+    wait_for_lines(&harness, "slow", &lines);
+    let ids_during = ids(&harness, "slow");
+
+    // The row has a submission id and nothing that says it was a steer.
+    let mut rows = json!([
+        row(1, "user", "Go."),
+        row(2, "assistant", "First."),
+        row(3, "user", "Also this."),
+        row(4, "assistant", "Second."),
+    ]);
+    let sent = ids_during[0].trim_start_matches("u:");
+    rows[0]["display_metadata"] = json!({"submission_id": sent});
+    rows[2]["display_metadata"] = json!({"submission_id": "named-by-the-gateway"});
+    store(&gateway, "slow", rows);
+    say(
+        "message.complete",
+        json!({"text": "Second.", "status": "complete",
+            "persisted_turn": {"final_assistant_row_id": 4}}),
+    );
+
+    let after = [lines[0], lines[1], lines[2], "reply: Second."];
+    wait_for_lines(&harness, "slow", &after);
+    assert_eq!(ids(&harness, "slow"), ids_during);
+}
+
+#[test]
+fn a_steer_that_the_gateway_hands_back_is_sent_as_a_message_of_its_own() {
+    let mut state = state("slow");
+    state.answers.insert(
+        "session.steer".into(),
+        json!({"status": "rejected", "delivered": false}),
+    );
+    let gateway = FakeGateway::start(state);
+    let harness = mid_turn(&gateway, "slow");
+
+    harness
+        .core
+        .send("slow".into(), "Also this.".into())
+        .unwrap();
+
+    assert_eq!(gateway.called("prompt.submit")["text"], "Also this.");
+    let lines = ["user: Go.", "replying: First.", "user: Also this."];
+    wait_for_lines(&harness, "slow", &lines);
+}
+
+#[test]
 fn a_steer_that_is_too_late_is_sent_as_a_message_of_its_own() {
     let mut state = state("slow");
     state

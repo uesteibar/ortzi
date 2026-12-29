@@ -5,7 +5,7 @@
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex, mpsc};
 use std::thread;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use futures_util::{SinkExt, StreamExt};
 use serde_json::{Value, json};
@@ -125,10 +125,12 @@ impl FakeGateway {
 
     /// The parameters of the next call of a method. Calls of other methods are passed over.
     pub fn called(&self, method: &str) -> Value {
+        // One deadline for the whole wait: other calls keep coming all the time.
+        let deadline = Instant::now() + Duration::from_secs(10);
         loop {
             let (name, params) = self
                 .requests
-                .recv_timeout(Duration::from_secs(10))
+                .recv_timeout(deadline.saturating_duration_since(Instant::now()))
                 .unwrap_or_else(|_| panic!("{method} was never called"));
             if name == method {
                 return params;

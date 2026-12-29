@@ -444,6 +444,16 @@ impl Sessions {
         generation
     }
 
+    /// The gateway said under which submission id it stores a steer.
+    pub fn steer_named(&mut self, id: &str, item_id: &str, stored_as: &str) {
+        let Some(thread) = self.threads.get_mut(id) else {
+            return;
+        };
+        for turn in &mut thread.turns {
+            turn.name_cut(item_id, stored_as);
+        }
+    }
+
     pub fn queue(&mut self, world: &mut World, id: &str, message_id: String, text: String) {
         let thread = self.threads.entry(id.to_string()).or_default();
         thread.queue.add(message_id, text);

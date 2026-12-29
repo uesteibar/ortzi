@@ -176,6 +176,10 @@ impl Kept {
             return;
         };
         let end = turn.final_row.unwrap_or(i64::MAX);
+        let is_named_steer = |row: &Row| {
+            let id = submission(row);
+            id.is_some() && turn.cuts.iter().any(|c| c.stored_as.as_deref() == id)
+        };
         let of_turn: Vec<(i64, &Row)> = rows
             .iter()
             .filter(|(id, _)| **id > own && **id <= end)
@@ -183,6 +187,7 @@ impl Kept {
             .take_while(|(_, row)| {
                 row.role != USER
                     || row.display_kind.as_deref() == Some(STEER)
+                    || is_named_steer(row)
                     || submission(row).is_none_or(|s| Some(s) == sent)
             })
             .map(|(id, row)| (*id, row))
@@ -194,9 +199,12 @@ impl Kept {
         for cut in &turn.cuts {
             if cut.is_steer() {
                 let row = of_turn.iter().find(|(id, row)| {
-                    row.role == USER
-                        && !self.names.contains_key(id)
-                        && row.text.as_deref().map(str::trim) == Some(cut.text().trim())
+                    // By the name that the gateway gave it, else by its words.
+                    let is_it = match cut.stored_as.as_deref() {
+                        Some(name) => submission(row) == Some(name),
+                        None => row.text.as_deref().map(str::trim) == Some(cut.text().trim()),
+                    };
+                    row.role == USER && !self.names.contains_key(id) && is_it
                 });
                 match row {
                     Some((id, _)) => {
