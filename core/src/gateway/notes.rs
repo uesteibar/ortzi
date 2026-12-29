@@ -1,5 +1,6 @@
 //! What the gateway writes into a conversation as if he had: the end of a background process,
-//! the result of a subagent, a task list kept across compaction. None of it shows.
+//! the result of a subagent, a task list kept across compaction. None of it shows; of the end of
+//! a process one quiet line says how it ended.
 //!
 //! A stock gateway marks some of it: a display kind on a stored row or on a pending input, and
 //! `automation` on a pending input. Where it does not, the only mark is how the text opens, and
@@ -25,6 +26,23 @@ const TURN_KINDS: [&str; 4] = [
 /// and goes on stays.
 const CLOSED_OPENINGS: [&str; 2] = ["[IMPORTANT: Background process ", "[Background process "];
 
+/// What follows the process id in the first line of a note with those openings that is no end.
+const NOT_AN_END: [&str; 2] = ["matched ", "heartbeat "];
+
+/// How an older gateway said, after the process id, that it had ended.
+const OLD_END: &str = "finished with exit code ";
+
+/// What stands before the exit code at the end of the first line of an end.
+const EXIT_CODE: &str = "(exit code ";
+
+/// What stands before the exit code where a batch only lists its processes, one to a line.
+const LISTED_EXIT_CODE: &str = ": exit_code=";
+
+/// The quiet lines that say how a process ended.
+const PROCESS_FINISHED: &str = "Background process finished";
+const PROCESS_FAILED: &str = "Background process failed · exit ";
+const PROCESS_ENDED: &str = "Background process ended";
+
 /// Notes that start a turn.
 const TURN_OPENINGS: [&str; 11] = [
     "[IMPORTANT: Watch patterns disabled for process ",
@@ -42,19 +60,24 @@ const TURN_OPENINGS: [&str; 11] = [
 
 /// What follows the number in the header of a batch of results, which starts a turn too.
 const BATCH_OPENING: &str = "[IMPORTANT: ";
-const BATCHES: [&str; 4] = [
+const PROCESS_BATCHES: [&str; 3] = [
     " background processes completed. ",
     " background processes completed for this session.",
     " background process results arrived while this session was busy. ",
-    " background subagent delegations completed for this session.",
 ];
+const DELEGATION_BATCH: &str = " background subagent delegations completed for this session.";
+
+/// What opens the task list that the gateway keeps across a compaction, alone or under a message
+/// of his (`words`).
+pub(super) const KEPT_TASKS: &str =
+    "[Your active task list was preserved across context compression]";
 
 /// Notes that come inside a turn.
 const ASIDE_OPENINGS: [&str; 4] = [
     "[System: ",
     "[SYSTEM NOTICE — iteration budget checkpoint] ",
     "[SYSTEM NOTICE — run time budget nearly exhausted] ",
-    "[Your active task list was preserved across context compression]",
+    KEPT_TASKS,
 ];
 
 /// What the gateway puts under a note of its own.
@@ -70,11 +93,60 @@ pub(super) enum Note {
     Aside,
 }
 
-fn begins_batch(text: &str) -> bool {
+fn begins_batch(text: &str, batches: &[&str]) -> bool {
     text.strip_prefix(BATCH_OPENING).is_some_and(|rest| {
         let tail = rest.trim_start_matches(|c: char| c.is_ascii_digit());
-        tail.len() < rest.len() && BATCHES.iter().any(|b| tail.starts_with(b))
+        tail.len() < rest.len() && batches.iter().any(|b| tail.starts_with(b))
     })
+}
+
+fn begins_any_batch(text: &str) -> bool {
+    begins_batch(text, &PROCESS_BATCHES) || begins_batch(text, &[DELEGATION_BATCH])
+}
+
+/// The number that a text begins with, if it does.
+fn leading_code(text: &str) -> Option<i32> {
+    let end = text.find(|c: char| c != '-' && !c.is_ascii_digit());
+    text[..end.unwrap_or(text.len())].parse().ok()
+}
+
+/// The exit code in a line that says that one process ended. `None`: the line says no such
+/// thing. `Some(None)`: it does, and gives no code.
+fn exit_in(line: &str) -> Option<Option<i32>> {
+    let opened = CLOSED_OPENINGS.iter().find_map(|o| line.strip_prefix(o));
+    let Some(rest) = opened else {
+        let listed = line.strip_prefix("- ")?.split_once(LISTED_EXIT_CODE)?;
+        return Some(leading_code(listed.1));
+    };
+    let (_, said) = rest.split_once(' ')?;
+    if begins(said, &NOT_AN_END) {
+        return None;
+    }
+    let code = said
+        .strip_prefix(OLD_END)
+        .or_else(|| said.rsplit_once(EXIT_CODE).map(|(_, code)| code))?;
+    Some(leading_code(code))
+}
+
+/// The quiet line for a note of the end of a background process, or of a batch of them: how it
+/// ended and nothing of the note's text. `None` for every other note.
+pub(super) fn process_end(text: &str) -> Option<String> {
+    let text = text.trim();
+    let codes: Vec<Option<i32>> = if begins_batch(text, &PROCESS_BATCHES) {
+        text.lines().filter_map(exit_in).collect()
+    } else {
+        let first = text.lines().next().filter(|l| begins(l, &CLOSED_OPENINGS));
+        first.and_then(exit_in).into_iter().collect()
+    };
+    if codes.is_empty() {
+        return None;
+    }
+    let line = match codes.iter().flatten().find(|code| **code != 0) {
+        Some(code) => format!("{PROCESS_FAILED}{code}"),
+        None if codes.iter().all(Option::is_some) => PROCESS_FINISHED.to_string(),
+        None => PROCESS_ENDED.to_string(),
+    };
+    Some(line)
 }
 
 fn begins(text: &str, openings: &[&str]) -> bool {
@@ -86,7 +158,7 @@ fn by_text(text: &str) -> Option<Note> {
     let text = text.trim();
     let closed = begins(text, &CLOSED_OPENINGS) && text.ends_with(']');
     let footed = text.starts_with('[') && text.ends_with(FOOTER);
-    if closed || footed || begins(text, &TURN_OPENINGS) || begins_batch(text) {
+    if closed || footed || begins(text, &TURN_OPENINGS) || begins_any_batch(text) {
         Some(Note::StartsTurn)
     } else {
         begins(text, &ASIDE_OPENINGS).then_some(Note::Aside)
@@ -116,5 +188,5 @@ pub(super) fn opens_note(line: &str) -> bool {
     begins(line, &CLOSED_OPENINGS)
         || begins(line, &TURN_OPENINGS)
         || begins(line, &ASIDE_OPENINGS)
-        || begins_batch(line)
+        || begins_any_batch(line)
 }

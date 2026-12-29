@@ -211,3 +211,14 @@ Choices made while building, where the documents did not decide. One line of rea
 ## I3 · Android 9
 
 - **On the phone composer, Send replaces the microphone when text is typed and the model chip yields with a single-line ellipsis inside a weighted slot.** Prevents a long model name from squeezing the round action button and removes the inert disabled Send button on an empty composer.
+
+## I1 · core 7, faces, his words and the last gateway notes
+
+- **The faces follow the official apps, in code of our own.** The Hermes source is MIT (© 2025 Nous Research), its bots plugin MIT (© 2026 Nous Research) and the blobatar library MIT (© 2026 Alain); taken are facts only: seed rules, trait names and ranges, silhouette weights, colour tones, the orb palette.
+- **An orb is a disc in its colour.** Its artwork is a sprite sheet inside the official app, which the gateway does not serve.
+- **The picture of a bot is its face, up to 512 KB of png, jpeg or webp.** A gif, a web address and the 160 px copy that the official apps make of a drawn face are not pictures; the drawn face shows.
+- **A picture is fetched once per bot while the core lives, and again after a reconnect only if it failed.** A changed picture shows after a restart.
+- **A reference shows as what it names.** A link is its address, a file, image or line its file name (with the lines), a folder `name/`, a tool its name, a terminal `terminal N`, a session its short id; `@diff`, `@staged` and `@git:` stay as written.
+- **Only blocks that are known by their exact markers are taken from a message of his.** The kept task list, the recalled-memory block, the expansion of a reference and the hints for an image go; text that another plugin adds cannot be told from his.
+- **The end of a background process leaves one line; a watch match and a heartbeat leave none.** They open the same way but the process still runs.
+- **A batch of ends is one line with the worst outcome.** A failure names its code; else any unknown code says only that they ended.

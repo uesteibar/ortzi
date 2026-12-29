@@ -340,20 +340,49 @@ async fn the_note_of_a_background_process_is_no_message_of_his_on_a_rig_gateway(
     let id = shell.new_session(&place, text).await;
     shell
         .until("the answer to the note", |s| {
-            s.lines(&id).len() > 2 && over(s.conversation(&id))
+            s.lines(&id).len() > 3 && over(s.conversation(&id))
         })
         .await;
     let live = shell.lines(&id);
     println!("live: {live:?}");
 
-    // The second reply is the answer to the note: he sent nothing that would start a turn.
-    assert_eq!(live.len(), 3, "{live:?}");
+    // The second reply is the answer to the note: he sent nothing that would start a turn. Where
+    // the note was, one line says how the process ended.
+    assert_eq!(live.len(), 4, "{live:?}");
     assert_eq!(
-        live[..2],
-        [format!("user: {text}"), "reply: Started.".into()]
+        live[..3],
+        [
+            format!("user: {text}"),
+            "reply: Started.".into(),
+            "receipt: Background process finished".into()
+        ]
     );
-    assert!(live[2].starts_with("reply: rig: done."), "{}", live[2]);
+    assert!(live[3].starts_with("reply: rig: done."), "{}", live[3]);
     assert_eq!(support::shell::lines(&rig.conversation(&id)), live);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "needs a rig: just core-rig-test"]
+async fn the_picture_of_a_bot_on_a_rig_gateway_is_its_face() {
+    let rig = Rig::up();
+    // The file that the gateway itself writes when a picture is set: a PNG of one pixel, as far
+    // as its signature and its size.
+    let assets = rig.home.join("profiles/beta/assets");
+    let file = assets.join("avatar.png");
+    std::fs::create_dir_all(&assets).expect("the rig's assets");
+    std::fs::write(&file, b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR\0\0\0\x01\0\0\0\x01").expect("a picture");
+    let mut shell = Shell::start(&rig.url, &rig.token).await;
+
+    shell
+        .until("the picture of beta", |s| {
+            s.bot("beta").face.image.is_some()
+        })
+        .await;
+    let picture = shell.bot("beta").face.image.clone().expect("a picture");
+    println!("beta: a picture of {} characters", picture.len());
+    assert!(picture.starts_with("data:image/png;base64,iVBORw0KGgo"));
+    assert_eq!(shell.bot("alpha").face.image, None);
+    std::fs::remove_file(&file).expect("the picture goes");
 }
 
 #[tokio::test(flavor = "multi_thread")]

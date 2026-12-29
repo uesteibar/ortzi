@@ -98,7 +98,17 @@ card. The status line returns when the request is answered or settled.
 - A reply keeps one id from its first patch until the stored rows replace the live ones.
 - A steer splits the reply at once, on the device that sends it. Another device sees one reply
   until the turn ends. The gateway names no steer while the turn runs.
-- A receipt shows only on the device that answered: the gateway stores none.
+- The receipt of an answer shows only on the device that answered: the gateway stores none.
+- The end of a background process is a receipt on every device, at the place of the gateway's note:
+  `Background process finished`, `Background process failed · exit 255` or
+  `Background process ended` (no code). Nothing of the note's text reaches a shell. It is never a
+  preview on home and never marks unread. The other notes of the gateway show nothing.
+- A message of his, in the transcript, the queue and the preview, is what he typed: blocks that the
+  gateway or a memory plugin added are gone, and a context reference such as `` @url:`…` `` is the
+  plain address, or the plain name of what it points to. Code stays as written.
+- `Face.image`, when set, is the whole face: a `data:` URL of a png, jpeg or webp. Else
+  `Face.paths`, when not empty: draw exactly these, in order, in a square of 0 to 100. Else `shape`
+  in `color`. A picture arrives after the first roster, as a new roster.
 - While the connection is down, the roster says `offline` with the reason, and a conversation keeps
   what it shows. The core connects again by itself.
 - A refused token, username or password is the exception: the core does not try again. A shell

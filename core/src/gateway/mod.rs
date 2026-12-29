@@ -7,12 +7,14 @@ mod face;
 mod link;
 mod map;
 mod notes;
+mod pictures;
 mod queue;
 #[cfg(test)]
 mod recorded;
 mod session;
 mod turn;
 mod wire;
+mod words;
 
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::thread;
