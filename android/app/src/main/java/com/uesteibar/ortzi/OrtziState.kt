@@ -8,6 +8,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import uniffi.ortzi_core.ApprovalDecision
+import uniffi.ortzi_core.ConnectionState
 import uniffi.ortzi_core.Conversation
 import uniffi.ortzi_core.ConversationKind
 import uniffi.ortzi_core.ConversationPatch
@@ -23,6 +24,12 @@ import uniffi.ortzi_core.PlaceRef
 import uniffi.ortzi_core.Places
 import uniffi.ortzi_core.Roster
 import uniffi.ortzi_core.SearchResults
+
+sealed interface SessionMode {
+    data object Disconnected : SessionMode
+    data object Demo : SessionMode
+    data class Gateway(val address: String) : SessionMode
+}
 
 data class ActiveDraft(
     val draft: Draft,
@@ -40,13 +47,35 @@ data class SnackbarNotice(
 )
 
 /**
- * Owns the single [OrtziCore] instance, applies patches on the main thread, and persists the small
- * screen-only state (which bots are open, which projects are collapsed).
+ * Owns the active [OrtziCore] instance (gateway or demo fixture), applies patches on the main
+ * thread, keeps the gateway credentials via Android Keystore, and persists the small screen-only
+ * state (which bots are open, which projects are collapsed).
  */
-class OrtziState(context: Context) {
+class OrtziState(
+    context: Context,
+    private val credentialsStore: CredentialsStore = KeystoreCredentialsStore(context),
+) {
     private val mainHandler = Handler(Looper.getMainLooper())
     private val prefs: SharedPreferences =
         context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+
+    var sessionMode: SessionMode by mutableStateOf(SessionMode.Disconnected)
+        private set
+
+    var connectAddress: String by mutableStateOf("")
+        private set
+
+    var connectToken: String by mutableStateOf("")
+        private set
+
+    var connectInProgress: Boolean by mutableStateOf(false)
+        private set
+
+    var connectError: String? by mutableStateOf(null)
+        private set
+
+    var connectProgressMessage: String? by mutableStateOf(null)
+        private set
 
     var roster: Roster? by mutableStateOf(null)
         private set
@@ -91,11 +120,160 @@ class OrtziState(context: Context) {
 
     private var closedForBackground = false
     private var creatingSession = false
+    private var coreGeneration = 0L
+    private var core: OrtziCore? = null
+    private var pendingCore: OrtziCore? = null
+    private var pendingGateway: StoredGateway? = null
 
-    private val listener = object : CoreListener {
+    init {
+        val stored = credentialsStore.load()
+        if (stored != null) {
+            startStoredGateway(stored)
+        }
+    }
+
+    private fun startStoredGateway(stored: StoredGateway) {
+        val gen = ++coreGeneration
+        val created = try {
+            OrtziCore.gateway(listenerFor(gen), stored.address, stored.token)
+        } catch (_: OrtziException) {
+            credentialsStore.clear()
+            sessionMode = SessionMode.Disconnected
+            return
+        }
+        core = created
+        sessionMode = SessionMode.Gateway(stored.address)
+        safeCore {
+            val initial = created.roster()
+            if (PatchApplier.shouldAcceptRoster(roster, initial)) {
+                roster = initial
+            }
+        }
+    }
+
+    fun updateConnectAddress(value: String) {
+        if (connectInProgress) return
+        connectAddress = value
+        if (connectError != null) connectError = null
+    }
+
+    fun updateConnectToken(value: String) {
+        if (connectInProgress) return
+        connectToken = value
+        if (connectError != null) connectError = null
+    }
+
+    fun connectGateway() {
+        if (connectInProgress) return
+        when (val check = GatewayValidator.validate(connectAddress, connectToken)) {
+            is ValidationResult.Invalid -> {
+                connectError = check.message
+                return
+            }
+
+            is ValidationResult.Valid -> {
+                val gateway = check.gateway
+                connectError = null
+                connectProgressMessage = null
+                connectInProgress = true
+
+                closeCoreQuietly(pendingCore)
+                pendingCore = null
+                pendingGateway = gateway
+                val gen = ++coreGeneration
+                val candidate = try {
+                    OrtziCore.gateway(listenerFor(gen), gateway.address, gateway.token)
+                } catch (e: OrtziException) {
+                    pendingGateway = null
+                    connectInProgress = false
+                    connectError = exceptionMessage(e)
+                    return
+                }
+                pendingCore = candidate
+
+                val initial = try {
+                    candidate.roster()
+                } catch (_: OrtziException) {
+                    null
+                }
+                if (initial != null) {
+                    handleConnectRoster(gen, initial)
+                }
+            }
+        }
+    }
+
+    fun enterDemoMode() {
+        if (connectInProgress) return
+        resetSessionUi()
+        closeActiveCores()
+        val gen = ++coreGeneration
+        val created = OrtziCore.fixture(listenerFor(gen))
+        core = created
+        sessionMode = SessionMode.Demo
+        connectError = null
+        connectProgressMessage = null
+        safeCore {
+            val initial = created.roster()
+            if (PatchApplier.shouldAcceptRoster(roster, initial)) {
+                roster = initial
+            }
+        }
+    }
+
+    fun enterDemoModeIfDisconnected() {
+        if (sessionMode == SessionMode.Disconnected && !connectInProgress) {
+            enterDemoMode()
+        }
+    }
+
+    fun disconnect() {
+        credentialsStore.clear()
+        closeActiveCores()
+        resetSessionUi()
+        connectAddress = ""
+        connectToken = ""
+        connectInProgress = false
+        connectError = null
+        connectProgressMessage = null
+        sessionMode = SessionMode.Disconnected
+    }
+
+    fun shutdown() {
+        closeActiveCores()
+    }
+
+    private fun closeActiveCores() {
+        coreGeneration += 1L
+        closeCoreQuietly(core)
+        core = null
+        closeCoreQuietly(pendingCore)
+        pendingCore = null
+        pendingGateway = null
+    }
+
+    private fun resetSessionUi() {
+        roster = null
+        openConversationId = null
+        conversation = null
+        searchOpen = false
+        activeDraft = null
+        showPlaceSheet = false
+        showModelSheet = false
+        snackbar = null
+        drafts = emptyMap()
+        editingQueuedId = null
+        closedForBackground = false
+        creatingSession = false
+    }
+
+    private fun listenerFor(generation: Long): CoreListener = object : CoreListener {
         override fun rosterChanged(roster: Roster) {
             postMain {
-                if (PatchApplier.shouldAcceptRoster(this@OrtziState.roster, roster)) {
+                if (generation != coreGeneration) return@postMain
+                if (sessionMode == SessionMode.Disconnected && connectInProgress) {
+                    handleConnectRoster(generation, roster)
+                } else if (PatchApplier.shouldAcceptRoster(this@OrtziState.roster, roster)) {
                     this@OrtziState.roster = roster
                 }
             }
@@ -103,6 +281,7 @@ class OrtziState(context: Context) {
 
         override fun conversationOpened(conversation: Conversation) {
             postMain {
+                if (generation != coreGeneration) return@postMain
                 if (creatingSession || openConversationId == conversation.id) {
                     openConversationId = conversation.id
                     this@OrtziState.conversation = conversation
@@ -115,6 +294,7 @@ class OrtziState(context: Context) {
 
         override fun conversationChanged(patch: ConversationPatch) {
             postMain {
+                if (generation != coreGeneration) return@postMain
                 when (val result = PatchApplier.apply(conversation, patch)) {
                     is PatchResult.Applied -> {
                         conversation = result.conversation
@@ -128,8 +308,9 @@ class OrtziState(context: Context) {
                     PatchResult.Ignored -> Unit
                     PatchResult.Gap -> {
                         val id = openConversationId
-                        if (id != null && id == patch.conversationId) {
-                            safeCore { core.openConversation(id) }
+                        val active = core
+                        if (id != null && id == patch.conversationId && active != null) {
+                            safeCore { active.openConversation(id) }
                         }
                     }
                 }
@@ -137,13 +318,40 @@ class OrtziState(context: Context) {
         }
     }
 
-    private val core: OrtziCore = OrtziCore.fixture(listener)
+    private fun handleConnectRoster(generation: Long, incoming: Roster) {
+        if (generation != coreGeneration || !connectInProgress) return
+        val conn = incoming.connection
+        when (conn?.state) {
+            null, ConnectionState.ONLINE -> {
+                val gateway = pendingGateway ?: return
+                val promoted = pendingCore ?: return
+                credentialsStore.save(gateway)
+                closeCoreQuietly(core)
+                core = promoted
+                pendingCore = null
+                pendingGateway = null
+                resetSessionUi()
+                connectInProgress = false
+                connectError = null
+                connectProgressMessage = null
+                connectToken = ""
+                roster = incoming
+                sessionMode = SessionMode.Gateway(gateway.address)
+            }
 
-    init {
-        safeCore {
-            val initial = core.roster()
-            if (PatchApplier.shouldAcceptRoster(roster, initial)) {
-                roster = initial
+            ConnectionState.OFFLINE -> {
+                coreGeneration += 1L
+                closeCoreQuietly(pendingCore)
+                pendingCore = null
+                pendingGateway = null
+                connectInProgress = false
+                connectProgressMessage = null
+                connectError = conn.message?.takeIf { it.isNotBlank() }
+                    ?: "Could not connect to the gateway"
+            }
+
+            ConnectionState.CONNECTING -> {
+                connectProgressMessage = conn.message?.takeIf { it.isNotBlank() }
             }
         }
     }
@@ -156,7 +364,8 @@ class OrtziState(context: Context) {
         searchOpen = false
     }
 
-    fun search(query: String): SearchResults = core.search(query)
+    fun search(query: String): SearchResults =
+        core?.search(query) ?: SearchResults(emptyList(), emptyList(), emptyList(), emptyList())
 
     fun openPlaceSheet() {
         showPlaceSheet = true
@@ -166,7 +375,8 @@ class OrtziState(context: Context) {
         showPlaceSheet = false
     }
 
-    fun places(query: String): Places = core.places(query)
+    fun places(query: String): Places =
+        core?.places(query) ?: Places(emptyList(), emptyList())
 
     fun pickPlace(place: Place) {
         showPlaceSheet = false
@@ -186,13 +396,15 @@ class OrtziState(context: Context) {
         showModelSheet = false
     }
 
-    fun models(query: String): ModelList = core.models(query)
+    fun models(query: String): ModelList =
+        core?.models(query) ?: ModelList(emptyList(), emptyList(), emptyList())
 
     fun selectModel(model: ModelOption) {
         showModelSheet = false
         val convId = openConversationId
         if (convId != null) {
-            safeCore { core.setModel(convId, model.id) }
+            val active = core ?: return
+            runIntent { active.setModel(convId, model.id) }
         } else if (activeDraft != null) {
             setDraftModel(model.id, model.name)
         }
@@ -201,7 +413,10 @@ class OrtziState(context: Context) {
     fun selectEffort(effort: Effort) {
         val convId = openConversationId
         if (convId != null) {
-            safeCore { core.setEffort(convId, effort) }
+            val active = core ?: return
+            if (!runIntent { active.setEffort(convId, effort) }) {
+                showModelSheet = false
+            }
         } else if (activeDraft != null) {
             setDraftEffort(effort)
         }
@@ -212,8 +427,9 @@ class OrtziState(context: Context) {
     }
 
     fun archiveConversation(conversationId: String, title: String): Boolean {
+        val active = core ?: return false
         return try {
-            core.archive(conversationId)
+            active.archive(conversationId)
             showSnackbar(
                 label = "Archived",
                 title = title,
@@ -221,11 +437,7 @@ class OrtziState(context: Context) {
             )
             true
         } catch (e: OrtziException.Refused) {
-            showSnackbar(
-                label = e.reason,
-                title = "",
-                undoConversationId = null,
-            )
+            showRefused(e.reason)
             false
         } catch (_: OrtziException) {
             false
@@ -235,17 +447,27 @@ class OrtziState(context: Context) {
     fun undoArchive() {
         val id = snackbar?.undoConversationId ?: return
         snackbar = null
-        safeCore { core.restore(id) }
+        val active = core ?: return
+        runIntent { active.restore(id) }
     }
 
     fun toggleUnread(conversationId: String, currentlyUnread: Boolean) {
-        safeCore {
+        val active = core ?: return
+        runIntent {
             if (currentlyUnread) {
-                core.markRead(conversationId)
+                active.markRead(conversationId)
             } else {
-                core.markUnread(conversationId)
+                active.markUnread(conversationId)
             }
         }
+    }
+
+    private fun showRefused(reason: String) {
+        showSnackbar(
+            label = reason,
+            title = "",
+            undoConversationId = null,
+        )
     }
 
     private fun showSnackbar(label: String, title: String, undoConversationId: String?) {
@@ -259,14 +481,18 @@ class OrtziState(context: Context) {
     }
 
     fun openDraft(place: PlaceRef, returnToConversationId: String? = null) {
-        val previous = openConversationId
-        if (previous != null) {
-            safeCore { core.closeConversation(previous) }
-        }
+        val active = core ?: return
         val fetched = try {
-            core.draft(place)
+            active.draft(place)
+        } catch (e: OrtziException.Refused) {
+            showRefused(e.reason)
+            return
         } catch (_: OrtziException) {
             return
+        }
+        val previous = openConversationId
+        if (previous != null) {
+            safeCore { active.closeConversation(previous) }
         }
         searchOpen = false
         closedForBackground = false
@@ -288,8 +514,12 @@ class OrtziState(context: Context) {
             openDraft(place)
             return
         }
+        val active = core ?: return
         val fetched = try {
-            core.draft(place)
+            active.draft(place)
+        } catch (e: OrtziException.Refused) {
+            showRefused(e.reason)
+            return
         } catch (_: OrtziException) {
             return
         }
@@ -329,6 +559,7 @@ class OrtziState(context: Context) {
     }
 
     fun sendDraft() {
+        val active = core ?: return
         val current = activeDraft ?: return
         val place = current.draft.place
         val placeKey = Formatting.draftPlaceKey(place.botId, place.projectId)
@@ -337,12 +568,15 @@ class OrtziState(context: Context) {
 
         creatingSession = true
         val newId = try {
-            core.createSession(
+            active.createSession(
                 place = PlaceRef(botId = place.botId, projectId = place.projectId),
                 text = text,
                 modelId = current.modelId,
                 effort = current.effort,
             )
+        } catch (e: OrtziException.Refused) {
+            showRefused(e.reason)
+            null
         } catch (_: OrtziException) {
             null
         } finally {
@@ -358,7 +592,7 @@ class OrtziState(context: Context) {
             openConversationId = newId
             if (conversation?.id != newId) {
                 safeCore {
-                    conversation = core.conversation(newId)
+                    conversation = active.conversation(newId)
                 }
             }
             ensureProjectVisible(place.botId, place.projectId)
@@ -366,9 +600,10 @@ class OrtziState(context: Context) {
     }
 
     fun openConversation(conversationId: String) {
+        val active = core ?: return
         val previous = openConversationId
         if (previous != null && previous != conversationId) {
-            safeCore { core.closeConversation(previous) }
+            safeCore { active.closeConversation(previous) }
         }
         searchOpen = false
         activeDraft = null
@@ -376,7 +611,12 @@ class OrtziState(context: Context) {
         editingQueuedId = null
         openConversationId = conversationId
         conversation = null
-        safeCore { core.openConversation(conversationId) }
+        if (snackbar?.undoConversationId == null) {
+            snackbar = null
+        }
+        if (!runIntent { active.openConversation(conversationId) }) {
+            openConversationId = null
+        }
     }
 
     fun closeConversation() {
@@ -385,14 +625,19 @@ class OrtziState(context: Context) {
         openConversationId = null
         conversation = null
         closedForBackground = false
-        safeCore { core.closeConversation(current) }
+        if (snackbar?.undoConversationId == null) {
+            snackbar = null
+        }
+        val active = core ?: return
+        safeCore { active.closeConversation(current) }
     }
 
     fun onBackground() {
         val current = openConversationId ?: return
+        val active = core ?: return
         if (!closedForBackground) {
             closedForBackground = true
-            safeCore { core.closeConversation(current) }
+            safeCore { active.closeConversation(current) }
         }
     }
 
@@ -400,7 +645,8 @@ class OrtziState(context: Context) {
         if (closedForBackground) {
             closedForBackground = false
             val current = openConversationId ?: return
-            safeCore { core.openConversation(current) }
+            val active = core ?: return
+            safeCore { active.openConversation(current) }
         }
     }
 
@@ -452,57 +698,68 @@ class OrtziState(context: Context) {
     }
 
     fun submitComposer(conversationId: String) {
+        val active = core ?: return
         val text = draftFor(conversationId).trim()
         val editingId = editingQueuedId
         if (editingId != null) {
-            if (text.isEmpty()) {
-                safeCore { core.removeQueued(conversationId, editingId) }
+            val ok = if (text.isEmpty()) {
+                runIntent { active.removeQueued(conversationId, editingId) }
             } else {
-                safeCore { core.editQueued(conversationId, editingId, text) }
+                runIntent { active.editQueued(conversationId, editingId, text) }
             }
-            editingQueuedId = null
-            updateDraft(conversationId, "")
+            if (ok) {
+                editingQueuedId = null
+                updateDraft(conversationId, "")
+            }
             return
         }
         val running = conversation?.composer?.turnRunning == true
         if (text.isEmpty()) {
             if (running) {
-                safeCore { core.stop(conversationId) }
+                runIntent { active.stop(conversationId) }
             }
             return
         }
-        updateDraft(conversationId, "")
-        safeCore { core.send(conversationId, text) }
+        if (runIntent { active.send(conversationId, text) }) {
+            updateDraft(conversationId, "")
+        }
     }
 
     fun queueComposer(conversationId: String) {
+        val active = core ?: return
         val text = draftFor(conversationId).trim()
         if (text.isEmpty()) return
-        editingQueuedId = null
-        updateDraft(conversationId, "")
-        safeCore { core.queue(conversationId, text) }
-    }
-
-    fun removeQueued(conversationId: String, messageId: String) {
-        if (editingQueuedId == messageId) {
+        if (runIntent { active.queue(conversationId, text) }) {
             editingQueuedId = null
             updateDraft(conversationId, "")
         }
-        safeCore { core.removeQueued(conversationId, messageId) }
+    }
+
+    fun removeQueued(conversationId: String, messageId: String) {
+        val active = core ?: return
+        if (runIntent { active.removeQueued(conversationId, messageId) }) {
+            if (editingQueuedId == messageId) {
+                editingQueuedId = null
+                updateDraft(conversationId, "")
+            }
+        }
     }
 
     fun resumeQueue(conversationId: String) {
-        safeCore { core.resumeQueue(conversationId) }
+        val active = core ?: return
+        runIntent { active.resumeQueue(conversationId) }
     }
 
     fun answerApproval(conversationId: String, requestId: String, decision: ApprovalDecision) {
-        safeCore { core.answerApproval(conversationId, requestId, decision) }
+        val active = core ?: return
+        runIntent { active.answerApproval(conversationId, requestId, decision) }
     }
 
-    fun answerQuestion(conversationId: String, requestId: String, answer: String) {
+    fun answerQuestion(conversationId: String, requestId: String, answer: String): Boolean {
+        val active = core ?: return false
         val trimmed = answer.trim()
-        if (trimmed.isEmpty()) return
-        safeCore { core.answerQuestion(conversationId, requestId, trimmed) }
+        if (trimmed.isEmpty()) return false
+        return runIntent { active.answerQuestion(conversationId, requestId, trimmed) }
     }
 
     private fun ensureProjectVisible(botId: String, projectId: String?) {
@@ -533,11 +790,37 @@ class OrtziState(context: Context) {
         }
     }
 
+    private inline fun runIntent(block: () -> Unit): Boolean {
+        return try {
+            block()
+            true
+        } catch (e: OrtziException.Refused) {
+            showRefused(e.reason)
+            false
+        } catch (_: OrtziException) {
+            false
+        }
+    }
+
     private inline fun safeCore(block: () -> Unit) {
         try {
             block()
         } catch (_: OrtziException) {
-            // Fixture / core refusals are non-fatal here.
+            // Non-fatal core error.
+        }
+    }
+
+    private fun exceptionMessage(e: OrtziException): String = when (e) {
+        is OrtziException.Refused -> e.reason
+        is OrtziException.Invalid -> e.reason
+        is OrtziException.NotFound -> "Not found: ${e.id}"
+    }
+
+    private fun closeCoreQuietly(target: OrtziCore?) {
+        if (target == null) return
+        try {
+            target.close()
+        } catch (_: Throwable) {
         }
     }
 

@@ -67,6 +67,7 @@ object Formatting {
         nowMs: Long,
         zoneId: ZoneId = ZoneId.systemDefault(),
     ): String {
+        if (timeMs <= 0L) return ""
         val diffSec = ((nowMs - timeMs) / 1000L).coerceAtLeast(0L)
         if (diffSec < 60L) return "now"
         if (diffSec < 3600L) return "${diffSec / 60L} min"

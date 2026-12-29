@@ -174,5 +174,6 @@ class PatchApplierTest {
         assertEquals("now", Formatting.formatWaiting(1000L, 20_000L))
         assertEquals("6 min", Formatting.formatWaiting(0L, 6 * 60_000L))
         assertEquals("23:41", Formatting.formatClock((23 * 3600 + 41 * 60) * 1000L, ZoneOffset.UTC))
+        assertEquals("", Formatting.formatRelativeTime(0L, 1_000_000L, ZoneOffset.UTC))
     }
 }
