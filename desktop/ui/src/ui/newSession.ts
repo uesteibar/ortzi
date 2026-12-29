@@ -25,7 +25,7 @@ export function leaveEmptyDraft(store: CoreStore): boolean {
   const { draft } = store.getState();
   if (!draft) return false;
   const key = draftKey(draft.place);
-  if (drafts.get(key)?.trim() || voiceNotes.get(key)) return false;
+  if (drafts.get(key)?.trim() || voiceNotes.get(key) || voiceNotes.sent(key).length) return false;
   store.leaveDraft();
   return true;
 }

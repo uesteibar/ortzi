@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
-import { describe, expect, it } from 'vitest';
-import { renderMarkdown } from './markdown';
+import { marked } from 'marked';
+import { describe, expect, it, vi } from 'vitest';
+import { renderMarkdown, replyHtml } from './markdown';
 
 const dom = (markdown: string) => {
   const node = document.createElement('div');
@@ -9,6 +10,18 @@ const dom = (markdown: string) => {
 };
 
 describe('a reply as HTML', () => {
+  it('is parsed once for as long as the reply stands', () => {
+    const parse = vi.spyOn(marked, 'parse');
+    const body = { markdown: 'One **time**' };
+
+    expect(replyHtml(body)).toBe(replyHtml(body));
+    expect(parse).toHaveBeenCalledTimes(1);
+
+    expect(replyHtml({ markdown: 'Two' })).toContain('Two');
+    expect(parse).toHaveBeenCalledTimes(2);
+    parse.mockRestore();
+  });
+
   it('renders lists and fenced code', () => {
     const node = dom('Plan:\n\n- one\n- two\n\n```http\nGET /mer\n```');
     expect([...node.querySelectorAll('li')].map((li) => li.textContent)).toEqual(['one', 'two']);

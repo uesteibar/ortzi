@@ -43,21 +43,48 @@ export function createCoreStore(transport: CoreTransport) {
   const choices = new Map<string, Choice>();
   const listeners = new Set<() => void>();
   const refusals = new Set<(reason: string) => void>();
+  /** A frame is asked for, to tell the screen of patches. */
+  let waiting = false;
 
-  function set(next: Partial<CoreState>) {
-    state = { ...state, ...next };
+  function tell() {
+    waiting = false;
     for (const listener of listeners) listener();
   }
 
-  /** One call and its answer. `null` when it failed: `onRefused` then hears why. */
-  async function ask<T>(call: Call): Promise<{ result: T } | null> {
+  function set(next: Partial<CoreState>) {
+    state = { ...state, ...next };
+    tell();
+  }
+
+  /** For patches, which can come by the hundred: the screen hears of them with its next frame. */
+  function setSoon(next: Partial<CoreState>) {
+    state = { ...state, ...next };
+    // Node, where the tests of the store run, has no frames.
+    if (typeof requestAnimationFrame !== 'function') return tell();
+    if (waiting) return;
+    waiting = true;
+    requestAnimationFrame(tell);
+  }
+
+  /** One call and its answer, or why it failed, for a caller that says so itself. */
+  async function attempt<T>(call: Call): Promise<{ result: T } | { reason: string }> {
     try {
       return { result: (await transport.call(call)) as T };
     } catch (error) {
-      const reason = error instanceof Error ? error.message : String(error);
-      for (const listener of refusals) listener(reason);
-      return null;
+      return { reason: error instanceof Error ? error.message : String(error) };
     }
+  }
+
+  const announce = (reason: string) => {
+    for (const listener of refusals) listener(reason);
+  };
+
+  /** One call and its answer. `null` when it failed: `onRefused` then hears why. */
+  async function ask<T>(call: Call): Promise<{ result: T } | null> {
+    const answer = await attempt<T>(call);
+    if ('result' in answer) return answer;
+    announce(answer.reason);
+    return null;
   }
 
   /** One intent. `false` when it failed. */
@@ -126,7 +153,7 @@ export function createCoreStore(transport: CoreTransport) {
       case 'patch': {
         const next = applyPatch(state.conversation, push.payload);
         if (next === 'gap') openCall(push.payload.conversationId);
-        else if (next !== 'ignore') set({ conversation: next });
+        else if (next !== 'ignore') setSoon({ conversation: next });
       }
     }
   }
@@ -155,6 +182,7 @@ export function createCoreStore(transport: CoreTransport) {
       return () => void refusals.delete(listener);
     },
     ask,
+    attempt,
     send,
     open,
 
@@ -195,23 +223,32 @@ export function createCoreStore(transport: CoreTransport) {
 
     /**
      * The first message makes the draft a session. With a `voice` note the transcript is the
-     * message and `text` is not read. `false` when the core refused it.
+     * message and `text` is not read. A refused text is announced; why a note was refused is for
+     * the caller to show. `made` hears of the session before the screen does.
      */
-    async startSession(text: string, voice?: VoiceNote): Promise<boolean> {
+    async startSession(
+      text: string,
+      voice?: VoiceNote,
+      made?: (conversationId: string) => void,
+    ): Promise<{ result: string } | { reason: string }> {
       const { draft } = state;
-      if (!draft) return false;
+      if (!draft) return { reason: 'No new session is open' };
       const { botId, projectId } = draft.place;
       const { modelId, effort } = draft.composer;
-      const answer = await ask<string>({
+      const answer = await attempt<string>({
         method: 'createSession',
         // A gateway may not have said its models yet: then the bot takes its own.
         params: { place: { botId, projectId }, text, modelId: modelId || undefined, effort, voice },
       });
-      if (!answer) return false;
+      if ('reason' in answer) {
+        if (!voice) announce(answer.reason);
+        return answer;
+      }
       choices.delete(draftKey(draft.place));
+      made?.(answer.result);
       // He may have gone elsewhere while the core made it.
-      if (state.draft) open(answer.result);
-      return true;
+      if (state.draft && draftKey(state.draft.place) === draftKey(draft.place)) open(answer.result);
+      return answer;
     },
   };
 }

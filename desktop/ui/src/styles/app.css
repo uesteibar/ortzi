@@ -211,6 +211,12 @@ button:disabled.gplus { cursor: default; }
 .vbars { display: inline-flex; align-items: center; gap: 2px; height: 20px; }
 .vbars i { width: 2px; border-radius: 1px; background: var(--ink2); }
 .vsec { color: var(--ink2); font-size: 13px; }
+/* A voice note that is not a message yet. */
+.row.me.sent { flex-direction: column; align-items: flex-end; gap: 4px; }
+.sent.pending .bubble { opacity: .55; }
+.sent-why { margin: 0; max-width: min(78%, 560px); color: var(--ink3); font-size: 12.5px; text-align: right; }
+.sent-acts { display: flex; gap: 2px; }
+.waits { display: flex; flex-direction: column; gap: 18px; }
 
 /* The one status line of a running turn. */
 .status { align-self: flex-start; display: inline-flex; align-items: center; gap: 9px; min-height: 30px; margin-top: -4px; color: var(--ink2); font-size: 13.5px; }
@@ -260,9 +266,6 @@ button:disabled.gplus { cursor: default; }
 .send[disabled] { cursor: default; }
 .send[disabled] .send-c { background: var(--sunk2); color: var(--ink3); }
 .send.stop svg { fill: currentColor; }
-/* On its way, the send button stays dark and shows that the core works. */
-.send[aria-busy="true"] .send-c { background: var(--ink); }
-.send .mk-work::before { border-color: rgba(255, 255, 255, .35); border-top-color: #fff; }
 
 /* The composer as a voice note: what he does on top, the sound under it. */
 .is-voice { padding-bottom: 0; overflow: hidden; }

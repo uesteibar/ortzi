@@ -83,6 +83,8 @@ test('an address in his message is a link that stays inside its bubble', async (
   await page.goto(site);
   await page.getByRole('button', { name: 'Demo' }).click();
   await botRow(page, 'Civic').click();
+  // Its chat, not the one before: that one has a composer too.
+  await expect(main(page).getByRole('heading', { name: 'Civic' })).toBeVisible();
   const field = main(page).getByRole('textbox', { name: 'Message' });
   await field.fill(`Look at ${LONG}.\nAnd **this** is as I typed it, \`ftp://example.org\` too`);
   await field.press('Enter');

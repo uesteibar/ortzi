@@ -99,7 +99,7 @@ Take every value from `mocks/r3/shared/tokens.css`. The main ones:
 - **Composer:** text field, attach, microphone, a model chip such as "Opus 5.6 · High", send. On the phone the microphone and send share one place (the microphone when the composer is empty, send when it has text), decided by the owner on 2026-12-29.
   - While a turn runs, Enter sends a steer. Queue is a visible second choice. With an empty composer, the send button is Stop.
   - Stop ends the turn, removes the status line and holds the queue ("Queue held", with Resume).
-- **Voice note:** a recording state with a timer, a live waveform, discard and send. Monochrome.
+- **Voice note:** a recording state with a timer, a live waveform, discard and send. Monochrome. On send the composer is free at once, and until the message is there the note stands at the end of the transcript as its bubble, dimmed, with "Transcribing…" (or, when it is refused, with the reason, "Try again" and "Discard").
 
 ## Requests
 
