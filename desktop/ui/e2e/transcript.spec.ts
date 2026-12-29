@@ -117,7 +117,8 @@ async function open(page: Page) {
     .getByRole('complementary', { name: 'Sessions' })
     .getByRole('button', { name: /MER-366/ })
     .click();
-  await expect(field(page)).toBeVisible();
+  // Its heading, not the composer: the conversation before has one too.
+  await expect(main(page).getByRole('heading', { name: /MER-366/ })).toBeVisible();
 }
 
 /** What every painted frame of the conversation showed: the distance to the bottom. */

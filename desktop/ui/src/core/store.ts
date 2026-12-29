@@ -43,10 +43,27 @@ export function createCoreStore(transport: CoreTransport) {
   const choices = new Map<string, Choice>();
   const listeners = new Set<() => void>();
   const refusals = new Set<(reason: string) => void>();
+  /** A frame is asked for, to tell the screen of patches. */
+  let waiting = false;
+
+  function tell() {
+    waiting = false;
+    for (const listener of listeners) listener();
+  }
 
   function set(next: Partial<CoreState>) {
     state = { ...state, ...next };
-    for (const listener of listeners) listener();
+    tell();
+  }
+
+  /** For patches, which can come by the hundred: the screen hears of them with its next frame. */
+  function setSoon(next: Partial<CoreState>) {
+    state = { ...state, ...next };
+    // Node, where the tests of the store run, has no frames.
+    if (typeof requestAnimationFrame !== 'function') return tell();
+    if (waiting) return;
+    waiting = true;
+    requestAnimationFrame(tell);
   }
 
   /** One call and its answer. `null` when it failed: `onRefused` then hears why. */
@@ -126,7 +143,7 @@ export function createCoreStore(transport: CoreTransport) {
       case 'patch': {
         const next = applyPatch(state.conversation, push.payload);
         if (next === 'gap') openCall(push.payload.conversationId);
-        else if (next !== 'ignore') set({ conversation: next });
+        else if (next !== 'ignore') setSoon({ conversation: next });
       }
     }
   }

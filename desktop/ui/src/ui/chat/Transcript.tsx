@@ -47,10 +47,11 @@ export function Transcript() {
     gap: ROW_GAP,
     overscan: 6,
     // The library hears of a scroll late: at the tail, the last rows are drawn whatever it thinks.
+    // Its first row being the top one then means it has not heard yet where an opened list stands.
     rangeExtractor: (range) => {
-      const rows = defaultRangeExtractor(range);
+      const rows = atTail.current && range.startIndex === 0 ? [] : defaultRangeExtractor(range);
       if (!atTail.current) return rows;
-      const from = Math.max((rows.at(-1) ?? 0) + 1, range.count - TAIL_ROWS);
+      const from = Math.max((rows.at(-1) ?? -1) + 1, range.count - TAIL_ROWS);
       for (let i = from; i < range.count; i++) rows.push(i);
       return rows;
     },

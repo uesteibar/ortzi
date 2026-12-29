@@ -1,14 +1,13 @@
 // One item of the transcript. It draws again only when its item changes.
 import { Check, CornerDownRight, Mic } from 'lucide-react';
-import { Fragment, memo, useMemo } from 'react';
+import { Fragment, memo } from 'react';
 import type { Item } from '../../core/types';
 import { clock, duration } from '../format';
 import { splitAddresses } from './address';
-import { renderMarkdown } from './markdown';
+import { replyHtml } from './markdown';
 
-const Reply = memo(function Reply({ markdown }: { markdown: string }) {
-  const html = useMemo(() => renderMarkdown(markdown), [markdown]);
-  return <div className="body" dangerouslySetInnerHTML={{ __html: html }} />;
+const Reply = memo(function Reply({ body }: { body: { markdown: string } }) {
+  return <div className="body" dangerouslySetInnerHTML={{ __html: replyHtml(body) }} />;
 });
 
 /** His own words: only `code` and web addresses are marked up, and line breaks are kept. */
@@ -62,7 +61,7 @@ export const Row = memo(function Row({ item }: { item: Item }) {
     case 'reply':
       return (
         <div className="row bot">
-          <Reply markdown={body.markdown} />
+          <Reply body={body} />
           {at}
         </div>
       );

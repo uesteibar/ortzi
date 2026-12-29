@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { createCoreStore } from './store';
 import type { CoreHandlers, CoreTransport } from './transport';
 import type { BotRow, Call, Change, Conversation, Draft, Item, Push, Roster } from './types';
@@ -84,6 +84,23 @@ const markdownOf = (item: Item | undefined) =>
   item?.body.type === 'reply' ? item.body.markdown : undefined;
 
 describe('patches', () => {
+  it('tells the screen once, with the next frame, of patches that come in a row', () => {
+    const frames: (() => void)[] = [];
+    vi.stubGlobal('requestAnimationFrame', (frame: () => void) => frames.push(frame));
+    const core = opened([reply('i1', 'He')]);
+    let told = 0;
+    core.store.subscribe(() => told++);
+
+    for (let revision = 2; revision < 12; revision++)
+      core.push(patch(revision, { type: 'textAppended', itemId: 'i1', text: '.' }));
+
+    expect(core.store.getState().conversation?.revision).toBe(11);
+    expect(told).toBe(0);
+    for (const frame of frames) frame();
+    expect(told).toBe(1);
+    vi.unstubAllGlobals();
+  });
+
   it('appends streamed text to one item and leaves the others as they were', () => {
     const core = opened([reply('i1', 'old'), reply('i2', 'He')]);
     const before = core.store.getState().conversation!;
