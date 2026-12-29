@@ -172,3 +172,10 @@ Choices made while building, where the documents did not decide. One line of rea
 - **The gateway gets 25 seconds to transcribe.** With the four seconds of a new session that stays under the 30 an intent may wait.
 - **The core remembers the seconds of a note by the id of its bubble.** They then survive the stored rows replacing the live ones, a queued start and an edit of the queue, and nothing is stored.
 - **A rig bot hears a note as the bytes of its audio (a `command` speech-to-text provider).** A test chooses the words, with no model and no network.
+
+## I1 · core 6, faults from the first real use
+
+- **A row that the gateway marks is told by its mark, any other note of the gateway only by the exact opening of its text.** A pasted process note with a question under it, or a note quoted in the middle of his message, stays his.
+- **A note that starts a turn has no bubble and ends the reply before it.** The bot's answer shows as a reply of its own, with the same id live and stored.
+- **A preview or a session name of the gateway that opens like a note shows as none.** The gateway cuts it, so the rest of the note cannot be checked.
+- **A bot's face follows the rules of the official apps: the saved shape and colour, else the ones of its name.** A look that `Face` cannot say (a blobatar, an orb, a picture) keeps the face of the name, as an official app without that drawing does.

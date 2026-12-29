@@ -5,23 +5,10 @@ use std::collections::{BTreeMap, HashMap};
 use super::notes::{self, Note, STEER};
 use super::turn::{Turn, not_sent};
 use super::wire::Row;
-use crate::view::{Face, FaceShape, Item, ItemBody};
+use crate::view::{Item, ItemBody};
 
 pub(crate) const WORKING: &str = "Working";
 pub(crate) const WRITING: &str = "Writing the reply";
-
-const SHAPES: [FaceShape; 7] = [
-    FaceShape::Circle,
-    FaceShape::Squircle,
-    FaceShape::Pill,
-    FaceShape::Triangle,
-    FaceShape::Hexagon,
-    FaceShape::Cloud,
-    FaceShape::Drop,
-];
-const COLORS: [&str; 8] = [
-    "#1d1d1f", "#7a5af5", "#9b9ba1", "#16a36a", "#f0483e", "#2f8ef0", "#f5a524", "#f2701d",
-];
 
 const USER: &str = "user";
 const ASSISTANT: &str = "assistant";
@@ -46,19 +33,6 @@ pub(crate) fn status_phrase(tool: &str) -> &'static str {
         "image_generate" => "Making a picture",
         _ if tool.starts_with("browser_") => "Using the browser",
         _ => WORKING,
-    }
-}
-
-/// The same id gives the same face, on every device and after every start.
-pub(crate) fn face(id: &str) -> Face {
-    // FNV-1a: small, and the same in every build.
-    let hash = id.bytes().fold(0xcbf2_9ce4_8422_2325_u64, |hash, byte| {
-        (hash ^ u64::from(byte)).wrapping_mul(0x0100_0000_01b3)
-    });
-    let shapes = SHAPES.len() as u64;
-    Face {
-        shape: SHAPES[(hash % shapes) as usize],
-        color: COLORS[(hash / shapes % COLORS.len() as u64) as usize].to_string(),
     }
 }
 

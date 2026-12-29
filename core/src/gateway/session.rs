@@ -6,6 +6,7 @@ use std::time::Instant;
 
 use serde_json::{Value, json};
 
+use super::face::face;
 use super::map::{self, Kept, WORKING, WRITING};
 use super::notes;
 use super::queue::{Replacement, Waiting};
@@ -1370,7 +1371,7 @@ fn wanted(listing: &Listing) -> (Vec<Bot>, Vec<Project>, Vec<Wanted>) {
                 .clone()
                 .filter(|n| !n.is_empty())
                 .unwrap_or_else(|| name.clone()),
-            face: map::face(&name),
+            face: face(&name, profile.ui_meta.as_ref()),
             chat_id: chat_id.clone(),
         });
         wanted.push(Wanted {

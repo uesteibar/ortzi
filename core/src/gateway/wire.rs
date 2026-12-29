@@ -239,6 +239,8 @@ pub(crate) struct Profile {
     pub name: String,
     pub display_name: Option<String>,
     pub canonical_session: Option<CanonicalSession>,
+    /// What the official apps keep about the bot; its look is in here.
+    pub ui_meta: Option<Value>,
 }
 
 #[derive(Debug, Clone, Deserialize)]

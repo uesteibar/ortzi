@@ -3,6 +3,7 @@
 
 mod auth;
 mod engine;
+mod face;
 mod link;
 mod map;
 mod notes;
