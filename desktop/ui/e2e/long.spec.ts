@@ -5,6 +5,8 @@ import type { Change, Conversation, Item, Push } from '../src/core/types';
 import { botRow, expect, test as base } from './harness';
 
 const ROWS = 600;
+/** The rows that a conversation has when it opens, if the others follow. */
+const FIRST = 40;
 const PATCHES = 50;
 // The aims are 200 ms and no task over 100 ms. The limits are loose, for a machine that is busy.
 const PAINT_MS = 600;
@@ -39,7 +41,7 @@ function item(i: number): Item {
 interface Wire {
   /** From now on a conversation that opens is a long one. */
   long: boolean;
-  /** Its items follow the snapshot one by one, as the core sends what a snapshot had not. */
+  /** The snapshot has its newest rows, and the others follow as one change above them. */
   late: boolean;
   push(change: Change): void;
 }
@@ -83,11 +85,17 @@ const test = base.extend<{ wire: Wire }>({
         id = held.id;
         revision = held.revision;
         const items = Array.from({ length: ROWS }, (_, i) => item(i));
-        send({ event: 'conversation', payload: { ...held, items: wire.late ? [] : items } });
-        if (wire.late) for (const item of items) wire.push({ type: 'itemAdded', item });
+        const newest = items.slice(-FIRST);
+        send({ event: 'conversation', payload: { ...held, items: wire.late ? newest : items } });
+        if (wire.late)
+          wire.push({
+            type: 'itemsInserted',
+            items: items.slice(0, -FIRST),
+            beforeItemId: newest[0]!.id,
+          });
       });
     });
-    await page.addInitScript((rows) => {
+    await page.addInitScript(() => {
       const timed = window as unknown as Timed;
       timed.tasks_ = [];
       timed.drawn_ = [];
@@ -100,16 +108,17 @@ const test = base.extend<{ wire: Wire }>({
       new PerformanceObserver((list) => {
         for (const task of list.getEntries()) timed.tasks_.push([task.startTime, task.duration]);
       }).observe({ type: 'longtask', buffered: true });
-      const last = `long-${rows - 1}`;
+      // The oldest row: with it, all of them are here.
+      const oldest = '"long-0"';
       const parse = JSON.parse;
       JSON.parse = (text, reviver) => {
         if (timed.armed_ && timed.from_ === undefined && text.startsWith('{"event":"conversation"'))
           timed.from_ = performance.now();
-        if (timed.armed_ && timed.all_ === undefined && text.includes(`"${last}"`))
+        if (timed.armed_ && timed.all_ === undefined && text.includes(oldest))
           timed.all_ = performance.now();
         return parse(text, reviver);
       };
-    }, ROWS);
+    });
     await page.goto(`${site}/?bridge=${encodeURIComponent(core)}`);
     await expect(botRow(page, 'Orbit')).toBeVisible();
     await use(wire);
@@ -166,7 +175,7 @@ const begin = (wire: Wire) =>
   });
 
 for (const late of [false, true]) {
-  test(`${ROWS} items ${late ? 'that follow' : 'at once'} open, stream and take keys`, async ({
+  test(`${ROWS} items ${late ? 'whose older ones follow' : 'at once'} open, stream and take keys`, async ({
     page,
     wire,
   }) => {
@@ -187,11 +196,10 @@ for (const late of [false, true]) {
       return Math.round(all_! - from_!);
     });
 
-    // Only rows near the end were drawn: none from the top, which was never in view.
-    if (!late) {
-      const drawn = await page.evaluate(() => (window as unknown as Timed).drawn_);
-      expect(Math.min(...drawn)).toBeGreaterThan(ROWS / 2);
-    }
+    // Only rows near the end were drawn: none from the top, which was never in view. An index
+    // below `FIRST` is also one of the newest rows, before the older ones came above them.
+    const drawn = await page.evaluate(() => (window as unknown as Timed).drawn_);
+    expect(drawn.filter((i) => i < ROWS / 2 && !(late && i < FIRST))).toEqual([]);
 
     begin(wire);
     await expect(main(page).getByText('It starts.')).toBeVisible();
@@ -221,8 +229,8 @@ for (const late of [false, true]) {
     const slowest = Math.round(Math.max(...waits));
 
     console.log(
-      `${ROWS} items ${late ? 'that follow' : 'at once'}: opened in ${opened.took} ms ` +
-        `(longest task ${opened.longest}, the last item had arrived after ${arrived} ms), ${PATCHES} patches in ${streamed.took} ms ` +
+      `${ROWS} items ${late ? 'whose older ones follow' : 'at once'}: opened in ${opened.took} ms ` +
+        `(longest task ${opened.longest}, the oldest item had arrived after ${arrived} ms), ${PATCHES} patches in ${streamed.took} ms ` +
         `(longest task ${streamed.longest}), slowest key ${slowest} ms`,
     );
     expect(opened.took).toBeLessThan(PAINT_MS);
