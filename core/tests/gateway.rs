@@ -387,7 +387,8 @@ fn the_status_line_stays_until_the_stored_turn_is_there() {
     let harness = online(&gateway);
     harness.core.open_conversation("slow".into()).unwrap();
     harness.core.wait_loaded("slow", PATIENCE).unwrap();
-    gateway.state.lock().unwrap().hold_transcripts = true;
+    let held = "session.transcript".to_string();
+    gateway.state.lock().unwrap().holding.push(held);
     harness.core.send("slow".into(), "Go.".into()).unwrap();
     let submission = gateway.called("prompt.submit")["submission_id"].clone();
     let mut asked = row(1, "user", "Go.");
@@ -416,7 +417,7 @@ fn the_status_line_stays_until_the_stored_turn_is_there() {
     let waiting = harness.conversation("slow");
     assert!(waiting.status.is_some() && waiting.composer.turn_running);
 
-    gateway.release_transcripts();
+    gateway.release();
     wait_for("the end", || harness.conversation("slow").status.is_none());
     let done = harness.conversation("slow");
     assert_eq!(transcript(&done), ["user: Go.", "reply: Done."]);
@@ -469,6 +470,37 @@ fn a_working_session_shows_at_the_session_and_leaves_the_bot_chat_alone() {
     let alpha = harness.bot("alpha");
     assert_eq!(alpha.sessions.working, 1);
     assert_eq!(alpha.chat, chat_before);
+}
+
+/// The gateway lists a session with a queued message and no turn as "starting", for as long as
+/// the queue is held.
+#[test]
+fn a_session_with_a_held_queue_is_not_working() {
+    let mut state = state("slow");
+    state.active.insert(
+        "alpha".into(),
+        vec![json!({"id": "atlas-1", "session_key": "atlas-1", "status": "starting"})],
+    );
+    let waits = json!({
+        "admission_id": "a1", "input_id": "i1", "text": "Later.",
+        "status": "queued", "steering": false,
+    });
+    state.answers.insert(
+        "session.resume".into(),
+        json!({
+            "session_id": "atlas-1", "running": false,
+            "queue_held": true, "pending": [waits],
+        }),
+    );
+    let gateway = FakeGateway::start(state);
+    let harness = online(&gateway);
+
+    let session = harness.session("alpha", "atlas-1").expect("listed");
+    assert_eq!(session.mark, Mark::None);
+    wait_for("the held queue", || {
+        harness.conversation("atlas-1").queue.held
+    });
+    assert_eq!(harness.conversation("atlas-1").status, None);
 }
 
 #[test]
@@ -547,53 +579,20 @@ fn what_is_there_at_start_is_read() {
 }
 
 #[test]
-fn what_is_not_built_yet_is_refused() {
-    let mut state = state("slow");
-    state.active.insert(
-        "alpha".into(),
-        vec![json!({"id": "atlas-1", "session_key": "atlas-1", "status": "working"})],
-    );
-    let gateway = FakeGateway::start(state);
+fn a_bot_with_no_chat_yet_takes_no_message() {
+    let gateway = FakeGateway::start(state("slow"));
     let harness = online(&gateway);
-    let core = &harness.core;
-    let id = || "atlas-1".to_string();
-    let not_built = Err(OrtziError::Refused {
+
+    let sent = harness.core.send("chat:default".into(), "Hello.".into());
+
+    let not_built = OrtziError::Refused {
         reason: "Not built yet".into(),
-    });
-
-    let intents = [
-        // Steer: a message into a running turn.
-        core.send(id(), "Also this.".into()),
-        core.queue(id(), "Later.".into()),
-        core.stop(id()),
-        core.resume_queue(id()),
-        core.edit_queued(id(), "x".into(), "y".into()),
-        core.remove_queued(id(), "x".into()),
-        core.answer_approval(id(), "x".into(), ApprovalDecision::Deny),
-        core.answer_question(id(), "x".into(), "y".into()),
-        core.set_model(id(), "x".into()),
-        core.set_effort(id(), Effort::Low),
-        core.archive(id()),
-        core.restore(id()),
-        core.send("chat:default".into(), "Hello.".into()),
-    ];
-
-    for (number, result) in intents.into_iter().enumerate() {
-        assert_eq!(result, not_built, "intent {number}");
-    }
-    let place = PlaceRef {
-        bot_id: "alpha".into(),
-        project_id: None,
     };
-    assert_eq!(
-        core.create_session(place, "New.".into(), None, None)
-            .map(|_| ()),
-        not_built
-    );
+    assert_eq!(sent, Err(not_built));
 }
 
 #[test]
-fn a_lost_connection_shows_and_ends_the_turn() {
+fn a_lost_connection_shows_and_takes_no_message() {
     let gateway = FakeGateway::start(state("slow"));
     let harness = online(&gateway);
     harness.core.open_conversation("slow".into()).unwrap();

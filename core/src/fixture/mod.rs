@@ -101,7 +101,7 @@ impl Backend for FixtureBackend {
         data::world(now_ms)
     }
 
-    fn command(&mut self, command: Command, now_ms: i64) -> Vec<Event> {
+    fn command(&mut self, _world: &mut World, command: Command, now_ms: i64) -> Vec<Event> {
         match command {
             Command::Prompt {
                 conversation_id, ..
@@ -149,7 +149,14 @@ impl Backend for FixtureBackend {
             Command::AnswerQuestion {
                 conversation_id, ..
             } => self.after_answer(conversation_id, now_ms, "Continuing", ANSWERED_REPLY),
-            Command::SetModel { .. }
+            // The core keeps the queue of the fixture, and runs it.
+            Command::ResumeQueue { conversation_id } => {
+                vec![Event::QueueResumed { conversation_id }]
+            }
+            Command::Queue { .. }
+            | Command::EditQueued { .. }
+            | Command::RemoveQueued { .. }
+            | Command::SetModel { .. }
             | Command::SetEffort { .. }
             | Command::SetArchived { .. }
             | Command::SetUnread { .. } => Vec::new(),

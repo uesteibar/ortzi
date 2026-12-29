@@ -1,25 +1,22 @@
 //! The live proof: the real CLI and dev bridge against a rig gateway. `just core-rig-test` runs
 //! it, and stops the rig also when a step fails.
 
+mod support;
+
 use std::io::{BufRead, BufReader};
 use std::path::PathBuf;
 use std::process::{Child, Command, Stdio};
 use std::sync::mpsc::{self, Receiver};
 use std::thread;
-use std::time::Duration;
 
-use futures_util::{SinkExt, StreamExt};
 use ortzi_core::{
     BotRow, Change, Conversation, ItemBody, Mark, ProjectRow, Push, Roster, SessionRow,
 };
 use serde::de::DeserializeOwned;
-use serde_json::{Value, json};
-use tokio_tungstenite::connect_async;
-use tokio_tungstenite::tungstenite::Message;
+use serde_json::Value;
+use support::shell::PATIENCE;
 
-const PATIENCE: Duration = Duration::from_secs(90);
-
-struct Rig {
+pub struct Rig {
     url: String,
     token: String,
     home: PathBuf,
@@ -51,16 +48,22 @@ impl Rig {
     }
 
     fn ortzi(&self, args: &[&str]) -> Command {
+        self.ortzi_at(&self.url, args)
+    }
+
+    /// The CLI against another address than the rig's, such as a relay to it.
+    fn ortzi_at(&self, url: &str, args: &[&str]) -> Command {
         let mut command = Command::new(env!("CARGO_BIN_EXE_ortzi"));
         command
-            .args(["--gateway", &self.url])
+            .args(["--gateway", url])
             .args(args)
             .env("ORTZI_TOKEN", &self.token);
         command
     }
 
     fn read<T: DeserializeOwned>(mut command: Command) -> T {
-        let output = command.output().expect("the CLI runs");
+        // The relays of a test run on the same runtime.
+        let output = tokio::task::block_in_place(|| command.output()).expect("the CLI runs");
         assert!(
             output.status.success(),
             "the CLI failed: {}",
@@ -202,45 +205,11 @@ fn answer(conversation: &Conversation) -> (&str, Vec<&str>) {
     (text, replies)
 }
 
-/// Sends one request to a `serve` of its own and returns the response.
-async fn request(rig: &Rig, method: &str, params: Value) -> Value {
-    let mut server = rig
-        .ortzi(&["serve", "--port", "0"])
-        .stdout(Stdio::piped())
-        .spawn()
-        .expect("the CLI runs");
-    let mut line = String::new();
-    BufReader::new(server.stdout.take().expect("a pipe"))
-        .read_line(&mut line)
-        .expect("the address");
-    let url = line.split_whitespace().last().expect("the address");
-    let (mut socket, _) = connect_async(url).await.expect("the bridge answers");
-    let response = tokio::time::timeout(PATIENCE, async {
-        loop {
-            let message = socket.next().await.expect("open").expect("a message");
-            let message: Value = serde_json::from_str(message.to_text().expect("text")).unwrap();
-            // The first roster after the gateway answered: now the request has something to hit.
-            if message["event"] == "roster" && message["payload"]["connection"]["state"] == "online"
-            {
-                let request = json!({"id": 1, "method": method, "params": params});
-                let request = Message::text(request.to_string());
-                socket.send(request).await.expect("sent");
-            }
-            if message["id"] == 1 {
-                return message;
-            }
-        }
-    })
-    .await;
-    let _ = server.kill();
-    let _ = server.wait();
-    response.expect("a response in time")
-}
-
 #[tokio::test(flavor = "multi_thread")]
 #[ignore = "needs a rig: just core-rig-test"]
 async fn the_cli_reads_and_talks_to_a_rig_gateway() {
     let rig = Rig::up();
+    support::intents::offer_a_second_model(&rig);
 
     let roster = rig.roster();
     let ids: Vec<&str> = roster.bots.iter().map(|b| b.id.as_str()).collect();
@@ -309,9 +278,5 @@ async fn the_cli_reads_and_talks_to_a_rig_gateway() {
     assert_eq!(replies, ["Checking.\n\nDone."]);
     assert_eq!(live.items, rig.conversation(&session).items);
 
-    // An intent of a later brief.
-    let response = request(&rig, "stop", json!({"conversationId": session})).await;
-    println!("stop: {response}");
-    assert_eq!(response["error"]["type"], "refused");
-    assert_eq!(response["error"]["reason"], "Not built yet");
+    support::intents::every_intent(&rig).await;
 }

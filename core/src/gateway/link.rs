@@ -16,27 +16,53 @@ use tokio_tungstenite::tungstenite::protocol::CloseFrame;
 use tokio_tungstenite::tungstenite::{Error as SocketError, Message};
 use tokio_tungstenite::{MaybeTlsStream, WebSocketStream, connect_async};
 
-use super::wire::{EVENT, Event, Frame, Method};
+use super::wire::{EVENT, Event, Frame, Method, RpcError};
 
 const SOCKET_PATH: &str = "api/ws";
 const TOKEN_PARAMETER: &str = "token";
 const TIMEOUT: Duration = Duration::from_secs(30);
 const CLOSE_STARTING: u16 = 4513;
-const CLOSE_UNAUTHORIZED: [u16; 2] = [4401, 4403];
+const CLOSE_UNAUTHORIZED: u16 = 4401;
+/// The host or the origin of the request is not one that the gateway allows.
+const CLOSE_ADDRESS: u16 = 4403;
+/// A small REST call, to learn why the socket was refused.
+const PROBE_PATH: &str = "api/profiles/sessions?limit=1";
 
 type Socket = WebSocketStream<MaybeTlsStream<TcpStream>>;
 type Waiting = Arc<Mutex<Option<HashMap<u64, oneshot::Sender<Result<Value, LinkError>>>>>>;
 
 /// Why a connection or a call failed. It never carries the address or the token.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum LinkError {
     Unreachable,
     /// The gateway is up and not ready yet.
     Starting,
     /// The token is not taken.
     Unauthorized,
+    /// The gateway does not take requests for the name that the address has.
+    Address,
     /// The gateway answered with something else than asked for.
     Failed,
+    /// The gateway refused the call, with this reason.
+    Refused(String),
+    /// The call named a state of the session that has passed. These are the present numbers.
+    Moved {
+        revision: u64,
+        generation: u64,
+    },
+}
+
+fn refusal(error: RpcError) -> LinkError {
+    let number = |key: &str| error.data.as_ref().and_then(|data| data[key].as_u64());
+    if let (Some(revision), Some(generation)) = (number("revision"), number("execution_generation"))
+    {
+        return LinkError::Moved {
+            revision,
+            generation,
+        };
+    }
+    let reason = error.data.as_ref().and_then(|data| data["reason"].as_str());
+    reason.map_or(LinkError::Failed, |r| LinkError::Refused(r.to_string()))
 }
 
 /// Where the gateway is, and the token for it.
@@ -60,6 +86,11 @@ impl Address {
             base,
             token: token.to_string(),
         })
+    }
+
+    /// Scheme, host and port: what may be shown.
+    pub fn shown(&self) -> String {
+        self.base.origin().ascii_serialization()
     }
 
     fn socket_url(&self) -> String {
@@ -89,19 +120,35 @@ impl Rest {
         Self { client, address }
     }
 
-    pub async fn get<T: DeserializeOwned>(&self, path: &str) -> Result<T, LinkError> {
+    async fn ask(&self, path: &str) -> Result<reqwest::Response, LinkError> {
         let url = self
             .address
             .base
             .join(path)
             .map_err(|_| LinkError::Failed)?;
-        let response = self
-            .client
+        self.client
             .get(url)
             .bearer_auth(&self.address.token)
             .send()
             .await
-            .map_err(|_| LinkError::Unreachable)?;
+            .map_err(|_| LinkError::Unreachable)
+    }
+
+    /// Why the socket was refused. It says only that it was; REST says more.
+    async fn why_refused(&self) -> LinkError {
+        match self.ask(PROBE_PATH).await {
+            Ok(response) => match response.status().as_u16() {
+                400 => LinkError::Address,
+                401 | 403 => LinkError::Unauthorized,
+                200..300 => LinkError::Refused("socket".to_string()),
+                _ => LinkError::Unreachable,
+            },
+            Err(error) => error,
+        }
+    }
+
+    pub async fn get<T: DeserializeOwned>(&self, path: &str) -> Result<T, LinkError> {
+        let response = self.ask(path).await?;
         if !response.status().is_success() {
             return Err(LinkError::Failed);
         }
@@ -150,7 +197,8 @@ fn request(id: u64, method: Method, params: Value) -> String {
 fn closed(frame: Option<CloseFrame>) -> LinkError {
     match frame.map(|f| u16::from(f.code)) {
         Some(CLOSE_STARTING) => LinkError::Starting,
-        Some(code) if CLOSE_UNAUTHORIZED.contains(&code) => LinkError::Unauthorized,
+        Some(CLOSE_UNAUTHORIZED) => LinkError::Unauthorized,
+        Some(CLOSE_ADDRESS) => LinkError::Address,
         _ => LinkError::Unreachable,
     }
 }
@@ -191,12 +239,15 @@ async fn open(address: &Address) -> Result<Socket, LinkError> {
     // No subprotocol: with a token the gateway selects none, and the client library then
     // rejects a handshake that offered one.
     let url = address.socket_url();
-    let (mut socket, _) = connect_async(url).await.map_err(|error| match error {
-        SocketError::Http(response) if matches!(response.status().as_u16(), 401 | 403) => {
-            LinkError::Unauthorized
+    let mut socket = match connect_async(url).await {
+        Ok((socket, _)) => socket,
+        Err(SocketError::Http(response))
+            if matches!(response.status().as_u16(), 400 | 401 | 403) =>
+        {
+            return Err(Rest::new(address.clone()).why_refused().await);
         }
-        _ => LinkError::Unreachable,
-    })?;
+        Err(_) => return Err(LinkError::Unreachable),
+    };
     // The gateway may ask the client things, such as a password for sudo. Declaring it keeps
     // those questions from failing; a later increment answers them.
     let capabilities = json!({"server_requests": true});
@@ -271,7 +322,7 @@ pub(crate) async fn connect(
                     if let Some(answer) = answer {
                         let result = match frame.error {
                             None => Ok(frame.result.unwrap_or_default()),
-                            Some(_) => Err(LinkError::Failed),
+                            Some(error) => Err(refusal(error)),
                         };
                         let _ = answer.send(result);
                     }

@@ -4,12 +4,16 @@
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::time::Instant;
 
-use super::map::{self, WORKING, WRITING};
+use serde_json::{Value, json};
+
+use super::map::{self, Kept, WORKING, WRITING};
+use super::queue::{Replacement, Waiting};
+use super::turn::Turn;
 use super::wire::{
-    Complete, PendingPrompt, Profile, ProjectTree, Row, Signal, StoredSession, TextPlace,
-    Transcript,
+    Complete, Info, ModelOptions, PendingInput, PendingPrompt, Profile, ProjectTree, Row, Signal,
+    StoredSession, TextPlace, Transcript, TreeProject,
 };
-use crate::state::{Bot, Conv, Project, World};
+use crate::state::{Bot, Conv, Model, Project, World};
 use crate::view::*;
 
 /// The sessions that he starts himself. Cron, chat platforms and subagents stay out.
@@ -17,9 +21,13 @@ const KEPT_SOURCES: [&str; 6] = ["local", "desktop", "gui", "tui", "cli", "acp"]
 const PLACEHOLDER_CHAT: &str = "chat:";
 const BOT_CHAT: &str = "Bot chat";
 const UNTITLED: &str = "Untitled";
-const NOT_SENT: &str = "Not sent";
-const WAITING: &str = "waiting";
-const BUSY: [&str; 2] = ["working", "starting"];
+pub(super) const WAITING: &str = "waiting";
+/// The status of a session with a message that waits to run and no turn yet. A held queue keeps
+/// it for as long as it is held.
+pub(super) const ABOUT_TO_START: &str = "starting";
+const BUSY: [&str; 2] = ["working", ABOUT_TO_START];
+/// The status of a pending input that the running turn answers.
+const STARTED: &str = "started";
 
 /// Stored session id → the status that the gateway gives it.
 pub(crate) type Statuses = BTreeMap<String, String>;
@@ -33,10 +41,52 @@ pub(crate) struct Listing {
     pub statuses: Statuses,
     /// What the waiting sessions ask, by conversation id.
     pub prompts: HashMap<String, Vec<PendingPrompt>>,
+    /// The conversations that are listed as starting only because their queue is held.
+    pub held: HashSet<String>,
     /// The newest rows of the bot chats that changed, by conversation id.
     pub pages: Vec<(String, Transcript)>,
     /// When the reading began.
     pub started: Instant,
+}
+
+/// A change of a setting of a session.
+#[derive(Debug, Clone)]
+pub(crate) struct Change {
+    pub operation: &'static str,
+    pub payload: Value,
+}
+
+impl Change {
+    pub const MODEL: &str = "model";
+    pub const ARCHIVE: &str = "archive";
+
+    pub fn archived(archived: bool) -> Self {
+        Change {
+            operation: Self::ARCHIVE,
+            payload: json!({"archived": archived}),
+        }
+    }
+
+    /// To a model that is named as [`model_id`] names it.
+    pub fn model(id: &str) -> Self {
+        let (provider, model) = id.split_once('/').unwrap_or(("", id));
+        Change {
+            operation: Self::MODEL,
+            payload: json!({"model": model, "provider": provider}),
+        }
+    }
+
+    pub fn effort(effort: Effort) -> Self {
+        Change {
+            operation: "reasoning",
+            payload: json!({"effort": effort}),
+        }
+    }
+}
+
+/// The id by which Ortzi names a model of a provider.
+pub(crate) fn model_id(provider: &str, model: &str) -> String {
+    format!("{provider}/{model}")
 }
 
 /// Whether a bot has no chat yet.
@@ -45,114 +95,32 @@ pub(crate) fn is_placeholder(conversation_id: &str) -> bool {
 }
 
 #[derive(Default)]
-struct Segment {
-    text: String,
-    /// The gateway has given its full text.
-    whole: bool,
-}
-
-/// A turn that this core started.
-struct Turn {
-    bubble: Item,
-    submission_id: String,
-    started: bool,
-    turn_id: Option<String>,
-    segments: BTreeMap<u32, Segment>,
-    reply_ms: Option<i64>,
-    /// When the gateway ended it. The stored rows take its place when they arrive.
-    ended: Option<Instant>,
-    /// The last row that the gateway saved for it.
-    final_row: Option<i64>,
-    /// No more will come: it was not sent, or the connection or the last read was lost.
-    over: bool,
-    failed: bool,
-}
-
-impl Turn {
-    fn live(&self) -> bool {
-        !self.over
-    }
-
-    fn receives(&self) -> bool {
-        !self.over && self.ended.is_none()
-    }
-
-    fn items(&self) -> Vec<Item> {
-        let mut items = vec![self.bubble.clone()];
-        let markdown = map::paragraphs(self.segments.values().map(|s| s.text.as_str()));
-        if !markdown.is_empty() {
-            items.push(Item {
-                id: map::reply_id(&self.bubble.id),
-                time_ms: self.reply_ms.unwrap_or(self.bubble.time_ms),
-                body: ItemBody::Reply {
-                    markdown,
-                    streaming: !self.over,
-                },
-            });
-        }
-        if self.failed {
-            items.push(Item {
-                id: format!("x:{}", self.bubble.id),
-                time_ms: self.bubble.time_ms,
-                body: ItemBody::Receipt {
-                    text: NOT_SENT.to_string(),
-                },
-            });
-        }
-        items
-    }
-
-    /// Puts streamed text where the gateway says it goes. Text after a gap is left out: the full
-    /// text of the segment follows.
-    fn place(&mut self, place: &TextPlace) {
-        let segment = self.segments.entry(place.segment).or_default();
-        let mut units = 0;
-        let mut at = segment.text.len();
-        for (index, character) in segment.text.char_indices() {
-            if units >= place.offset {
-                at = index;
-                break;
-            }
-            units += character.len_utf16();
-        }
-        if at == segment.text.len() {
-            units = segment.text.encode_utf16().count();
-            if place.offset > units {
-                return;
-            }
-        }
-        segment.text.truncate(at);
-        segment.text.push_str(&place.text);
-    }
-
-    /// The final text is that of the last segment, which may not have streamed.
-    fn finish(&mut self, text: &str) {
-        let last = self.segments.iter().next_back();
-        let number = match last {
-            Some((number, segment)) if segment.whole => {
-                if segment.text.trim() == text.trim() {
-                    return;
-                }
-                number + 1
-            }
-            Some((number, _)) => *number,
-            None => 0,
-        };
-        if !text.is_empty() {
-            let segment = self.segments.entry(number).or_default();
-            segment.text = text.to_string();
-            segment.whole = true;
-        }
-    }
-}
-
-#[derive(Default)]
 struct Thread {
     profile: String,
     /// The session that carries the bot chat on after a compression.
     resolved_id: Option<String>,
     rows: BTreeMap<i64, Row>,
-    turn: Option<Turn>,
+    /// The turns that the rows do not stand for yet, oldest first.
+    turns: Vec<Turn>,
+    /// What this device saw of the finished turns and the rows do not say.
+    kept: Kept,
+    /// The submissions whose turns are over, so that late news does not bring them back.
+    done: HashSet<String>,
+    /// What the gateway has taken in and not finished.
+    pending: Vec<PendingInput>,
+    queue: Waiting,
+    /// Submission id → what the queue calls name it by.
+    admissions: HashMap<String, String>,
+    /// Which run of the session the gateway is at: calls that act on it name it.
+    generation: Option<u64>,
+    /// The turn id of the last turn that started.
+    turn_id: Option<String>,
+    /// The requests that are answered or over: news that is older must not show them again.
+    settled: HashSet<String>,
+    /// When the gateway last asked for him: a listing that is older knows nothing of it.
+    asked: Option<Instant>,
+    /// The gateway runs a turn.
+    busy: bool,
     /// The newest reply he saw, or the last activity at start.
     seen_ms: Option<i64>,
     /// The next rows are the first of a bot chat that was there at start: he has read them.
@@ -161,18 +129,189 @@ struct Thread {
     listed_ms: i64,
     /// When the last turn of this core ended.
     ended: Option<Instant>,
+    /// The model, its provider and the effort that the gateway last named. A report counts when
+    /// it says something new: an old one does not undo his choice.
+    heard_model: Option<String>,
+    heard_provider: Option<String>,
+    heard_effort: Option<String>,
+    heard_archived: Option<bool>,
+    /// The changes of settings that the gateway has not answered.
+    changing: usize,
+    /// The choices that he made during a turn, to send again when it ends.
+    held: Vec<Change>,
 }
 
 impl Thread {
+    /// Takes what the gateway says that the session runs with.
+    fn hear(
+        &mut self,
+        models: &[Model],
+        conv: Option<&mut Conv>,
+        model: Option<&str>,
+        provider: Option<&str>,
+        effort: Option<&str>,
+    ) {
+        let model = model.filter(|m| self.heard_model.as_deref() != Some(m));
+        let effort = effort.filter(|e| self.heard_effort.as_deref() != Some(e));
+        if let Some(model) = model {
+            self.heard_model = Some(model.to_string());
+            self.heard_provider = None;
+        }
+        if let Some(provider) = provider {
+            self.heard_provider = Some(provider.to_string());
+        }
+        if let Some(effort) = effort {
+            self.heard_effort = Some(effort.to_string());
+        }
+        // While his change is on the way, what the gateway says is from before it.
+        let Some(conv) = conv.filter(|_| self.changing == 0) else {
+            return;
+        };
+        if let Some(model) = model {
+            conv.model_id = listed(models, model, self.heard_provider.as_deref());
+        }
+        if let Some(effort) = effort.and_then(effort_named) {
+            conv.effort = effort;
+        }
+    }
+}
+
+/// The listed model that the gateway means by a name, and by a provider when it names one.
+fn listed(models: &[Model], name: &str, provider: Option<&str>) -> String {
+    let exact = provider.map(|provider| model_id(provider, name));
+    models
+        .iter()
+        .find(|m| Some(&m.id) == exact.as_ref())
+        .or_else(|| models.iter().find(|m| m.name == name))
+        .map_or_else(|| name.to_string(), |m| m.id.clone())
+}
+
+/// A session that names no effort has the one of its bot, which the gateway does not tell.
+fn effort_named(name: &str) -> Option<Effort> {
+    match name {
+        "" => None,
+        "none" | "minimal" | "low" => Some(Effort::Low),
+        "medium" => Some(Effort::Medium),
+        _ => Some(Effort::High),
+    }
+}
+
+impl Thread {
+    /// The submission id from whose row on the live turns stand for the rows.
+    fn live_from(&self) -> Option<&str> {
+        self.turns.first().map(|t| t.submission_id.as_str())
+    }
+
     fn items(&self) -> Vec<Item> {
-        let running = self.turn.as_ref().map(|t| t.submission_id.as_str());
-        let mut items = map::items(&self.rows, running);
-        items.extend(self.turn.iter().flat_map(Turn::items));
+        let mut items = map::items(&self.rows, self.live_from(), &self.kept);
+        items.extend(self.turns.iter().flat_map(Turn::items));
         items
     }
 
     fn running(&self) -> Option<&Turn> {
-        self.turn.as_ref().filter(|t| t.live())
+        self.turns.iter().find(|t| t.live())
+    }
+
+    /// The turn that the events are about: the one that started, else the one that waits to.
+    fn receiving(&mut self) -> Option<&mut Turn> {
+        let started = self.turns.iter().position(|t| t.receives() && t.started);
+        let at = started.or_else(|| self.turns.iter().position(Turn::receives))?;
+        self.turns.get_mut(at)
+    }
+
+    /// Whether the rows reach the end of a turn.
+    fn stored(&self, turn: &Turn) -> bool {
+        match turn.final_row {
+            Some(row) => self.rows.contains_key(&row),
+            None => map::has_message(&self.rows, &turn.submission_id),
+        }
+    }
+
+    /// Takes a turn out of the live ones, and keeps what its rows do not say.
+    fn retire(&mut self, index: usize) {
+        let turn = self.turns.remove(index);
+        self.done.insert(turn.submission_id.clone());
+        self.kept.keep(&self.rows, &turn);
+    }
+
+    /// The turns that will get no more make room for a new one.
+    fn retire_the_over(&mut self) {
+        while let Some(index) = self.turns.iter().position(|t| !t.live()) {
+            self.retire(index);
+        }
+    }
+
+    /// Whether this core shows the message of this submission, or has dropped it.
+    fn known(&self, submission_id: &str) -> bool {
+        self.done.contains(submission_id)
+            || self.turns.iter().any(|t| t.submission_id == submission_id)
+    }
+
+    /// Takes the word of the gateway on what runs and what waits.
+    fn take_in(&mut self, info: Info) {
+        self.generation = info.execution_generation.or(self.generation);
+        self.busy = info.running.unwrap_or(self.busy);
+        if let Some(pending) = info.pending {
+            let named = pending
+                .iter()
+                .filter_map(|p| Some((p.input_id.clone()?, p.admission_id.clone()?)));
+            self.admissions.extend(named);
+            self.pending = pending;
+        }
+        // While a turn that he stopped winds down, the queue is as he left it: what the gateway
+        // said before it had the stop may still arrive.
+        let winds_down = self
+            .turns
+            .iter()
+            .any(|turn| turn.stopped && turn.receives());
+        let held = info.queue_held.filter(|_| !winds_down);
+        let mut queue = std::mem::take(&mut self.queue);
+        queue.update(&self.pending, held, self.busy, |id| self.known(id));
+        self.queue = queue;
+    }
+
+    /// The gateway has started this input. Its turn comes before the ones that wait; one that
+    /// this core did not send as a turn is taken up.
+    fn start(&mut self, input: &PendingInput, now_ms: i64) {
+        let Some(id) = input.input_id.clone() else {
+            return;
+        };
+        let queued = self.queue.take(&id);
+        if self.done.contains(&id) {
+            return;
+        }
+        let at = match self.turns.iter().position(|t| t.submission_id == id) {
+            Some(at) => at,
+            None => {
+                let text = input.text.clone().or(queued).unwrap_or_default();
+                let bubble = map::user_item(map::bubble_id(&id), now_ms, &text, false);
+                self.retire_the_over();
+                self.turns.push(Turn::new(bubble, id.clone()));
+                self.turns.len() - 1
+            }
+        };
+        if self.turns[at].started {
+            return;
+        }
+        self.turns[at].started = true;
+        self.turns[at].turn_id = self.turn_id.clone();
+        let waiting = self.turns[..at]
+            .iter()
+            .position(|t| t.receives() && !t.started);
+        if let Some(first) = waiting {
+            self.turns[first..=at].rotate_right(1);
+        }
+    }
+
+    /// Takes up the turn that the gateway says it runs.
+    fn adopt(&mut self, now_ms: i64) {
+        let started = self
+            .pending
+            .iter()
+            .find(|p| p.status == STARTED && !p.steering);
+        if let Some(input) = started.cloned() {
+            self.start(&input, now_ms);
+        }
     }
 }
 
@@ -181,6 +320,16 @@ pub(crate) struct Sessions {
     threads: HashMap<String, Thread>,
     /// The newest activity at the first reading. What comes after it is new to him.
     start_ms: Option<i64>,
+    /// Project id → its folder.
+    folders: HashMap<String, String>,
+}
+
+/// A turn that is not told to its end.
+pub(crate) struct Unfinished {
+    /// Whether the gateway was heard to run it.
+    pub started: bool,
+    pub heard: bool,
+    pub admission_id: Option<String>,
 }
 
 /// One row of the listing that becomes a conversation.
@@ -194,6 +343,7 @@ struct Wanted {
     preview: String,
     last_ms: i64,
     model: Option<String>,
+    archived: bool,
 }
 
 fn one_line(text: &str) -> String {
@@ -251,72 +401,334 @@ impl Sessions {
             .collect()
     }
 
-    /// Takes the items of the stored rows and the running turn into the conversation.
+    /// Takes the items of the stored rows and the live turns into the conversation.
     fn compose(&self, world: &mut World, id: &str) {
         let (Some(thread), Some(conv)) = (self.threads.get(id), world.conv_mut(id)) else {
             return;
         };
         conv.items = thread.items();
+        conv.queue = thread.queue.view();
         if let Some(last) = conv.items.last() {
             conv.updated_ms = conv.updated_ms.max(last.time_ms);
         }
     }
 
+    pub fn folder(&self, project_id: &str) -> Option<String> {
+        self.folders.get(project_id).cloned()
+    }
+
+    /// A session that he has just made: its bot is known before the gateway lists it.
+    pub fn created(&mut self, id: &str, profile: String) {
+        self.threads.entry(id.to_string()).or_default().profile = profile;
+    }
+
     /// He sent a message. Its bubble is in the conversation already.
     pub fn begin(&mut self, id: &str, submission_id: &str, bubble: Item) {
         let thread = self.threads.entry(id.to_string()).or_default();
-        thread.turn = Some(Turn {
-            bubble,
-            submission_id: submission_id.to_string(),
-            started: false,
-            turn_id: None,
-            segments: BTreeMap::new(),
-            reply_ms: None,
-            ended: None,
-            final_row: None,
-            over: false,
-            failed: false,
-        });
+        thread.retire_the_over();
+        thread
+            .turns
+            .push(Turn::new(bubble, submission_id.to_string()));
     }
 
-    fn give_up(&mut self, world: &mut World, id: &str, failed: bool) {
+    /// Whether a new message is to wait in the queue: it is held, so that the message goes after
+    /// what was held, or the gateway is between two queued turns.
+    pub fn sends_to_queue(&self, id: &str) -> bool {
+        self.threads.get(id).is_some_and(|thread| {
+            let between = !thread.turns.iter().any(Turn::receives);
+            thread.queue.held() || (between && thread.queue.next_comes())
+        })
+    }
+
+    /// He steers the running turn: the reply splits here. Returns the run that the steer is for.
+    pub fn steer(&mut self, world: &mut World, id: &str, bubble: Item) -> Option<u64> {
+        let thread = self.threads.get_mut(id)?;
+        let generation = thread.generation;
+        if let Some(turn) = thread.receiving() {
+            turn.cut(bubble);
+            self.compose(world, id);
+        }
+        generation
+    }
+
+    /// The gateway said under which submission id it stores a steer.
+    pub fn steer_named(&mut self, id: &str, item_id: &str, stored_as: &str) {
         let Some(thread) = self.threads.get_mut(id) else {
             return;
         };
-        let Some(turn) = thread.turn.as_mut().filter(|t| t.live()) else {
+        for turn in &mut thread.turns {
+            turn.name_cut(item_id, stored_as);
+        }
+    }
+
+    pub fn queue(&mut self, world: &mut World, id: &str, message_id: String, text: String) {
+        let thread = self.threads.entry(id.to_string()).or_default();
+        thread.queue.add(message_id, text);
+        self.compose(world, id);
+    }
+
+    pub fn edit_queued(
+        &mut self,
+        world: &mut World,
+        id: &str,
+        message_id: &str,
+        text: String,
+        new_id: impl FnMut() -> String,
+    ) -> Vec<Replacement> {
+        let Some(thread) = self.threads.get_mut(id) else {
+            return Vec::new();
+        };
+        let replacements = thread.queue.edit(message_id, text, new_id);
+        self.compose(world, id);
+        replacements
+    }
+
+    /// Returns the submission id that the gateway holds the message under.
+    pub fn remove_queued(
+        &mut self,
+        world: &mut World,
+        id: &str,
+        message_id: &str,
+    ) -> Option<String> {
+        let thread = self.threads.get_mut(id)?;
+        let (held, replaced) = thread.queue.remove(message_id)?;
+        thread.done.insert(held.clone());
+        thread.done.extend(replaced);
+        self.compose(world, id);
+        Some(held)
+    }
+
+    /// The gateway did not take the removal: it has started the message, or it still waits.
+    pub fn removal_failed(
+        &mut self,
+        world: &mut World,
+        id: &str,
+        submission_id: &str,
+        now_ms: i64,
+    ) {
+        let Some(thread) = self.threads.get_mut(id) else {
             return;
         };
+        thread.done.remove(submission_id);
+        let info = Info {
+            pending: Some(thread.pending.clone()),
+            ..Info::default()
+        };
+        thread.take_in(info);
+        thread.adopt(now_ms);
+        self.compose(world, id);
+    }
+
+    /// The gateway did not take an edit: it still has the old message.
+    pub fn edit_failed(&mut self, world: &mut World, id: &str, edit: &Replacement) {
+        if let Some(thread) = self.threads.get_mut(id) {
+            thread.queue.keep_old(&edit.input_id);
+            self.compose(world, id);
+        }
+    }
+
+    pub fn admitted(&mut self, id: &str, submission_id: &str, admission_id: String) {
+        if let Some(thread) = self.threads.get_mut(id) {
+            thread
+                .admissions
+                .insert(submission_id.to_string(), admission_id);
+        }
+    }
+
+    pub fn admission(&self, id: &str, submission_id: &str) -> Option<String> {
+        let thread = self.threads.get(id)?;
+        thread.admissions.get(submission_id).cloned()
+    }
+
+    /// A queued message did not reach the gateway: it becomes a bubble that says so.
+    pub fn queue_failed(&mut self, world: &mut World, id: &str, submission_id: &str, now_ms: i64) {
+        let Some(thread) = self.threads.get_mut(id) else {
+            return;
+        };
+        let Some(text) = thread.queue.take(submission_id) else {
+            return;
+        };
+        let bubble = map::user_item(map::bubble_id(submission_id), now_ms, &text, false);
+        let mut turn = Turn::new(bubble, submission_id.to_string());
         turn.over = true;
-        turn.failed = failed;
-        thread.ended = Some(Instant::now());
+        turn.failed = true;
+        thread.turns.push(turn);
+        self.compose(world, id);
+    }
+
+    pub fn resume_queue(&mut self, world: &mut World, id: &str) {
+        if let Some(thread) = self.threads.get_mut(id) {
+            thread.queue.resume();
+            self.compose(world, id);
+        }
+    }
+
+    pub fn hold_queue(&mut self, world: &mut World, id: &str) {
+        if let Some(thread) = self.threads.get_mut(id) {
+            thread.queue.hold();
+            self.compose(world, id);
+        }
+    }
+
+    pub fn steer_failed(&mut self, world: &mut World, id: &str, item_id: &str) {
+        let Some(thread) = self.threads.get_mut(id) else {
+            return;
+        };
+        let cuts = thread.turns.iter_mut().flat_map(|t| t.cuts.iter_mut());
+        for cut in cuts.filter(|c| c.item.id == item_id) {
+            cut.failed = true;
+        }
+        self.compose(world, id);
+    }
+
+    /// The turn that he steered was over: his text is a message of its own.
+    pub fn steer_to_prompt(
+        &mut self,
+        world: &mut World,
+        id: &str,
+        submission_id: &str,
+        text: &str,
+        now_ms: i64,
+    ) {
+        let Some(thread) = self.threads.get_mut(id) else {
+            return;
+        };
+        let item_id = map::bubble_id(submission_id);
+        for turn in &mut thread.turns {
+            turn.uncut(&item_id);
+        }
+        let bubble = map::user_item(item_id, now_ms, text, false);
+        self.begin(id, submission_id, bubble);
         if let Some(conv) = world.conv_mut(id) {
+            conv.set_status(now_ms, WORKING);
+        }
+        self.compose(world, id);
+    }
+
+    /// Closes the turns that `which` picks: no more comes for them.
+    fn give_up(
+        &mut self,
+        world: &mut World,
+        id: &str,
+        failed: bool,
+        which: impl Fn(&Turn) -> bool,
+    ) {
+        let Some(thread) = self.threads.get_mut(id) else {
+            return;
+        };
+        let mut any = false;
+        for turn in thread.turns.iter_mut().filter(|t| t.live() && which(t)) {
+            turn.over = true;
+            turn.failed = failed;
+            any = true;
+        }
+        if !any {
+            return;
+        }
+        thread.ended = Some(Instant::now());
+        if thread.running().is_none()
+            && let Some(conv) = world.conv_mut(id)
+        {
             conv.status = None;
         }
         self.compose(world, id);
     }
 
-    pub fn submit_failed(&mut self, world: &mut World, id: &str) {
-        self.give_up(world, id, true);
+    pub fn submit_failed(&mut self, world: &mut World, id: &str, submission_id: &str) {
+        self.give_up(world, id, true, |turn| turn.submission_id == submission_id);
     }
 
     /// The rows asked for at `asked` were read, or could not be. A turn that had ended by then
     /// and is still not among them keeps what it showed.
     pub fn settle(&mut self, world: &mut World, id: &str, asked: Instant) {
-        let turn = self.threads.get(id).and_then(Thread::running);
-        if turn.is_some_and(|t| t.ended.is_some_and(|ended| ended <= asked)) {
-            self.give_up(world, id, false);
-        }
+        self.give_up(world, id, false, |turn| {
+            turn.ended.is_some_and(|ended| ended <= asked)
+        });
     }
 
-    /// The connection is gone: nothing more arrives.
+    /// The connection is gone: nothing works that this device can see. The conversations keep
+    /// what they show; the next connection says how their turns went on.
     pub fn connection_lost(&mut self, world: &mut World) {
-        let ids: Vec<String> = self.threads.keys().cloned().collect();
-        for id in ids {
-            self.give_up(world, &id, false);
-        }
         for conv in &mut world.convs {
             conv.status = None;
         }
+    }
+
+    /// The oldest turn of a conversation that is not told to its end.
+    pub fn unfinished(&self, id: &str) -> Option<Unfinished> {
+        let thread = self.threads.get(id)?;
+        let turn = thread.running()?;
+        Some(Unfinished {
+            started: turn.started,
+            heard: turn.heard_from_start(),
+            admission_id: thread.admissions.get(&turn.submission_id).cloned(),
+        })
+    }
+
+    /// Takes up a session that this core was away from: what the gateway says now, and what was
+    /// said meanwhile. True when its rows are to be read again.
+    pub fn catch_up(
+        &mut self,
+        world: &mut World,
+        id: &str,
+        state: Option<Info>,
+        events: Vec<Signal>,
+        now_ms: i64,
+    ) -> bool {
+        let mut read = false;
+        // First what the replayed events build on: the inputs, and that a turn runs. That none
+        // runs is for after them, or the turn would end before its last words.
+        if let Some(state) = &state {
+            let mut before = state.clone();
+            before.running = before.running.filter(|running| *running);
+            read |= self.apply_signal(world, id, Signal::Info(before), now_ms);
+        }
+        let under_way = self.started(id);
+        let mut told = false;
+        for signal in events {
+            told |= matches!(&signal, Signal::Info(info) if info.running.is_some());
+            read |= self.apply_signal(world, id, signal, now_ms);
+        }
+        let taken_in = state
+            .as_ref()
+            .and_then(|state| state.pending.as_ref())
+            .map(|pending| pending.iter().filter_map(|p| p.input_id.clone()));
+        if let Some(taken_in) = taken_in {
+            read |= self.end_the_gone(id, under_way, &taken_in.collect());
+        }
+        if let Some(state) = state.filter(|_| !told) {
+            read |= self.apply_signal(world, id, Signal::Info(state), now_ms);
+        }
+        read
+    }
+
+    /// The submissions whose turns have started and not ended.
+    fn started(&self, id: &str) -> Vec<String> {
+        let turns = self.threads.get(id).into_iter().flat_map(|t| &t.turns);
+        let started = turns.filter(|t| t.started && t.receives());
+        started.map(|t| t.submission_id.clone()).collect()
+    }
+
+    /// Ends the turns among `under_way` that the gateway no longer has: it ran them to their end
+    /// unheard, and the rows say how.
+    fn end_the_gone(
+        &mut self,
+        id: &str,
+        under_way: Vec<String>,
+        taken_in: &HashSet<String>,
+    ) -> bool {
+        let Some(thread) = self.threads.get_mut(id) else {
+            return false;
+        };
+        let mut ended = false;
+        for turn in thread.turns.iter_mut().filter(|t| t.receives()) {
+            let id = &turn.submission_id;
+            if under_way.contains(id) && !taken_in.contains(id) {
+                turn.ended = Some(Instant::now());
+                ended = true;
+            }
+        }
+        ended
     }
 
     /// The newest rows of a conversation.
@@ -337,20 +749,28 @@ impl Sessions {
             thread.rows.split_off(first);
         }
         thread.rows.extend(rows);
+        if page.reset {
+            thread.kept.forget_the_gone(&thread.rows);
+        }
 
         // The stored rows take the place of a turn once they reach its end.
-        let stored = |turn: &Turn| match turn.final_row {
-            Some(row) => thread.rows.contains_key(&row),
-            None => map::has_message(&thread.rows, &turn.submission_id),
-        };
-        if thread
-            .turn
-            .as_ref()
-            .is_some_and(|t| t.ended.is_some() && stored(t))
+        let mut settled = false;
+        while let Some(index) = thread
+            .turns
+            .iter()
+            // Also one that was given up, such as a message whose answer was lost.
+            .position(|t| (t.ended.is_some() || t.over) && thread.stored(t))
         {
-            thread.turn = None;
+            thread.retire(index);
+            settled = true;
+        }
+        if settled {
             thread.ended = Some(Instant::now());
-            if let Some(conv) = world.conv_mut(id) {
+            if !thread.busy
+                && !thread.queue.next_comes()
+                && thread.running().is_none()
+                && let Some(conv) = world.conv_mut(id)
+            {
                 conv.status = None;
             }
         }
@@ -361,8 +781,7 @@ impl Sessions {
         };
         conv.loaded = true;
         let read_at_start = std::mem::take(&mut thread.read_at_start);
-        let running = thread.turn.as_ref().map(|t| t.submission_id.as_str());
-        if let Some(newest) = map::last_reply_ms(&thread.rows, running) {
+        if let Some(newest) = map::last_reply_ms(&thread.rows, thread.live_from()) {
             let new = thread.seen_ms.is_some_and(|seen| newest > seen) && !read_at_start;
             if new && !is_open(id) {
                 conv.unread = true;
@@ -380,84 +799,291 @@ impl Sessions {
         now_ms: i64,
     ) -> bool {
         let thread = self.threads.entry(id.to_string()).or_default();
+        if let Signal::Info(info) = &signal {
+            let conv = world.convs.iter_mut().find(|c| c.id == id);
+            thread.hear(
+                &world.models,
+                conv,
+                info.model.as_deref(),
+                info.provider.as_deref(),
+                info.reasoning_effort.as_deref(),
+            );
+        }
+        let bot_name = world
+            .conv(id)
+            .and_then(|c| world.bots.iter().find(|b| b.id == c.bot_id))
+            .map(|b| b.name.clone())
+            .unwrap_or_default();
         let Some(conv) = world.conv_mut(id) else {
             return false;
         };
-        // Our turn has ended and waits for its rows: the status line stays until they are there.
-        let settling = thread
-            .turn
-            .as_ref()
-            .is_some_and(|t| t.live() && t.ended.is_some());
-        // Without a turn of ours, the event is of a turn that another client started.
-        let turn = thread.turn.as_mut().filter(|t| t.receives());
+        // A turn has ended and waits for its rows: the status line stays until they are there.
+        let settling = thread.turns.iter().any(|t| t.live() && t.ended.is_some());
         let ours = |turn: &Turn, place: &TextPlace| {
             turn.turn_id.is_none() || turn.turn_id == place.turn_id
         };
         let mut read = false;
         match signal {
-            Signal::TurnStarted { turn_id } => match turn {
-                Some(turn) if !turn.started => {
-                    turn.started = true;
-                    turn.turn_id = turn_id;
-                    conv.set_status(now_ms, WORKING);
+            Signal::TurnStarted {
+                admission_id,
+                turn_id,
+            } => {
+                thread.busy = true;
+                thread.turn_id.clone_from(&turn_id);
+                let input = thread
+                    .pending
+                    .iter()
+                    .find(|p| admission_id.is_some() && p.admission_id == admission_id);
+                match input.cloned() {
+                    Some(input) => {
+                        thread.start(&input, now_ms);
+                        // It may have been taken up before its start was heard.
+                        let of = |t: &&mut Turn| Some(&t.submission_id) == input.input_id.as_ref();
+                        if let Some(turn) = thread.turns.iter_mut().find(of) {
+                            turn.turn_id = turn_id;
+                        }
+                    }
+                    None => match thread.receiving() {
+                        Some(turn) if !turn.started => {
+                            turn.started = true;
+                            turn.turn_id = turn_id;
+                        }
+                        Some(_) => {}
+                        None => read = true,
+                    },
                 }
-                Some(_) => {}
-                None => {
-                    conv.set_status(now_ms, WORKING);
-                    read = true;
-                }
-            },
+                conv.set_status(now_ms, WORKING);
+            }
             Signal::Delta(place) => {
                 conv.set_status(now_ms, WRITING);
-                if let Some(turn) = turn.filter(|t| ours(t, &place)) {
-                    turn.reply_ms.get_or_insert(now_ms);
+                if let Some(turn) = thread.receiving().filter(|t| ours(t, &place)) {
+                    turn.arrived(now_ms);
                     turn.place(&place);
                 }
             }
             Signal::Interim(place) => {
-                if let Some(turn) = turn.filter(|t| ours(t, &place)) {
-                    turn.reply_ms.get_or_insert(now_ms);
-                    let segment = turn.segments.entry(place.segment).or_default();
-                    segment.text = place.text;
-                    segment.whole = true;
+                if let Some(turn) = thread.receiving().filter(|t| ours(t, &place)) {
+                    turn.arrived(now_ms);
+                    turn.whole(place);
                 }
             }
             Signal::ToolStarted { name } => conv.set_status(now_ms, map::status_phrase(&name)),
             Signal::ToolEnded => conv.set_status(now_ms, WORKING),
+            Signal::Asked(prompt) => {
+                if !thread.settled.contains(&prompt.prompt_id) {
+                    let asked =
+                        request(&bot_name, id, Some(&prompt), conv.request.as_ref(), now_ms);
+                    conv.request = Some(asked);
+                    thread.asked = Some(Instant::now());
+                }
+            }
+            Signal::Settled(prompt_id) => {
+                if conv.request.as_ref().is_some_and(|r| r.id() == prompt_id) {
+                    conv.request = None;
+                }
+                thread.settled.insert(prompt_id);
+            }
             Signal::Complete(Complete {
                 text,
                 persisted_turn,
-            }) => match turn {
-                Some(turn) => {
-                    let persisted = persisted_turn.unwrap_or_default();
-                    let of = persisted.submission_id;
-                    if of.is_none_or(|of| of == turn.submission_id) {
-                        turn.final_row = persisted.final_assistant_row_id;
-                        turn.reply_ms.get_or_insert(now_ms);
-                        turn.finish(&text.unwrap_or_default());
-                        turn.ended = Some(Instant::now());
+            }) => {
+                thread.busy = false;
+                match thread.receiving() {
+                    Some(turn) => {
+                        let persisted = persisted_turn.unwrap_or_default();
+                        let of = persisted.submission_id;
+                        if of.is_none_or(|of| of == turn.submission_id) {
+                            turn.final_row = persisted.final_assistant_row_id;
+                            turn.arrived(now_ms);
+                            turn.finish(&text.unwrap_or_default());
+                            turn.ended = Some(Instant::now());
+                            read = true;
+                        }
+                    }
+                    None => {
+                        if !settling && !thread.queue.next_comes() {
+                            conv.status = None;
+                        }
                         read = true;
                     }
                 }
-                None => {
-                    if !settling {
-                        conv.status = None;
+            }
+            Signal::Info(info) => {
+                let running = info.running;
+                thread.take_in(info);
+                if thread.busy {
+                    thread.adopt(now_ms);
+                    if conv.status.is_none() {
+                        conv.set_status(now_ms, WORKING);
                     }
-                    read = true;
                 }
-            },
-            Signal::Running(false) => match turn {
-                Some(turn) if turn.started => {
-                    turn.ended = Some(Instant::now());
-                    read = true;
+                if running == Some(false) {
+                    let next = thread.queue.next_comes();
+                    match thread.receiving() {
+                        Some(turn) if turn.started || turn.stopped => {
+                            turn.ended = Some(Instant::now());
+                            read = true;
+                        }
+                        Some(_) => {}
+                        // The status line stays for the queued message that runs next.
+                        None => read = settling || (!next && conv.status.take().is_some()),
+                    }
                 }
-                Some(_) => {}
-                None => read = settling || conv.status.take().is_some(),
-            },
-            Signal::Running(true) | Signal::RosterChanged | Signal::Other => {}
+            }
+            Signal::RosterChanged | Signal::Other => {}
+        }
+        // He stopped it: nothing that still arrives for it brings the status line back.
+        if thread.receiving().is_some_and(|turn| turn.stopped) {
+            conv.status = None;
         }
         self.compose(world, id);
         read
+    }
+
+    /// He answered what the turn waited for: the receipt stands where the reply is now, and the
+    /// turn goes on. Returns the run that waits.
+    pub fn answered(
+        &mut self,
+        world: &mut World,
+        id: &str,
+        request_id: &str,
+        receipt: Item,
+    ) -> Option<u64> {
+        let thread = self.threads.get_mut(id)?;
+        thread.settled.insert(request_id.to_string());
+        let now_ms = receipt.time_ms;
+        if let Some(turn) = thread.receiving() {
+            turn.cut(receipt);
+            if let Some(conv) = world.conv_mut(id) {
+                conv.set_status(now_ms, WORKING);
+            }
+        }
+        let generation = thread.generation;
+        self.compose(world, id);
+        generation
+    }
+
+    /// The answer did not reach the gateway. The next listing says whether it still asks.
+    pub fn answer_failed(&mut self, world: &mut World, id: &str, request_id: &str, receipt: &str) {
+        let Some(thread) = self.threads.get_mut(id) else {
+            return;
+        };
+        thread.settled.remove(request_id);
+        for turn in &mut thread.turns {
+            turn.uncut(receipt);
+        }
+        self.compose(world, id);
+    }
+
+    /// He stops the turn: what was said stays, and what waits is held. Returns the run to stop.
+    pub fn stop(&mut self, world: &mut World, id: &str) -> Option<u64> {
+        let thread = self.threads.get_mut(id)?;
+        if let Some(turn) = thread.receiving() {
+            turn.stopped = true;
+        }
+        thread.queue.hold();
+        let generation = thread.generation;
+        self.compose(world, id);
+        generation
+    }
+
+    /// The models that the bots offer, and what each uses when nothing else is chosen.
+    pub fn apply_models(&mut self, world: &mut World, offered: Vec<(String, ModelOptions)>) {
+        world.models.clear();
+        world.bot_model_ids.clear();
+        for (profile, options) in offered {
+            for provider in options.providers {
+                for name in provider.models {
+                    let id = model_id(&provider.slug, &name);
+                    if world.model(&id).is_none() {
+                        let provider = provider.name.clone();
+                        world.models.push(Model { id, name, provider });
+                    }
+                }
+            }
+            if let Some(model) = options.model {
+                let id = listed(&world.models, &model, options.provider.as_deref());
+                world.bot_model_ids.insert(profile, id);
+            }
+        }
+        // The conversations that were read before this name their models as the gateway does.
+        for conv in &mut world.convs {
+            if conv.model_id.is_empty() {
+                let default = world.bot_model_ids.get(&conv.bot_id);
+                conv.model_id = default.cloned().unwrap_or_default();
+            } else {
+                let provider = self.threads.get(&conv.id);
+                let provider = provider.and_then(|t| t.heard_provider.as_deref());
+                conv.model_id = listed(&world.models, &conv.model_id, provider);
+            }
+        }
+    }
+
+    /// He changed a setting of a session.
+    pub fn choose(&mut self, id: &str, change: &Change) {
+        let thread = self.threads.entry(id.to_string()).or_default();
+        thread.changing += 1;
+        if let Some(archived) = change.payload["archived"].as_bool() {
+            // A listing that still says what it was is from before this.
+            thread.heard_archived = Some(!archived);
+        }
+        thread
+            .held
+            .retain(|held| held.operation != change.operation);
+        if thread.busy {
+            thread.held.push(change.clone());
+        }
+    }
+
+    /// The choices to send again, now that no turn runs.
+    pub fn held_changes(&mut self, id: &str) -> Vec<Change> {
+        let Some(thread) = self.threads.get_mut(id).filter(|thread| !thread.busy) else {
+            return Vec::new();
+        };
+        thread.changing += thread.held.len();
+        std::mem::take(&mut thread.held)
+    }
+
+    /// The gateway has answered a change. One that it refused is taken back.
+    pub fn changed(&mut self, world: &mut World, id: &str, operation: &str, done: bool) {
+        let Some(thread) = self.threads.get_mut(id) else {
+            return;
+        };
+        thread.changing = thread.changing.saturating_sub(1);
+        if done {
+            return;
+        }
+        thread.held.retain(|held| held.operation != operation);
+        let Some(conv) = world.convs.iter_mut().find(|c| c.id == id) else {
+            return;
+        };
+        if operation == Change::ARCHIVE {
+            if let Some(archived) = thread.heard_archived {
+                conv.archived = archived;
+                conv.unread = !archived && conv.unread_before_archive;
+            }
+        } else if operation == Change::MODEL {
+            if let Some(model) = &thread.heard_model {
+                conv.model_id = listed(&world.models, model, thread.heard_provider.as_deref());
+            }
+        } else if let Some(effort) = &thread.heard_effort {
+            conv.effort = effort_named(effort).unwrap_or(Effort::High);
+        }
+    }
+
+    /// The gateway did not stop it: it goes on.
+    pub fn stop_failed(&mut self, world: &mut World, id: &str, now_ms: i64) {
+        let Some(thread) = self.threads.get_mut(id) else {
+            return;
+        };
+        thread.queue.resume();
+        if let Some(turn) = thread.receiving() {
+            turn.stopped = false;
+            if let Some(conv) = world.conv_mut(id) {
+                conv.set_status(now_ms, WORKING);
+            }
+        }
+        self.compose(world, id);
     }
 
     /// Brings bots, projects and conversations up to the listing. Returns the conversations whose
@@ -476,6 +1102,10 @@ impl Sessions {
 
         world.bots = bots;
         world.projects = projects;
+        if let Some(tree) = &listing.tree {
+            let folder = |p: &TreeProject| Some((p.id.clone(), p.path.clone()?));
+            self.folders = tree.projects.iter().filter_map(folder).collect();
+        }
         let mut before: HashMap<String, Conv> =
             world.convs.drain(..).map(|c| (c.id.clone(), c)).collect();
         let mut read = Vec::new();
@@ -519,28 +1149,57 @@ impl Sessions {
                 loaded: placeholder,
                 stored_preview: String::new(),
             });
-            conv.project_id = wanted.project_id;
+            // The tree leaves the archived sessions out: theirs is the project they were in.
+            if wanted.project_id.is_some() || !wanted.archived {
+                conv.project_id = wanted.project_id;
+            }
+            // A listing can be from before his change: only news moves it.
+            if thread.heard_archived != Some(wanted.archived) {
+                thread.heard_archived = Some(wanted.archived);
+                conv.archived = wanted.archived;
+            }
             conv.title = wanted.title;
             conv.stored_preview = wanted.preview;
             conv.updated_ms = wanted.last_ms;
             if let Some(last) = conv.items.last() {
                 conv.updated_ms = conv.updated_ms.max(last.time_ms);
             }
-            if let Some(model) = wanted.model {
-                conv.model_id = model;
+            thread.hear(
+                &world.models,
+                Some(&mut conv),
+                wanted.model.as_deref(),
+                None,
+                None,
+            );
+            if conv.model_id.is_empty() {
+                conv.model_id = world.default_model(&wanted.profile).to_string();
             }
 
-            let busy = BUSY.contains(&status);
-            conv.request = (status == WAITING).then(|| {
-                let bot = world.bots.iter().find(|b| b.id == conv.bot_id);
-                request(
-                    bot.map_or("", |b| &b.name),
-                    &id,
-                    listing.prompts.get(&id).and_then(|p| p.first()),
-                    conv.request.as_ref(),
-                    now_ms,
-                )
-            });
+            let busy = BUSY.contains(&status) && !listing.held.contains(&id);
+            // A listing can be older than his answer: what is settled does not come back.
+            let listed = listing.prompts.get(&id).map_or(&[][..], Vec::as_slice);
+            let open = listed
+                .iter()
+                .find(|p| !thread.settled.contains(&p.prompt_id));
+            let answered = open.is_none() && !listed.is_empty();
+            // Nor does what was asked while it was read go away.
+            if thread.asked.is_none_or(|asked| asked < listing.started) {
+                let before = conv.request.take();
+                conv.request = (status == WAITING && !answered).then(|| match (open, before) {
+                    // It came by an event and the listing does not say what it is.
+                    (None, Some(before)) => before,
+                    (open, before) => {
+                        let bot = world.bots.iter().find(|b| b.id == conv.bot_id);
+                        request(
+                            bot.map_or("", |b| &b.name),
+                            &id,
+                            open,
+                            before.as_ref(),
+                            now_ms,
+                        )
+                    }
+                });
+            }
             if thread.running().is_none() {
                 if !busy {
                     conv.status = None;
@@ -619,6 +1278,7 @@ fn wanted(listing: &Listing) -> (Vec<Bot>, Vec<Project>, Vec<Wanted>) {
                 .map(map::millis)
                 .unwrap_or_default(),
             model: None,
+            archived: false,
         });
 
         let is_chat =
@@ -626,7 +1286,6 @@ fn wanted(listing: &Listing) -> (Vec<Bot>, Vec<Project>, Vec<Wanted>) {
         let sessions = listing.sessions.iter().filter(|s| {
             s.profile == name
                 && !s.hidden
-                && !s.archived
                 && !is_chat(&s.id)
                 && s.source
                     .as_deref()
@@ -639,7 +1298,9 @@ fn wanted(listing: &Listing) -> (Vec<Bot>, Vec<Project>, Vec<Wanted>) {
                     && (p.session_ids.contains(&session.id)
                         || p.preview_sessions.iter().any(|s| s.id == session.id))
             });
-            used.extend(project.map(|p| p.id.as_str()));
+            if !session.archived {
+                used.extend(project.map(|p| p.id.as_str()));
+            }
             let title = [&session.title, &session.preview]
                 .into_iter()
                 .flatten()
@@ -655,6 +1316,7 @@ fn wanted(listing: &Listing) -> (Vec<Bot>, Vec<Project>, Vec<Wanted>) {
                 preview: one_line(session.preview.as_deref().unwrap_or_default()),
                 last_ms: session.last_active.map(map::millis).unwrap_or_default(),
                 model: session.model.clone(),
+                archived: session.archived,
             });
         }
         projects.extend(

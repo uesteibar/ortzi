@@ -68,11 +68,18 @@ keep the highest. `Conversation::apply` in `core/src/patch.rs` is this in Rust.
 - A conversation id is the Hermes session id. A bot whose profile has no bot chat yet has one
   with the id `chat:<profile>`; it is empty and a message to it is refused.
 - A conversation whose rows are not read yet comes with no items. They follow as patches.
-- Built: the roster, a conversation, and `send` on an idle conversation. `search`, `places` and
-  unread work on what the core holds. Every other intent answers `refused` with "Not built yet".
+- Every intent works. `search`, `places` and unread work on what the core holds.
 - A reply keeps one id from its first patch until the stored rows replace the live ones.
+- A steer splits the reply at once, on the device that sends it. Another device sees one reply
+  until the turn ends. The gateway names no steer while the turn runs.
+- A receipt shows only on the device that answered: the gateway stores none.
+- While the connection is down, the roster says `offline` with the reason, and a conversation keeps
+  what it shows. The core connects again by itself.
+- `createSession` is the one intent that waits for the gateway, at most four seconds: the gateway
+  chooses the id.
 - `OrtziCore::wait_online` and `wait_loaded` block until the roster, or a conversation's rows,
-  are there. They are for a caller that asks once, like the CLI. A shell uses the listener.
+  are there, or until the gateway is said to be offline. They are for a caller that asks once,
+  like the CLI. A shell uses the listener.
 
 ## The dev bridge
 

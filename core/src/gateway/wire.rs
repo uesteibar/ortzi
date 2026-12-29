@@ -1,7 +1,6 @@
 //! The messages of the gateway that Ortzi uses, written by hand. Every type takes unknown fields
 //! and missing optional ones: the gateway grows.
 
-use serde::de::IgnoredAny;
 use serde::{Deserialize, Deserializer};
 use serde_json::Value;
 
@@ -15,11 +14,22 @@ pub(crate) enum Method {
     Resume,
     Transcript,
     Submit,
+    Steer,
+    ReplaceQueued,
+    Cancel,
+    ResumeQueue,
+    Interrupt,
+    ApprovalRespond,
+    ClarifyRespond,
+    Create,
+    Mutate,
+    ModelOptions,
+    EventsSince,
 }
 
 impl Method {
     #[cfg(test)]
-    pub const ALL: [Method; 7] = [
+    pub const ALL: [Method; 18] = [
         Method::Hello,
         Method::Capabilities,
         Method::Profiles,
@@ -27,6 +37,17 @@ impl Method {
         Method::Resume,
         Method::Transcript,
         Method::Submit,
+        Method::Steer,
+        Method::ReplaceQueued,
+        Method::Cancel,
+        Method::ResumeQueue,
+        Method::Interrupt,
+        Method::ApprovalRespond,
+        Method::ClarifyRespond,
+        Method::Create,
+        Method::Mutate,
+        Method::ModelOptions,
+        Method::EventsSince,
     ];
 
     pub fn name(self) -> &'static str {
@@ -38,6 +59,17 @@ impl Method {
             Method::Resume => "session.resume",
             Method::Transcript => "session.transcript",
             Method::Submit => "prompt.submit",
+            Method::Steer => "session.steer",
+            Method::ReplaceQueued => "prompt.replace_queued",
+            Method::Cancel => "prompt.cancel",
+            Method::ResumeQueue => "prompt.resume_queue",
+            Method::Interrupt => "session.interrupt",
+            Method::ApprovalRespond => "approval.respond",
+            Method::ClarifyRespond => "clarify.respond",
+            Method::Create => "session.create",
+            Method::Mutate => "session.mutate",
+            Method::ModelOptions => "model.options",
+            Method::EventsSince => "session.events.since",
         }
     }
 }
@@ -49,7 +81,13 @@ pub(crate) struct Frame {
     pub method: Option<String>,
     pub params: Option<Value>,
     pub result: Option<Value>,
-    pub error: Option<IgnoredAny>,
+    pub error: Option<RpcError>,
+}
+
+#[derive(Debug, Default, Deserialize)]
+#[serde(default)]
+pub(crate) struct RpcError {
+    pub data: Option<Value>,
 }
 
 pub(crate) const EVENT: &str = "event";
@@ -60,6 +98,11 @@ pub(crate) struct Event {
     pub kind: String,
     /// The live id of the session, not the stored one. Absent on global events.
     pub session_id: Option<String>,
+    /// The submission that the event is about.
+    pub admission_id: Option<String>,
+    /// Its place among the events of the session, and the epoch that the number belongs to.
+    pub seq: Option<u64>,
+    pub replay_epoch: Option<String>,
     #[serde(default)]
     pub payload: Value,
 }
@@ -70,6 +113,7 @@ pub(crate) enum Signal {
     /// Something in the roster changed.
     RosterChanged,
     TurnStarted {
+        admission_id: Option<String>,
         turn_id: Option<String>,
     },
     Delta(TextPlace),
@@ -79,9 +123,42 @@ pub(crate) enum Signal {
         name: String,
     },
     ToolEnded,
+    /// The turn waits for him: an approval or a question.
+    Asked(PendingPrompt),
+    /// Somebody settled it, or the gateway gave up waiting.
+    Settled(String),
     Complete(Complete),
-    Running(bool),
+    /// The state of the session: whether it runs, and what it has taken in.
+    Info(Info),
     Other,
+}
+
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(default)]
+pub(crate) struct Info {
+    pub running: Option<bool>,
+    pub execution_generation: Option<u64>,
+    pub pending: Option<Vec<PendingInput>>,
+    pub queue_held: Option<bool>,
+    /// How many times the settings of the session changed. A change has to name it.
+    pub revision: Option<u64>,
+    pub model: Option<String>,
+    pub provider: Option<String>,
+    /// Empty when the session has the effort of its bot.
+    pub reasoning_effort: Option<String>,
+}
+
+/// A message that the gateway has taken in and not finished.
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(default)]
+pub(crate) struct PendingInput {
+    /// What the events of its turn and the queue calls name it by.
+    pub admission_id: Option<String>,
+    /// The submission id that it was sent with.
+    pub input_id: Option<String>,
+    pub text: Option<String>,
+    pub status: String,
+    pub steering: bool,
 }
 
 #[derive(Debug, Default, Deserialize)]
@@ -115,12 +192,6 @@ struct Tool {
     tool_name: Option<String>,
 }
 
-#[derive(Default, Deserialize)]
-#[serde(default)]
-struct Info {
-    running: Option<bool>,
-}
-
 impl Event {
     pub fn signal(&self) -> Signal {
         fn read<T: for<'de> Deserialize<'de> + Default>(payload: &Value) -> T {
@@ -130,6 +201,7 @@ impl Event {
         match kind {
             "sessions.changed" | "projects.changed" => Signal::RosterChanged,
             "message.start" => Signal::TurnStarted {
+                admission_id: self.admission_id.clone(),
                 turn_id: read::<TextPlace>(&self.payload).turn_id,
             },
             "message.delta" => Signal::Delta(read(&self.payload)),
@@ -142,11 +214,10 @@ impl Event {
                 }
             }
             "tool.complete" => Signal::ToolEnded,
-            "session.info" => read::<Info>(&self.payload)
-                .running
-                .map_or(Signal::Other, Signal::Running),
-            _ if kind.starts_with("approval.") || kind.starts_with("clarify.") => {
-                Signal::RosterChanged
+            "session.info" => Signal::Info(read(&self.payload)),
+            "approval.request" | "clarify.request" => Signal::Asked(read(&self.payload)),
+            "approval.settled" | "clarify.settled" => {
+                Signal::Settled(read::<PendingPrompt>(&self.payload).prompt_id)
             }
             _ => Signal::Other,
         }
@@ -195,11 +266,55 @@ pub(crate) struct Resumed {
     #[serde(default)]
     pub prompts: Vec<PendingPrompt>,
     pub info: Option<SessionInfo>,
+    /// The epoch of the event numbers. It changes when the gateway starts anew.
+    pub replay_epoch: Option<String>,
+    #[serde(flatten)]
+    pub state: Info,
+}
+
+/// `session.events.since`: what was said after an event.
+#[derive(Debug, Default, Deserialize)]
+#[serde(default)]
+pub(crate) struct Replay {
+    pub events: Vec<Event>,
 }
 
 #[derive(Debug, Clone, Deserialize)]
 pub(crate) struct SessionInfo {
     pub model: Option<String>,
+    pub provider: Option<String>,
+    pub reasoning_effort: Option<String>,
+}
+
+impl Resumed {
+    /// The state of the session, with what the answer says about it in `info`.
+    pub fn whole_state(&self) -> Info {
+        let mut state = self.state.clone();
+        if let Some(info) = &self.info {
+            state.model = info.model.clone();
+            state.provider = info.provider.clone();
+            state.reasoning_effort = info.reasoning_effort.clone();
+        }
+        state
+    }
+}
+
+/// `model.options`
+#[derive(Debug, Default, Deserialize)]
+#[serde(default)]
+pub(crate) struct ModelOptions {
+    pub providers: Vec<ProviderModels>,
+    /// What the bot uses when nothing else is chosen.
+    pub model: Option<String>,
+    pub provider: Option<String>,
+}
+
+#[derive(Debug, Default, Deserialize)]
+#[serde(default)]
+pub(crate) struct ProviderModels {
+    pub slug: String,
+    pub name: String,
+    pub models: Vec<String>,
 }
 
 /// What a waiting session asks.
@@ -242,6 +357,7 @@ pub(crate) struct DisplayMetadata {
 #[derive(Debug, Deserialize)]
 pub(crate) struct Submitted {
     pub status: Option<String>,
+    pub admission_id: Option<String>,
 }
 
 // ---- REST
@@ -278,6 +394,8 @@ pub(crate) struct ProjectTree {
 pub(crate) struct TreeProject {
     pub id: String,
     pub label: String,
+    /// The folder of the project.
+    pub path: Option<String>,
     #[serde(default)]
     pub is_no_project: bool,
     #[serde(default)]
@@ -356,8 +474,22 @@ mod tests {
                                     parses::<ActiveSessions>(&result, &what);
                                 }
                                 Some(Method::Resume) => parses::<Resumed>(&result, &what),
+                                Some(Method::EventsSince) => parses::<Replay>(&result, &what),
                                 Some(Method::Transcript) => parses::<Transcript>(&result, &what),
-                                Some(Method::Submit) => parses::<Submitted>(&result, &what),
+                                Some(
+                                    Method::Submit
+                                    | Method::Steer
+                                    | Method::ReplaceQueued
+                                    | Method::Cancel
+                                    | Method::ResumeQueue
+                                    | Method::Interrupt
+                                    | Method::ApprovalRespond
+                                    | Method::ClarifyRespond
+                                    | Method::Create
+                                    | Method::Mutate,
+                                ) => {
+                                    parses::<Submitted>(&result, &what);
+                                }
                                 _ => continue,
                             }
                             read.insert(method.clone());
@@ -369,6 +501,7 @@ mod tests {
                 "profiles.list",
                 "session.active_list",
                 "session.resume",
+                "session.events.since",
                 "session.transcript",
                 "prompt.submit",
                 "message.delta",

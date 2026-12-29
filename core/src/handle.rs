@@ -97,17 +97,16 @@ fn live<'a>(world: &'a mut World, id: &str) -> Result<&'a mut Conv, OrtziError> 
 
 impl Inner {
     fn command(&mut self, command: Command, now_ms: i64) {
-        let events = self.backend.command(command, now_ms);
+        let events = self.backend.command(&mut self.world, command, now_ms);
         self.apply(events, now_ms);
     }
 
-    /// Refuses an intent that the backend does not carry out yet.
-    fn built(&self) -> Result<(), OrtziError> {
-        if self.backend.complete() {
-            Ok(())
-        } else {
-            Err(refused(NOT_BUILT))
-        }
+    /// A conversation that is not archived and that the backend can change now.
+    fn reachable(&mut self, id: &str) -> Result<&mut Conv, OrtziError> {
+        live(&mut self.world, id)?;
+        let conv = self.world.conv(id).ok_or_else(|| not_found(id))?;
+        self.backend.accepts(&self.world, conv)?;
+        live(&mut self.world, id)
     }
 
     fn apply(&mut self, events: Vec<Event>, now_ms: i64) {
@@ -186,6 +185,9 @@ impl Inner {
                 conv.unread |= !open;
                 self.start_queued(&conversation_id, now_ms);
             }
+            Event::QueueResumed { conversation_id } => {
+                self.start_queued(&conversation_id, now_ms);
+            }
         }
     }
 
@@ -238,21 +240,30 @@ impl Inner {
         self.prompt(id, next.text, now_ms);
     }
 
-    fn enqueue(&mut self, id: &str, text: String) {
-        let message_id = self.world.mint("q");
+    fn enqueue(&mut self, id: &str, text: String, now_ms: i64) {
+        let message_id = self.backend.queued_id(&mut self.world);
         if let Some(conv) = self.world.conv_mut(id) {
             conv.queue.messages.push(QueuedMessage {
-                id: message_id,
-                text,
+                id: message_id.clone(),
+                text: text.clone(),
             });
         }
+        let conversation_id = id.to_string();
+        self.command(
+            Command::Queue {
+                conversation_id,
+                message_id,
+                text,
+            },
+            now_ms,
+        );
     }
 
     fn send(&mut self, id: &str, text: &str, now_ms: i64) -> Result<(), OrtziError> {
         let text = message(text)?;
         live(&mut self.world, id)?;
         let conv = self.world.conv(id).ok_or_else(|| not_found(id))?;
-        self.backend.accepts_send(&self.world, conv)?;
+        self.backend.accepts(&self.world, conv)?;
         match &conv.request {
             Some(Request::Question { id: request_id, .. }) => {
                 let request_id = request_id.clone();
@@ -260,7 +271,11 @@ impl Inner {
             }
             // The turn waits for the approval: the message waits for the turn.
             Some(Request::Approval { .. }) => {
-                self.enqueue(id, text);
+                self.enqueue(id, text, now_ms);
+                Ok(())
+            }
+            None if self.backend.sends_to_queue(conv) => {
+                self.enqueue(id, text, now_ms);
                 Ok(())
             }
             None if conv.status.is_some() => {
@@ -465,7 +480,8 @@ impl OrtziCore {
         })
     }
 
-    /// Blocks until the roster of the gateway is there. For a terminal or a test: a shell reads
+    /// Blocks until the roster of the gateway is there, or until the gateway cannot give it. A
+    /// gateway that is starting is waited for. For a terminal or a test: a shell reads
     /// `Roster.connection` and listens.
     pub fn wait_online(&self, timeout: Duration) -> Result<(), OrtziError> {
         let deadline = Instant::now() + timeout;
@@ -476,7 +492,8 @@ impl OrtziCore {
             if connection.state == ConnectionState::Online {
                 return Ok(());
             }
-            if Instant::now() >= deadline {
+            let failed = connection.state == ConnectionState::Offline;
+            if failed || Instant::now() >= deadline {
                 let reason = connection.message.unwrap_or_else(|| NO_ANSWER.to_string());
                 return Err(refused(reason));
             }
@@ -648,14 +665,15 @@ impl OrtziCore {
         self.run(|inner, _| {
             let world = &inner.world;
             let found = project::place(world, &place).ok_or_else(|| not_found(&place.bot_id))?;
+            let model_id = world.default_model(&place.bot_id);
             let model_name = world
-                .model(&world.default_model_id)
+                .model(model_id)
                 .map(|m| m.name.clone())
                 .unwrap_or_default();
             Ok(Draft {
                 place: found,
                 composer: Composer {
-                    model_id: world.default_model_id.clone(),
+                    model_id: model_id.to_string(),
                     model_name,
                     effort: Effort::High,
                     turn_running: false,
@@ -709,11 +727,17 @@ impl OrtziCore {
     /// A message for after this turn. When nothing runs it is sent at once.
     pub fn queue(&self, conversation_id: String, text: String) -> Result<(), OrtziError> {
         self.run(|inner, now_ms| {
-            inner.built()?;
             let text = message(&text)?;
-            let conv = live(&mut inner.world, &conversation_id)?;
-            if conv.status.is_some() || conv.request.is_some() || conv.queue.held {
-                inner.enqueue(&conversation_id, text);
+            live(&mut inner.world, &conversation_id)?;
+            let conv = inner.world.conv(&conversation_id);
+            let conv = conv.ok_or_else(|| not_found(&conversation_id))?;
+            inner.backend.accepts(&inner.world, conv)?;
+            let waits = conv.status.is_some()
+                || conv.request.is_some()
+                || conv.queue.held
+                || inner.backend.sends_to_queue(conv);
+            if waits {
+                inner.enqueue(&conversation_id, text, now_ms);
             } else {
                 inner.prompt(&conversation_id, text, now_ms);
             }
@@ -727,8 +751,7 @@ impl OrtziCore {
         message_id: String,
         text: String,
     ) -> Result<(), OrtziError> {
-        self.run(|inner, _| {
-            inner.built()?;
+        self.run(|inner, now_ms| {
             let text = message(&text)?;
             let conv = live(&mut inner.world, &conversation_id)?;
             let queued = conv
@@ -737,7 +760,15 @@ impl OrtziCore {
                 .iter_mut()
                 .find(|m| m.id == message_id)
                 .ok_or_else(|| not_found(&message_id))?;
-            queued.text = text;
+            queued.text = text.clone();
+            inner.command(
+                Command::EditQueued {
+                    conversation_id,
+                    message_id,
+                    text,
+                },
+                now_ms,
+            );
             Ok(())
         })
     }
@@ -747,8 +778,7 @@ impl OrtziCore {
         conversation_id: String,
         message_id: String,
     ) -> Result<(), OrtziError> {
-        self.run(|inner, _| {
-            inner.built()?;
+        self.run(|inner, now_ms| {
             let conv = live(&mut inner.world, &conversation_id)?;
             let before = conv.queue.messages.len();
             conv.queue.messages.retain(|m| m.id != message_id);
@@ -756,6 +786,13 @@ impl OrtziCore {
                 return Err(not_found(&message_id));
             }
             conv.queue.held &= !conv.queue.messages.is_empty();
+            inner.command(
+                Command::RemoveQueued {
+                    conversation_id,
+                    message_id,
+                },
+                now_ms,
+            );
             Ok(())
         })
     }
@@ -763,7 +800,6 @@ impl OrtziCore {
     /// Ends the running turn and holds the queue. Without a turn it does nothing.
     pub fn stop(&self, conversation_id: String) -> Result<(), OrtziError> {
         self.run(|inner, now_ms| {
-            inner.built()?;
             let conv = live(&mut inner.world, &conversation_id)?;
             if conv.status.is_none() {
                 return Ok(());
@@ -778,9 +814,8 @@ impl OrtziCore {
 
     pub fn resume_queue(&self, conversation_id: String) -> Result<(), OrtziError> {
         self.run(|inner, now_ms| {
-            inner.built()?;
             live(&mut inner.world, &conversation_id)?.queue.held = false;
-            inner.start_queued(&conversation_id, now_ms);
+            inner.command(Command::ResumeQueue { conversation_id }, now_ms);
             Ok(())
         })
     }
@@ -797,7 +832,6 @@ impl OrtziCore {
             ApprovalDecision::AllowOnce => "Allowed once",
         };
         self.run(|inner, now_ms| {
-            inner.built()?;
             inner.settle(
                 &conversation_id,
                 &request_id,
@@ -824,18 +858,16 @@ impl OrtziCore {
         answer: String,
     ) -> Result<(), OrtziError> {
         self.run(|inner, now_ms| {
-            inner.built()?;
             inner.answer_question(&conversation_id, &request_id, &answer, now_ms)
         })
     }
 
     pub fn set_model(&self, conversation_id: String, model_id: String) -> Result<(), OrtziError> {
         self.run(|inner, now_ms| {
-            inner.built()?;
             if inner.world.model(&model_id).is_none() {
                 return Err(not_found(&model_id));
             }
-            live(&mut inner.world, &conversation_id)?.model_id = model_id.clone();
+            inner.reachable(&conversation_id)?.model_id = model_id.clone();
             remember(&mut inner.world.recent_model_ids, model_id.clone());
             inner.command(
                 Command::SetModel {
@@ -850,8 +882,7 @@ impl OrtziCore {
 
     pub fn set_effort(&self, conversation_id: String, effort: Effort) -> Result<(), OrtziError> {
         self.run(|inner, now_ms| {
-            inner.built()?;
-            live(&mut inner.world, &conversation_id)?.effort = effort;
+            inner.reachable(&conversation_id)?.effort = effort;
             inner.command(
                 Command::SetEffort {
                     conversation_id,
@@ -866,8 +897,7 @@ impl OrtziCore {
     /// Only an idle session. The refusal says why.
     pub fn archive(&self, conversation_id: String) -> Result<(), OrtziError> {
         self.run(|inner, now_ms| {
-            inner.built()?;
-            let conv = live(&mut inner.world, &conversation_id)?;
+            let conv = inner.reachable(&conversation_id)?;
             if let Some(reason) = conv.archive_state().reason {
                 return Err(refused(reason));
             }
@@ -887,14 +917,18 @@ impl OrtziCore {
 
     pub fn restore(&self, conversation_id: String) -> Result<(), OrtziError> {
         self.run(|inner, now_ms| {
-            inner.built()?;
             let conv = inner
                 .world
-                .conv_mut(&conversation_id)
+                .conv(&conversation_id)
                 .ok_or_else(|| not_found(&conversation_id))?;
             if !conv.archived {
                 return Ok(());
             }
+            inner.backend.accepts(&inner.world, conv)?;
+            let conv = inner
+                .world
+                .conv_mut(&conversation_id)
+                .ok_or_else(|| not_found(&conversation_id))?;
             conv.archived = false;
             conv.unread = conv.unread_before_archive;
             inner.command(
@@ -925,16 +959,28 @@ impl OrtziCore {
         model_id: Option<String>,
         effort: Option<Effort>,
     ) -> Result<String, OrtziError> {
-        self.run(|inner, now_ms| {
-            inner.built()?;
+        let (text, maker) = self.run(|inner, _| {
             let text = message(&text)?;
             project::place(&inner.world, &place).ok_or_else(|| not_found(&place.bot_id))?;
-            let model_id = model_id.unwrap_or_else(|| inner.world.default_model_id.clone());
-            if inner.world.model(&model_id).is_none() {
-                return Err(not_found(&model_id));
+            if let Some(id) = &model_id
+                && inner.world.model(id).is_none()
+            {
+                return Err(not_found(id));
             }
+            let maker =
+                inner
+                    .backend
+                    .session_maker(&inner.world, &place, model_id.as_deref(), effort)?;
+            Ok((text, maker))
+        })?;
+        let made = maker.map(|make| make()).transpose()?;
+        self.run(|inner, now_ms| {
+            let model_id =
+                model_id.unwrap_or_else(|| inner.world.default_model(&place.bot_id).to_string());
             let effort = effort.unwrap_or(Effort::High);
-            let id = inner.world.mint("s_new");
+            let id = made.unwrap_or_else(|| inner.world.mint("s_new"));
+            // The gateway may have listed it already.
+            inner.world.convs.retain(|c| c.id != id);
             inner.created += 1;
             inner.world.convs.push(Conv {
                 id: id.clone(),

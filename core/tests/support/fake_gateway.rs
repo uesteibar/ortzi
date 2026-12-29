@@ -5,7 +5,7 @@
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex, mpsc};
 use std::thread;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use futures_util::{SinkExt, StreamExt};
 use serde_json::{Value, json};
@@ -13,10 +13,13 @@ use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
 use tokio::sync::broadcast;
 use tokio_tungstenite::tungstenite::Message;
-use tokio_tungstenite::tungstenite::handshake::server::{Request, Response};
+use tokio_tungstenite::tungstenite::handshake::server::{ErrorResponse, Request, Response};
+use tokio_tungstenite::tungstenite::http::StatusCode;
 use tokio_tungstenite::tungstenite::protocol::CloseFrame;
 
 pub const TOKEN: &str = "test-token";
+/// The id of the session that the gateway creates.
+pub const NEW_SESSION: &str = "new-1";
 
 /// What the gateway holds.
 #[derive(Default)]
@@ -34,9 +37,21 @@ pub struct State {
     pub starting: u32,
     /// The paths that came with a WebSocket, and the headers of the REST calls.
     pub seen: Vec<String>,
-    /// While set, transcripts are asked for but not answered.
-    pub hold_transcripts: bool,
+    /// The methods whose answers wait for `release`.
+    pub holding: Vec<String>,
     pub held: Vec<String>,
+    /// Method → the reason with which its calls are refused.
+    pub refusals: HashMap<String, String>,
+    /// The revision that every session is at, when a mutation has to name it.
+    pub revision: Option<u64>,
+    /// While set, a new connection is closed at once, as with a gateway that is not there.
+    pub down: bool,
+    /// The gateway is not reached by a host name that it accepts.
+    pub refuses_host: bool,
+    /// Method → the answer to give in place of the usual one.
+    pub answers: HashMap<String, Value>,
+    /// The methods whose calls get no answer.
+    pub unanswered: Vec<String>,
 }
 
 pub struct FakeGateway {
@@ -91,11 +106,11 @@ impl FakeGateway {
         }));
     }
 
-    /// Answers the transcripts that were held, and holds no more.
-    pub fn release_transcripts(&self) {
+    /// Sends the answers that were held, and holds no more.
+    pub fn release(&self) {
         let held = {
             let mut state = self.state.lock().unwrap();
-            state.hold_transcripts = false;
+            state.holding.clear();
             std::mem::take(&mut state.held)
         };
         for frame in held {
@@ -110,10 +125,12 @@ impl FakeGateway {
 
     /// The parameters of the next call of a method. Calls of other methods are passed over.
     pub fn called(&self, method: &str) -> Value {
+        // One deadline for the whole wait: other calls keep coming all the time.
+        let deadline = Instant::now() + Duration::from_secs(10);
         loop {
             let (name, params) = self
                 .requests
-                .recv_timeout(Duration::from_secs(10))
+                .recv_timeout(deadline.saturating_duration_since(Instant::now()))
                 .unwrap_or_else(|_| panic!("{method} was never called"));
             if name == method {
                 return params;
@@ -128,6 +145,9 @@ async fn serve(
     seen: mpsc::Sender<(String, Value)>,
     events: broadcast::Receiver<Option<String>>,
 ) {
+    if state.lock().unwrap().down {
+        return;
+    }
     let mut start = [0; 20];
     while stream.peek(&mut start).await.is_ok_and(|n| n < start.len()) {
         tokio::task::yield_now().await;
@@ -155,8 +175,17 @@ async fn rest(mut stream: TcpStream, state: Arc<Mutex<State>>) {
         let signed_in = request.contains(&format!("authorization: bearer {TOKEN}"));
         if !signed_in {
             ("401 Unauthorized", json!({}))
+        } else if state.refuses_host {
+            ("400 Bad Request", json!({}))
         } else if request.starts_with("get /api/profiles/sessions") {
-            ("200 OK", json!({"sessions": state.sessions}))
+            // As the real gateway does: the archived ones only when asked for.
+            let all = request.contains("archived=include");
+            let listed: Vec<&Value> = state
+                .sessions
+                .iter()
+                .filter(|s| all || s["archived"] != true)
+                .collect();
+            ("200 OK", json!({"sessions": listed}))
         } else {
             match &state.projects {
                 Some(projects) => ("200 OK", json!({"projects": projects})),
@@ -175,6 +204,9 @@ async fn rest(mut stream: TcpStream, state: Arc<Mutex<State>>) {
 
 fn answer(state: &State, method: &str, params: &Value) -> Value {
     let session = params["session_id"].as_str().unwrap_or_default();
+    if let Some(answer) = state.answers.get(method) {
+        return answer.clone();
+    }
     match method {
         "profiles.list" => json!({"profiles": state.profiles}),
         "session.active_list" => {
@@ -184,13 +216,31 @@ fn answer(state: &State, method: &str, params: &Value) -> Value {
         "session.resume" => json!({
             "session_id": session,
             "prompts": state.prompts,
+            "revision": 1,
+            "execution_generation": 1,
+            "info": {"model": "fake-model", "provider": "custom", "reasoning_effort": ""},
+        }),
+        "model.options" => json!({
+            "providers": [{"slug": "custom", "name": "Custom", "models": ["fake-model", "other-model"]}],
+            "model": "fake-model",
+            "provider": "custom",
+        }),
+        "session.create" => json!({
+            "session_id": NEW_SESSION,
+            "stored_session_id": NEW_SESSION,
+            "execution_generation": 0,
             "info": {"model": "fake-model"},
         }),
+        // As the real gateway does: a read of the newest rows replaces what was read before.
         "session.transcript" => json!({
             "session_id": session,
+            "reset": true,
             "rows": state.rows.get(session).cloned().unwrap_or_else(|| json!([])),
         }),
-        "prompt.submit" => json!({"status": "queued"}),
+        "prompt.submit" | "prompt.replace_queued" => json!({
+            "status": "queued",
+            "admission_id": format!("adm-{}", params["submission_id"].as_str().unwrap_or_default()),
+        }),
         _ => json!({}),
     }
 }
@@ -205,8 +255,17 @@ async fn socket(
     let asked = path.clone();
     // As the real gateway does with a token: it selects no subprotocol, whatever was offered.
     #[allow(clippy::result_large_err)]
+    let refuses_host = state.lock().unwrap().refuses_host;
     let greet = move |request: &Request, response: Response| {
-        *asked.lock().unwrap() = request.uri().to_string();
+        let uri = request.uri().to_string();
+        let signed_in = uri.ends_with(&format!("token={TOKEN}"));
+        *asked.lock().unwrap() = uri;
+        // As the real gateway does: the one answer for a bad token and for a bad host.
+        if refuses_host || !signed_in {
+            let mut refused = ErrorResponse::new(None);
+            *refused.status_mut() = StatusCode::FORBIDDEN;
+            return Err(refused);
+        }
         Ok(response)
     };
     let Ok(mut socket) = tokio_tungstenite::accept_hdr_async(stream, greet).await else {
@@ -236,11 +295,28 @@ async fn socket(
                 let frame: Value = serde_json::from_str(&text).unwrap();
                 let method = frame["method"].as_str().unwrap_or_default().to_string();
                 let result = answer(&state.lock().unwrap(), &method, &frame["params"]);
+                let unanswered = state.lock().unwrap().unanswered.contains(&method);
                 let _ = seen.send((method, frame["params"].clone()));
-                let response = json!({"jsonrpc": "2.0", "id": frame["id"], "result": result}).to_string();
+                if unanswered {
+                    continue;
+                }
+                let refusal = state.lock().unwrap().refusals.get(frame["method"].as_str().unwrap_or_default()).cloned();
+                // A mutation that names an old revision is told the present one.
+                let moved = frame["method"] == "session.mutate"
+                    && state.lock().unwrap().revision.is_some_and(|r| frame["params"]["expected_revision"] != r);
+                let response = match refusal {
+                    None if moved => json!({"jsonrpc": "2.0", "id": frame["id"],
+                        "error": {"code": 4001, "message": "revision_conflict", "data": {
+                            "reason": "revision_conflict",
+                            "revision": state.lock().unwrap().revision, "execution_generation": 9}}}),
+                    None => json!({"jsonrpc": "2.0", "id": frame["id"], "result": result}),
+                    Some(reason) => json!({"jsonrpc": "2.0", "id": frame["id"],
+                        "error": {"code": 4001, "message": reason, "data": {"reason": reason}}}),
+                }
+                .to_string();
                 {
                     let mut state = state.lock().unwrap();
-                    if state.hold_transcripts && frame["method"] == "session.transcript" {
+                    if state.holding.iter().any(|held| frame["method"] == held.as_str()) {
                         state.held.push(response);
                         continue;
                     }

@@ -9,7 +9,7 @@ name = "ortzi"
 path = "src/main.rs"
 
 [dev-dependencies]
-tokio = { version = "1", features = ["time"] }
+tokio = { version = "1", features = ["io-util", "time"] }
 
 [dependencies]
 ortzi-core.workspace = true

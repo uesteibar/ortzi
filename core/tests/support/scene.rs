@@ -1,0 +1,131 @@
+//! A fake gateway with the three bots of the tests, and a core that is signed in to it.
+
+#![allow(dead_code)]
+
+use std::sync::Arc;
+use std::thread::sleep;
+use std::time::{Duration, Instant};
+
+use ortzi_core::*;
+use serde_json::{Value, json};
+
+use super::fake_gateway::{FakeGateway, State, TOKEN};
+use super::{Harness, Recorder, transcript};
+
+pub const VERSIONS: [&str; 2] = ["1.0.5", "1.1.2"];
+pub const PATIENCE: Duration = Duration::from_secs(10);
+pub const CHAT: &str = "chat-alpha";
+/// 2026-12-28, in seconds, as the gateway gives times.
+pub const THEN: f64 = 1_798_490_000.0;
+
+pub fn wait_for(what: &str, mut done: impl FnMut() -> bool) {
+    let deadline = Instant::now() + PATIENCE;
+    while !done() {
+        assert!(Instant::now() < deadline, "never happened: {what}");
+        sleep(Duration::from_millis(10));
+    }
+}
+
+/// Waits until the conversation reads as these lines.
+pub fn wait_for_lines(harness: &Harness, id: &str, lines: &[&str]) {
+    let deadline = Instant::now() + PATIENCE;
+    loop {
+        let now = transcript(&harness.conversation(id));
+        if now == lines {
+            return;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "the conversation never read {lines:#?}, it reads {now:#?}"
+        );
+        sleep(Duration::from_millis(10));
+    }
+}
+
+pub fn ids(harness: &Harness, id: &str) -> Vec<String> {
+    let conversation = harness.conversation(id);
+    conversation.items.into_iter().map(|i| i.id).collect()
+}
+
+pub fn status(harness: &Harness, id: &str) -> Option<String> {
+    harness.conversation(id).status.map(|s| s.text)
+}
+
+pub fn profile(name: &str, chat: Option<&str>) -> Value {
+    let canonical = chat.map(|id| json!({"id": id, "preview": "Hi.", "last_active": THEN}));
+    json!({"name": name, "display_name": "", "canonical_session": canonical})
+}
+
+pub fn session(id: &str, profile: &str, title: &str, minutes: f64) -> Value {
+    json!({
+        "id": id, "profile": profile, "source": "local", "title": title, "preview": "Go.",
+        "hidden": 0, "archived": false, "last_active": THEN - minutes * 60.0,
+    })
+}
+
+pub fn project(id: &str, label: &str, sessions: &[&str]) -> Value {
+    json!({
+        "id": id, "label": label, "path": format!("/work/{label}"), "isNoProject": false,
+        "sessionIds": sessions,
+    })
+}
+
+pub fn row(id: u32, role: &str, text: &str) -> Value {
+    json!({"row_id": id, "role": role, "text": text, "timestamp": THEN - 10.0})
+}
+
+pub fn state(extra_session: &str) -> State {
+    State {
+        profiles: vec![
+            profile("alpha", Some(CHAT)),
+            profile("beta", Some("chat-beta")),
+            profile("default", None),
+        ],
+        sessions: vec![
+            session(extra_session, "alpha", "Slow talk", 1.0),
+            session("atlas-1", "alpha", "Plan the atlas index", 2.0),
+            session("atlas-2", "alpha", "Draw the atlas", 3.0),
+            session("borealis-1", "alpha", "Northern lights", 4.0),
+            session(CHAT, "alpha", "Bot Chat", 0.0),
+            json!({"id": "cron-1", "profile": "alpha", "source": "cron", "title": "Nightly"}),
+        ],
+        projects: Some(vec![
+            project("p-atlas", "Atlas", &["atlas-1", "atlas-2"]),
+            project("p-borealis", "Borealis", &["borealis-1"]),
+        ]),
+        rows: [(
+            CHAT.to_string(),
+            json!([
+                row(1, "user", "Hello."),
+                row(2, "assistant", "Hi, how can I help?"),
+            ]),
+        )]
+        .into(),
+        ..State::default()
+    }
+}
+
+pub fn connect(gateway: &FakeGateway) -> Harness {
+    let recorder = Arc::new(Recorder::default());
+    let core = OrtziCore::gateway(recorder.clone(), gateway.url.clone(), TOKEN.to_string())
+        .expect("a core");
+    Harness {
+        core,
+        clock: Arc::new(ManualClock::new(0)),
+        recorder,
+    }
+}
+
+pub fn online(gateway: &FakeGateway) -> Harness {
+    let harness = connect(gateway);
+    harness.core.wait_online(PATIENCE).expect("online");
+    harness
+}
+
+/// Opens a session and waits for its rows.
+pub fn opened(gateway: &FakeGateway, id: &str) -> Harness {
+    let harness = online(gateway);
+    harness.core.open_conversation(id.to_string()).unwrap();
+    harness.core.wait_loaded(id, PATIENCE).unwrap();
+    harness
+}

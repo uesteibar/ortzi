@@ -43,6 +43,24 @@ pub(crate) enum Command {
         request_id: String,
         answer: String,
     },
+    /// A message was added to the queue.
+    Queue {
+        conversation_id: String,
+        message_id: String,
+        text: String,
+    },
+    EditQueued {
+        conversation_id: String,
+        message_id: String,
+        text: String,
+    },
+    RemoveQueued {
+        conversation_id: String,
+        message_id: String,
+    },
+    ResumeQueue {
+        conversation_id: String,
+    },
     SetModel {
         conversation_id: String,
         model_id: String,
@@ -82,14 +100,22 @@ pub(crate) enum Event {
     TurnEnded {
         conversation_id: String,
     },
+    /// The queue runs again and nothing else will start it: the core sends the next one.
+    QueueResumed {
+        conversation_id: String,
+    },
 }
+
+/// Makes a session and returns its id.
+pub(crate) type SessionMaker = Box<dyn FnOnce() -> Result<String, OrtziError> + Send>;
 
 pub(crate) trait Backend: Send {
     /// What exists when the core starts.
     fn load(&mut self, now_ms: i64) -> World;
 
-    /// Carries out a command. The events returned have happened already.
-    fn command(&mut self, command: Command, now_ms: i64) -> Vec<Event>;
+    /// Carries out a command. The events returned have happened already. A backend that keeps
+    /// its own record of the items writes them into `world` itself.
+    fn command(&mut self, world: &mut World, command: Command, now_ms: i64) -> Vec<Event>;
 
     /// When the next later event is due.
     fn next_due_ms(&self) -> Option<i64> {
@@ -101,18 +127,36 @@ pub(crate) trait Backend: Send {
         Vec::new()
     }
 
+    /// How a new session gets its id, for a backend that does not leave that to the core. The
+    /// core calls the maker without a lock held, as it may wait for the gateway.
+    fn session_maker(
+        &mut self,
+        _world: &World,
+        _place: &PlaceRef,
+        _model_id: Option<&str>,
+        _effort: Option<Effort>,
+    ) -> Result<Option<SessionMaker>, OrtziError> {
+        Ok(None)
+    }
+
     /// The id of the bubble of a message he sends now.
     fn bubble_id(&mut self, world: &mut World) -> String {
         world.mint("i")
     }
 
-    /// Refuses a send that this backend cannot carry out.
-    fn accepts_send(&self, _world: &World, _conv: &Conv) -> Result<(), OrtziError> {
-        Ok(())
+    /// The id of a message he queues now.
+    fn queued_id(&mut self, world: &mut World) -> String {
+        world.mint("q")
     }
 
-    /// Whether every intent works. A backend that is not complete yet takes messages only.
-    fn complete(&self) -> bool {
-        true
+    /// Whether a send must join the queue although no turn shows: a new message would otherwise
+    /// run before the ones that wait.
+    fn sends_to_queue(&self, _conv: &Conv) -> bool {
+        false
+    }
+
+    /// Refuses an intent about a conversation that this backend cannot carry out now.
+    fn accepts(&self, _world: &World, _conv: &Conv) -> Result<(), OrtziError> {
+        Ok(())
     }
 }

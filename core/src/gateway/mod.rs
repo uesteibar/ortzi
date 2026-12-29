@@ -4,27 +4,36 @@
 mod engine;
 mod link;
 mod map;
+mod queue;
 #[cfg(test)]
 mod recorded;
 mod session;
+mod turn;
 mod wire;
 
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::thread;
+use std::time::Duration;
 
+use serde_json::json;
 use tokio::sync::mpsc;
 use uuid::Uuid;
 
-use self::engine::{Engine, Order};
+use self::engine::{Answer, Engine, Order};
 use self::link::Address;
 use self::session::Sessions;
-use crate::backend::{Backend, Command, Event};
+use crate::backend::{Backend, Command, Event, SessionMaker};
 use crate::handle::{NOT_BUILT, refused};
 use crate::state::{Conv, World};
-use crate::view::{Connection, ConnectionState};
+use crate::view::{ApprovalDecision, Connection, ConnectionState, Effort, PlaceRef};
 use crate::{CoreListener, OrtziCore, OrtziError, SystemClock};
 
 const NOT_CONNECTED: &str = "Not connected";
+const NOT_CREATED: &str = "The gateway did not start the session";
+/// What the gateway records as the maker of a session.
+const SOURCE: &str = "gui";
+/// A shell waits for the id of a new session, so this stays short.
+const CREATE_PATIENCE: Duration = Duration::from_secs(4);
 const BAD_ADDRESS: &str = "A gateway needs an http or https address and a token";
 
 struct GatewayBackend {
@@ -36,6 +45,52 @@ struct GatewayBackend {
 
 fn lock(sessions: &Mutex<Sessions>) -> MutexGuard<'_, Sessions> {
     sessions.lock().expect("the sessions")
+}
+
+/// What the gateway calls the three ways of answering an approval.
+const DENY: &str = "deny";
+const ALLOW_SESSION: &str = "session";
+const ALLOW_ONCE: &str = "once";
+
+impl GatewayBackend {
+    fn change(&self, conversation_id: String, change: session::Change) {
+        lock(&self.sessions).choose(&conversation_id, &change);
+        let _ = self.orders.send(Order::Change {
+            conversation_id,
+            change,
+        });
+    }
+
+    /// The core has closed the request and written the receipt, which now takes its place.
+    fn answer(
+        &mut self,
+        world: &mut World,
+        conversation_id: String,
+        request_id: String,
+        answer: Answer,
+    ) {
+        let receipt = world
+            .conv(&conversation_id)
+            .and_then(|c| c.items.last().cloned());
+        let Some(receipt) = receipt else {
+            return;
+        };
+        let receipt_id = receipt.id.clone();
+        let generation =
+            lock(&self.sessions).answered(world, &conversation_id, &request_id, receipt);
+        let _ = self.orders.send(Order::Respond {
+            conversation_id,
+            request_id,
+            receipt_id,
+            answer,
+            generation,
+        });
+    }
+}
+
+/// The id that a message is sent with, which its stored row then carries.
+fn new_submission() -> String {
+    Uuid::new_v4().simple().to_string()
 }
 
 impl Backend for GatewayBackend {
@@ -51,13 +106,14 @@ impl Backend for GatewayBackend {
             models: Vec::new(),
             recent_model_ids: Vec::new(),
             default_model_id: String::new(),
+            bot_model_ids: Default::default(),
             recent_places: Vec::new(),
             other_results: Vec::new(),
             next_id: 0,
         }
     }
 
-    fn command(&mut self, command: Command, now_ms: i64) -> Vec<Event> {
+    fn command(&mut self, world: &mut World, command: Command, now_ms: i64) -> Vec<Event> {
         // The engine is gone only when the core goes, so a failed send has nobody to tell.
         match command {
             Command::Load { conversation_id } => {
@@ -72,7 +128,7 @@ impl Backend for GatewayBackend {
                 lock(&self.sessions).begin(
                     &conversation_id,
                     &submission_id,
-                    engine::bubble(item_id, now_ms, &text),
+                    map::user_item(item_id, now_ms, &text, false),
                 );
                 let _ = self.orders.send(Order::Submit {
                     conversation_id,
@@ -80,30 +136,193 @@ impl Backend for GatewayBackend {
                     text,
                 });
             }
-            // Unread is kept here only. The core refuses the other intents before they come.
+            Command::CreateSession {
+                conversation_id,
+                place,
+                text,
+                ..
+            } => {
+                let submission_id = self.submission_id.clone();
+                let bubble = world
+                    .conv(&conversation_id)
+                    .and_then(|c| c.items.last().cloned());
+                if let Some(bubble) = bubble {
+                    let mut sessions = lock(&self.sessions);
+                    sessions.created(&conversation_id, place.bot_id);
+                    sessions.begin(&conversation_id, &submission_id, bubble);
+                }
+                let _ = self.orders.send(Order::Submit {
+                    conversation_id,
+                    submission_id,
+                    text,
+                });
+            }
+            Command::Steer {
+                conversation_id,
+                text,
+            } => {
+                let submission_id = new_submission();
+                let item_id = map::bubble_id(&submission_id);
+                let bubble = map::user_item(item_id, now_ms, &text, true);
+                let generation = lock(&self.sessions).steer(world, &conversation_id, bubble);
+                let _ = self.orders.send(Order::Steer {
+                    conversation_id,
+                    submission_id,
+                    text,
+                    generation,
+                });
+            }
+            Command::SetModel {
+                conversation_id,
+                model_id,
+            } => self.change(conversation_id, session::Change::model(&model_id)),
+            Command::SetEffort {
+                conversation_id,
+                effort,
+            } => self.change(conversation_id, session::Change::effort(effort)),
+            Command::SetArchived {
+                conversation_id,
+                archived,
+            } => self.change(conversation_id, session::Change::archived(archived)),
+            // Unread is kept here only.
+            Command::Queue {
+                conversation_id,
+                message_id,
+                text,
+            } => {
+                lock(&self.sessions).queue(
+                    world,
+                    &conversation_id,
+                    message_id.clone(),
+                    text.clone(),
+                );
+                let _ = self.orders.send(Order::Queue {
+                    conversation_id,
+                    submission_id: message_id,
+                    text,
+                });
+            }
+            Command::EditQueued {
+                conversation_id,
+                message_id,
+                text,
+            } => {
+                let edits = lock(&self.sessions).edit_queued(
+                    world,
+                    &conversation_id,
+                    &message_id,
+                    text,
+                    new_submission,
+                );
+                let _ = self.orders.send(Order::Replace {
+                    conversation_id,
+                    edits,
+                });
+            }
+            Command::RemoveQueued {
+                conversation_id,
+                message_id,
+            } => {
+                let held = lock(&self.sessions).remove_queued(world, &conversation_id, &message_id);
+                if let Some(submission_id) = held {
+                    let _ = self.orders.send(Order::Cancel {
+                        conversation_id,
+                        submission_id,
+                    });
+                }
+            }
+            Command::Stop { conversation_id } => {
+                let generation = lock(&self.sessions).stop(world, &conversation_id);
+                let _ = self.orders.send(Order::Stop {
+                    conversation_id,
+                    generation,
+                });
+            }
+            Command::AnswerApproval {
+                conversation_id,
+                request_id,
+                decision,
+            } => {
+                let choice = match decision {
+                    ApprovalDecision::Deny => DENY,
+                    ApprovalDecision::AllowSession => ALLOW_SESSION,
+                    ApprovalDecision::AllowOnce => ALLOW_ONCE,
+                };
+                self.answer(world, conversation_id, request_id, Answer::Approval(choice));
+            }
+            Command::AnswerQuestion {
+                conversation_id,
+                request_id,
+                answer,
+            } => {
+                self.answer(world, conversation_id, request_id, Answer::Question(answer));
+            }
+            Command::ResumeQueue { conversation_id } => {
+                lock(&self.sessions).resume_queue(world, &conversation_id);
+                let _ = self.orders.send(Order::ResumeQueue { conversation_id });
+            }
             _ => {}
         }
         Vec::new()
     }
 
-    fn bubble_id(&mut self, _world: &mut World) -> String {
-        self.submission_id = Uuid::new_v4().simple().to_string();
-        map::bubble_id(&self.submission_id)
-    }
-
-    fn accepts_send(&self, world: &World, conv: &Conv) -> Result<(), OrtziError> {
+    fn session_maker(
+        &mut self,
+        world: &World,
+        place: &PlaceRef,
+        model_id: Option<&str>,
+        effort: Option<Effort>,
+    ) -> Result<Option<SessionMaker>, OrtziError> {
         if world.connection.state != ConnectionState::Online {
             return Err(refused(NOT_CONNECTED));
         }
-        // Steer, queue, answers and a first bot chat come later.
-        if conv.status.is_some() || conv.request.is_some() || session::is_placeholder(&conv.id) {
+        let folder = place
+            .project_id
+            .as_deref()
+            .and_then(|id| lock(&self.sessions).folder(id));
+        let mut params = json!({"profile": place.bot_id, "source": SOURCE});
+        if let Some(folder) = folder {
+            params["cwd"] = folder.into();
+            params["cwd_explicit"] = true.into();
+        }
+        if let Some((provider, model)) = model_id.and_then(|id| id.split_once('/')) {
+            params["provider"] = provider.into();
+            params["model"] = model.into();
+        }
+        if let Some(effort) = effort {
+            params["reasoning"] = json!(effort);
+        }
+        let orders = self.orders.clone();
+        Ok(Some(Box::new(move || {
+            let (reply, answer) = std::sync::mpsc::channel();
+            let _ = orders.send(Order::Create { params, reply });
+            let made = answer.recv_timeout(CREATE_PATIENCE).ok().flatten();
+            made.ok_or_else(|| refused(NOT_CREATED))
+        })))
+    }
+
+    fn bubble_id(&mut self, _world: &mut World) -> String {
+        self.submission_id = new_submission();
+        map::bubble_id(&self.submission_id)
+    }
+
+    fn queued_id(&mut self, _world: &mut World) -> String {
+        new_submission()
+    }
+
+    fn sends_to_queue(&self, conv: &Conv) -> bool {
+        lock(&self.sessions).sends_to_queue(&conv.id)
+    }
+
+    fn accepts(&self, world: &World, conv: &Conv) -> Result<(), OrtziError> {
+        if world.connection.state != ConnectionState::Online {
+            return Err(refused(NOT_CONNECTED));
+        }
+        // A first bot chat comes later.
+        if session::is_placeholder(&conv.id) {
             return Err(refused(NOT_BUILT));
         }
         Ok(())
-    }
-
-    fn complete(&self) -> bool {
-        false
     }
 }
 
