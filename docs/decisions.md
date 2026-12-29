@@ -289,4 +289,6 @@ Choices made while building, where the documents did not decide. One line of rea
 
 ## I1 · core 11
 
+- **A delivery to another bot that brought no answer is one quiet line, `No reply from <bot>`:** the official app shows its delivery card, Ortzi has no such item. An output that the gateway cut stays the line of a background process.
+- **"Replied to" is worked out from the loaded rows, and a `message_agent` call counts as sent:** a stored tool row carries no result, so a failed send also leaves the line out.
 - **`createSession` waits for the new session as long as the core gives any gateway call (30 s), not 4 s:** giving up sooner left a session on the gateway and lost the first message. Once it has the id it does not also wait for the submission: a refused one shows as not sent in the conversation.

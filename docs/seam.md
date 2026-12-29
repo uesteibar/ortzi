@@ -94,7 +94,12 @@ card. The status line returns when the request is answered or settled.
 
 - An item `{ "type": "peer", "from", "markdown" }` is a message that another bot sent to this one.
   `from` is that bot's display name. A shell shows one quiet line that opens to the message.
-- `reply` has `to`: the display name of the bot that this reply answers, `null` for a reply to him.
+- `reply` has `to`: the display name of the bot that this reply answers, else `null`. As the
+  official app does: only the first reply after that message has it, and not when this bot had
+  asked that one since he last wrote, so that the message is its answer.
+- What a bot answers to a message of this one is a `peer` item too, and never a receipt of a
+  background process. Without an answer a `receipt` says `No reply from <name>`. The sending
+  itself shows as nothing.
 - A `peer` item is not a message of his, is never the preview on home, and never is
   `firstNewItemId`. The reply that answers it is, as any reply.
 

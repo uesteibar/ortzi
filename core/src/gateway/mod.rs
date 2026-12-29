@@ -2,6 +2,7 @@
 //! What it hears goes into the state through `OrtziCore::update`, where `session` applies it.
 
 mod auth;
+mod dm;
 mod engine;
 mod face;
 mod link;
