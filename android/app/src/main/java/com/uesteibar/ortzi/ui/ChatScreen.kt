@@ -4,6 +4,8 @@ import android.Manifest
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -61,6 +63,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
@@ -77,6 +80,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
@@ -136,6 +140,16 @@ fun ChatScreen(
                 shownTimeIds - itemId
             } else {
                 shownTimeIds + itemId
+            }
+        }
+    }
+    var openPeerIds by remember(conversation.id) { mutableStateOf(emptySet<String>()) }
+    val onTogglePeer = remember(conversation.id) {
+        { itemId: String ->
+            openPeerIds = if (itemId in openPeerIds) {
+                openPeerIds - itemId
+            } else {
+                openPeerIds + itemId
             }
         }
     }
@@ -405,6 +419,7 @@ fun ChatScreen(
         is ItemBody.Reply -> tailBody.markdown.length
         is ItemBody.User -> tailBody.text.length
         is ItemBody.Receipt -> tailBody.text.length
+        is ItemBody.Peer -> tailBody.markdown.length
         null -> 0
     }
     var lastObservedTailId by remember(conversation.id) { mutableStateOf(tailItemId) }
@@ -507,6 +522,7 @@ fun ChatScreen(
                                 is ItemBody.User -> if (b.voiceSeconds != null) "voice" else "user"
                                 is ItemBody.Reply -> "reply"
                                 is ItemBody.Receipt -> "receipt"
+                                is ItemBody.Peer -> "peer"
                             }
                         },
                     ) { idx ->
@@ -515,6 +531,8 @@ fun ChatScreen(
                             item = item,
                             showTime = item.id in shownTimeIds,
                             onToggleTime = onToggleTime,
+                            peerOpen = item.id in openPeerIds,
+                            onTogglePeer = onTogglePeer,
                         )
                     }
 
@@ -724,6 +742,8 @@ private fun TranscriptRow(
     item: Item,
     showTime: Boolean,
     onToggleTime: (String) -> Unit,
+    peerOpen: Boolean,
+    onTogglePeer: (String) -> Unit,
 ) {
     when (val body = item.body) {
         is ItemBody.Receipt -> {
@@ -877,6 +897,18 @@ private fun TranscriptRow(
                     )
                     .testTag("msg_${item.id}"),
             ) {
+                val replyTo = body.to?.takeIf { it.isNotBlank() }
+                if (replyTo != null) {
+                    Text(
+                        text = "Replied to $replyTo",
+                        fontSize = 12.5.sp,
+                        lineHeight = 18.sp,
+                        color = OrtziColors.Ink3,
+                        modifier = Modifier
+                            .padding(bottom = 4.dp)
+                            .testTag("reply_to_${item.id}"),
+                    )
+                }
                 MarkdownReply(markdown = body.markdown)
                 if (showTime) {
                     Text(
@@ -886,6 +918,61 @@ private fun TranscriptRow(
                         color = OrtziColors.Ink3,
                         modifier = Modifier.padding(top = 5.dp),
                     )
+                }
+            }
+        }
+
+        is ItemBody.Peer -> {
+            val chevronRotation by animateFloatAsState(
+                targetValue = if (peerOpen) 90f else 0f,
+                animationSpec = tween(durationMillis = 180, easing = FastOutSlowInEasing),
+                label = "peer_chevron_${item.id}",
+            )
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 18.dp)
+                    .testTag("peer_${item.id}"),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                Row(
+                    modifier = Modifier
+                        .heightIn(min = 48.dp)
+                        .clip(RoundedCornerShape(10.dp))
+                        .clickable(role = Role.Button, onClick = { onTogglePeer(item.id) })
+                        .padding(horizontal = 10.dp)
+                        .semantics {
+                            stateDescription = if (peerOpen) "Expanded" else "Collapsed"
+                        }
+                        .testTag("peer_toggle_${item.id}"),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(5.dp, Alignment.CenterHorizontally),
+                ) {
+                    Text(
+                        text = "Message from ${body.from}",
+                        fontSize = 12.5.sp,
+                        lineHeight = 18.sp,
+                        color = OrtziColors.Ink3,
+                    )
+                    OrtziIcon(
+                        resId = R.drawable.ic_chevron_right,
+                        contentDescription = null,
+                        size = 14.dp,
+                        tint = OrtziColors.Ink3,
+                        modifier = Modifier.rotate(chevronRotation),
+                    )
+                }
+                if (peerOpen) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(OrtziColors.Sunk)
+                            .padding(horizontal = 14.dp, vertical = 12.dp)
+                            .testTag("peer_body_${item.id}"),
+                    ) {
+                        MarkdownReply(markdown = body.markdown)
+                    }
                 }
             }
         }

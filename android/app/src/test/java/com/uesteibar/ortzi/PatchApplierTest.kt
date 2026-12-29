@@ -36,7 +36,7 @@ class PatchApplierTest {
         revision: ULong = 5UL,
         items: List<Item> = listOf(
             Item("i1", 1000L, ItemBody.User("Hello", steer = false, voiceSeconds = null)),
-            Item("i2", 2000L, ItemBody.Reply("Working on ", streaming = true)),
+            Item("i2", 2000L, ItemBody.Reply("Working on ", streaming = true, to = null)),
         ),
     ): Conversation = Conversation(
         id = id,
@@ -92,11 +92,11 @@ class PatchApplierTest {
         ) as PatchResult.Applied
         assertEquals(6UL, appended.conversation.revision)
         assertEquals(
-            ItemBody.Reply("Working on it now.", streaming = true),
+            ItemBody.Reply("Working on it now.", streaming = true, to = null),
             appended.conversation.items[1].body,
         )
 
-        val closed = Item("i2", 2000L, ItemBody.Reply("Working on it now.", streaming = false))
+        val closed = Item("i2", 2000L, ItemBody.Reply("Working on it now.", streaming = false, to = null))
         val replaced = PatchApplier.apply(
             appended.conversation,
             ConversationPatch(conv0.id, 7UL, Change.ItemReplaced(closed)),
@@ -158,7 +158,7 @@ class PatchApplierTest {
         val conv0 = sampleConversation(revision = 5UL)
         val olderPage = listOf(
             Item("old_1", 100L, ItemBody.User("Older 1", steer = false, voiceSeconds = null)),
-            Item("old_2", 200L, ItemBody.Reply("Older reply 1", streaming = false)),
+            Item("old_2", 200L, ItemBody.Reply("Older reply 1", streaming = false, to = null)),
         )
         val prepended = PatchApplier.apply(
             conv0,
@@ -175,7 +175,7 @@ class PatchApplierTest {
 
         val tail = listOf(
             Item("new_1", 3000L, ItemBody.User("Tail 1", steer = false, voiceSeconds = null)),
-            Item("new_2", 4000L, ItemBody.Reply("Tail 2", streaming = false)),
+            Item("new_2", 4000L, ItemBody.Reply("Tail 2", streaming = false, to = null)),
         )
         val appended = PatchApplier.apply(
             insertedMid.conversation,
@@ -218,7 +218,7 @@ class PatchApplierTest {
                     conv0.id,
                     rev,
                     Change.ItemAdded(
-                        Item("m_$i", i * 1000L, ItemBody.Reply("Part $i", streaming = i == 600)),
+                        Item("m_$i", i * 1000L, ItemBody.Reply("Part $i", streaming = i == 600, to = null)),
                     ),
                 ),
             )
@@ -248,7 +248,7 @@ class PatchApplierTest {
         assertEquals("m_0", result.conversation.items.first().id)
         assertEquals("m_600", result.conversation.items.last().id)
         assertEquals(
-            ItemBody.Reply("Part 600 + streamed", streaming = true),
+            ItemBody.Reply("Part 600 + streamed", streaming = true, to = null),
             result.conversation.items.last().body,
         )
         assertTrue(result.conversation.hasOlder)
@@ -258,6 +258,31 @@ class PatchApplierTest {
             ConversationPatch(conv0.id, 606UL, Change.StatusChanged(null)),
         )
         assertEquals(PatchResult.Gap, PatchApplier.applyBatch(result.conversation, gapBatch))
+    }
+
+    @Test
+    fun appliesTitleChangedAndHandlesPeerAndReplyToItems() {
+        val conv0 = sampleConversation(
+            revision = 5UL,
+            items = listOf(
+                Item("p1", 1000L, ItemBody.Peer(from = "Juno", markdown = "Move the review?")),
+                Item("r1", 2000L, ItemBody.Reply(markdown = "Yes, ", streaming = true, to = "Juno")),
+            ),
+        )
+        val batch = listOf(
+            ConversationPatch(conv0.id, 6UL, Change.TextAppended("r1", "moved to 15:00.")),
+            ConversationPatch(conv0.id, 7UL, Change.TitleChanged("Afternoon review")),
+        )
+        val applied = PatchApplier.applyBatch(conv0, batch) as PatchResult.Applied
+        assertEquals(7UL, applied.conversation.revision)
+        assertEquals("Afternoon review", applied.conversation.title)
+        assertEquals(
+            ItemBody.Reply(markdown = "Yes, moved to 15:00.", streaming = true, to = "Juno"),
+            applied.conversation.items[1].body,
+        )
+        // Appending text to a Peer item is invalid and signals a Gap
+        val invalidPeerAppend = ConversationPatch(conv0.id, 8UL, Change.TextAppended("p1", "extra"))
+        assertEquals(PatchResult.Gap, PatchApplier.apply(applied.conversation, invalidPeerAppend))
     }
 
     @Test

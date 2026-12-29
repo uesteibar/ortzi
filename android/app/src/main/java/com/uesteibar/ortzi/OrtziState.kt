@@ -676,6 +676,38 @@ class OrtziState(
         runIntent { active.restore(id) }
     }
 
+    fun renameSession(conversationId: String, title: String) {
+        val active = core ?: return
+        if (sessionMode !is SessionMode.Gateway) {
+            runIntent { active.renameSession(conversationId, title) }
+            return
+        }
+        val gen = coreGeneration
+        Thread(
+            {
+                var refusedReason: String? = null
+                try {
+                    active.renameSession(conversationId, title)
+                } catch (e: OrtziException.Refused) {
+                    refusedReason = e.reason
+                } catch (_: OrtziException) {
+                }
+                val reason = refusedReason
+                if (reason != null) {
+                    postMain {
+                        if (gen == coreGeneration) {
+                            showRefused(reason)
+                        }
+                    }
+                }
+            },
+            "ortzi-rename-session",
+        ).apply {
+            isDaemon = true
+            start()
+        }
+    }
+
     fun toggleUnread(conversationId: String, currentlyUnread: Boolean) {
         val active = core ?: return
         runIntent {

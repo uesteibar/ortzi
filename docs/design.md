@@ -73,6 +73,7 @@ Take every value from `mocks/r3/shared/tokens.css`. The main ones:
 - Every row and target is at least 48 px high.
 - A conversation takes the whole screen: a top bar with the Up arrow, the face, the title and "+". System Back returns to home.
 - It must read as Android: no bottom tab bar, no "‹ Back" text button.
+- **Rename a session:** a long press on a session row offers "Rename" alongside "Archive" in the row sheet, opening a plain monochrome dialog with the title selected, "Cancel" and "Rename" (never offered on a bot chat; a refused rename shows the reason in the snackbar and keeps the old title).
 
 ## Desktop: the rail, then the sessions
 
@@ -102,6 +103,7 @@ Take every value from `mocks/r3/shared/tokens.css`. The main ones:
   - While a turn runs, Enter sends a steer. Queue is a visible second choice. With an empty composer, the send button is Stop.
   - Stop ends the turn, removes the status line and holds the queue ("Queue held", with Resume).
 - **Voice note:** a recording state with a timer, a live waveform, discard and send. Monochrome. On send the composer is free at once, and until the message is there the note stands at the end of the transcript as its bubble, dimmed, with "Transcribing…" (or, when it is refused, with the reason, "Try again" and "Discard").
+- **Messages between bots:** a message from another bot renders as a centred quiet grey line ("Message from <bot>") with a small chevron, closed by default, opening in place as markdown in a sunk rounded block (never a user bubble); a reply to another bot shows one quiet grey line ("Replied to <bot>") above the full reply.
 
 ## Requests
 

@@ -34,6 +34,7 @@ object PatchApplier {
         }
 
         var revision = current.revision
+        var title = current.title
         var mutableItems: ArrayList<Item>? = null
         var hasOlder = current.hasOlder
         var status = current.status
@@ -117,6 +118,10 @@ object PatchApplier {
                 is Change.ArchiveChanged -> {
                     archive = change.archive
                 }
+
+                is Change.TitleChanged -> {
+                    title = change.title
+                }
             }
 
             revision = patch.revision
@@ -128,6 +133,7 @@ object PatchApplier {
         return PatchResult.Applied(
             current.copy(
                 revision = revision,
+                title = title,
                 items = mutableItems ?: current.items,
                 hasOlder = hasOlder,
                 status = status,
