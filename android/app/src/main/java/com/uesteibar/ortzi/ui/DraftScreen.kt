@@ -35,8 +35,10 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.uesteibar.ortzi.ActiveDraft
+import com.uesteibar.ortzi.Formatting
 import com.uesteibar.ortzi.OrtziState
 import com.uesteibar.ortzi.R
+import com.uesteibar.ortzi.VoiceTarget
 import com.uesteibar.ortzi.theme.OrtziColors
 import com.uesteibar.ortzi.theme.OrtziWeights
 import uniffi.ortzi_core.Composer
@@ -168,6 +170,14 @@ fun DraftScreen(
                 .fillMaxWidth()
                 .padding(start = 12.dp, end = 12.dp, bottom = 6.dp),
         ) {
+            val placeKey = Formatting.draftPlaceKey(place.botId, place.projectId)
+            val draftVoiceRecording = state.voiceRecording?.takeIf {
+                it.target == VoiceTarget.Draft(placeKey)
+            }
+            val startVoiceRecording = rememberVoiceMicStarter(state = state) {
+                state.startVoiceRecordingForDraft(place)
+            }
+
             ComposerBox(
                 botName = place.botName,
                 composer = composer,
@@ -180,6 +190,10 @@ fun DraftScreen(
                 onOpenModelSheet = onOpenModelSheet,
                 submitting = state.draftSending,
                 focusRequester = focusRequester,
+                voiceRecording = draftVoiceRecording,
+                onMicClick = startVoiceRecording,
+                onVoiceDiscard = { state.discardVoiceRecording() },
+                onVoiceSend = { state.sendVoiceRecording() },
             )
         }
     }

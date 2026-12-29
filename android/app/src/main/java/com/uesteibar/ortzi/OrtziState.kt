@@ -1,9 +1,12 @@
 package com.uesteibar.ortzi
 
+import android.Manifest
 import android.content.Context
 import android.content.SharedPreferences
+import android.content.pm.PackageManager
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -24,6 +27,7 @@ import uniffi.ortzi_core.PlaceRef
 import uniffi.ortzi_core.Places
 import uniffi.ortzi_core.Roster
 import uniffi.ortzi_core.SearchResults
+import uniffi.ortzi_core.VoiceNote
 
 sealed interface SessionMode {
     data object Disconnected : SessionMode
@@ -84,10 +88,17 @@ data class SnackbarNotice(
 class OrtziState(
     context: Context,
     private val credentialsStore: CredentialsStore = KeystoreCredentialsStore(context),
+    voiceRecorderFactory: VoiceRecorderFactory = AndroidVoiceRecorderFactory(context.applicationContext),
+    private var voicePermissionChecker: () -> Boolean = {
+        context.applicationContext.checkSelfPermission(Manifest.permission.RECORD_AUDIO) ==
+            PackageManager.PERMISSION_GRANTED
+    },
+    private var voiceClockMs: () -> Long = { SystemClock.elapsedRealtime() },
 ) {
+    private val appContext = context.applicationContext
     private val mainHandler = Handler(Looper.getMainLooper())
     private val prefs: SharedPreferences =
-        context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        appContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
 
     var sessionMode: SessionMode by mutableStateOf(SessionMode.Disconnected)
         private set
@@ -148,6 +159,24 @@ class OrtziState(
     var draftSending: Boolean by mutableStateOf(false)
         private set
 
+    var voiceRecording: VoiceRecordingUiState? by mutableStateOf(null)
+        private set
+
+    private var voiceController = VoiceRecordingController(
+        recorderFactory = voiceRecorderFactory,
+        clockMs = voiceClockMs,
+    )
+    private var voiceSendGeneration = 0L
+    private val voiceTickRunnable = object : Runnable {
+        override fun run() {
+            val running = voiceController.tick()
+            voiceRecording = voiceController.state
+            if (running) {
+                mainHandler.postDelayed(this, VoiceNoteDefaults.SAMPLE_INTERVAL_MS)
+            }
+        }
+    }
+
     private var closedForBackground = false
     private var creatingSession = false
     private var coreGeneration = 0L
@@ -156,6 +185,7 @@ class OrtziState(
     private var pendingGateway: StoredGateway? = null
 
     init {
+        AndroidVoiceRecorderFactory.cleanupOrphanedFiles(appContext)
         val stored = credentialsStore.load()
         if (stored != null) {
             startStoredGateway(stored)
@@ -286,6 +316,7 @@ class OrtziState(
     }
 
     fun shutdown() {
+        discardVoiceRecording()
         closeActiveCores()
     }
 
@@ -299,6 +330,7 @@ class OrtziState(
     }
 
     private fun resetSessionUi() {
+        discardVoiceRecording()
         roster = null
         openConversationId = null
         conversation = null
@@ -541,6 +573,7 @@ class OrtziState(
         if (previous != null) {
             safeCore { active.closeConversation(previous) }
         }
+        discardVoiceRecording()
         searchOpen = false
         closedForBackground = false
         editingQueuedId = null
@@ -573,6 +606,7 @@ class OrtziState(
         val oldKey = Formatting.draftPlaceKey(current.draft.place.botId, current.draft.place.projectId)
         val newKey = Formatting.draftPlaceKey(fetched.place.botId, fetched.place.projectId)
         if (oldKey != newKey) {
+            discardVoiceRecording()
             val typed = draftFor(oldKey)
             drafts = drafts - oldKey + (newKey to typed)
         }
@@ -596,6 +630,7 @@ class OrtziState(
 
     fun closeDraft() {
         val current = activeDraft ?: return
+        discardVoiceRecording()
         activeDraft = null
         val returnId = current.returnToConversationId
         if (returnId != null) {
@@ -717,6 +752,7 @@ class OrtziState(
         if (previous != null && previous != conversationId) {
             safeCore { active.closeConversation(previous) }
         }
+        discardVoiceRecording()
         searchOpen = false
         activeDraft = null
         closedForBackground = false
@@ -733,6 +769,7 @@ class OrtziState(
 
     fun closeConversation() {
         val current = openConversationId ?: return
+        discardVoiceRecording()
         editingQueuedId = null
         openConversationId = null
         conversation = null
@@ -745,6 +782,7 @@ class OrtziState(
     }
 
     fun onBackground() {
+        pauseVoiceRecording()
         val current = openConversationId ?: return
         val active = core ?: return
         if (!closedForBackground) {
@@ -873,6 +911,193 @@ class OrtziState(
         val trimmed = answer.trim()
         if (trimmed.isEmpty()) return false
         return runIntent { active.answerQuestion(conversationId, requestId, trimmed) }
+    }
+
+    fun hasRecordAudioPermission(): Boolean = voicePermissionChecker()
+
+    fun onVoicePermissionDenied() {
+        showRefused(VoiceNoteDefaults.PERMISSION_DENIED_MESSAGE)
+    }
+
+    fun startVoiceRecordingForConversation(conversationId: String) {
+        startVoiceRecording(VoiceTarget.Conversation(conversationId))
+    }
+
+    fun startVoiceRecordingForDraft(place: Place) {
+        startVoiceRecording(
+            VoiceTarget.Draft(Formatting.draftPlaceKey(place.botId, place.projectId)),
+        )
+    }
+
+    private fun startVoiceRecording(target: VoiceTarget) {
+        mainHandler.removeCallbacks(voiceTickRunnable)
+        voiceSendGeneration += 1L
+        when (val result = voiceController.start(target)) {
+            VoiceStartResult.Started -> {
+                voiceRecording = voiceController.state
+                mainHandler.postDelayed(voiceTickRunnable, VoiceNoteDefaults.SAMPLE_INTERVAL_MS)
+            }
+
+            is VoiceStartResult.Failed -> {
+                voiceRecording = voiceController.state
+                showRefused(result.message)
+            }
+        }
+    }
+
+    private fun pauseVoiceRecording() {
+        mainHandler.removeCallbacks(voiceTickRunnable)
+        voiceController.pauseToStopped()
+        voiceRecording = voiceController.state
+    }
+
+    fun discardVoiceRecording() {
+        mainHandler.removeCallbacks(voiceTickRunnable)
+        voiceSendGeneration += 1L
+        voiceController.discard()
+        voiceRecording = null
+    }
+
+    fun sendVoiceRecording() {
+        val active = core ?: return
+        mainHandler.removeCallbacks(voiceTickRunnable)
+        val prepared = when (val result = voiceController.prepareForSend()) {
+            is VoicePrepareSendResult.Ready -> {
+                voiceRecording = voiceController.state
+                result
+            }
+
+            is VoicePrepareSendResult.Failed -> {
+                voiceRecording = voiceController.state
+                showRefused(result.message)
+                return
+            }
+        }
+
+        val gen = coreGeneration
+        val sendGen = ++voiceSendGeneration
+
+        when (val target = prepared.target) {
+            is VoiceTarget.Conversation -> {
+                val convId = target.conversationId
+                Thread(
+                    {
+                        var refusedReason: String? = null
+                        val ok = try {
+                            active.send(
+                                conversationId = convId,
+                                text = "",
+                                voice = prepared.voiceNote,
+                            )
+                            true
+                        } catch (e: OrtziException) {
+                            refusedReason = exceptionMessage(e)
+                            false
+                        }
+                        postMain {
+                            if (gen != coreGeneration || sendGen != voiceSendGeneration) return@postMain
+                            if (ok) {
+                                voiceController.onSendSucceeded()
+                                voiceRecording = null
+                            } else {
+                                voiceController.onSendFailed()
+                                voiceRecording = voiceController.state
+                                if (refusedReason != null) {
+                                    showRefused(refusedReason)
+                                }
+                            }
+                        }
+                    },
+                    "ortzi-send-voice",
+                ).apply {
+                    isDaemon = true
+                    start()
+                }
+            }
+
+            is VoiceTarget.Draft -> {
+                val current = activeDraft
+                if (current == null) {
+                    voiceController.onSendFailed()
+                    voiceRecording = voiceController.state
+                    return
+                }
+                val place = current.draft.place
+                val placeKey = Formatting.draftPlaceKey(place.botId, place.projectId)
+                val placeRef = PlaceRef(botId = place.botId, projectId = place.projectId)
+                val modelId = current.modelId.takeIf { it.isNotBlank() }
+                val effort = current.effort
+                creatingSession = true
+                Thread(
+                    {
+                        var refusedReason: String? = null
+                        val newId = try {
+                            active.createSession(
+                                place = placeRef,
+                                text = "",
+                                modelId = modelId,
+                                effort = effort,
+                                voice = prepared.voiceNote,
+                            )
+                        } catch (e: OrtziException) {
+                            refusedReason = exceptionMessage(e)
+                            null
+                        }
+                        postMain {
+                            if (gen != coreGeneration || sendGen != voiceSendGeneration) {
+                                creatingSession = false
+                                return@postMain
+                            }
+                            creatingSession = false
+                            if (newId != null) {
+                                voiceController.onSendSucceeded()
+                                voiceRecording = null
+                                drafts = drafts - placeKey
+                                activeDraft = null
+                                searchOpen = false
+                                closedForBackground = false
+                                editingQueuedId = null
+                                openConversationId = newId
+                                if (conversation?.id != newId) {
+                                    safeCore {
+                                        conversation = active.conversation(newId)
+                                    }
+                                }
+                                ensureProjectVisible(place.botId, place.projectId)
+                            } else {
+                                voiceController.onSendFailed()
+                                voiceRecording = voiceController.state
+                                if (refusedReason != null) {
+                                    showRefused(refusedReason)
+                                }
+                            }
+                        }
+                    },
+                    "ortzi-send-voice-draft",
+                ).apply {
+                    isDaemon = true
+                    start()
+                }
+            }
+        }
+    }
+
+    internal fun setVoiceRecorderForTest(
+        factory: VoiceRecorderFactory,
+        permissionGranted: Boolean? = null,
+        clockMs: (() -> Long)? = null,
+    ) {
+        discardVoiceRecording()
+        if (permissionGranted != null) {
+            voicePermissionChecker = { permissionGranted }
+        }
+        if (clockMs != null) {
+            voiceClockMs = clockMs
+        }
+        voiceController = VoiceRecordingController(
+            recorderFactory = factory,
+            clockMs = voiceClockMs,
+        )
     }
 
     private fun ensureProjectVisible(botId: String, projectId: String?) {

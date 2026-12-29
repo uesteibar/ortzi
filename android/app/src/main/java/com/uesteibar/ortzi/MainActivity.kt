@@ -122,6 +122,13 @@ fun OrtziRoot(state: OrtziState) {
     }
 
     BackHandler(enabled = currentScreen != RootScreen.Home && currentScreen != RootScreen.Connect) {
+        val recording = state.voiceRecording
+        if (recording != null) {
+            if (!recording.isSending) {
+                state.discardVoiceRecording()
+            }
+            return@BackHandler
+        }
         when (currentScreen) {
             is RootScreen.Chat -> state.closeConversation()
             RootScreen.Draft -> state.closeDraft()

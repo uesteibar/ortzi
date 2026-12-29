@@ -152,7 +152,7 @@ object ComposerPolicy {
             mode = mode,
             placeholder = placeholder,
             showQueueButton = steering && hasText,
-            showMicButton = !isEditingQueued && !hasText,
+            showMicButton = !isEditingQueued && !(steering && hasText),
             actionEnabled = !submitting && (mode != ComposerActionMode.SEND || hasText),
         )
     }

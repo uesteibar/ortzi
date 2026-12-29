@@ -276,7 +276,7 @@ class PatchApplierTest {
         )
         assertEquals(ComposerActionMode.SEND, approvalTyped.mode)
         assertFalse(approvalTyped.showQueueButton)
-        assertFalse(approvalTyped.showMicButton)
+        assertTrue(approvalTyped.showMicButton)
         assertTrue(approvalTyped.actionEnabled)
 
         // Question waiting with running turn: normal calm send state and placeholder
@@ -328,6 +328,7 @@ class PatchApplierTest {
         assertEquals(ComposerActionMode.STEER, steerTyped.mode)
         assertEquals("Steer Orbit", steerTyped.placeholder)
         assertTrue(steerTyped.showQueueButton)
+        assertFalse(steerTyped.showMicButton)
         assertTrue(steerTyped.actionEnabled)
 
         // Editing queued message takes precedence even under a waiting request

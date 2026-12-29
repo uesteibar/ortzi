@@ -51,13 +51,14 @@ fun OrtziIconButton(
     iconSize: Dp = 22.dp,
     tint: Color = OrtziColors.Ink,
     shape: Shape = CircleShape,
+    enabled: Boolean = true,
 ) {
     Box(
         contentAlignment = Alignment.Center,
         modifier = modifier
             .size(48.dp)
             .clip(shape)
-            .clickable(role = Role.Button, onClick = onClick),
+            .clickable(enabled = enabled, role = Role.Button, onClick = onClick),
     ) {
         OrtziIcon(
             resId = resId,

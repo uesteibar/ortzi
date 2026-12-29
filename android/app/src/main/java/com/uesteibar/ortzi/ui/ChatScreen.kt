@@ -1,6 +1,10 @@
 package com.uesteibar.ortzi.ui
 
+import android.Manifest
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -51,6 +55,9 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.layout.Layout
@@ -75,6 +82,10 @@ import com.uesteibar.ortzi.R
 import com.uesteibar.ortzi.SessionMode
 import com.uesteibar.ortzi.TranscriptEmptyPolicy
 import com.uesteibar.ortzi.TranscriptEmptyState
+import com.uesteibar.ortzi.VoiceRecordingMath
+import com.uesteibar.ortzi.VoiceRecordingPhase
+import com.uesteibar.ortzi.VoiceRecordingUiState
+import com.uesteibar.ortzi.VoiceTarget
 import com.uesteibar.ortzi.theme.OrtziBaseTextStyle
 import com.uesteibar.ortzi.theme.OrtziColors
 import com.uesteibar.ortzi.theme.OrtziWeights
@@ -262,6 +273,13 @@ fun ChatScreen(
                 )
             }
 
+            val chatVoiceRecording = state.voiceRecording?.takeIf {
+                it.target == VoiceTarget.Conversation(conversation.id)
+            }
+            val startVoiceRecording = rememberVoiceMicStarter(state = state) {
+                state.startVoiceRecordingForConversation(conversation.id)
+            }
+
             ComposerBox(
                 botName = conversation.botName,
                 composer = conversation.composer,
@@ -273,6 +291,10 @@ fun ChatScreen(
                 onQueue = { state.queueComposer(conversation.id) },
                 onCancelEdit = { state.cancelEditQueued(conversation.id) },
                 onOpenModelSheet = onOpenModelSheet,
+                voiceRecording = chatVoiceRecording,
+                onMicClick = startVoiceRecording,
+                onVoiceDiscard = { state.discardVoiceRecording() },
+                onVoiceSend = { state.sendVoiceRecording() },
                 modifier = Modifier.zIndex(1f),
             )
         }
@@ -473,19 +495,35 @@ private fun TranscriptRow(
                                 )
                             }
                         }
+                        val voiceSeconds = body.voiceSeconds
                         Box(
                             modifier = Modifier
                                 .widthIn(max = bubbleMaxWidth)
                                 .clip(RoundedCornerShape(20.dp))
                                 .background(OrtziColors.Sunk)
-                                .padding(horizontal = 14.dp, vertical = 10.dp),
+                                .padding(horizontal = 14.dp, vertical = 10.dp)
+                                .then(
+                                    if (voiceSeconds != null) {
+                                        Modifier.testTag("voice_bubble_${item.id}")
+                                    } else {
+                                        Modifier
+                                    },
+                                ),
                         ) {
-                            Text(
-                                text = formatInlineMarkdown(body.text, OrtziColors.BubbleInlineCodeBg),
-                                fontSize = 16.sp,
-                                lineHeight = 24.sp,
-                                color = OrtziColors.Ink,
-                            )
+                            if (voiceSeconds != null) {
+                                VoiceBubbleContent(
+                                    itemId = item.id,
+                                    seconds = voiceSeconds.toInt(),
+                                    transcript = body.text,
+                                )
+                            } else {
+                                Text(
+                                    text = formatInlineMarkdown(body.text, OrtziColors.BubbleInlineCodeBg),
+                                    fontSize = 16.sp,
+                                    lineHeight = 24.sp,
+                                    color = OrtziColors.Ink,
+                                )
+                            }
                         }
                     }
                 }
@@ -914,6 +952,89 @@ private fun QueueTray(
 }
 
 @Composable
+internal fun rememberVoiceMicStarter(
+    state: OrtziState,
+    onReady: () -> Unit,
+): () -> Unit {
+    val permissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission(),
+    ) { granted ->
+        if (granted) {
+            onReady()
+        } else {
+            state.onVoicePermissionDenied()
+        }
+    }
+    return {
+        if (state.hasRecordAudioPermission()) {
+            onReady()
+        } else {
+            permissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+        }
+    }
+}
+
+@Composable
+private fun VoiceBubbleContent(
+    itemId: String,
+    seconds: Int,
+    transcript: String,
+) {
+    val durationLabel = VoiceRecordingMath.formatDuration(seconds)
+    val bars = remember { VoiceRecordingMath.bubbleBarHeightsDp(22) }
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Row(
+            modifier = Modifier.semantics { contentDescription = "Voice note, $durationLabel" },
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            OrtziIcon(
+                resId = R.drawable.ic_mic,
+                contentDescription = null,
+                size = 14.dp,
+                tint = OrtziColors.Ink2,
+            )
+            Canvas(
+                modifier = Modifier
+                    .width(86.dp)
+                    .height(18.dp),
+            ) {
+                val barW = 2.dp.toPx()
+                val gap = 2.dp.toPx()
+                val radius = CornerRadius(1.dp.toPx(), 1.dp.toPx())
+                bars.forEachIndexed { idx, hDp ->
+                    val h = hDp.dp.toPx().coerceAtMost(size.height)
+                    val x = idx * (barW + gap)
+                    val y = (size.height - h) / 2f
+                    drawRoundRect(
+                        color = OrtziColors.Ink2,
+                        topLeft = Offset(x, y),
+                        size = Size(barW, h),
+                        cornerRadius = radius,
+                    )
+                }
+            }
+            Text(
+                text = durationLabel,
+                fontSize = 13.sp,
+                lineHeight = 18.sp,
+                color = OrtziColors.Ink2,
+                maxLines = 1,
+                modifier = Modifier.testTag("voice_duration_$itemId"),
+            )
+        }
+        if (transcript.isNotBlank()) {
+            Text(
+                text = formatInlineMarkdown(transcript, OrtziColors.BubbleInlineCodeBg),
+                fontSize = 16.sp,
+                lineHeight = 24.sp,
+                color = OrtziColors.Ink,
+            )
+        }
+    }
+}
+
+@Composable
 internal fun ComposerBox(
     botName: String,
     composer: Composer,
@@ -927,8 +1048,22 @@ internal fun ComposerBox(
     request: Request? = null,
     submitting: Boolean = false,
     focusRequester: FocusRequester? = null,
+    voiceRecording: VoiceRecordingUiState? = null,
+    onMicClick: () -> Unit = {},
+    onVoiceDiscard: () -> Unit = {},
+    onVoiceSend: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
+    if (voiceRecording != null) {
+        VoiceRecordingBar(
+            recording = voiceRecording,
+            onDiscard = onVoiceDiscard,
+            onSend = onVoiceSend,
+            modifier = modifier,
+        )
+        return
+    }
+
     var focused by remember { mutableStateOf(false) }
     val hasText = draft.trim().isNotEmpty()
     val ui = ComposerPolicy.resolve(
@@ -1003,39 +1138,43 @@ internal fun ComposerBox(
                     tint = OrtziColors.Ink,
                 )
 
-                Row(
-                    modifier = Modifier
-                        .height(48.dp)
-                        .widthIn(min = 48.dp)
-                        .clip(RoundedCornerShape(8.dp))
-                        .clickable(role = Role.Button, onClick = onOpenModelSheet)
-                        .padding(horizontal = 6.dp)
-                        .testTag("model_chip"),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                Box(
+                    modifier = Modifier.weight(1f),
+                    contentAlignment = Alignment.CenterStart,
                 ) {
-                    val chipLabel = if (composer.modelName.isNotBlank()) {
-                        "${composer.modelName} · ${Formatting.effortLabel(composer.effort)}"
-                    } else {
-                        Formatting.effortLabel(composer.effort)
+                    Row(
+                        modifier = Modifier
+                            .height(48.dp)
+                            .widthIn(min = 48.dp)
+                            .clip(RoundedCornerShape(8.dp))
+                            .clickable(role = Role.Button, onClick = onOpenModelSheet)
+                            .padding(horizontal = 6.dp)
+                            .testTag("model_chip"),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(5.dp),
+                    ) {
+                        val chipLabel = if (composer.modelName.isNotBlank()) {
+                            "${composer.modelName} · ${Formatting.effortLabel(composer.effort)}"
+                        } else {
+                            Formatting.effortLabel(composer.effort)
+                        }
+                        Text(
+                            text = chipLabel,
+                            fontSize = 14.sp,
+                            fontWeight = OrtziWeights.Medium,
+                            color = OrtziColors.Ink2,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f, fill = false),
+                        )
+                        OrtziIcon(
+                            resId = R.drawable.ic_chevron_down,
+                            contentDescription = null,
+                            size = 14.dp,
+                            tint = OrtziColors.Ink3,
+                        )
                     }
-                    Text(
-                        text = chipLabel,
-                        fontSize = 14.sp,
-                        fontWeight = OrtziWeights.Medium,
-                        color = OrtziColors.Ink2,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                    OrtziIcon(
-                        resId = R.drawable.ic_chevron_down,
-                        contentDescription = null,
-                        size = 14.dp,
-                        tint = OrtziColors.Ink3,
-                    )
                 }
-
-                Spacer(modifier = Modifier.weight(1f))
 
                 if (isEditingQueued) {
                     QuietButton(
@@ -1054,9 +1193,10 @@ internal fun ComposerBox(
                     OrtziIconButton(
                         resId = R.drawable.ic_mic,
                         contentDescription = "Record a voice note",
-                        onClick = {},
+                        onClick = onMicClick,
                         iconSize = 18.dp,
                         tint = OrtziColors.Ink,
+                        modifier = Modifier.testTag("composer_mic"),
                     )
                 }
 
@@ -1066,6 +1206,153 @@ internal fun ComposerBox(
                     submitting = submitting,
                     onClick = onSubmit,
                 )
+            }
+        }
+    }
+}
+
+@Composable
+private fun VoiceRecordingBar(
+    recording: VoiceRecordingUiState,
+    onDiscard: () -> Unit,
+    onSend: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val isSending = recording.isSending
+    val statusText = when (recording.phase) {
+        VoiceRecordingPhase.RECORDING -> "Recording"
+        VoiceRecordingPhase.STOPPED -> "Recorded"
+        VoiceRecordingPhase.SENDING -> "Sending"
+    }
+    val dotColor = if (recording.phase == VoiceRecordingPhase.RECORDING) {
+        OrtziColors.Ink
+    } else {
+        OrtziColors.Ink3
+    }
+
+    Surface(
+        modifier = modifier
+            .fillMaxWidth()
+            .semantics { contentDescription = "Recording a voice note" }
+            .testTag("voice_recording_bar"),
+        shape = RoundedCornerShape(20.dp),
+        color = OrtziColors.Bg,
+        border = BorderStroke(1.dp, OrtziColors.Line),
+    ) {
+        Column(modifier = Modifier.fillMaxWidth()) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(start = 2.dp, top = 4.dp, end = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                OrtziIconButton(
+                    resId = R.drawable.ic_trash_2,
+                    contentDescription = "Discard the voice note",
+                    onClick = onDiscard,
+                    iconSize = 18.dp,
+                    tint = if (isSending) OrtziColors.Ink4 else OrtziColors.Ink,
+                    enabled = !isSending,
+                    modifier = Modifier.testTag("voice_discard"),
+                )
+
+                Spacer(modifier = Modifier.width(8.dp))
+
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Canvas(modifier = Modifier.size(7.dp)) {
+                        drawCircle(color = dotColor)
+                    }
+                    Text(
+                        text = statusText,
+                        fontSize = 15.sp,
+                        lineHeight = 20.sp,
+                        color = OrtziColors.Ink2,
+                        maxLines = 1,
+                        modifier = Modifier.testTag("voice_status"),
+                    )
+                }
+
+                Spacer(modifier = Modifier.width(8.dp))
+
+                Text(
+                    text = VoiceRecordingMath.formatDuration(recording.elapsedSeconds),
+                    fontSize = 15.sp,
+                    lineHeight = 20.sp,
+                    color = OrtziColors.Ink3,
+                    maxLines = 1,
+                    modifier = Modifier.testTag("voice_timer"),
+                )
+
+                Spacer(modifier = Modifier.weight(1f))
+
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier
+                        .size(48.dp)
+                        .clip(CircleShape)
+                        .clickable(enabled = !isSending, role = Role.Button, onClick = onSend)
+                        .semantics { contentDescription = "Send the voice note" }
+                        .testTag("voice_send"),
+                ) {
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier
+                            .size(40.dp)
+                            .clip(CircleShape)
+                            .background(OrtziColors.Ink),
+                    ) {
+                        if (isSending) {
+                            WorkingSpinner(
+                                size = 14.dp,
+                                trackColor = OrtziColors.Bg.copy(alpha = 0.28f),
+                                indicatorColor = OrtziColors.Bg,
+                                modifier = Modifier.testTag("voice_send_progress"),
+                            )
+                        } else {
+                            OrtziIcon(
+                                resId = R.drawable.ic_arrow_up,
+                                contentDescription = null,
+                                size = 16.dp,
+                                tint = OrtziColors.Bg,
+                            )
+                        }
+                    }
+                }
+            }
+
+            Canvas(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(34.dp)
+                    .padding(start = 16.dp, end = 16.dp, top = 2.dp, bottom = 10.dp)
+                    .testTag("voice_waveform"),
+            ) {
+                val levels = recording.levels
+                if (levels.isEmpty()) return@Canvas
+                val barW = 2.dp.toPx()
+                val minH = 2.dp.toPx()
+                val maxH = size.height.coerceAtLeast(minH)
+                val radius = CornerRadius(1.dp.toPx(), 1.dp.toPx())
+                val color = OrtziColors.Ink.copy(alpha = 0.82f)
+                val step = if (levels.size > 1) {
+                    (size.width - barW) / (levels.size - 1).toFloat()
+                } else {
+                    0f
+                }
+                levels.forEachIndexed { idx, level ->
+                    val h = minH + (maxH - minH) * level.coerceIn(0f, 1f)
+                    val x = idx * step
+                    val y = (size.height - h) / 2f
+                    drawRoundRect(
+                        color = color,
+                        topLeft = Offset(x, y),
+                        size = Size(barW, h),
+                        cornerRadius = radius,
+                    )
+                }
             }
         }
     }
