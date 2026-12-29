@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
@@ -280,62 +281,64 @@ fun MarkdownReply(
     modifier: Modifier = Modifier,
 ) {
     val blocks = remember(markdown) { cachedParsedMarkdownBlocks(markdown) }
-    Column(
-        modifier = modifier.fillMaxWidth(),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
-    ) {
-        blocks.forEach { block ->
-            when (block) {
-                is ParsedMarkdownBlock.Paragraph -> {
-                    Text(
-                        text = block.text,
-                        fontSize = 16.sp,
-                        lineHeight = 25.sp,
-                        color = OrtziColors.Ink,
-                    )
-                }
+    SelectionContainer(modifier = modifier.fillMaxWidth()) {
+        Column(
+            modifier = Modifier.fillMaxWidth(),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            blocks.forEach { block ->
+                when (block) {
+                    is ParsedMarkdownBlock.Paragraph -> {
+                        Text(
+                            text = block.text,
+                            fontSize = 16.sp,
+                            lineHeight = 25.sp,
+                            color = OrtziColors.Ink,
+                        )
+                    }
 
-                is ParsedMarkdownBlock.BulletList -> {
-                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        block.items.forEach { item ->
-                            Row(modifier = Modifier.fillMaxWidth()) {
-                                Box(
-                                    modifier = Modifier
-                                        .padding(start = 7.dp, top = 11.dp, end = 9.dp),
-                                ) {
-                                    Canvas(modifier = Modifier.size(4.dp)) {
-                                        drawCircle(color = OrtziColors.Ink3)
+                    is ParsedMarkdownBlock.BulletList -> {
+                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            block.items.forEach { item ->
+                                Row(modifier = Modifier.fillMaxWidth()) {
+                                    Box(
+                                        modifier = Modifier
+                                            .padding(start = 7.dp, top = 11.dp, end = 9.dp),
+                                    ) {
+                                        Canvas(modifier = Modifier.size(4.dp)) {
+                                            drawCircle(color = OrtziColors.Ink3)
+                                        }
                                     }
+                                    Text(
+                                        text = item,
+                                        fontSize = 16.sp,
+                                        lineHeight = 25.sp,
+                                        color = OrtziColors.Ink,
+                                        modifier = Modifier.weight(1f),
+                                    )
                                 }
-                                Text(
-                                    text = item,
-                                    fontSize = 16.sp,
-                                    lineHeight = 25.sp,
-                                    color = OrtziColors.Ink,
-                                    modifier = Modifier.weight(1f),
-                                )
                             }
                         }
                     }
-                }
 
-                is ParsedMarkdownBlock.CodeBlock -> {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(10.dp))
-                            .background(OrtziColors.Sunk)
-                            .horizontalScroll(rememberScrollState())
-                            .padding(horizontal = 14.dp, vertical = 12.dp),
-                    ) {
-                        Text(
-                            text = block.code,
-                            fontFamily = FontFamily.Monospace,
-                            fontSize = 12.5.sp,
-                            lineHeight = 20.5.sp,
-                            color = OrtziColors.Ink,
-                            softWrap = false,
-                        )
+                    is ParsedMarkdownBlock.CodeBlock -> {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(OrtziColors.Sunk)
+                                .horizontalScroll(rememberScrollState())
+                                .padding(horizontal = 14.dp, vertical = 12.dp),
+                        ) {
+                            Text(
+                                text = block.code,
+                                fontFamily = FontFamily.Monospace,
+                                fontSize = 12.5.sp,
+                                lineHeight = 20.5.sp,
+                                color = OrtziColors.Ink,
+                                softWrap = false,
+                            )
+                        }
                     }
                 }
             }

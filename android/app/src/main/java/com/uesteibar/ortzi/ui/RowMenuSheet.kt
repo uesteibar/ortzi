@@ -68,6 +68,7 @@ internal sealed interface RowMenuTarget {
         override val title: String,
         override val face: Face,
         override val unread: Boolean,
+        val pinned: Boolean,
     ) : RowMenuTarget
 
     data class Session(
@@ -86,6 +87,7 @@ internal fun RowMenuSheet(
     onDismiss: () -> Unit,
     onOpenConversation: (String) -> Unit,
     onToggleUnread: (String, Boolean) -> Unit,
+    onTogglePin: (String) -> Unit,
     onRename: (String, String) -> Unit,
     onArchive: (String, String) -> Unit,
     onNewSession: (PlaceRef) -> Unit,
@@ -172,6 +174,15 @@ internal fun RowMenuSheet(
                 }
 
                 is RowMenuTarget.Bot -> {
+                    RowMenuOption(
+                        iconResId = R.drawable.ic_pin,
+                        label = if (target.pinned) "Unpin" else "Pin to top",
+                        testTag = "menu_pin",
+                        onClick = {
+                            onDismiss()
+                            onTogglePin(target.botId)
+                        },
+                    )
                     RowMenuOption(
                         iconResId = R.drawable.ic_plus,
                         label = "New session",

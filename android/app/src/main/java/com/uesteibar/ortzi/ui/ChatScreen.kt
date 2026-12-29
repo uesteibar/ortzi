@@ -42,6 +42,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -123,6 +124,8 @@ import uniffi.ortzi_core.PlaceRef
 import uniffi.ortzi_core.Queue
 import uniffi.ortzi_core.Request
 import uniffi.ortzi_core.StatusLine
+import uniffi.ortzi_core.Task
+import uniffi.ortzi_core.TaskKind
 
 @Composable
 fun ChatScreen(
@@ -600,7 +603,21 @@ fun ChatScreen(
                 Spacer(modifier = Modifier.height(10.dp))
             }
 
-            if (conversation.queue.messages.isNotEmpty()) {
+            val hasQueue = conversation.queue.messages.isNotEmpty()
+            if (conversation.tasks.isNotEmpty()) {
+                TasksTray(
+                    conversationId = conversation.id,
+                    tasks = conversation.tasks,
+                    dockedToComposer = !hasQueue,
+                    modifier = if (hasQueue) {
+                        Modifier.padding(bottom = 6.dp)
+                    } else {
+                        Modifier.offset(y = 1.dp)
+                    },
+                )
+            }
+
+            if (hasQueue) {
                 QueueTray(
                     queue = conversation.queue,
                     onResume = { state.resumeQueue(conversation.id) },
@@ -861,12 +878,14 @@ private fun TranscriptRow(
                                 val formatted = remember(body.text) {
                                     cachedInlineMarkdown(body.text, OrtziColors.BubbleInlineCodeBg)
                                 }
-                                Text(
-                                    text = formatted,
-                                    fontSize = 16.sp,
-                                    lineHeight = 24.sp,
-                                    color = OrtziColors.Ink,
-                                )
+                                SelectionContainer {
+                                    Text(
+                                        text = formatted,
+                                        fontSize = 16.sp,
+                                        lineHeight = 24.sp,
+                                        color = OrtziColors.Ink,
+                                    )
+                                }
                             }
                         }
                     }
@@ -1294,6 +1313,139 @@ private fun RequestCard(
                         }
                     }
                 }
+            }
+        }
+    }
+}
+
+@Composable
+private fun TasksTray(
+    conversationId: String,
+    tasks: List<Task>,
+    dockedToComposer: Boolean,
+    modifier: Modifier = Modifier,
+) {
+    var expanded by remember(conversationId) { mutableStateOf(false) }
+    var nowMs by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(tasks.isNotEmpty()) {
+        while (true) {
+            delay(1_000L)
+            nowMs = System.currentTimeMillis()
+        }
+    }
+    val chevronRotation by animateFloatAsState(
+        targetValue = if (expanded) 180f else 0f,
+        animationSpec = tween(durationMillis = 180, easing = FastOutSlowInEasing),
+        label = "tasks_chevron_$conversationId",
+    )
+    val shape = if (dockedToComposer) {
+        RoundedCornerShape(topStart = 12.dp, topEnd = 12.dp)
+    } else {
+        RoundedCornerShape(12.dp)
+    }
+
+    Surface(
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(horizontal = 14.dp)
+            .testTag("tasks_tray"),
+        shape = shape,
+        color = OrtziColors.Sunk,
+        border = BorderStroke(1.dp, OrtziColors.Line),
+    ) {
+        Column(modifier = Modifier.fillMaxWidth()) {
+            if (expanded) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(vertical = 4.dp)
+                        .testTag("tasks_list"),
+                ) {
+                    tasks.forEachIndexed { index, task ->
+                        if (index > 0) {
+                            HorizontalDivider(
+                                thickness = 1.dp,
+                                color = OrtziColors.Line2,
+                                modifier = Modifier.padding(horizontal = 14.dp),
+                            )
+                        }
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = 40.dp)
+                                .padding(horizontal = 14.dp, vertical = 6.dp)
+                                .testTag("task_row_${task.id}"),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(9.dp),
+                        ) {
+                            val iconRes = when (task.kind) {
+                                TaskKind.PROCESS -> R.drawable.ic_terminal
+                                TaskKind.SUBAGENT -> R.drawable.ic_bot
+                            }
+                            val kindLabel = when (task.kind) {
+                                TaskKind.PROCESS -> "Process"
+                                TaskKind.SUBAGENT -> "Subagent"
+                            }
+                            OrtziIcon(
+                                resId = iconRes,
+                                contentDescription = kindLabel,
+                                size = 15.dp,
+                                tint = OrtziColors.Ink3,
+                            )
+                            Text(
+                                text = task.title,
+                                fontSize = 13.5.sp,
+                                lineHeight = 18.sp,
+                                color = OrtziColors.Ink,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f),
+                            )
+                            Text(
+                                text = Formatting.formatElapsed(task.startedMs, nowMs),
+                                fontSize = 12.5.sp,
+                                lineHeight = 18.sp,
+                                color = OrtziColors.Ink3,
+                                maxLines = 1,
+                                modifier = Modifier.testTag("task_elapsed_${task.id}"),
+                            )
+                        }
+                    }
+                }
+                HorizontalDivider(thickness = 1.dp, color = OrtziColors.Line2)
+            }
+
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 48.dp)
+                    .clickable(role = Role.Button, onClick = { expanded = !expanded })
+                    .padding(horizontal = 14.dp)
+                    .semantics {
+                        stateDescription = if (expanded) "Expanded" else "Collapsed"
+                    }
+                    .testTag("tasks_toggle"),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(9.dp),
+            ) {
+                WorkingSpinner(size = 11.dp)
+                Text(
+                    text = Formatting.formatRunningTasksLabel(tasks.size),
+                    fontSize = 13.5.sp,
+                    lineHeight = 18.sp,
+                    fontWeight = OrtziWeights.Medium,
+                    color = OrtziColors.Ink2,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f),
+                )
+                OrtziIcon(
+                    resId = R.drawable.ic_chevron_down,
+                    contentDescription = null,
+                    size = 15.dp,
+                    tint = OrtziColors.Ink3,
+                    modifier = Modifier.rotate(chevronRotation),
+                )
             }
         }
     }
