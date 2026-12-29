@@ -202,3 +202,8 @@ Choices made while building, where the documents did not decide. One line of rea
 - **The microphone button stays visible while typing on non-steering composers so discard can return to typed text.** Only `Queue` (during a running turn with typed text) or queued-message editing takes that slot.
 - **The voice bubble shows a monochrome mic icon, 22-bar waveform and duration above the transcript instead of a play icon.** Audio files are deleted after send and playback is not in v1, so a play triangle would look broken.
 - **System Back discards an active (non-sending) voice recording and returns to the composer instead of leaving the chat.** Matches the phone mock's overlay back behaviour without losing typed text.
+
+## I3 · Android 8
+
+- **The transcript `LazyColumn` uses `reverseLayout = true` with `verticalArrangement = Arrangement.Top`.** Conversations open directly at the newest item above the composer with no top-to-bottom jump, short chats stay top-aligned, and scrolled-up reading is anchored by item key.
+- **The go-to-bottom control wraps its 32 dp white hairline circle (with optional 7 dp ink dot) inside a 48 dp clickable target.** Keeps the compact visual size while preserving the 48 dp Android touch-target rule.

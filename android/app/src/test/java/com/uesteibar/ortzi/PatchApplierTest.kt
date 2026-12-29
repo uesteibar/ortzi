@@ -410,4 +410,52 @@ class PatchApplierTest {
         assertEquals("custom/fake-model", keptOnEmpty.modelId)
         assertEquals("fake-model", keptOnEmpty.modelName)
     }
+
+    @Test
+    fun transcriptScrollPolicyComputesAtBottomDistanceAndGoToBottomThreshold() {
+        assertTrue(TranscriptScrollPolicy.isAtBottom(0, 0, slopPx = 40))
+        assertTrue(TranscriptScrollPolicy.isAtBottom(0, 30, slopPx = 40))
+        assertFalse(TranscriptScrollPolicy.isAtBottom(0, 60, slopPx = 40))
+        assertFalse(TranscriptScrollPolicy.isAtBottom(1, 0, slopPx = 40))
+
+        val keys = listOf<Any>("status_line", "m5", "m4", "m3", "m2", "m1")
+        val heights = mapOf<Any, Int>("status_line" to 120, "m5" to 400, "m4" to 600)
+
+        assertEquals(
+            80,
+            TranscriptScrollPolicy.distanceFromBottomPx(
+                firstVisibleItemIndex = 0,
+                firstVisibleItemScrollOffset = 80,
+                itemKeysInLayoutOrder = keys,
+                knownItemHeightsByKey = heights,
+                averageVisibleItemHeightPx = 250,
+            ),
+        )
+        // index 3 -> sums status_line(120) + m5(400) + m4(600) + offset(150) = 1270
+        assertEquals(
+            1270,
+            TranscriptScrollPolicy.distanceFromBottomPx(
+                firstVisibleItemIndex = 3,
+                firstVisibleItemScrollOffset = 150,
+                itemKeysInLayoutOrder = keys,
+                knownItemHeightsByKey = heights,
+                averageVisibleItemHeightPx = 250,
+            ),
+        )
+        // index 4 uses fallback average height (250) for unknown key "m3" -> 1120 + 250 + 0 = 1370
+        assertEquals(
+            1370,
+            TranscriptScrollPolicy.distanceFromBottomPx(
+                firstVisibleItemIndex = 4,
+                firstVisibleItemScrollOffset = 0,
+                itemKeysInLayoutOrder = keys,
+                knownItemHeightsByKey = heights,
+                averageVisibleItemHeightPx = 250,
+            ),
+        )
+
+        assertFalse(TranscriptScrollPolicy.shouldShowGoToBottom(distanceFromBottomPx = 1199, viewportHeightPx = 1200))
+        assertTrue(TranscriptScrollPolicy.shouldShowGoToBottom(distanceFromBottomPx = 1200, viewportHeightPx = 1200))
+        assertFalse(TranscriptScrollPolicy.shouldShowGoToBottom(distanceFromBottomPx = 500, viewportHeightPx = 0))
+    }
 }

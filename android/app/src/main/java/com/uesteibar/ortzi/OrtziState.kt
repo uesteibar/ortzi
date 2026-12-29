@@ -162,6 +162,9 @@ class OrtziState(
     var voiceRecording: VoiceRecordingUiState? by mutableStateOf(null)
         private set
 
+    var scrollToBottomNonce: Long by mutableStateOf(0L)
+        private set
+
     private var voiceController = VoiceRecordingController(
         recorderFactory = voiceRecorderFactory,
         clockMs = voiceClockMs,
@@ -873,6 +876,7 @@ class OrtziState(
         }
         if (runIntent { active.send(conversationId, text) }) {
             updateDraft(conversationId, "")
+            scrollToBottomNonce += 1L
         }
     }
 
@@ -898,7 +902,9 @@ class OrtziState(
 
     fun resumeQueue(conversationId: String) {
         val active = core ?: return
-        runIntent { active.resumeQueue(conversationId) }
+        if (runIntent { active.resumeQueue(conversationId) }) {
+            scrollToBottomNonce += 1L
+        }
     }
 
     fun answerApproval(conversationId: String, requestId: String, decision: ApprovalDecision) {
@@ -999,6 +1005,7 @@ class OrtziState(
                             if (ok) {
                                 voiceController.onSendSucceeded()
                                 voiceRecording = null
+                                scrollToBottomNonce += 1L
                             } else {
                                 voiceController.onSendFailed()
                                 voiceRecording = voiceController.state
@@ -1098,6 +1105,17 @@ class OrtziState(
             recorderFactory = factory,
             clockMs = voiceClockMs,
         )
+    }
+
+    internal fun applyTestPatches(patches: List<ConversationPatch>) {
+        var current = conversation ?: return
+        for (patch in patches) {
+            val result = PatchApplier.apply(current, patch)
+            if (result is PatchResult.Applied) {
+                current = result.conversation
+            }
+        }
+        conversation = current
     }
 
     private fun ensureProjectVisible(botId: String, projectId: String?) {

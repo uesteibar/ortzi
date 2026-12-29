@@ -3,6 +3,10 @@ package com.uesteibar.ortzi.ui
 import android.Manifest
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -29,26 +33,27 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -62,6 +67,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.Placeable
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -82,6 +88,7 @@ import com.uesteibar.ortzi.R
 import com.uesteibar.ortzi.SessionMode
 import com.uesteibar.ortzi.TranscriptEmptyPolicy
 import com.uesteibar.ortzi.TranscriptEmptyState
+import com.uesteibar.ortzi.TranscriptScrollPolicy
 import com.uesteibar.ortzi.VoiceRecordingMath
 import com.uesteibar.ortzi.VoiceRecordingPhase
 import com.uesteibar.ortzi.VoiceRecordingUiState
@@ -90,6 +97,7 @@ import com.uesteibar.ortzi.theme.OrtziBaseTextStyle
 import com.uesteibar.ortzi.theme.OrtziColors
 import com.uesteibar.ortzi.theme.OrtziWeights
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import uniffi.ortzi_core.ApprovalDecision
 import uniffi.ortzi_core.Composer
 import uniffi.ortzi_core.ConnectionState
@@ -103,7 +111,6 @@ import uniffi.ortzi_core.Queue
 import uniffi.ortzi_core.Request
 import uniffi.ortzi_core.StatusLine
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ChatScreen(
     conversation: Conversation,
@@ -115,7 +122,6 @@ fun ChatScreen(
 ) {
     var nowMs by remember { mutableLongStateOf(System.currentTimeMillis()) }
     var shownTimeIds by remember(conversation.id) { mutableStateOf(emptySet<String>()) }
-    var showStepsSheet by remember(conversation.id) { mutableStateOf(false) }
 
     val status = conversation.status
     val isGateway = state.sessionMode is SessionMode.Gateway
@@ -152,19 +158,118 @@ fun ChatScreen(
         }
     }
 
-    LaunchedEffect(status) {
-        if (status == null) {
-            showStepsSheet = false
+    val density = LocalDensity.current
+    val atBottomSlopPx = with(density) { TranscriptScrollPolicy.AT_BOTTOM_SLOP_DP.dp.roundToPx() }
+    val listState = rememberSaveable(conversation.id, saver = LazyListState.Saver) {
+        LazyListState(0, 0)
+    }
+    val itemHeightsByKey = remember(conversation.id) { mutableMapOf<Any, Int>() }
+    var pinnedToBottom by remember(conversation.id) { mutableStateOf(true) }
+    var hasNewBelow by remember(conversation.id) { mutableStateOf(false) }
+    var programmaticScroll by remember(conversation.id) { mutableStateOf(false) }
+    val coroutineScope = rememberCoroutineScope()
+
+    val layoutKeys = remember(conversation.items, status != null, emptyState) {
+        if (emptyState != TranscriptEmptyState.NONE) {
+            listOf<Any>("empty")
+        } else {
+            buildList(conversation.items.size + if (status != null) 1 else 0) {
+                if (status != null) add("status_line")
+                for (i in conversation.items.lastIndex downTo 0) {
+                    add(conversation.items[i].id)
+                }
+            }
         }
     }
 
-    val listState = rememberLazyListState()
-    val totalListItems = conversation.items.size + (if (status != null) 1 else 0)
-    val tailTextLength = (conversation.items.lastOrNull()?.body as? ItemBody.Reply)?.markdown?.length ?: 0
+    val showGoToBottom by remember(conversation.id, layoutKeys) {
+        derivedStateOf {
+            val info = listState.layoutInfo
+            val visible = info.visibleItemsInfo
+            for (v in visible) {
+                itemHeightsByKey[v.key] = v.size
+            }
+            val viewportHeight = info.viewportEndOffset - info.viewportStartOffset
+            val avgHeight = if (visible.isNotEmpty()) {
+                visible.sumOf { it.size } / visible.size
+            } else {
+                0
+            }
+            val distance = TranscriptScrollPolicy.distanceFromBottomPx(
+                firstVisibleItemIndex = listState.firstVisibleItemIndex,
+                firstVisibleItemScrollOffset = listState.firstVisibleItemScrollOffset,
+                itemKeysInLayoutOrder = layoutKeys,
+                knownItemHeightsByKey = itemHeightsByKey,
+                averageVisibleItemHeightPx = avgHeight,
+            )
+            TranscriptScrollPolicy.shouldShowGoToBottom(distance, viewportHeight)
+        }
+    }
 
-    LaunchedEffect(conversation.id, totalListItems, tailTextLength) {
-        if (totalListItems > 0) {
-            listState.scrollToItem(totalListItems - 1)
+    LaunchedEffect(conversation.id, listState) {
+        var wasScrolling = false
+        snapshotFlow {
+            Triple(
+                listState.isScrollInProgress,
+                listState.firstVisibleItemIndex,
+                listState.firstVisibleItemScrollOffset,
+            )
+        }.collect { (scrolling, index, offset) ->
+            if (programmaticScroll) return@collect
+            val atBottom = TranscriptScrollPolicy.isAtBottom(index, offset, atBottomSlopPx)
+            if (scrolling) {
+                wasScrolling = true
+                pinnedToBottom = atBottom
+                if (atBottom) {
+                    hasNewBelow = false
+                }
+            } else if (wasScrolling) {
+                wasScrolling = false
+                pinnedToBottom = atBottom
+                if (atBottom) {
+                    hasNewBelow = false
+                }
+            }
+        }
+    }
+
+    var lastHandledSendNonce by remember(conversation.id) { mutableLongStateOf(state.scrollToBottomNonce) }
+    LaunchedEffect(conversation.id, state.scrollToBottomNonce) {
+        if (state.scrollToBottomNonce != lastHandledSendNonce) {
+            lastHandledSendNonce = state.scrollToBottomNonce
+            pinnedToBottom = true
+            hasNewBelow = false
+            if (layoutKeys.isNotEmpty()) {
+                listState.scrollToItem(0, 0)
+            }
+        }
+    }
+
+    val tailItemId = conversation.items.lastOrNull()?.id
+    val tailTextLength = when (val tailBody = conversation.items.lastOrNull()?.body) {
+        is ItemBody.Reply -> tailBody.markdown.length
+        is ItemBody.User -> tailBody.text.length
+        is ItemBody.Receipt -> tailBody.text.length
+        null -> 0
+    }
+    var lastObservedItemCount by remember(conversation.id) { mutableIntStateOf(conversation.items.size) }
+    var lastObservedTailId by remember(conversation.id) { mutableStateOf(tailItemId) }
+    var lastObservedTailLength by remember(conversation.id) { mutableIntStateOf(tailTextLength) }
+
+    LaunchedEffect(conversation.id, layoutKeys.size, tailItemId, tailTextLength, status != null) {
+        val grew = conversation.items.size > lastObservedItemCount ||
+            (tailItemId != null && tailItemId != lastObservedTailId) ||
+            (tailItemId != null && tailItemId == lastObservedTailId && tailTextLength > lastObservedTailLength)
+        lastObservedItemCount = conversation.items.size
+        lastObservedTailId = tailItemId
+        lastObservedTailLength = tailTextLength
+
+        if (pinnedToBottom) {
+            if (layoutKeys.isNotEmpty()) {
+                listState.scrollToItem(0, 0)
+            }
+        } else if (grew) {
+            hasNewBelow = true
         }
     }
 
@@ -188,59 +293,90 @@ fun ChatScreen(
         )
         ConnectionBanner(connection = state.roster?.connection)
 
-        LazyColumn(
-            state = listState,
+        Box(
             modifier = Modifier
                 .weight(1f)
-                .fillMaxWidth()
-                .testTag("transcript_list"),
-            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 24.dp),
+                .fillMaxWidth(),
         ) {
-            if (emptyState != TranscriptEmptyState.NONE) {
-                item(key = "empty") {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(top = 96.dp),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        val isLoading = emptyState == TranscriptEmptyState.LOADING
-                        Text(
-                            text = if (isLoading) "Loading messages…" else "No messages yet",
-                            fontSize = 13.5.sp,
-                            color = OrtziColors.Ink3,
-                            modifier = Modifier.testTag(if (isLoading) "chat_loading" else "chat_empty"),
+            LazyColumn(
+                state = listState,
+                reverseLayout = true,
+                verticalArrangement = Arrangement.Top,
+                modifier = Modifier
+                    .fillMaxSize()
+                    .testTag("transcript_list"),
+                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 24.dp),
+            ) {
+                if (emptyState != TranscriptEmptyState.NONE) {
+                    item(key = "empty") {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(top = 96.dp),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            val isLoading = emptyState == TranscriptEmptyState.LOADING
+                            Text(
+                                text = if (isLoading) "Loading messages…" else "No messages yet",
+                                fontSize = 13.5.sp,
+                                color = OrtziColors.Ink3,
+                                modifier = Modifier.testTag(if (isLoading) "chat_loading" else "chat_empty"),
+                            )
+                        }
+                    }
+                } else {
+                    if (status != null) {
+                        item(key = "status_line") {
+                            StatusLineRow(
+                                status = status,
+                                nowMs = nowMs,
+                            )
+                        }
+                    }
+
+                    items(
+                        count = conversation.items.size,
+                        key = { idx -> conversation.items[conversation.items.lastIndex - idx].id },
+                    ) { idx ->
+                        val item = conversation.items[conversation.items.lastIndex - idx]
+                        TranscriptRow(
+                            item = item,
+                            showTime = item.id in shownTimeIds,
+                            onToggleTime = {
+                                shownTimeIds = if (item.id in shownTimeIds) {
+                                    shownTimeIds - item.id
+                                } else {
+                                    shownTimeIds + item.id
+                                }
+                            },
                         )
                     }
                 }
             }
 
-            items(
-                items = conversation.items,
-                key = { it.id },
-            ) { item ->
-                TranscriptRow(
-                    item = item,
-                    showTime = item.id in shownTimeIds,
-                    onToggleTime = {
-                        shownTimeIds = if (item.id in shownTimeIds) {
-                            shownTimeIds - item.id
-                        } else {
-                            shownTimeIds + item.id
+            GoToBottomButton(
+                visible = showGoToBottom,
+                hasNewBelow = hasNewBelow,
+                onClick = {
+                    pinnedToBottom = true
+                    hasNewBelow = false
+                    coroutineScope.launch {
+                        if (layoutKeys.isNotEmpty()) {
+                            programmaticScroll = true
+                            try {
+                                listState.animateScrollToItem(0, 0)
+                            } finally {
+                                programmaticScroll = false
+                                pinnedToBottom = true
+                                hasNewBelow = false
+                            }
                         }
-                    },
-                )
-            }
-
-            if (status != null) {
-                item(key = "status_line") {
-                    StatusLineRow(
-                        status = status,
-                        nowMs = nowMs,
-                        onClick = { showStepsSheet = true },
-                    )
-                }
-            }
+                    }
+                },
+                modifier = Modifier
+                    .align(Alignment.BottomEnd)
+                    .padding(end = 8.dp, bottom = 4.dp),
+            )
         }
 
         Column(
@@ -297,28 +433,6 @@ fun ChatScreen(
                 onVoiceSend = { state.sendVoiceRecording() },
                 modifier = Modifier.zIndex(1f),
             )
-        }
-    }
-
-    if (showStepsSheet && status != null) {
-        val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-        ModalBottomSheet(
-            onDismissRequest = { showStepsSheet = false },
-            sheetState = sheetState,
-            containerColor = OrtziColors.Bg,
-            scrimColor = Color(0x4D141414),
-            shape = RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp),
-            dragHandle = {
-                Box(
-                    modifier = Modifier
-                        .padding(top = 12.dp, bottom = 10.dp)
-                        .size(width = 32.dp, height = 4.dp)
-                        .clip(RoundedCornerShape(2.dp))
-                        .background(OrtziColors.Ink4),
-                )
-            },
-        ) {
-            StepsSheetContent(status = status)
         }
     }
 }
@@ -569,20 +683,75 @@ private fun TranscriptRow(
 }
 
 @Composable
+private fun GoToBottomButton(
+    visible: Boolean,
+    hasNewBelow: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    AnimatedVisibility(
+        visible = visible,
+        enter = fadeIn(animationSpec = tween(durationMillis = 160)),
+        exit = fadeOut(animationSpec = tween(durationMillis = 160)),
+        modifier = modifier,
+    ) {
+        Box(
+            contentAlignment = Alignment.Center,
+            modifier = Modifier
+                .size(48.dp)
+                .clip(CircleShape)
+                .clickable(role = Role.Button, onClick = onClick)
+                .semantics { contentDescription = "Go to bottom" }
+                .testTag("go_to_bottom"),
+        ) {
+            Box(
+                contentAlignment = Alignment.Center,
+                modifier = Modifier.size(32.dp),
+            ) {
+                Surface(
+                    modifier = Modifier.size(32.dp),
+                    shape = CircleShape,
+                    color = OrtziColors.Bg,
+                    border = BorderStroke(1.dp, OrtziColors.Line),
+                    shadowElevation = 2.dp,
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        OrtziIcon(
+                            resId = R.drawable.ic_chevron_down,
+                            contentDescription = null,
+                            size = 16.dp,
+                            tint = OrtziColors.Ink2,
+                        )
+                    }
+                }
+                if (hasNewBelow) {
+                    Box(
+                        modifier = Modifier
+                            .align(Alignment.TopEnd)
+                            .offset(x = 1.dp, y = (-1).dp)
+                            .size(9.dp)
+                            .clip(CircleShape)
+                            .background(OrtziColors.Bg)
+                            .padding(1.5.dp)
+                            .clip(CircleShape)
+                            .background(OrtziColors.Ink)
+                            .testTag("go_to_bottom_dot"),
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
 private fun StatusLineRow(
     status: StatusLine,
     nowMs: Long,
-    onClick: () -> Unit,
 ) {
     Row(
         modifier = Modifier
-            .padding(top = 6.dp)
-            .height(48.dp)
-            .widthIn(min = 48.dp)
-            .clip(RoundedCornerShape(10.dp))
-            .clickable(role = Role.Button, onClick = onClick)
-            .padding(end = 10.dp)
-            .semantics { contentDescription = "Show the recent steps" }
+            .padding(top = 14.dp)
+            .heightIn(min = 32.dp)
             .testTag("status_line"),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(9.dp),
@@ -604,53 +773,6 @@ private fun StatusLineRow(
             color = OrtziColors.Ink3,
             maxLines = 1,
         )
-    }
-}
-
-@Composable
-private fun StepsSheetContent(status: StatusLine) {
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .navigationBarsPadding()
-            .padding(start = 16.dp, end = 16.dp, bottom = 24.dp)
-            .testTag("steps_sheet"),
-    ) {
-        Text(
-            text = "Recent steps",
-            fontSize = 13.sp,
-            fontWeight = OrtziWeights.MediumStrong,
-            color = OrtziColors.Ink3,
-            modifier = Modifier.padding(start = 6.dp, end = 6.dp, top = 2.dp, bottom = 6.dp),
-        )
-        status.steps.forEachIndexed { index, step ->
-            val isLast = index == status.steps.lastIndex
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .heightIn(min = 44.dp)
-                    .padding(horizontal = 6.dp, vertical = 6.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                Text(
-                    text = Formatting.formatClock(step.atMs),
-                    fontSize = 13.5.sp,
-                    color = OrtziColors.Ink3,
-                    modifier = Modifier.width(44.dp),
-                )
-                Text(
-                    text = step.text,
-                    fontSize = 15.5.sp,
-                    lineHeight = 21.sp,
-                    color = if (isLast) OrtziColors.Ink else OrtziColors.Ink2,
-                    modifier = Modifier.weight(1f),
-                )
-                if (isLast) {
-                    WorkingSpinner()
-                }
-            }
-        }
     }
 }
 

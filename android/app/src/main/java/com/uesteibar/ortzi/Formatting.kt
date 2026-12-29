@@ -112,6 +112,45 @@ object TranscriptEmptyPolicy {
     }
 }
 
+object TranscriptScrollPolicy {
+    const val AT_BOTTOM_SLOP_DP = 16
+
+    fun isAtBottom(
+        firstVisibleItemIndex: Int,
+        firstVisibleItemScrollOffset: Int,
+        slopPx: Int,
+    ): Boolean = firstVisibleItemIndex == 0 && firstVisibleItemScrollOffset <= slopPx
+
+    /**
+     * Estimates how many pixels the viewport is scrolled above the newest item (index 0 in a
+     * reverseLayout LazyColumn).
+     */
+    fun distanceFromBottomPx(
+        firstVisibleItemIndex: Int,
+        firstVisibleItemScrollOffset: Int,
+        itemKeysInLayoutOrder: List<Any>,
+        knownItemHeightsByKey: Map<Any, Int>,
+        averageVisibleItemHeightPx: Int,
+    ): Int {
+        if (firstVisibleItemIndex <= 0) {
+            return firstVisibleItemScrollOffset.coerceAtLeast(0)
+        }
+        var distance = firstVisibleItemScrollOffset.coerceAtLeast(0)
+        val fallback = averageVisibleItemHeightPx.coerceAtLeast(0)
+        val limit = firstVisibleItemIndex.coerceAtMost(itemKeysInLayoutOrder.size)
+        for (i in 0 until limit) {
+            val h = knownItemHeightsByKey[itemKeysInLayoutOrder[i]] ?: fallback
+            distance += h.coerceAtLeast(0)
+        }
+        return distance
+    }
+
+    fun shouldShowGoToBottom(
+        distanceFromBottomPx: Int,
+        viewportHeightPx: Int,
+    ): Boolean = viewportHeightPx > 0 && distanceFromBottomPx >= viewportHeightPx
+}
+
 enum class ComposerActionMode {
     SEND,
     STEER,
