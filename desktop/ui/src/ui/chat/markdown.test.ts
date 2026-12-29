@@ -26,6 +26,16 @@ describe('a reply as HTML', () => {
     expect(node.querySelector('a')?.getAttribute('href') ?? null).toBeNull();
   });
 
+  it('keeps the address of a web page only, however the link was written', () => {
+    const node = dom(
+      '[a](file:///etc/passwd) [b](ortzi://x) [c](mailto:someone@example.test) [d](/settings) ' +
+        '[e](#top) <map><area href="ortzi://y"></map>' +
+        '<svg><a xlink:href="ortzi://z"><text>f</text></a></svg>',
+    );
+    expect(node.innerHTML).not.toMatch(/href|ortzi:|file:|mailto:/);
+    expect(node.textContent).toContain('a b c d e');
+  });
+
   it('opens a link outside the app', () => {
     const link = dom('[docs](https://example.test/a)').querySelector('a')!;
     expect(link.getAttribute('target')).toBe('_blank');

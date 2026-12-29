@@ -3,6 +3,7 @@
 //! The IPC carries the JSON of `docs/seam.md`: one command for calls, one event for pushes. The
 //! `session_` commands open and close the core; they are not part of that protocol.
 
+pub mod links;
 pub mod session;
 pub mod vault;
 
@@ -12,6 +13,7 @@ use ortzi_core::OrtziError;
 use serde_json::Value;
 use tauri::{AppHandle, Builder, Emitter, Manager, Runtime, State};
 
+use crate::links::Browser;
 use crate::session::{Emit, Session, Status};
 use crate::vault::{Keychain, Token, Vault};
 
@@ -79,12 +81,15 @@ fn commands<R: Runtime>(builder: Builder<R>) -> Builder<R> {
         session_status,
         session_connect,
         session_demo,
-        session_leave
+        session_leave,
+        links::open_link
     ])
 }
 
 pub fn run() -> tauri::Result<()> {
     commands(Builder::default())
+        .plugin(links::stay_in_the_app())
+        .manage(Browser::system())
         .setup(|app| {
             let folder = app.path().app_config_dir()?;
             let vault = Vault::new(folder, Box::new(Keychain));
@@ -120,6 +125,8 @@ mod tests {
         app: App<MockRuntime>,
         webview: WebviewWindow<MockRuntime>,
         pushes: Receiver<Value>,
+        /// The pages that the window asked the system's browser to show.
+        opened: Receiver<String>,
     }
 
     impl Window {
@@ -129,6 +136,11 @@ mod tests {
                 .unwrap();
             let vault = Vault::new(folder(), Box::new(Fake::working()));
             app.manage(Arc::new(Session::new(vault, emitter(app.handle().clone()))));
+            let (show, opened) = channel();
+            app.manage(Browser::new(move |url| {
+                let _ = show.send(url.to_string());
+                Ok(())
+            }));
             let (sender, pushes) = channel();
             app.listen_any(PUSH_EVENT, move |event| {
                 let _ = sender.send(serde_json::from_str(event.payload()).unwrap());
@@ -140,6 +152,7 @@ mod tests {
                 app,
                 webview,
                 pushes,
+                opened,
             }
         }
 
@@ -203,6 +216,36 @@ mod tests {
             assert_eq!(error["type"], "invalid", "{error}");
             assert_eq!(Err(error), window.bridge(&call));
         }
+    }
+
+    #[test]
+    fn a_web_page_opens_in_the_systems_browser() {
+        let window = Window::new();
+        for url in ["https://example.com", "http://example.com/a?b=1#c"] {
+            window.invoke("open_link", json!({ "url": url })).unwrap();
+        }
+        let opened: Vec<String> = window.opened.try_iter().collect();
+        assert_eq!(
+            opened,
+            ["https://example.com/", "http://example.com/a?b=1#c"]
+        );
+    }
+
+    #[test]
+    fn nothing_else_opens() {
+        let window = Window::new();
+        for url in [
+            "file:///etc/passwd",
+            "javascript:alert(1)",
+            "ortzi://x",
+            "mailto:someone@example.com",
+            "/etc/passwd",
+            "",
+        ] {
+            let answer = window.invoke("open_link", json!({ "url": url }));
+            assert!(answer.is_err(), "{url}");
+        }
+        assert_eq!(window.opened.try_iter().next(), None);
     }
 
     #[test]
