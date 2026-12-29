@@ -31,6 +31,14 @@ core-rig-test ref="":
     name="core-test-$$"; trap 'just rig-down "$name"; just rig-down "$name-password"' EXIT; \
     ORTZI_RIG="$name" ORTZI_RIG_REF="{{ref}}" cargo test -p ortzi-cli --locked --test rig -- --ignored --nocapture --test-threads=1
 
+# Does Ortzi still work with a Hermes release (default: the newest)? See docs/upgrade.md.
+drift *args:
+    /usr/bin/python3 -B tools/drift.py {{args}}
+
+# The tests of the contract diff that `just drift` stands on.
+drift-test:
+    /usr/bin/python3 -B contract/test_diff.py
+
 # A new branch in its own worktree.
 worktree name:
     git worktree add -b {{name}} worktrees/{{name}}
