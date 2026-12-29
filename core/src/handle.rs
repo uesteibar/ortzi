@@ -798,7 +798,6 @@ impl OrtziCore {
     /// Ends the running turn and holds the queue. Without a turn it does nothing.
     pub fn stop(&self, conversation_id: String) -> Result<(), OrtziError> {
         self.run(|inner, now_ms| {
-            inner.built()?;
             let conv = live(&mut inner.world, &conversation_id)?;
             if conv.status.is_none() {
                 return Ok(());

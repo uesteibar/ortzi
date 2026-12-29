@@ -71,3 +71,9 @@ Choices made while building, where the documents did not decide. One line of rea
 - **The snackbar overlay lives in `OrtziRoot` and refused intents keep the composer text.** Refusals from Chat, Draft, Model sheet and Home are all visible and never discard typed text.
 - **A `"Not sent"` receipt renders right-aligned under his bubble in `--bad` without a checkmark.** Distinguishes failed sends from settled-request receipts.
 - **Connect screen, connection strip, and long-press Gateway/Demo sheet follow the round-3 light monochrome tokens.** Minimal design for the undesigned screens in `docs/design.md`, submitted with screenshots for owner approval.
+
+## I1 · core 2
+
+- **A message sent while the queue is held goes to the end of it and resumes it.** The stock gateway lifts the hold on any new message and runs the held ones first.
+- **A steer that a stop makes the gateway drop keeps its bubble with the "Not sent" line.** Sending it again would lift the hold on the queue.
+- **The row in which the gateway notes that a turn did not complete is not shown.** He stopped it, and the reply he saw stays.

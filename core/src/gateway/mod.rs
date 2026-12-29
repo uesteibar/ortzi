@@ -149,6 +149,13 @@ impl Backend for GatewayBackend {
                     });
                 }
             }
+            Command::Stop { conversation_id } => {
+                let generation = lock(&self.sessions).stop(world, &conversation_id);
+                let _ = self.orders.send(Order::Stop {
+                    conversation_id,
+                    generation,
+                });
+            }
             Command::ResumeQueue { conversation_id } => {
                 lock(&self.sessions).resume_queue(world, &conversation_id);
                 let _ = self.orders.send(Order::ResumeQueue { conversation_id });

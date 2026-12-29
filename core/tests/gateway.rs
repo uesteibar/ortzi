@@ -562,7 +562,6 @@ fn what_is_not_built_yet_is_refused() {
     });
 
     let intents = [
-        core.stop(id()),
         core.answer_approval(id(), "x".into(), ApprovalDecision::Deny),
         core.answer_question(id(), "x".into(), "y".into()),
         core.set_model(id(), "x".into()),

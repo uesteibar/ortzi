@@ -142,10 +142,15 @@ impl Thread {
             self.admissions.extend(named);
             self.pending = pending;
         }
+        // While a turn that he stopped winds down, the queue is as he left it: what the gateway
+        // said before it had the stop may still arrive.
+        let winds_down = self
+            .turns
+            .iter()
+            .any(|turn| turn.stopped && turn.receives());
+        let held = info.queue_held.filter(|_| !winds_down);
         let mut queue = std::mem::take(&mut self.queue);
-        queue.update(&self.pending, info.queue_held, self.busy, |id| {
-            self.known(id)
-        });
+        queue.update(&self.pending, held, self.busy, |id| self.known(id));
         self.queue = queue;
     }
 
@@ -656,7 +661,7 @@ impl Sessions {
                 if running == Some(false) {
                     let next = thread.queue.next_comes();
                     match thread.receiving() {
-                        Some(turn) if turn.started => {
+                        Some(turn) if turn.started || turn.stopped => {
                             turn.ended = Some(Instant::now());
                             read = true;
                         }
@@ -668,8 +673,39 @@ impl Sessions {
             }
             Signal::RosterChanged | Signal::Other => {}
         }
+        // He stopped it: nothing that still arrives for it brings the status line back.
+        if thread.receiving().is_some_and(|turn| turn.stopped) {
+            conv.status = None;
+        }
         self.compose(world, id);
         read
+    }
+
+    /// He stops the turn: what was said stays, and what waits is held. Returns the run to stop.
+    pub fn stop(&mut self, world: &mut World, id: &str) -> Option<u64> {
+        let thread = self.threads.get_mut(id)?;
+        if let Some(turn) = thread.receiving() {
+            turn.stopped = true;
+        }
+        thread.queue.hold();
+        let generation = thread.generation;
+        self.compose(world, id);
+        generation
+    }
+
+    /// The gateway did not stop it: it goes on.
+    pub fn stop_failed(&mut self, world: &mut World, id: &str, now_ms: i64) {
+        let Some(thread) = self.threads.get_mut(id) else {
+            return;
+        };
+        thread.queue.resume();
+        if let Some(turn) = thread.receiving() {
+            turn.stopped = false;
+            if let Some(conv) = world.conv_mut(id) {
+                conv.set_status(now_ms, WORKING);
+            }
+        }
+        self.compose(world, id);
     }
 
     /// Brings bots, projects and conversations up to the listing. Returns the conversations whose

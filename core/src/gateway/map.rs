@@ -27,7 +27,7 @@ const ASSISTANT: &str = "assistant";
 const STEER: &str = "steer";
 /// A user row of another kind is a note that the gateway wrote in his name.
 const HIS_KINDS: [&str; 2] = [STEER, "skill_invocation"];
-const UNSHOWN_KINDS: [&str; 2] = ["hidden", "internal_notification"];
+const UNSHOWN_KINDS: [&str; 3] = ["hidden", "internal_notification", "failed_turn"];
 
 /// What the status line says while a tool runs.
 pub(crate) fn status_phrase(tool: &str) -> &'static str {

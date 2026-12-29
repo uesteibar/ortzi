@@ -18,11 +18,12 @@ pub(crate) enum Method {
     ReplaceQueued,
     Cancel,
     ResumeQueue,
+    Interrupt,
 }
 
 impl Method {
     #[cfg(test)]
-    pub const ALL: [Method; 11] = [
+    pub const ALL: [Method; 12] = [
         Method::Hello,
         Method::Capabilities,
         Method::Profiles,
@@ -34,6 +35,7 @@ impl Method {
         Method::ReplaceQueued,
         Method::Cancel,
         Method::ResumeQueue,
+        Method::Interrupt,
     ];
 
     pub fn name(self) -> &'static str {
@@ -49,6 +51,7 @@ impl Method {
             Method::ReplaceQueued => "prompt.replace_queued",
             Method::Cancel => "prompt.cancel",
             Method::ResumeQueue => "prompt.resume_queue",
+            Method::Interrupt => "session.interrupt",
         }
     }
 }
@@ -401,7 +404,8 @@ mod tests {
                                     | Method::Steer
                                     | Method::ReplaceQueued
                                     | Method::Cancel
-                                    | Method::ResumeQueue,
+                                    | Method::ResumeQueue
+                                    | Method::Interrupt,
                                 ) => {
                                     parses::<Submitted>(&result, &what);
                                 }

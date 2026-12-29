@@ -249,6 +249,115 @@ fn a_queued_message_waits_out_of_the_transcript_and_then_gets_a_turn_of_its_own(
     }
 }
 
+/// The user row of a message that the core sent.
+fn his_row(id: u32, sent: &Value) -> Value {
+    let mut his = row(id, "user", text(sent, "text"));
+    his["display_metadata"] = json!({"submission_id": sent["submission_id"]});
+    his
+}
+
+#[test]
+fn a_stop_keeps_what_was_said_and_holds_the_queue_until_he_resumes_it() {
+    for version in VERSIONS {
+        let mut recording = Recording::of(version, "e-held-queue");
+        let session = recording.session.clone();
+        let gateway = FakeGateway::start(state(&session));
+        let harness = opened(&gateway, &session);
+        let first = recording.calls("prompt.submit")[0].clone();
+        harness
+            .core
+            .send(session.clone(), text(&first, "text").into())
+            .unwrap();
+        let first_sent = gateway.called("prompt.submit");
+        recording.rename(
+            text(&first, "submission_id"),
+            text(&first_sent, "submission_id"),
+        );
+        let user = format!("user: {}", text(&first, "text"));
+
+        let second = recording.calls("prompt.submit")[1].clone();
+        let next = text(&second, "text").to_string();
+        let queue_at = recording.at("prompt.submit", 1);
+        emit(&gateway, recording.events(0..queue_at));
+        wait_for("the tool", || {
+            status(&harness, &session).as_deref() == Some("Running a command")
+        });
+        harness.core.queue(session.clone(), next.clone()).unwrap();
+        let second_sent = gateway.called("prompt.submit");
+        recording.rename(
+            text(&second, "submission_id"),
+            text(&second_sent, "submission_id"),
+        );
+        let stop_at = recording.at("session.interrupt", 0);
+
+        harness.core.stop(session.clone()).unwrap();
+
+        let said = "reply: Working for a long time.";
+        let stopped = [user.as_str(), said];
+        assert_eq!(transcript(&harness.conversation(&session)), stopped);
+        assert_eq!(status(&harness, &session), None, "{version}");
+        assert!(harness.conversation(&session).queue.held, "{version}");
+        // What the gateway said before it had the stop arrives only now, and some more text.
+        let mut late = recording
+            .events(0..queue_at)
+            .into_iter()
+            .rfind(|e| e["params"]["type"] == "message.delta")
+            .unwrap();
+        late["params"]["payload"]["text"] = json!(" More.");
+        late["params"]["payload"]["offset"] = json!("Working for a long time.".len());
+        emit(&gateway, recording.events(queue_at..stop_at));
+        gateway.emit(&late);
+        wait_for_lines(
+            &harness,
+            &session,
+            &[user.as_str(), "reply: Working for a long time. More."],
+        );
+        assert_eq!(status(&harness, &session), None, "{version}");
+        assert!(harness.conversation(&session).queue.held, "{version}");
+        let call = gateway.called("session.interrupt");
+        assert_eq!(call["hold_queue"], true, "{version}");
+        assert_eq!(call["execution_generation"], 1, "{version}");
+        let ids_stopped = ids(&harness, &session);
+
+        // The gateway ends the turn. It notes in a row of its own that the turn did not end well.
+        let mut note = row(3, "assistant", "This turn did not complete.");
+        note["display_kind"] = json!("failed_turn");
+        let mut rows = vec![
+            his_row(1, &first_sent),
+            // Not quite what streamed, so that the test sees that the rows are in.
+            row(2, "assistant", "Working for a long time. Stored."),
+            note,
+        ];
+        store(&gateway, &session, json!(rows));
+        let resume_at = recording.at("prompt.resume_queue", 0);
+        emit(&gateway, recording.events(stop_at..resume_at));
+        let said = "reply: Working for a long time. Stored.";
+        let stopped = [user.as_str(), said];
+        wait_for_lines(&harness, &session, &stopped);
+        assert_eq!(status(&harness, &session), None, "{version}");
+        assert_eq!(queued(&harness, &session), [next.as_str()], "{version}");
+        assert!(harness.conversation(&session).queue.held, "{version}");
+        assert_eq!(ids(&harness, &session), ids_stopped, "{version}: no jumps");
+        // A mark after the last word of the gateway about the stop, to know that all is read.
+        gateway.event(Some(&session), "tool.start", json!({ "name": "terminal" }));
+        wait_for("the mark", || status(&harness, &session).is_some());
+
+        harness.core.resume_queue(session.clone()).unwrap();
+        gateway.called("prompt.resume_queue");
+        assert!(!harness.conversation(&session).queue.held, "{version}");
+
+        rows.push(his_row(4, &second_sent));
+        rows.push(row(5, "assistant", "Second done."));
+        store(&gateway, &session, json!(rows));
+        emit(&gateway, recording.events(resume_at..recording.end()));
+        let bubble = format!("user: {next}");
+        let after = [user.as_str(), said, &bubble, "reply: Second done."];
+        wait_for_lines(&harness, &session, &after);
+        wait_for("the end", || status(&harness, &session).is_none());
+        assert_eq!(queued(&harness, &session), [""; 0], "{version}");
+    }
+}
+
 #[test]
 fn an_edit_and_a_removal_keep_the_queue_in_his_order() {
     let gateway = FakeGateway::start(state("slow"));

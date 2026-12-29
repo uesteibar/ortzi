@@ -71,6 +71,10 @@ pub(crate) enum Order {
     ResumeQueue {
         conversation_id: String,
     },
+    Stop {
+        conversation_id: String,
+        generation: Option<u64>,
+    },
 }
 
 /// The reason with which the gateway refuses to steer a turn that is over.
@@ -103,6 +107,9 @@ enum Note {
         submission_id: String,
     },
     ResumeFailed {
+        conversation_id: String,
+    },
+    StopFailed {
         conversation_id: String,
     },
     SubmitFailed {
@@ -264,6 +271,24 @@ impl Gateway {
             self.note(Note::RemovalFailed {
                 conversation_id: id.to_string(),
                 submission_id: submission_id.to_string(),
+            });
+        }
+    }
+
+    async fn stop(&self, profile: &str, id: &str, generation: Option<u64>) {
+        let _turn = self.turnstile.lock().await;
+        let sent = async {
+            let resumed = self.attach(profile, id).await?;
+            let params = json!({
+                "profile": profile, "session_id": resumed.session_id,
+                "execution_generation": resumed.state.execution_generation.or(generation),
+                "hold_queue": true,
+            });
+            self.rpc.call::<Value>(Method::Interrupt, params).await
+        };
+        if sent.await.is_err() {
+            self.note(Note::StopFailed {
+                conversation_id: id.to_string(),
             });
         }
     }
@@ -631,6 +656,19 @@ impl Engine {
                         .removal_failed(world, &conversation_id, &submission_id, now_ms);
                 }),
             },
+            Order::Stop {
+                conversation_id,
+                generation,
+            } => match self.reach(gateway, &conversation_id) {
+                (Some(gateway), Some(profile)) => {
+                    tokio::spawn(async move {
+                        gateway.stop(&profile, &conversation_id, generation).await;
+                    });
+                }
+                _ => core.update(|world, _, now_ms| {
+                    self.sessions().stop_failed(world, &conversation_id, now_ms);
+                }),
+            },
             Order::ResumeQueue { conversation_id } => match self.reach(gateway, &conversation_id) {
                 (Some(gateway), Some(profile)) => {
                     tokio::spawn(async move {
@@ -773,6 +811,9 @@ impl Engine {
             }),
             Note::ResumeFailed { conversation_id } => core.update(|world, _, _| {
                 self.sessions().hold_queue(world, &conversation_id);
+            }),
+            Note::StopFailed { conversation_id } => core.update(|world, _, now_ms| {
+                self.sessions().stop_failed(world, &conversation_id, now_ms);
             }),
             Note::SubmitFailed {
                 conversation_id,
