@@ -28,8 +28,8 @@ kotlin:
 
 # The live proof: the CLI against a rig of its own, stopped at the end. Not part of verify.
 core-rig-test ref="":
-    name="core-test-$$"; trap 'just rig-down "$name"' EXIT; \
-    ORTZI_RIG="$name" ORTZI_RIG_REF="{{ref}}" cargo test -p ortzi-cli --locked --test rig -- --ignored --nocapture
+    name="core-test-$$"; trap 'just rig-down "$name"; just rig-down "$name-password"' EXIT; \
+    ORTZI_RIG="$name" ORTZI_RIG_REF="{{ref}}" cargo test -p ortzi-cli --locked --test rig -- --ignored --nocapture --test-threads=1
 
 # A new branch in its own worktree.
 worktree name:

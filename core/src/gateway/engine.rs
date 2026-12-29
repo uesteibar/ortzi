@@ -36,6 +36,9 @@ const LONGEST_RETRY: Duration = Duration::from_secs(3);
 const STARTING: &str = "The gateway is starting";
 const UNREACHABLE: &str = "The gateway cannot be reached";
 const UNAUTHORIZED: &str = "The gateway refused the token";
+const REFUSED_PASSWORD: &str = "The gateway refused the username or the password";
+const NO_PASSWORD_SIGN_IN: &str = "The gateway has no password sign-in";
+const BUSY: &str = "The gateway asks to wait before another sign-in";
 /// Followed by the address.
 const NOT_ACCEPTED: &str = "The gateway does not accept the address";
 const REFUSED: &str = "The gateway refused the connection";
@@ -663,7 +666,7 @@ struct Mark {
     seq: u64,
 }
 
-/// Connects, trying again with longer waits until it does. A refused token stays refused.
+/// Connects, trying again with longer waits until it does. A refused credential stays refused.
 async fn dial(address: Address, notes: mpsc::UnboundedSender<Note>) {
     let mut wait = FIRST_RETRY;
     loop {
@@ -796,7 +799,16 @@ impl Engine {
     fn refusal(&self, error: &LinkError) -> (ConnectionState, String) {
         let (state, message) = match error {
             LinkError::Starting => (ConnectionState::Connecting, STARTING.to_string()),
-            LinkError::Unauthorized => (ConnectionState::Offline, UNAUTHORIZED.to_string()),
+            LinkError::Unauthorized => {
+                let message = if self.address.by_password() {
+                    REFUSED_PASSWORD
+                } else {
+                    UNAUTHORIZED
+                };
+                (ConnectionState::Offline, message.to_string())
+            }
+            LinkError::NoPassword => (ConnectionState::Offline, NO_PASSWORD_SIGN_IN.to_string()),
+            LinkError::Busy => (ConnectionState::Offline, BUSY.to_string()),
             LinkError::Address => {
                 let message = format!("{NOT_ACCEPTED} {}", self.address.shown());
                 (ConnectionState::Offline, message)
@@ -1199,6 +1211,13 @@ impl Engine {
                         gateway.note(Note::Models(options));
                     });
                 }
+            }
+            // The password stopped working while connected. The socket may stay open: nothing
+            // more is asked over it.
+            Note::Listed(Err(LinkError::Unauthorized)) => {
+                self.lost(core);
+                let (state, message) = self.refusal(&LinkError::Unauthorized);
+                self.connection(core, state, Some(&message));
             }
             Note::Listed(Err(_)) => {
                 self.refreshing = false;

@@ -1,6 +1,7 @@
 //! The backend of a real gateway. `engine` runs on a thread of its own and talks to the gateway.
 //! What it hears goes into the state through `OrtziCore::update`, where `session` applies it.
 
+mod auth;
 mod engine;
 mod link;
 mod map;
@@ -19,8 +20,9 @@ use serde_json::json;
 use tokio::sync::mpsc;
 use uuid::Uuid;
 
+use self::auth::SignIn;
 use self::engine::{Answer, Engine, Order};
-use self::link::Address;
+use self::link::{Address, Credential};
 use self::session::Sessions;
 use crate::backend::{Backend, Command, Event, SessionMaker};
 use crate::handle::{NOT_BUILT, refused};
@@ -35,6 +37,8 @@ const SOURCE: &str = "gui";
 /// A shell waits for the id of a new session, so this stays short.
 const CREATE_PATIENCE: Duration = Duration::from_secs(4);
 const BAD_ADDRESS: &str = "A gateway needs an http or https address and a token";
+const BAD_PASSWORD_ADDRESS: &str =
+    "A gateway needs an http or https address, a username and a password";
 
 struct GatewayBackend {
     sessions: Arc<Mutex<Sessions>>,
@@ -332,33 +336,10 @@ impl Backend for GatewayBackend {
     }
 }
 
-/// The backend of a gateway that it does not reach.
-struct NotBuilt;
-
-impl Backend for NotBuilt {
-    fn load(&mut self, _now_ms: i64) -> World {
-        world(Connection {
-            state: ConnectionState::Offline,
-            message: Some(NOT_BUILT.to_string()),
-        })
+fn invalid(reason: &str) -> OrtziError {
+    OrtziError::Invalid {
+        reason: reason.to_string(),
     }
-
-    fn command(&mut self, _world: &mut World, _command: Command, _now_ms: i64) -> Vec<Event> {
-        Vec::new()
-    }
-}
-
-pub(crate) fn start_with_password(
-    listener: Arc<dyn CoreListener>,
-    _url: &str,
-    _username: &str,
-    _password: &str,
-) -> Result<Arc<OrtziCore>, OrtziError> {
-    Ok(OrtziCore::start(
-        listener,
-        Arc::new(SystemClock),
-        Box::new(NotBuilt),
-    ))
 }
 
 pub(crate) fn start(
@@ -366,9 +347,29 @@ pub(crate) fn start(
     url: &str,
     token: &str,
 ) -> Result<Arc<OrtziCore>, OrtziError> {
-    let address = Address::parse(url, token).ok_or_else(|| OrtziError::Invalid {
-        reason: BAD_ADDRESS.to_string(),
-    })?;
+    let credential = Credential::Token(token.to_string());
+    let address = Address::parse(url, credential).filter(|_| !token.is_empty());
+    let address = address.ok_or_else(|| invalid(BAD_ADDRESS))?;
+    connect(listener, address)
+}
+
+pub(crate) fn start_with_password(
+    listener: Arc<dyn CoreListener>,
+    url: &str,
+    username: &str,
+    password: &str,
+) -> Result<Arc<OrtziCore>, OrtziError> {
+    let credential = Credential::Password(Arc::new(SignIn::new(username, password)));
+    let address =
+        Address::parse(url, credential).filter(|_| !username.is_empty() && !password.is_empty());
+    let address = address.ok_or_else(|| invalid(BAD_PASSWORD_ADDRESS))?;
+    connect(listener, address)
+}
+
+fn connect(
+    listener: Arc<dyn CoreListener>,
+    address: Address,
+) -> Result<Arc<OrtziCore>, OrtziError> {
     let sessions = Arc::new(Mutex::new(Sessions::default()));
     let (orders, inbox) = mpsc::unbounded_channel();
     let backend = GatewayBackend {

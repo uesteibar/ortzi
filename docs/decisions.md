@@ -146,3 +146,11 @@ Choices made while building, where the documents did not decide. One line of rea
 ## I3 · Android 5
 
 - **Under a waiting request (approval or question), the composer stays calm with its normal `"Message <bot>"` placeholder while the question card keeps its own `"Another answer"` field.** Matches the approved phone mock, while text sent from the composer during a question still reaches `core.send` and answers it.
+
+## I1 · core 4, signing in with a password
+
+- **The core stores nothing and signs in with the password again when the bearer is refused; it does not use the refresh token.** No refresh-token storage in three layers yet (proof of concept). The shell keeps the username and the password in the system keychain.
+- **A refused username or password is never tried again by the same core.** Retries could lock the account. To try again, a shell makes a new core.
+- **A gateway that asks to wait, or that refuses a bearer it has just given, gets no sign-in for a minute.** The gateway counts ten attempts a minute.
+- **A gateway without a password sign-in says `The gateway has no password sign-in`, and the core keeps trying.** No password is sent, so nothing can be locked.
+- **The rig starts a password gateway on `--host LOCALHOST`.** Hermes asks for a password on any host but `localhost`, `127.0.0.1` and `::1`, compared by case, so this turns it on and still listens on loopback only.

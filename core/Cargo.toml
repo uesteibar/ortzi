@@ -23,7 +23,9 @@ thiserror = "2"
 ts-rs = "12"
 uniffi = "0.33"
 # The gateway. TLS is rustls with ring and its own roots: it must build for Android too.
+base64 = "0.22"
 futures-util = { version = "0.3", features = ["sink"] }
+ring = "0.17"
 reqwest = { version = "0.12", default-features = false, features = ["rustls-tls-webpki-roots"] }
 rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
 tokio = { version = "1", features = ["macros", "net", "rt", "sync", "time"] }

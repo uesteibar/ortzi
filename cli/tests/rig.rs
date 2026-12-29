@@ -18,31 +18,48 @@ use support::shell::PATIENCE;
 
 pub struct Rig {
     url: String,
+    /// Empty on a rig that takes a password.
     token: String,
+    /// The username and the password of a rig that takes them.
+    user: Option<(String, String)>,
     home: PathBuf,
 }
+
+/// How `just rig-up` is told to start a gateway that asks for a username and a password, and what
+/// is added to the name of that rig.
+const PASSWORD: &str = "password";
 
 impl Rig {
     /// Starts the rig that `just core-rig-test` names. A second call would print the same one.
     fn up() -> Self {
+        Self::start("", "")
+    }
+
+    /// `sign_in` is empty for the session token.
+    fn start(suffix: &str, sign_in: &str) -> Self {
         let name = std::env::var("ORTZI_RIG").expect("run this with: just core-rig-test");
+        let name = format!("{name}{suffix}");
         let gateway_ref = std::env::var("ORTZI_RIG_REF").unwrap_or_default();
         let output = Command::new("just")
-            .args(["rig-up", &name, &gateway_ref])
+            .args(["rig-up", &name, &gateway_ref, sign_in])
             .current_dir(concat!(env!("CARGO_MANIFEST_DIR"), "/.."))
             .stderr(Stdio::inherit())
             .output()
             .expect("just runs");
         assert!(output.status.success(), "rig-up failed");
-        // The line holds the rig's token: it never goes into a message.
+        // The line holds what signs in to the rig: it never goes into a message.
         let line = String::from_utf8_lossy(&output.stdout);
         let line = line.lines().last().expect("rig-up printed nothing");
         let rig: Value = serde_json::from_str(line).expect("rig-up printed no JSON");
         let field = |value: &Value| value.as_str().expect("a field of the rig").to_string();
         println!("rig {name}: Hermes {} at {}", rig["version"], rig["sha"]);
+        let auth = &rig["auth"];
+        let by_password = auth["type"] == PASSWORD;
+        assert_eq!(by_password, sign_in == PASSWORD);
         Self {
             url: field(&rig["http_url"]),
-            token: field(&rig["auth"]["token"]),
+            token: auth["token"].as_str().unwrap_or_default().to_string(),
+            user: by_password.then(|| (field(&auth["username"]), field(&auth["password"]))),
             home: PathBuf::from(field(&rig["home"])),
         }
     }
@@ -54,10 +71,15 @@ impl Rig {
     /// The CLI against another address than the rig's, such as a relay to it.
     fn ortzi_at(&self, url: &str, args: &[&str]) -> Command {
         let mut command = Command::new(env!("CARGO_BIN_EXE_ortzi"));
-        command
-            .args(["--gateway", url])
-            .args(args)
-            .env("ORTZI_TOKEN", &self.token);
+        command.args(["--gateway", url]);
+        match &self.user {
+            Some((user, password)) => command
+                .args(["--user", user])
+                .env("ORTZI_PASSWORD", password)
+                .env_remove("ORTZI_TOKEN"),
+            None => command.env("ORTZI_TOKEN", &self.token),
+        };
+        command.args(args);
         command
     }
 
@@ -203,6 +225,44 @@ fn answer(conversation: &Conversation) -> (&str, Vec<&str>) {
         })
         .collect();
     (text, replies)
+}
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "needs a rig: just core-rig-test"]
+async fn the_cli_signs_in_to_a_rig_with_a_username_and_a_password() {
+    let rig = Rig::start("-password", PASSWORD);
+    let (user, password) = rig.user.clone().expect("a rig with a password");
+
+    let roster = rig.roster();
+    let ids: Vec<&str> = roster.bots.iter().map(|b| b.id.as_str()).collect();
+    println!("bots: {ids:?}");
+    let chat = &bot(&roster, "alpha").chat.conversation_id;
+
+    let (live, _, _) = rig.send(chat, "[[say Signed in.]]").end();
+    let (_, replies) = answer(&live);
+    println!("replies: {replies:?}");
+    assert_eq!(replies, ["Signed in."]);
+
+    // The password may also come from a file.
+    let password_file = rig.home.join("sign-in-password");
+    std::fs::write(&password_file, &password).expect("a password file");
+    let mut from_file = Command::new(env!("CARGO_BIN_EXE_ortzi"));
+    from_file
+        .args(["--gateway", &rig.url, "--user", &user, "--password-file"])
+        .arg(&password_file)
+        .args(["roster", "--json"])
+        .env_remove("ORTZI_PASSWORD");
+    let same: Roster = Rig::read(from_file);
+    std::fs::remove_file(&password_file).expect("the password file goes");
+    assert_eq!(same.bots.len(), roster.bots.len());
+
+    let mut wrong = rig.ortzi(&["roster", "--json"]);
+    wrong.env("ORTZI_PASSWORD", "not-the-password");
+    let output = tokio::task::block_in_place(|| wrong.output()).expect("the CLI runs");
+    let said = String::from_utf8_lossy(&output.stderr);
+    println!("wrong password: {}", said.trim());
+    assert!(!output.status.success());
+    assert!(said.contains("The gateway refused the username or the password"));
 }
 
 #[tokio::test(flavor = "multi_thread")]

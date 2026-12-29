@@ -12,6 +12,7 @@ One handle, `OrtziCore`, and one listener, `CoreListener`.
 |---|---|
 | `fixture(listener)` | the core on the fixture backend, in real time |
 | `gateway(listener, url, token)` | the core on a Hermes gateway (`http` or `https`, session token). It returns at once |
+| `gatewayWithPassword(listener, url, username, password)` | the same, on a gateway that asks for a username and a password |
 | `roster()` | `Roster` |
 | `conversation(id)` | `Conversation`, without opening it |
 | `openConversation(id)` / `closeConversation(id)` | starts or stops the snapshot and patches |
@@ -84,6 +85,11 @@ card. The status line returns when the request is answered or settled.
 - A receipt shows only on the device that answered: the gateway stores none.
 - While the connection is down, the roster says `offline` with the reason, and a conversation keeps
   what it shows. The core connects again by itself.
+- A refused token, username or password is the exception: the core does not try again. A shell
+  that wants another try makes a new core. The message is `The gateway refused the username or the
+  password` or `The gateway refused the token`.
+- With a password the core keeps what the gateway gives in memory only and signs in again by
+  itself. It stores nothing: the shell keeps the username and the password, in the system keychain.
 - `createSession` is the one intent that waits for the gateway, at most four seconds: the gateway
   chooses the id.
 - `OrtziCore::wait_online` and `wait_loaded` block until the roster, or a conversation's rows,
@@ -94,9 +100,10 @@ card. The status line returns when the request is answered or settled.
 
 `cargo run -p ortzi-cli -- serve --port 8787` serves one fixture core on
 `ws://127.0.0.1:8787`. With `--gateway <url>` it serves a core on that gateway; the token comes
-from `ORTZI_TOKEN` or `--token-file <path>`. The same two options work for `roster --json`,
-`conversation <id> --json` and `send <id> <text>`, which prints the snapshot and then each patch
-as JSON lines until the turn ends.
+from `ORTZI_TOKEN` or `--token-file <path>`. With `--user <name>` it signs in with a password
+instead, which comes from `ORTZI_PASSWORD` or `--password-file <path>`. The same options work for
+`roster --json`, `conversation <id> --json` and `send <id> <text>`, which prints the snapshot and
+then each patch as JSON lines until the turn ends.
 
 It refuses a browser whose page is not of this machine (`Origin` other than `localhost`,
 `127.0.0.1`, `[::1]` or `tauri.localhost`). All clients share it. A client gets the roster when it connects and after

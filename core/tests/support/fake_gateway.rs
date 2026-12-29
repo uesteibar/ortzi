@@ -7,6 +7,8 @@ use std::sync::{Arc, Mutex, mpsc};
 use std::thread;
 use std::time::{Duration, Instant};
 
+use base64::Engine;
+use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use futures_util::{SinkExt, StreamExt};
 use serde_json::{Value, json};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
@@ -14,10 +16,15 @@ use tokio::net::{TcpListener, TcpStream};
 use tokio::sync::broadcast;
 use tokio_tungstenite::tungstenite::Message;
 use tokio_tungstenite::tungstenite::handshake::server::{ErrorResponse, Request, Response};
-use tokio_tungstenite::tungstenite::http::StatusCode;
+use tokio_tungstenite::tungstenite::http::header::SEC_WEBSOCKET_PROTOCOL as PROTOCOLS;
+use tokio_tungstenite::tungstenite::http::{HeaderValue, StatusCode};
 use tokio_tungstenite::tungstenite::protocol::CloseFrame;
 
 pub const TOKEN: &str = "test-token";
+pub const USERNAME: &str = "test-user";
+pub const PASSWORD: &str = "test-password";
+const SIGN_IN_COOKIE: &str = "hermes_session_pkce=pending";
+const CODE: &str = "one-code";
 /// The id of the session that the gateway creates.
 pub const NEW_SESSION: &str = "new-1";
 
@@ -52,6 +59,16 @@ pub struct State {
     pub answers: HashMap<String, Value>,
     /// The methods whose calls get no answer.
     pub unanswered: Vec<String>,
+    /// Set: the gateway takes `USERNAME` with this password, and no token.
+    pub password: Option<String>,
+    /// The bearer that a sign-in gave. A test clears it to end it.
+    pub bearer: Option<String>,
+    /// How many times a username and a password were sent.
+    pub sign_ins: u32,
+    /// The PKCE challenge of the sign-in under way.
+    pub challenge: String,
+    /// What the next socket has to offer, once.
+    pub ticket: Option<String>,
 }
 
 pub struct FakeGateway {
@@ -152,31 +169,105 @@ async fn serve(
     while stream.peek(&mut start).await.is_ok_and(|n| n < start.len()) {
         tokio::task::yield_now().await;
     }
-    if start.starts_with(b"GET /api/profiles") {
-        rest(stream, state).await;
-    } else {
+    if start.starts_with(b"GET /api/ws") {
         socket(stream, state, seen, events).await;
+    } else {
+        http(stream, state).await;
     }
 }
 
-async fn rest(mut stream: TcpStream, state: Arc<Mutex<State>>) {
+/// The head and the body of one request.
+async fn read_request(stream: &mut TcpStream) -> Option<(String, String)> {
     let mut request = Vec::new();
     let mut part = [0; 1024];
-    while !request.windows(4).any(|w| w == b"\r\n\r\n") {
+    loop {
+        let text = String::from_utf8_lossy(&request);
+        if let Some((head, body)) = text.split_once("\r\n\r\n") {
+            let length = head.lines().find_map(|line| {
+                let (name, value) = line.split_once(':')?;
+                name.eq_ignore_ascii_case("content-length")
+                    .then(|| value.trim().parse::<usize>().ok())?
+            });
+            if body.len() >= length.unwrap_or_default() {
+                return Some((head.to_string(), body.to_string()));
+            }
+        }
         match stream.read(&mut part).await {
             Ok(n) if n > 0 => request.extend_from_slice(&part[..n]),
-            _ => return,
+            _ => return None,
         }
     }
-    let request = String::from_utf8_lossy(&request).to_ascii_lowercase();
-    let (status, body) = {
+}
+
+/// The native sign-in with a username and a password, as a real gateway answers it.
+fn sign_in(state: &mut State, head: &str, body: &str) -> (&'static str, String, Value) {
+    let line = head.lines().next().unwrap_or_default();
+    let target = line.split(' ').nth(1).unwrap_or_default();
+    let body: Value = serde_json::from_str(body).unwrap_or_default();
+    let ok = |body| ("200 OK", String::new(), body);
+    let refused = ("401 Unauthorized", String::new(), json!({}));
+    if target.starts_with("/api/auth/providers") {
+        ok(json!({"providers": [{"name": "basic", "supports_password": true}]}))
+    } else if target.starts_with("/auth/native/authorize") {
+        let challenge = target.split("code_challenge=").nth(1).unwrap_or_default();
+        state.challenge = challenge.split('&').next().unwrap_or_default().to_string();
+        let headers = format!("Location: /login\r\nSet-Cookie: {SIGN_IN_COOKIE}; Path=/\r\n");
+        ("302 Found", headers, json!({}))
+    } else if target == "/auth/password-login" {
+        state.sign_ins += 1;
+        let right = head.contains(SIGN_IN_COOKIE)
+            && body["provider"] == "basic"
+            && body["username"] == USERNAME
+            && body["password"].as_str() == state.password.as_deref();
+        if !right {
+            return refused;
+        }
+        ok(json!({"ok": true, "next": format!("http://127.0.0.1:1/callback?code={CODE}")}))
+    } else if target == "/auth/native/token" {
+        let verifier = body["code_verifier"].as_str().unwrap_or_default();
+        let hash = ring::digest::digest(&ring::digest::SHA256, verifier.as_bytes());
+        if body["code"] != CODE || URL_SAFE_NO_PAD.encode(hash) != state.challenge {
+            return ("400 Bad Request", String::new(), json!({}));
+        }
+        let bearer = format!("bearer-{}", state.sign_ins);
+        state.bearer = Some(bearer.clone());
+        ok(json!({"access_token": bearer, "refresh_token": "refresh"}))
+    } else {
+        // `/api/auth/ws-ticket`
+        if !bears(state, head) {
+            return refused;
+        }
+        let ticket = format!("ticket-{}", state.sign_ins);
+        state.ticket = Some(ticket.clone());
+        ok(json!({"ticket": ticket, "ttl_seconds": 30}))
+    }
+}
+
+/// Whether the request carries what the gateway takes now.
+fn bears(state: &State, head: &str) -> bool {
+    let taken = match &state.password {
+        None => Some(TOKEN),
+        Some(_) => state.bearer.as_deref(),
+    };
+    let head = head.to_ascii_lowercase();
+    taken.is_some_and(|taken| head.contains(&format!("authorization: bearer {taken}")))
+}
+
+async fn http(mut stream: TcpStream, state: Arc<Mutex<State>>) {
+    let Some((head, sent)) = read_request(&mut stream).await else {
+        return;
+    };
+    let request = head.to_ascii_lowercase();
+    let (status, headers, body) = {
         let mut state = state.lock().unwrap();
         state.seen.push(request.clone());
-        let signed_in = request.contains(&format!("authorization: bearer {TOKEN}"));
-        if !signed_in {
-            ("401 Unauthorized", json!({}))
+        let line = request.lines().next().unwrap_or_default();
+        if line.contains("/auth/") {
+            sign_in(&mut state, &head, &sent)
+        } else if !bears(&state, &head) {
+            ("401 Unauthorized", String::new(), json!({}))
         } else if state.refuses_host {
-            ("400 Bad Request", json!({}))
+            ("400 Bad Request", String::new(), json!({}))
         } else if request.starts_with("get /api/profiles/sessions") {
             // As the real gateway does: the archived ones only when asked for.
             let all = request.contains("archived=include");
@@ -185,18 +276,18 @@ async fn rest(mut stream: TcpStream, state: Arc<Mutex<State>>) {
                 .iter()
                 .filter(|s| all || s["archived"] != true)
                 .collect();
-            ("200 OK", json!({"sessions": listed}))
+            ("200 OK", String::new(), json!({"sessions": listed}))
         } else {
             match &state.projects {
-                Some(projects) => ("200 OK", json!({"projects": projects})),
-                None => ("500 Internal Server Error", json!({})),
+                Some(projects) => ("200 OK", String::new(), json!({"projects": projects})),
+                None => ("500 Internal Server Error", String::new(), json!({})),
             }
         }
     };
     let body = body.to_string();
     let response = format!(
-        "HTTP/1.1 {status}\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\
-         Connection: close\r\n\r\n{body}",
+        "HTTP/1.1 {status}\r\n{headers}Content-Type: application/json\r\n\
+         Content-Length: {}\r\nConnection: close\r\n\r\n{body}",
         body.len()
     );
     let _ = stream.write_all(response.as_bytes()).await;
@@ -253,18 +344,38 @@ async fn socket(
 ) {
     let path = Arc::new(Mutex::new(String::new()));
     let asked = path.clone();
-    // As the real gateway does with a token: it selects no subprotocol, whatever was offered.
+    let (refuses_host, gated, ticket) = {
+        let mut state = state.lock().unwrap();
+        let gated = state.password.is_some();
+        (state.refuses_host, gated, state.ticket.take())
+    };
+    // As the real gateway does: with a token it selects no subprotocol, whatever was offered;
+    // with a ticket, which is good once, it selects the protocol of the gateway.
     #[allow(clippy::result_large_err)]
-    let refuses_host = state.lock().unwrap().refuses_host;
-    let greet = move |request: &Request, response: Response| {
+    let greet = move |request: &Request, mut response: Response| {
         let uri = request.uri().to_string();
-        let signed_in = uri.ends_with(&format!("token={TOKEN}"));
+        let offered = request
+            .headers()
+            .get(PROTOCOLS)
+            .and_then(|v| v.to_str().ok());
+        let signed_in = match ticket {
+            _ if !gated => uri.ends_with(&format!("token={TOKEN}")),
+            Some(ticket) => offered.is_some_and(|offered| {
+                let ticket = format!("hermes-gateway-ticket.{ticket}");
+                offered.split(',').any(|one| one.trim() == ticket)
+            }),
+            None => false,
+        };
         *asked.lock().unwrap() = uri;
         // As the real gateway does: the one answer for a bad token and for a bad host.
         if refuses_host || !signed_in {
             let mut refused = ErrorResponse::new(None);
             *refused.status_mut() = StatusCode::FORBIDDEN;
             return Err(refused);
+        }
+        if gated {
+            let protocol = HeaderValue::from_static("hermes-gateway-v1");
+            response.headers_mut().insert(PROTOCOLS, protocol);
         }
         Ok(response)
     };
