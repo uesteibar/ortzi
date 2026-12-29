@@ -1,25 +1,146 @@
 package com.uesteibar.ortzi.ui
 
+import android.graphics.BitmapFactory
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.GenericShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.RoundRect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Matrix
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.Fill
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.scale
+import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.vector.PathParser
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.Dp
 import uniffi.ortzi_core.Face
+import uniffi.ortzi_core.FacePath
 import uniffi.ortzi_core.FaceShape
+import java.util.Base64
+import java.util.Locale
 
 private const val VIEWBOX = 40f
+private const val PATHS_VIEWBOX = 100f
+
+internal object FacePathGeometry {
+    fun scaleFactor(canvasWidth: Float, canvasHeight: Float): Float =
+        minOf(canvasWidth, canvasHeight).coerceAtLeast(0f) / PATHS_VIEWBOX
+
+    fun squareOrigin(canvasWidth: Float, canvasHeight: Float): Pair<Float, Float> {
+        val side = minOf(canvasWidth, canvasHeight).coerceAtLeast(0f)
+        return ((canvasWidth - side) / 2f) to ((canvasHeight - side) / 2f)
+    }
+
+    fun parseHexColorArgb(hex: String): Long {
+        val clean = hex.removePrefix("#")
+        val value = clean.toLongOrNull(16) ?: 0x9B9BA1L
+        return if (clean.length == 8) value else (0xFF000000L or value)
+    }
+
+    fun decodeImageDataUrl(dataUrl: String): ByteArray? {
+        if (!dataUrl.startsWith("data:", ignoreCase = true)) return null
+        val comma = dataUrl.indexOf(',')
+        if (comma <= 5 || comma == dataUrl.lastIndex) return null
+        val header = dataUrl.substring(5, comma).lowercase(Locale.US)
+        val parts = header.split(';')
+        val mime = parts.firstOrNull()?.trim().orEmpty()
+        if (mime != "image/png" && mime != "image/jpeg" && mime != "image/webp") return null
+        if (parts.none { it.trim() == "base64" }) return null
+        val payload = dataUrl.substring(comma + 1)
+        return try {
+            Base64.getMimeDecoder().decode(payload)
+        } catch (_: IllegalArgumentException) {
+            null
+        }
+    }
+}
+
+private fun decodeFaceBitmap(dataUrl: String): ImageBitmap? {
+    val bytes = FacePathGeometry.decodeImageDataUrl(dataUrl) ?: return null
+    if (bytes.isEmpty()) return null
+    return try {
+        BitmapFactory.decodeByteArray(bytes, 0, bytes.size)?.asImageBitmap()
+    } catch (_: Throwable) {
+        null
+    }
+}
+
+private fun faceOutlineShape(shape: FaceShape): Shape = GenericShape { size, _ ->
+    val scale = size.minDimension / VIEWBOX
+    fun scaledPath(src: Path): Path = Path().apply {
+        addPath(src)
+        transform(Matrix().apply { scale(scale, scale) })
+    }
+    when (shape) {
+        FaceShape.CIRCLE -> addOval(
+            Rect(
+                center = Offset(20f * scale, 20f * scale),
+                radius = 17.5f * scale,
+            ),
+        )
+
+        FaceShape.SQUIRCLE -> addRoundRect(
+            RoundRect(
+                left = 3f * scale,
+                top = 3f * scale,
+                right = 37f * scale,
+                bottom = 37f * scale,
+                cornerRadius = CornerRadius(11f * scale, 11f * scale),
+            ),
+        )
+
+        FaceShape.PILL -> addRoundRect(
+            RoundRect(
+                left = 2f * scale,
+                top = 7f * scale,
+                right = 38f * scale,
+                bottom = 33f * scale,
+                cornerRadius = CornerRadius(13f * scale, 13f * scale),
+            ),
+        )
+
+        FaceShape.TRIANGLE -> addPath(scaledPath(triangleSvgPath))
+        FaceShape.HEXAGON -> addPath(scaledPath(hexagonSvgPath))
+        FaceShape.CLOUD -> addPath(scaledPath(cloudSvgPath))
+        FaceShape.DROP -> addPath(scaledPath(dropSvgPath))
+    }
+}
+
+private data class ParsedFacePath(
+    val path: Path,
+    val color: Color,
+)
+
+private fun parseFacePaths(paths: List<FacePath>): List<ParsedFacePath> =
+    paths.mapNotNull { entry ->
+        val d = entry.d.trim()
+        if (d.isEmpty()) return@mapNotNull null
+        val parsed = try {
+            PathParser().parsePathString(d).toPath()
+        } catch (_: Throwable) {
+            return@mapNotNull null
+        }
+        ParsedFacePath(
+            path = parsed,
+            color = Color(FacePathGeometry.parseHexColorArgb(entry.fill)),
+        )
+    }
 
 private val triangleSvgPath = PathParser()
     .parsePathString("M20 7 L34.5 32 L5.5 32 Z")
@@ -37,15 +158,8 @@ private val dropSvgPath = PathParser()
     .parsePathString("M20 3 C20 3 6 20 6 27 a14 13.5 0 0 0 28 0 C34 20 20 3 20 3 Z")
     .toPath()
 
-private fun parseHexColor(hex: String): Color {
-    val clean = hex.removePrefix("#")
-    val value = clean.toLongOrNull(16) ?: 0x9B9BA1L
-    return if (clean.length == 8) {
-        Color(value)
-    } else {
-        Color(0xFF000000L or value)
-    }
-}
+private fun parseHexColor(hex: String): Color =
+    Color(FacePathGeometry.parseHexColorArgb(hex))
 
 private fun isDarkFace(hex: String): Boolean {
     val clean = hex.removePrefix("#")
@@ -75,6 +189,45 @@ fun BotFace(
     size: Dp,
     modifier: Modifier = Modifier,
 ) {
+    val imageUrl = face.image
+    if (!imageUrl.isNullOrBlank()) {
+        val bitmap = remember(imageUrl) { decodeFaceBitmap(imageUrl) }
+        if (bitmap != null) {
+            val clipShape = remember(face.shape) { faceOutlineShape(face.shape) }
+            Image(
+                bitmap = bitmap,
+                contentDescription = null,
+                contentScale = ContentScale.Crop,
+                modifier = modifier
+                    .size(size)
+                    .clip(clipShape)
+                    .testTag("face_image"),
+            )
+            return
+        }
+    }
+
+    if (face.paths.isNotEmpty()) {
+        val parsedPaths = remember(face.paths) { parseFacePaths(face.paths) }
+        Canvas(
+            modifier = modifier
+                .size(size)
+                .testTag("face_paths"),
+        ) {
+            val factor = FacePathGeometry.scaleFactor(this.size.width, this.size.height)
+            if (factor <= 0f) return@Canvas
+            val (originX, originY) = FacePathGeometry.squareOrigin(this.size.width, this.size.height)
+            translate(left = originX, top = originY) {
+                scale(scaleX = factor, scaleY = factor, pivot = Offset.Zero) {
+                    for (entry in parsedPaths) {
+                        drawPath(path = entry.path, color = entry.color, style = Fill)
+                    }
+                }
+            }
+        }
+        return
+    }
+
     val bodyColor = remember(face.color) { parseHexColor(face.color) }
     val dark = remember(face.color) { isDarkFace(face.color) }
     val eyeColor = if (dark) Color(0xF5ECE4D2) else Color(0xD9000000)

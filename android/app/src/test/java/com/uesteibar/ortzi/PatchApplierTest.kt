@@ -1,5 +1,8 @@
 package com.uesteibar.ortzi
 
+import androidx.compose.ui.text.LinkAnnotation
+import com.uesteibar.ortzi.ui.FacePathGeometry
+import com.uesteibar.ortzi.ui.formatInlineMarkdown
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -41,7 +44,7 @@ class PatchApplierTest {
         kind = ConversationKind.SESSION,
         botId = "orbit",
         botName = "Orbit",
-        face = Face(FaceShape.CIRCLE, "#7a5af5"),
+        face = Face(FaceShape.CIRCLE, "#7a5af5", emptyList(), null),
         projectId = "p_meridian",
         projectName = "Meridian",
         title = "MER-378 · Saved views: server",
@@ -389,7 +392,7 @@ class PatchApplierTest {
         val place = Place(
             botId = "alpha",
             botName = "alpha",
-            face = Face(FaceShape.CIRCLE, "#7a5af5"),
+            face = Face(FaceShape.CIRCLE, "#7a5af5", emptyList(), null),
             projectId = "p-atlas",
             projectName = "Atlas",
             label = "alpha › Atlas",
@@ -495,5 +498,46 @@ class PatchApplierTest {
         assertFalse(TranscriptScrollPolicy.shouldShowGoToBottom(distanceFromBottomPx = 1199, viewportHeightPx = 1200))
         assertTrue(TranscriptScrollPolicy.shouldShowGoToBottom(distanceFromBottomPx = 1200, viewportHeightPx = 1200))
         assertFalse(TranscriptScrollPolicy.shouldShowGoToBottom(distanceFromBottomPx = 500, viewportHeightPx = 0))
+    }
+
+    @Test
+    fun facePathGeometryScalesFrom100SquareAndParsesHexColours() {
+        assertEquals(0.48f, FacePathGeometry.scaleFactor(48f, 48f), 0.0001f)
+        assertEquals(0.24f, FacePathGeometry.scaleFactor(24f, 48f), 0.0001f)
+        assertEquals(0f, FacePathGeometry.scaleFactor(0f, 48f), 0.0001f)
+        assertEquals(0f to 0f, FacePathGeometry.squareOrigin(48f, 48f))
+        assertEquals(12f to 0f, FacePathGeometry.squareOrigin(72f, 48f))
+        assertEquals(0f to 10f, FacePathGeometry.squareOrigin(40f, 60f))
+
+        assertEquals(0xFFF2701DL, FacePathGeometry.parseHexColorArgb("#f2701d"))
+        assertEquals(0xFFFFFFFFL, FacePathGeometry.parseHexColorArgb("#ffffff"))
+        assertEquals(0xFF9B9BA1L, FacePathGeometry.parseHexColorArgb("invalid"))
+
+        val pngBytes = FacePathGeometry.decodeImageDataUrl("data:image/png;base64,SGVsbG8=")
+        assertEquals("Hello", pngBytes?.decodeToString())
+        val webpBytes = FacePathGeometry.decodeImageDataUrl("data:image/webp;base64,V2ViUA==")
+        assertEquals("WebP", webpBytes?.decodeToString())
+        val jpegBytes = FacePathGeometry.decodeImageDataUrl("data:image/jpeg;base64,SlBFRw==")
+        assertEquals("JPEG", jpegBytes?.decodeToString())
+        assertNull(FacePathGeometry.decodeImageDataUrl("data:text/plain;base64,SGVsbG8="))
+        assertNull(FacePathGeometry.decodeImageDataUrl("data:image/png,raw"))
+        assertNull(FacePathGeometry.decodeImageDataUrl("https://example.com/a.png"))
+    }
+
+    @Test
+    fun formatInlineMarkdownLinksPlainHttpAndHttpsAddressesOnly() {
+        val text = "See https://example.org/a/b/1 and (http://example.org/x?y=2). Ignore ftp://example.org/f and javascript:alert(1) and `https://code.example.org`."
+        val annotated = formatInlineMarkdown(text)
+        val links = annotated.getLinkAnnotations(0, annotated.length)
+        assertEquals(2, links.size)
+        assertEquals("https://example.org/a/b/1", (links[0].item as LinkAnnotation.Url).url)
+        assertEquals("http://example.org/x?y=2", (links[1].item as LinkAnnotation.Url).url)
+        assertEquals("https://example.org/a/b/1", annotated.text.substring(links[0].start, links[0].end))
+        assertEquals("http://example.org/x?y=2", annotated.text.substring(links[1].start, links[1].end))
+
+        val balanced = formatInlineMarkdown("Read https://example.org/wiki/Item_(one) now")
+        val balancedLinks = balanced.getLinkAnnotations(0, balanced.length)
+        assertEquals(1, balancedLinks.size)
+        assertEquals("https://example.org/wiki/Item_(one)", (balancedLinks[0].item as LinkAnnotation.Url).url)
     }
 }

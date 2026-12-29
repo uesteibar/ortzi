@@ -343,6 +343,49 @@ class OrtziAppTest {
         assertAllClickTargetsAtLeast48Dp("chat_question", density)
     }
 
+    @Test
+    fun faceWithPathsDrawsViaPathsBranchOnHomeAndInChatHeader() {
+        // Orbit has empty paths and draws via the shape branch (no face_paths tag in its chat header)
+        rule.onNodeWithTag("bot_hit_orbit").performClick()
+        rule.waitUntil(5_000) {
+            rule.onAllNodes(hasTestTag("chat_screen")).fetchSemanticsNodes().isNotEmpty()
+        }
+        rule.onAllNodes(hasTestTag("face_paths")).assertCountEquals(0)
+
+        // Return Home and scroll to Tinker, the one fixture bot with custom SVG paths
+        rule.onNodeWithTag("chat_up").performClick()
+        rule.waitUntil(5_000) {
+            rule.onAllNodes(hasTestTag("home_list")).fetchSemanticsNodes().isNotEmpty()
+        }
+        rule.onNodeWithTag("home_list").performScrollToNode(hasTestTag("bot_row_tinker"))
+        rule.onNodeWithTag("bot_row_tinker").assertIsDisplayed()
+        rule.onAllNodes(hasTestTag("face_paths"), useUnmergedTree = true).assertCountEquals(1)
+
+        // Open Tinker's chat: top bar face also draws via the paths branch
+        rule.onNodeWithTag("bot_hit_tinker").performClick()
+        rule.waitUntil(5_000) {
+            rule.onAllNodes(hasTestTag("chat_screen")).fetchSemanticsNodes().isNotEmpty()
+        }
+        rule.onNodeWithTag("face_paths").assertIsDisplayed()
+        rule.onAllNodes(hasTestTag("face_image")).assertCountEquals(0)
+    }
+
+    @Test
+    fun faceWithImageDrawsViaImageBranchOnHomeAndInChatHeader() {
+        // Scroll Home to Vesta, the fixture bot with a data-URL avatar picture
+        rule.onNodeWithTag("home_list").performScrollToNode(hasTestTag("bot_row_vesta"))
+        rule.onNodeWithTag("bot_row_vesta").assertIsDisplayed()
+        rule.onAllNodes(hasTestTag("face_image"), useUnmergedTree = true).assertCountEquals(1)
+
+        // Open Vesta's chat: top bar face draws via the image branch and not the paths branch
+        rule.onNodeWithTag("bot_hit_vesta").performClick()
+        rule.waitUntil(5_000) {
+            rule.onAllNodes(hasTestTag("chat_screen")).fetchSemanticsNodes().isNotEmpty()
+        }
+        rule.onNodeWithTag("face_image").assertIsDisplayed()
+        rule.onAllNodes(hasTestTag("face_paths")).assertCountEquals(0)
+    }
+
     private fun openSession(botId: String, sessionId: String) {
         rule.onNodeWithTag("bot_toggle_$botId").performClick()
         rule.waitUntil(5_000) {
