@@ -222,3 +222,7 @@ Choices made while building, where the documents did not decide. One line of rea
 - **Only blocks that are known by their exact markers are taken from a message of his.** The kept task list, the recalled-memory block, the expansion of a reference and the hints for an image go; text that another plugin adds cannot be told from his.
 - **The end of a background process leaves one line; a watch match and a heartbeat leave none.** They open the same way but the process still runs.
 - **A batch of ends is one line with the worst outcome.** A failure names its code; else any unknown code says only that they ended.
+
+## I2 · desktop 9
+
+- **The composer keeps its height while its field is measured.** Otherwise the conversation grows for that instant, and the browser scrolls it back.

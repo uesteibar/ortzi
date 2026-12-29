@@ -206,6 +206,77 @@ test('far above the bottom, a button leads back and says that something is new',
   await expect(goDown(page)).toHaveAccessibleName('Go to bottom');
 });
 
+/** A long message: it grows the composer past its limit, wraps, and then loses its last lines. */
+const KEYS = [
+  ...Array.from('one\ntwo\nthree\nfour\nfive\nsix\nseven\neight\nnine\n', (c) =>
+    c === '\n' ? 'Shift+Enter' : c,
+  ),
+  ...'and then a long line that has to wrap '.repeat(4),
+  ...Array<string>(175).fill('Backspace'),
+];
+
+/**
+ * Where the conversation and the composer stand after a key. Two frames: the first paints it, and
+ * the second brings the news of a scroll made during the first.
+ */
+const stand = (page: Page) =>
+  page.evaluate(async () => {
+    const frame = () => new Promise((done) => requestAnimationFrame(() => setTimeout(done)));
+    await frame();
+    await frame();
+    const view = document.querySelector('main .scroll')!;
+    const composer = document.querySelector('main .composer')!.getBoundingClientRect();
+    const ends = [...view.querySelectorAll('.slot')].map(
+      (row) => row.getBoundingClientRect().bottom,
+    );
+    return {
+      top: view.scrollTop,
+      moves: (window as unknown as { moves_: number }).moves_,
+      height: composer.height,
+      gap: composer.top - Math.max(...ends),
+    };
+  });
+
+for (const up of [0, 600]) {
+  test(`typing moves nothing it need not, ${up ? 'scrolled up' : 'at the end'}`, async ({
+    page,
+    wire,
+  }) => {
+    void wire;
+    await open(page);
+    await expect.poll(() => below(page)).toBeLessThan(2);
+    if (up) await scrollUp(page, up);
+    await field(page).click();
+    await view(page).evaluate((n) => {
+      const counted = window as unknown as { moves_: number };
+      counted.moves_ = 0;
+      n.addEventListener('scroll', () => counted.moves_++);
+    });
+
+    let was = await stand(page);
+    const heights = new Set([was.height]);
+    for (const [i, key] of KEYS.entries()) {
+      await page.keyboard.press(key);
+      const now = await stand(page);
+      const at = `key ${i}, ${key}`;
+      heights.add(now.height);
+      // Scrolled up, what he reads stays where it is. At the end, the last row stays above the
+      // composer, and only a new height of the composer moves it.
+      if (up) expect([now.top, now.moves], at).toEqual([was.top, was.moves]);
+      else {
+        expect(now.gap, at).toBeGreaterThanOrEqual(0);
+        expect(await below(page), at).toBeLessThan(2);
+        if (now.height === was.height)
+          expect([now.top, now.moves], at).toEqual([was.top, was.moves]);
+      }
+      was = now;
+    }
+    // It did grow line by line, and shrink again.
+    expect(heights.size).toBeGreaterThan(3);
+    expect(was.height).toBeLessThan(Math.max(...heights));
+  });
+}
+
 test('rows that changed while the view was hidden are not drawn over each other', async ({
   page,
   wire,
