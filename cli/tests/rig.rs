@@ -398,14 +398,23 @@ async fn a_bot_of_a_rig_gateway_messages_another_one() {
 
     // The other tests read these chats: the sender hears of the delivery later, and both are
     // left read.
-    let delivered = "receipt: Background process finished";
+    let answer = "peer beta: rig: done.";
     shell
-        .until("the end of the delivery", |s| {
+        .until("the answer in the chat of the sender", |s| {
             let lines = s.lines(&alpha);
-            let ended = lines.iter().position(|line| line == delivered);
-            ended.is_some_and(|at| lines.len() > at + 1) && over(s.conversation(&alpha))
+            let came = lines.iter().position(|line| line.starts_with(answer));
+            came.is_some_and(|at| lines.len() > at + 1) && over(s.conversation(&alpha))
         })
         .await;
+    let sender = shell.lines(&alpha);
+    println!("sender: {sender:?}");
+    assert!(
+        !sender
+            .iter()
+            .any(|line| line.contains("Background process")),
+        "{sender:?}"
+    );
+    assert_eq!(support::shell::lines(&rig.conversation(&alpha)), sender);
     for chat in [&alpha, &beta] {
         shell.intent("closeConversation", chat, json!({})).await;
     }

@@ -2,6 +2,8 @@
 
 mod support;
 
+use std::time::Duration;
+
 use ortzi_core::{ApprovalDecision, Composer, Effort, ItemBody, PlaceRef, Request};
 use serde_json::{Value, json};
 use support::fake_gateway::{FakeGateway, NEW_SESSION};
@@ -1064,6 +1066,33 @@ fn a_session_that_the_gateway_does_not_make_is_refused_and_leaves_nothing() {
 
     assert!(made.is_err());
     assert_eq!(in_atlas(&harness), before);
+}
+
+/// Longer than a click waits, and well within what the core gives a call of the gateway.
+const SLOW: Duration = Duration::from_secs(6);
+
+#[test]
+fn a_session_that_the_gateway_is_slow_to_make_still_gets_his_first_message() {
+    let gateway = FakeGateway::start(state("slow"));
+    let harness = online(&gateway);
+    gateway.state.lock().unwrap().holding = vec!["session.create".into()];
+    let core = &harness.core;
+
+    let id = std::thread::scope(|scope| {
+        let made =
+            scope.spawn(move || core.create_session(atlas(), "Start it.".into(), None, None, None));
+        gateway.called("session.create");
+        std::thread::sleep(SLOW);
+        gateway.release();
+        made.join().unwrap()
+    })
+    .expect("the session");
+
+    assert_eq!(id, NEW_SESSION);
+    let sent = gateway.called("prompt.submit");
+    assert_eq!(sent["session_id"], NEW_SESSION);
+    assert_eq!(sent["text"], "Start it.");
+    assert_eq!(transcript(&harness.conversation(&id)), ["user: Start it."]);
 }
 
 fn set_archived(gateway: &FakeGateway, id: &str, archived: bool) {

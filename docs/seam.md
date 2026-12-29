@@ -50,8 +50,8 @@ Errors are `OrtziError`: `notFound{id}`, `refused{reason}` (the reason can be sh
 then does what `send` or `createSession` does with the transcript as text, so a note during a
 running turn is a steer.
 
-- **It waits.** With a note, `send` and `createSession` may wait for the gateway, at most 30
-  seconds. Call them off the thread that draws.
+- **It waits.** With a note, `send` may wait for the gateway, at most 25 seconds, and
+  `createSession` that long and then for the session. Call them off the thread that draws.
 - **Sends keep the order of the calls:** what is sent while a note is still being transcribed goes
   after it, whether or not the note is refused. A typed `send` or `queue` returns and shows at once,
   as the last item or queued message, and keeps its id when the note's item comes in above it; a
@@ -94,7 +94,12 @@ card. The status line returns when the request is answered or settled.
 
 - An item `{ "type": "peer", "from", "markdown" }` is a message that another bot sent to this one.
   `from` is that bot's display name. A shell shows one quiet line that opens to the message.
-- `reply` has `to`: the display name of the bot that this reply answers, `null` for a reply to him.
+- `reply` has `to`: the display name of the bot that this reply answers, else `null`. As the
+  official app does: only the first reply after that message has it, and not when this bot had
+  asked that one since he last wrote, so that the message is its answer.
+- What a bot answers to a message of this one is a `peer` item too, and never a receipt of a
+  background process. Without an answer a `receipt` says `No reply from <name>`. The sending
+  itself shows as nothing.
 - A `peer` item is not a message of his, is never the preview on home, and never is
   `firstNewItemId`. The reply that answers it is, as any reply.
 
@@ -165,8 +170,11 @@ card. The status line returns when the request is answered or settled.
   password` or `The gateway refused the token`.
 - With a password the core keeps what the gateway gives in memory only and signs in again by
   itself. It stores nothing: the shell keeps the username and the password, in the system keychain.
-- Without a voice note, `createSession` is the one intent that waits for the gateway, at most four
-  seconds: the gateway chooses the id. For a note see "Voice notes".
+- Without a voice note, `createSession` is the one intent besides `renameSession` that waits for
+  the gateway: the gateway chooses the id. It waits as long as the core gives any call, the one
+  that starts a turn among them: about 30 seconds. **Call it off the thread that draws.** An id
+  means that the session is there and the message is on its way; if the gateway then does not take
+  the message, the transcript says that it was not sent. `refused` means that nothing was sent.
 - `OrtziCore::wait_online` and `wait_loaded` block until the roster, or a conversation's rows,
   are there, or until the gateway is said to be offline. They are for a caller that asks once,
   like the CLI. A shell uses the listener.

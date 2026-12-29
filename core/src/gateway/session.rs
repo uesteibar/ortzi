@@ -267,9 +267,9 @@ impl Thread {
         map::message_row(&self.rows, &turn.sent(), &self.kept)
     }
 
-    fn items(&self) -> Vec<Item> {
-        let mut items = map::items(&self.rows, self.live_from(), &self.kept);
-        items.extend(self.turns.iter().flat_map(Turn::items));
+    fn items(&self, bots: &[Bot]) -> Vec<Item> {
+        let (mut items, asked) = map::items(&self.rows, self.live_from(), &self.kept, bots);
+        items.extend(self.turns.iter().flat_map(|turn| turn.items(&asked, bots)));
         for item in &mut items {
             if let ItemBody::User { voice_seconds, .. } = &mut item.body {
                 *voice_seconds = self.voices.get(&item.id).copied();
@@ -505,10 +505,14 @@ impl Sessions {
 
     /// Takes the items of the stored rows and the live turns into the conversation.
     fn compose(&self, world: &mut World, id: &str) {
-        let (Some(thread), Some(conv)) = (self.threads.get(id), world.conv_mut(id)) else {
+        let Some(thread) = self.threads.get(id) else {
             return;
         };
-        conv.items = thread.items();
+        let items = thread.items(&world.bots);
+        let Some(conv) = world.conv_mut(id) else {
+            return;
+        };
+        conv.items = items;
         // The gateway gives a cursor as long as there is a row before the ones it has given.
         conv.has_older = thread.older.is_some();
         conv.queue = thread.queue.view();
@@ -913,9 +917,9 @@ impl Sessions {
         let Some(page) = page.filter(|_| thread.older.as_deref() == Some(cursor)) else {
             return;
         };
-        thread.older = page.next_cursor;
+        thread.older = page.next_cursor.clone();
         let first = thread.rows.keys().next().copied();
-        let rows = page.rows.into_iter().filter_map(|r| Some((r.row_id?, r)));
+        let rows = page.into_rows().into_iter();
         let rows = rows.filter(|(row, _)| first.is_none_or(|first| *row < first));
         thread.rows.extend(rows);
         self.compose(world, id);
@@ -948,11 +952,11 @@ impl Sessions {
                 thread.rows.split_off(&first);
             }
             if thread.rows.is_empty() {
-                thread.older = page.next_cursor;
+                thread.older = page.next_cursor.clone();
             }
-            let rows = page.rows.into_iter().filter_map(|r| Some((r.row_id?, r)));
-            thread.rows.extend(rows);
-            if page.reset {
+            let reset = page.reset;
+            thread.rows.extend(page.into_rows());
+            if reset {
                 thread.kept.forget_the_gone(&thread.rows);
             }
         }

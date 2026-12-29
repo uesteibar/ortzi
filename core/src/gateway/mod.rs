@@ -2,6 +2,7 @@
 //! What it hears goes into the state through `OrtziCore::update`, where `session` applies it.
 
 mod auth;
+mod dm;
 mod engine;
 mod face;
 mod link;
@@ -38,9 +39,10 @@ const NOT_CONNECTED: &str = "Not connected";
 const NOT_CREATED: &str = "The gateway did not start the session";
 /// What the gateway records as the maker of a session.
 const SOURCE: &str = "gui";
-/// A shell waits for the id of a new session, so this stays short.
-const CREATE_PATIENCE: Duration = Duration::from_secs(4);
-/// With `CREATE_PATIENCE` this keeps an intent with a voice note under 30 seconds.
+/// How long a new session is waited for: what the core gives every call of the gateway, the
+/// submission that starts a turn among them, and a moment for the answer to get here. To give up
+/// sooner leaves the gateway with a session and his first message nowhere.
+const CREATE_PATIENCE: Duration = link::TIMEOUT.saturating_add(Duration::from_secs(1));
 const TRANSCRIBE_PATIENCE: Duration = Duration::from_secs(25);
 const NOT_TRANSCRIBED: &str = "The gateway could not transcribe the note";
 const RENAME_PATIENCE: Duration = Duration::from_secs(4);

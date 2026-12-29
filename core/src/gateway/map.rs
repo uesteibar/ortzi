@@ -3,10 +3,12 @@
 use std::collections::{BTreeMap, HashMap};
 use std::time::{Duration, Instant};
 
-use super::notes::{self, Note, Peer, STEER};
+use super::dm::{self, Asked};
+use super::notes::{self, Ends, Note, Peer, STEER};
 use super::turn::{Turn, not_sent};
 use super::wire::Row;
 use super::words::words;
+use crate::state::Bot;
 use crate::view::{Item, ItemBody};
 
 pub(crate) const WORKING: &str = "Working";
@@ -15,6 +17,9 @@ pub(crate) const WRITING: &str = "Writing the reply";
 const USER: &str = "user";
 const ASSISTANT: &str = "assistant";
 const UNSHOWN_KINDS: [&str; 3] = ["hidden", "internal_notification", "failed_turn"];
+
+/// What the quiet line says of a message to another bot that brought no answer.
+const NO_REPLY_FROM: &str = "No reply from ";
 
 /// What the status line says while a tool runs.
 pub(crate) fn status_phrase(tool: &str) -> &'static str {
@@ -140,6 +145,32 @@ pub(crate) fn peer_item(id: String, time_ms: i64, peer: &Peer) -> Item {
     }
 }
 
+/// What stands for the note of the end of background processes: the message of each bot that
+/// answered one of his bot's, then the quiet lines. The first item has `id`.
+pub(crate) fn end_items(id: &str, time_ms: i64, ends: Ends, bots: &[Bot]) -> Vec<Item> {
+    let answers = ends.answers.into_iter().map(|answer| {
+        let from = dm::shown(bots, &answer.to);
+        match answer.reply {
+            Some(markdown) => ItemBody::Peer { from, markdown },
+            None => ItemBody::Receipt {
+                text: format!("{NO_REPLY_FROM}{from}"),
+            },
+        }
+    });
+    let line = ends.line.map(|text| ItemBody::Receipt { text });
+    let bodies = answers.chain(line).enumerate();
+    bodies
+        .map(|(number, body)| Item {
+            id: match number {
+                0 => id.to_string(),
+                _ => format!("{id}:{number}"),
+            },
+            time_ms,
+            body,
+        })
+        .collect()
+}
+
 /// Items that this device saw and the rows do not have.
 pub(crate) struct Mark {
     /// The row that they follow.
@@ -187,7 +218,9 @@ impl Kept {
         let sent = Some(turn.submission_id.as_str());
         let Some(own) = message_row(rows, &turn.sent(), self) else {
             let last = rows.keys().next_back().copied().unwrap_or_default();
-            self.mark(last, Some(turn.sent()), turn.items());
+            // Without rows there is nothing to say about the other bots.
+            let items = turn.items(&Asked::default(), &[]);
+            self.mark(last, Some(turn.sent()), items);
             return;
         };
         if rows.get(&own).and_then(submission) != sent {
@@ -253,9 +286,15 @@ impl Kept {
     }
 }
 
-/// The items of the stored rows, in row order. The rows from the first live turn on are left
-/// out: the live items stand for them. `running` is the row of its message.
-pub(crate) fn items(rows: &BTreeMap<i64, Row>, running: Option<i64>, kept: &Kept) -> Vec<Item> {
+/// The items of the stored rows, in row order, and whom this bot has asked where they end. The
+/// rows from the first live turn on are left out: the live items stand for them. `running` is
+/// the row of its message. `bots` give the names of the ones that answered.
+pub(crate) fn items(
+    rows: &BTreeMap<i64, Row>,
+    running: Option<i64>,
+    kept: &Kept,
+    bots: &[Bot],
+) -> (Vec<Item>, Asked) {
     let started = Instant::now();
     // The part of it that reads his words and the notes of the gateway.
     let mut in_rules = Duration::ZERO;
@@ -263,8 +302,11 @@ pub(crate) fn items(rows: &BTreeMap<i64, Row>, running: Option<i64>, kept: &Kept
     let mut said: Vec<&str> = Vec::new();
     let mut reply: Option<(String, i64, Option<String>)> = None;
     let mut last_user: Option<String> = None;
-    // Who the bot answers, while what it answers is a message of another bot.
+    // Who the next reply says it replies to: it answers a message of that bot.
     let mut answering: Option<String> = None;
+    let mut asked = Asked::default();
+    // The tools that ran after the last row read: see [`Row::ran_after`].
+    let mut ran_after: Option<&[String]> = None;
     let mut marks = kept
         .marks
         .iter()
@@ -303,7 +345,14 @@ pub(crate) fn items(rows: &BTreeMap<i64, Row>, running: Option<i64>, kept: &Kept
             items.extend(mark.items.iter().cloned());
             last_user = after(mark);
         }
+        // The tools that ran between the row before and this one.
+        let ran = std::mem::replace(&mut ran_after, row.ran_after.as_deref());
+        for target in ran.into_iter().flatten() {
+            asked.wrote_to(target);
+        }
         if running == Some(*row_id) {
+            // What ran after it is of the live turn, which does not count its own.
+            ran_after = None;
             break;
         }
         let stored = row.text.as_deref().unwrap_or_default();
@@ -330,7 +379,7 @@ pub(crate) fn items(rows: &BTreeMap<i64, Row>, running: Option<i64>, kept: &Kept
                 .or_else(|| submission(row).map(bubble_id))
                 .filter(|id| items.iter().all(|i: &Item| i.id != *id))
                 .unwrap_or_else(|| format!("r:{row_id}"));
-            answering = Some(peer.from.to_string());
+            answering = asked.hear(&peer);
             last_user = Some(id.clone());
             items.push(peer_item(id, time_ms, &peer));
             continue;
@@ -338,23 +387,26 @@ pub(crate) fn items(rows: &BTreeMap<i64, Row>, running: Option<i64>, kept: &Kept
         match row.role.as_str() {
             USER if note == Some(Note::StartsTurn) => {
                 close(&mut said, &mut reply, &mut items);
-                answering = None;
+                // The bot worked on the message before this note: what follows answers the note.
+                if ran.is_some() {
+                    answering = None;
+                }
                 // Named as the live turn of it was, when this device saw it.
                 let seen = kept.answered.get(row_id).cloned();
                 let named = seen.or_else(|| submission(row).map(bubble_id));
-                if let Some(text) = notes::process_end(text) {
+                if let Some(ends) = notes::process_end(text) {
                     let id = named
                         .clone()
                         .filter(|id| items.iter().all(|i: &Item| i.id != *id))
                         .unwrap_or_else(|| format!("r:{row_id}"));
-                    let body = ItemBody::Receipt { text };
-                    items.push(Item { id, time_ms, body });
+                    items.extend(end_items(&id, time_ms, ends, bots));
                 }
                 last_user = named.filter(|id| items.iter().all(|i: &Item| i.id != reply_id(id)));
             }
             USER if note.is_none() => {
                 close(&mut said, &mut reply, &mut items);
                 answering = None;
+                asked.he_spoke();
                 // Kept names are those of steers: a steer may be stored as any other message.
                 let steer = kind == Some(STEER) || kept.names.contains_key(row_id);
                 let id = kept
@@ -376,7 +428,7 @@ pub(crate) fn items(rows: &BTreeMap<i64, Row>, running: Option<i64>, kept: &Kept
                     let id = last_user
                         .as_deref()
                         .map_or_else(|| reply_id(&format!("r{row_id}")), reply_id);
-                    (id, time_ms, answering.clone())
+                    (id, time_ms, answering.take())
                 });
                 said.push(stored);
             }
@@ -385,6 +437,9 @@ pub(crate) fn items(rows: &BTreeMap<i64, Row>, running: Option<i64>, kept: &Kept
     }
     close(&mut said, &mut reply, &mut items);
     items.extend(marks.flat_map(|m| m.items.iter().cloned()));
+    for target in ran_after.into_iter().flatten() {
+        asked.wrote_to(target);
+    }
     log::debug!(
         "rows mapped: {} rows to {} items in {} us, {} us of it the word and note rules",
         rows.len(),
@@ -392,7 +447,7 @@ pub(crate) fn items(rows: &BTreeMap<i64, Row>, running: Option<i64>, kept: &Kept
         started.elapsed().as_micros(),
         in_rules.as_micros(),
     );
-    items
+    (items, asked)
 }
 
 #[cfg(test)]
@@ -435,7 +490,7 @@ mod tests {
         for version in recorded::VERSIONS {
             let parts: Vec<String> = (1..=20).map(|n| format!("part{n}")).collect();
 
-            let items = items(&stored(version, "c-steer"), None, &Kept::default());
+            let (items, _) = items(&stored(version, "c-steer"), None, &Kept::default(), &[]);
 
             assert_eq!(
                 lines(&items),
@@ -459,6 +514,9 @@ mod tests {
             timestamp: None,
             display_kind: kind.map(str::to_string),
             display_metadata: None,
+            name: None,
+            args: None,
+            ran_after: None,
         }
     }
 
@@ -474,7 +532,7 @@ mod tests {
         ]);
 
         assert_eq!(
-            lines(&items(&rows, None, &Kept::default())),
+            lines(&items(&rows, None, &Kept::default(), &[]).0),
             ["user: Go.", "reply: Checking.\n\nDone."]
         );
     }

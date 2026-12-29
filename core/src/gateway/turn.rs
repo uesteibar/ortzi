@@ -4,9 +4,11 @@
 use std::collections::BTreeMap;
 use std::time::Instant;
 
+use super::dm::Asked;
 use super::map;
 use super::notes;
 use super::wire::TextPlace;
+use crate::state::Bot;
 use crate::view::{Item, ItemBody};
 
 pub(super) const NOT_SENT: &str = "Not sent";
@@ -113,22 +115,23 @@ impl Turn {
     }
 
     /// What stands where the message of this turn does: its bubble, or, when he did not write
-    /// it, the message of another bot or the quiet line that a note leaves, if it leaves one.
-    fn opening(&self) -> Option<Item> {
+    /// it, the message of another bot or what a note leaves, if it leaves anything. With it, who
+    /// the reply says it replies to.
+    fn opening(&self, asked: &Asked, bots: &[Bot]) -> (Vec<Item>, Option<String>) {
         if !self.unsaid {
-            return Some(self.bubble.clone());
+            return (vec![self.bubble.clone()], None);
         }
-        let words = self.words()?;
+        let Some(words) = self.words() else {
+            return (Vec::new(), None);
+        };
+        let (id, time_ms) = (self.bubble.id.clone(), self.bubble.time_ms);
         if let Some(peer) = notes::peer(None, words) {
-            let id = self.bubble.id.clone();
-            return Some(map::peer_item(id, self.bubble.time_ms, &peer));
+            let item = map::peer_item(id, time_ms, &peer);
+            return (vec![item], asked.replies_to(&peer));
         }
-        let text = notes::process_end(words)?;
-        Some(Item {
-            id: self.bubble.id.clone(),
-            time_ms: self.bubble.time_ms,
-            body: ItemBody::Receipt { text },
-        })
+        let ends = notes::process_end(words);
+        let items = ends.map(|ends| map::end_items(&id, time_ms, ends, bots));
+        (items.unwrap_or_default(), None)
     }
 
     pub fn receives(&self) -> bool {
@@ -162,12 +165,9 @@ impl Turn {
         self.text_between((0, 0), (cut.segment, cut.at))
     }
 
-    pub fn items(&self) -> Vec<Item> {
-        let mut items: Vec<Item> = self.opening().into_iter().collect();
-        let mut to = items.first().and_then(|item| match &item.body {
-            ItemBody::Peer { from, .. } => Some(from.clone()),
-            _ => None,
-        });
+    /// `asked` and `bots`: see [`map::items`].
+    pub fn items(&self, asked: &Asked, bots: &[Bot]) -> Vec<Item> {
+        let (mut items, mut to) = self.opening(asked, bots);
         let mut from = (0, 0);
         let mut after = self.bubble.id.as_str();
         let mut time_ms = self.reply_ms;

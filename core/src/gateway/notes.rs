@@ -6,6 +6,7 @@
 //! `automation` on a pending input. Where it does not, the only mark is how the text opens, and
 //! this is the one place that knows those openings (Hermes 1.0.5 and 1.1.2).
 
+use super::dm::{self, Answer};
 use super::wire::PendingInput;
 
 /// The display kind of a steer.
@@ -99,6 +100,8 @@ const NO_REPLY: &str = "[no reply needed] ";
 /// A message that another bot sent to this one.
 pub(super) struct Peer<'a> {
     pub from: &'a str,
+    /// The older form has none.
+    pub handle: Option<&'a str>,
     pub markdown: &'a str,
 }
 
@@ -110,20 +113,24 @@ pub(super) fn peer<'a>(kind: Option<&str>, text: &'a str) -> Option<Peer<'a>> {
         return None;
     }
     let text = text.trim_start();
-    let (from, said) = match text.strip_prefix(OLD_PEER_OPENING) {
-        Some(old) => old.split_once(OLD_PEER_TEXT)?,
+    let (from, handle, said) = match text.strip_prefix(OLD_PEER_OPENING) {
+        Some(old) => {
+            let (from, said) = old.split_once(OLD_PEER_TEXT)?;
+            (from, None, said)
+        }
         None => {
             let (from, rest) = text.strip_prefix(PEER_OPENING)?.split_once(PEER_HANDLE)?;
             let (handle, said) = rest.split_once(PEER_TEXT)?;
             if handle.contains(char::is_whitespace) {
                 return None;
             }
-            (from, said)
+            (from, Some(handle), said)
         }
     };
     let said = said.trim_start();
     (!from.contains('\n')).then(|| Peer {
         from: from.trim(),
+        handle,
         markdown: said.strip_prefix(NO_REPLY).unwrap_or(said).trim(),
     })
 }
@@ -171,25 +178,51 @@ fn exit_in(line: &str) -> Option<Option<i32>> {
     Some(leading_code(code))
 }
 
-/// The quiet line for a note of the end of a background process, or of a batch of them: how it
-/// ended and nothing of the note's text. `None` for every other note.
-pub(super) fn process_end(text: &str) -> Option<String> {
+/// What a note of the end of a background process, or of a batch of them, comes to.
+pub(super) struct Ends {
+    /// What other bots answered, where a process delivered a message to one.
+    pub answers: Vec<Answer>,
+    /// The quiet line for the other processes: how they ended, and nothing of the note's text.
+    pub line: Option<String>,
+}
+
+/// `None` for every other note.
+pub(super) fn process_end(text: &str) -> Option<Ends> {
     let text = text.trim();
-    let codes: Vec<Option<i32>> = if begins_batch(text, &PROCESS_BATCHES) {
-        text.lines().filter_map(exit_in).collect()
-    } else {
-        let first = text.lines().next().filter(|l| begins(l, &CLOSED_OPENINGS));
-        first.and_then(exit_in).into_iter().collect()
-    };
-    if codes.is_empty() {
+    let text = text.strip_suffix(FOOTER).unwrap_or(text).trim_end();
+    let batch = begins_batch(text, &PROCESS_BATCHES);
+    if !batch && !begins(text, &CLOSED_OPENINGS) {
         return None;
     }
-    let line = match codes.iter().flatten().find(|code| **code != 0) {
+    // Where each end begins, with its exit code. Alone, the note is one.
+    let mut starts: Vec<(usize, Option<i32>)> = Vec::new();
+    let mut at = 0;
+    for line in text.split_inclusive('\n') {
+        if (batch || at == 0)
+            && let Some(code) = exit_in(line.trim_end())
+        {
+            starts.push((at, code));
+        }
+        at += line.len();
+    }
+    if starts.is_empty() {
+        return None;
+    }
+    let mut answers = Vec::new();
+    let mut codes = Vec::new();
+    for (number, (start, code)) in starts.iter().enumerate() {
+        let end = starts.get(number + 1).map_or(text.len(), |next| next.0);
+        match dm::answers(&text[*start..end], *code == Some(0)) {
+            Some(delivered) => answers.extend(delivered),
+            None => codes.push(*code),
+        }
+    }
+    let line = (!codes.is_empty()).then(|| match codes.iter().flatten().find(|code| **code != 0) {
         Some(code) => format!("{PROCESS_FAILED}{code}"),
         None if codes.iter().all(Option::is_some) => PROCESS_FINISHED.to_string(),
         None => PROCESS_ENDED.to_string(),
-    };
-    Some(line)
+    });
+    Some(Ends { answers, line })
 }
 
 fn begins(text: &str, openings: &[&str]) -> bool {

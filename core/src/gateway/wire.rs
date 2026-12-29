@@ -4,7 +4,11 @@
 use serde::{Deserialize, Deserializer};
 use serde_json::Value;
 
+use super::dm;
 use super::session::Change;
+
+/// The role of the row of a tool.
+const TOOL: &str = "tool";
 
 /// Every JSON-RPC method the core calls. `contract/` is checked against this list.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -383,6 +387,28 @@ impl Transcript {
     pub fn first_row_id(&self) -> Option<i64> {
         self.rows.iter().find_map(|row| row.row_id)
     }
+
+    /// Its rows by their id. A tool row has none and is not kept: the row before it says that
+    /// tools ran, and to which bots they wrote.
+    pub fn into_rows(self) -> Vec<(i64, Row)> {
+        let mut rows: Vec<(i64, Row)> = Vec::with_capacity(self.rows.len());
+        for row in self.rows {
+            if row.role == TOOL
+                && let Some((_, before)) = rows.last_mut()
+            {
+                let targets = before.ran_after.get_or_insert_default();
+                let writes = row.name.as_deref() == Some(dm::MESSAGE_TOOL);
+                let args = row.args.as_ref().filter(|_| writes);
+                if let Some(target) = args.and_then(|a| a[dm::TARGET].as_str()) {
+                    targets.push(target.to_string());
+                }
+            }
+            if let Some(id) = row.row_id {
+                rows.push((id, row));
+            }
+        }
+        rows
+    }
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -395,6 +421,13 @@ pub(crate) struct Row {
     pub timestamp: Option<f64>,
     pub display_kind: Option<String>,
     pub display_metadata: Option<DisplayMetadata>,
+    /// The tool and its arguments, of a tool row.
+    pub name: Option<String>,
+    pub args: Option<Value>,
+    /// Set by [`Transcript::into_rows`] when tools ran after this row, before the next one:
+    /// whom this bot wrote to with them.
+    #[serde(skip)]
+    pub ran_after: Option<Vec<String>>,
 }
 
 #[derive(Debug, Clone, Default, Deserialize)]

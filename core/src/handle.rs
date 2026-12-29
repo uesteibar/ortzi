@@ -1339,8 +1339,11 @@ impl OrtziCore {
 
     /// Creates the session with its first message, opens it and returns its id. The snapshot
     /// reaches the listener. With a voice note, `text` is ignored and the transcript is the
-    /// message: the call then waits longer, at most 30 seconds. While such a call runs, another
-    /// one for the same place waits for it and sends into the session that it makes.
+    /// message. While such a call runs, another one for the same place waits for it and sends
+    /// into the session that it makes.
+    ///
+    /// It waits for the gateway to make the session, at most about 30 seconds, and a note adds up
+    /// to 25: call it off the thread that draws. `refused` means that nothing was sent.
     #[uniffi::method(default(voice = None))]
     pub fn create_session(
         &self,

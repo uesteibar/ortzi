@@ -287,6 +287,12 @@ Choices made while building, where the documents did not decide. One line of rea
 - **"Archive" stays in the menu of a session that cannot be archived** and says why, as the key `E` does.
 - **Opening a message from another bot leaves the newest message** when the message is long, so that the line stays under his pointer. In a chat shorter than the view, the rows rise as the block grows.
 
+## I1 · core 11
+
+- **A delivery to another bot that brought no answer is one quiet line, `No reply from <bot>`:** the official app shows its delivery card, Ortzi has no such item. An output that the gateway cut stays the line of a background process.
+- **"Replied to" is worked out from the loaded rows, and a `message_agent` call counts as sent:** a stored tool row carries no result, so a failed send also leaves the line out.
+- **`createSession` waits for the new session as long as the core gives any gateway call (30 s), not 4 s:** giving up sooner left a session on the gateway and lost the first message. Once it has the id it does not also wait for the submission: a refused one shows as not sent in the conversation.
+
 ## I3 · Android 13
 
 - **Session rename lives in the existing long-press `RowMenuSheet` alongside Open, Mark unread and Archive, and opens a monochrome `Dialog` with the current title pre-selected.** Keeps row actions in one sheet on the phone without adding a second menu style, and never offers Rename on a bot chat.
