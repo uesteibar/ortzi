@@ -4,21 +4,19 @@ import android.graphics.BitmapFactory
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.GenericShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Rect
-import androidx.compose.ui.geometry.RoundRect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Matrix
 import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.Fill
@@ -37,8 +35,13 @@ import java.util.Locale
 
 private const val VIEWBOX = 40f
 private const val PATHS_VIEWBOX = 100f
+private const val SQUIRCLE_CORNER_RADIUS = 11f
 
 internal object FacePathGeometry {
+    const val IMAGE_CORNER_RATIO = SQUIRCLE_CORNER_RADIUS / VIEWBOX
+
+    fun imageCornerRadius(size: Float): Float = size.coerceAtLeast(0f) * IMAGE_CORNER_RATIO
+
     fun scaleFactor(canvasWidth: Float, canvasHeight: Float): Float =
         minOf(canvasWidth, canvasHeight).coerceAtLeast(0f) / PATHS_VIEWBOX
 
@@ -78,47 +81,6 @@ private fun decodeFaceBitmap(dataUrl: String): ImageBitmap? {
         BitmapFactory.decodeByteArray(bytes, 0, bytes.size)?.asImageBitmap()
     } catch (_: Throwable) {
         null
-    }
-}
-
-private fun faceOutlineShape(shape: FaceShape): Shape = GenericShape { size, _ ->
-    val scale = size.minDimension / VIEWBOX
-    fun scaledPath(src: Path): Path = Path().apply {
-        addPath(src)
-        transform(Matrix().apply { scale(scale, scale) })
-    }
-    when (shape) {
-        FaceShape.CIRCLE -> addOval(
-            Rect(
-                center = Offset(20f * scale, 20f * scale),
-                radius = 17.5f * scale,
-            ),
-        )
-
-        FaceShape.SQUIRCLE -> addRoundRect(
-            RoundRect(
-                left = 3f * scale,
-                top = 3f * scale,
-                right = 37f * scale,
-                bottom = 37f * scale,
-                cornerRadius = CornerRadius(11f * scale, 11f * scale),
-            ),
-        )
-
-        FaceShape.PILL -> addRoundRect(
-            RoundRect(
-                left = 2f * scale,
-                top = 7f * scale,
-                right = 38f * scale,
-                bottom = 33f * scale,
-                cornerRadius = CornerRadius(13f * scale, 13f * scale),
-            ),
-        )
-
-        FaceShape.TRIANGLE -> addPath(scaledPath(triangleSvgPath))
-        FaceShape.HEXAGON -> addPath(scaledPath(hexagonSvgPath))
-        FaceShape.CLOUD -> addPath(scaledPath(cloudSvgPath))
-        FaceShape.DROP -> addPath(scaledPath(dropSvgPath))
     }
 }
 
@@ -193,10 +155,13 @@ fun BotFace(
     if (!imageUrl.isNullOrBlank()) {
         val bitmap = remember(imageUrl) { decodeFaceBitmap(imageUrl) }
         if (bitmap != null) {
-            val clipShape = remember(face.shape) { faceOutlineShape(face.shape) }
+            val clipShape = remember(size) {
+                RoundedCornerShape(size * FacePathGeometry.IMAGE_CORNER_RATIO)
+            }
             Image(
                 bitmap = bitmap,
                 contentDescription = null,
+                alignment = Alignment.Center,
                 contentScale = ContentScale.Crop,
                 modifier = modifier
                     .size(size)

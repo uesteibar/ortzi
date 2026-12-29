@@ -231,4 +231,4 @@ Choices made while building, where the documents did not decide. One line of rea
 
 ## I3 · Android 10
 
-- **A bot's `face.image` crops to `face.shape`'s exact outline and falls back safely to `paths` or shape if decoding fails; `http`/`https` linkification lives in `formatInlineMarkdown`.** Matches the existing face silhouette without new dependencies and gives user bubbles and replies identical monochrome links.
+- **A bot's `face.image` renders cover-fit and centred in a rounded square of the face's full size (using the squircle corner ratio `11/40`, independent of `face.shape`), falling back safely to `paths` or shape if decoding fails; `http`/`https` linkification lives in `formatInlineMarkdown`.** Preserves real avatar pictures without mangling them to fallback shapes and gives user bubbles and replies identical monochrome links.

@@ -372,17 +372,24 @@ class OrtziAppTest {
 
     @Test
     fun faceWithImageDrawsViaImageBranchOnHomeAndInChatHeader() {
-        // Scroll Home to Vesta, the fixture bot with a data-URL avatar picture
+        val density = rule.activity.resources.displayMetrics.density
+        // Scroll Home to Vesta, the fixture bot with a data-URL avatar picture (drawn in a 48dp rounded square)
         rule.onNodeWithTag("home_list").performScrollToNode(hasTestTag("bot_row_vesta"))
         rule.onNodeWithTag("bot_row_vesta").assertIsDisplayed()
-        rule.onAllNodes(hasTestTag("face_image"), useUnmergedTree = true).assertCountEquals(1)
+        val homeImgNodes = rule.onAllNodes(hasTestTag("face_image"), useUnmergedTree = true)
+            .fetchSemanticsNodes()
+        assertEquals(1, homeImgNodes.size)
+        assertEquals(48f, homeImgNodes[0].layoutInfo.width / density, 1f)
+        assertEquals(48f, homeImgNodes[0].layoutInfo.height / density, 1f)
 
-        // Open Vesta's chat: top bar face draws via the image branch and not the paths branch
+        // Open Vesta's chat: top bar face draws via the image branch in a 24dp rounded square
         rule.onNodeWithTag("bot_hit_vesta").performClick()
         rule.waitUntil(5_000) {
             rule.onAllNodes(hasTestTag("chat_screen")).fetchSemanticsNodes().isNotEmpty()
         }
-        rule.onNodeWithTag("face_image").assertIsDisplayed()
+        val headerImg = rule.onNodeWithTag("face_image").assertIsDisplayed().fetchSemanticsNode()
+        assertEquals(24f, headerImg.layoutInfo.width / density, 1f)
+        assertEquals(24f, headerImg.layoutInfo.height / density, 1f)
         rule.onAllNodes(hasTestTag("face_paths")).assertCountEquals(0)
     }
 
