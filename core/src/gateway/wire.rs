@@ -15,11 +15,14 @@ pub(crate) enum Method {
     Transcript,
     Submit,
     Steer,
+    ReplaceQueued,
+    Cancel,
+    ResumeQueue,
 }
 
 impl Method {
     #[cfg(test)]
-    pub const ALL: [Method; 8] = [
+    pub const ALL: [Method; 11] = [
         Method::Hello,
         Method::Capabilities,
         Method::Profiles,
@@ -28,6 +31,9 @@ impl Method {
         Method::Transcript,
         Method::Submit,
         Method::Steer,
+        Method::ReplaceQueued,
+        Method::Cancel,
+        Method::ResumeQueue,
     ];
 
     pub fn name(self) -> &'static str {
@@ -40,6 +46,9 @@ impl Method {
             Method::Transcript => "session.transcript",
             Method::Submit => "prompt.submit",
             Method::Steer => "session.steer",
+            Method::ReplaceQueued => "prompt.replace_queued",
+            Method::Cancel => "prompt.cancel",
+            Method::ResumeQueue => "prompt.resume_queue",
         }
     }
 }
@@ -68,6 +77,8 @@ pub(crate) struct Event {
     pub kind: String,
     /// The live id of the session, not the stored one. Absent on global events.
     pub session_id: Option<String>,
+    /// The submission that the event is about.
+    pub admission_id: Option<String>,
     #[serde(default)]
     pub payload: Value,
 }
@@ -78,6 +89,7 @@ pub(crate) enum Signal {
     /// Something in the roster changed.
     RosterChanged,
     TurnStarted {
+        admission_id: Option<String>,
         turn_id: Option<String>,
     },
     Delta(TextPlace),
@@ -93,18 +105,21 @@ pub(crate) enum Signal {
     Other,
 }
 
-#[derive(Debug, Default, Deserialize)]
+#[derive(Debug, Clone, Default, Deserialize)]
 #[serde(default)]
 pub(crate) struct Info {
     pub running: Option<bool>,
     pub execution_generation: Option<u64>,
     pub pending: Option<Vec<PendingInput>>,
+    pub queue_held: Option<bool>,
 }
 
 /// A message that the gateway has taken in and not finished.
 #[derive(Debug, Clone, Default, Deserialize)]
 #[serde(default)]
 pub(crate) struct PendingInput {
+    /// What the events of its turn and the queue calls name it by.
+    pub admission_id: Option<String>,
     /// The submission id that it was sent with.
     pub input_id: Option<String>,
     pub text: Option<String>,
@@ -152,6 +167,7 @@ impl Event {
         match kind {
             "sessions.changed" | "projects.changed" => Signal::RosterChanged,
             "message.start" => Signal::TurnStarted {
+                admission_id: self.admission_id.clone(),
                 turn_id: read::<TextPlace>(&self.payload).turn_id,
             },
             "message.delta" => Signal::Delta(read(&self.payload)),
@@ -215,7 +231,8 @@ pub(crate) struct Resumed {
     #[serde(default)]
     pub prompts: Vec<PendingPrompt>,
     pub info: Option<SessionInfo>,
-    pub execution_generation: Option<u64>,
+    #[serde(flatten)]
+    pub state: Info,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -263,6 +280,7 @@ pub(crate) struct DisplayMetadata {
 #[derive(Debug, Deserialize)]
 pub(crate) struct Submitted {
     pub status: Option<String>,
+    pub admission_id: Option<String>,
 }
 
 // ---- REST
@@ -378,7 +396,13 @@ mod tests {
                                 }
                                 Some(Method::Resume) => parses::<Resumed>(&result, &what),
                                 Some(Method::Transcript) => parses::<Transcript>(&result, &what),
-                                Some(Method::Submit | Method::Steer) => {
+                                Some(
+                                    Method::Submit
+                                    | Method::Steer
+                                    | Method::ReplaceQueued
+                                    | Method::Cancel
+                                    | Method::ResumeQueue,
+                                ) => {
                                     parses::<Submitted>(&result, &what);
                                 }
                                 _ => continue,

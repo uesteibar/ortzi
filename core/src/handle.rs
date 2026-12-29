@@ -186,6 +186,9 @@ impl Inner {
                 conv.unread |= !open;
                 self.start_queued(&conversation_id, now_ms);
             }
+            Event::QueueResumed { conversation_id } => {
+                self.start_queued(&conversation_id, now_ms);
+            }
         }
     }
 
@@ -238,14 +241,23 @@ impl Inner {
         self.prompt(id, next.text, now_ms);
     }
 
-    fn enqueue(&mut self, id: &str, text: String) {
-        let message_id = self.world.mint("q");
+    fn enqueue(&mut self, id: &str, text: String, now_ms: i64) {
+        let message_id = self.backend.queued_id(&mut self.world);
         if let Some(conv) = self.world.conv_mut(id) {
             conv.queue.messages.push(QueuedMessage {
-                id: message_id,
-                text,
+                id: message_id.clone(),
+                text: text.clone(),
             });
         }
+        let conversation_id = id.to_string();
+        self.command(
+            Command::Queue {
+                conversation_id,
+                message_id,
+                text,
+            },
+            now_ms,
+        );
     }
 
     fn send(&mut self, id: &str, text: &str, now_ms: i64) -> Result<(), OrtziError> {
@@ -260,7 +272,11 @@ impl Inner {
             }
             // The turn waits for the approval: the message waits for the turn.
             Some(Request::Approval { .. }) => {
-                self.enqueue(id, text);
+                self.enqueue(id, text, now_ms);
+                Ok(())
+            }
+            None if self.backend.sends_to_queue(conv) => {
+                self.enqueue(id, text, now_ms);
                 Ok(())
             }
             None if conv.status.is_some() => {
@@ -709,11 +725,17 @@ impl OrtziCore {
     /// A message for after this turn. When nothing runs it is sent at once.
     pub fn queue(&self, conversation_id: String, text: String) -> Result<(), OrtziError> {
         self.run(|inner, now_ms| {
-            inner.built()?;
             let text = message(&text)?;
-            let conv = live(&mut inner.world, &conversation_id)?;
-            if conv.status.is_some() || conv.request.is_some() || conv.queue.held {
-                inner.enqueue(&conversation_id, text);
+            live(&mut inner.world, &conversation_id)?;
+            let conv = inner.world.conv(&conversation_id);
+            let conv = conv.ok_or_else(|| not_found(&conversation_id))?;
+            inner.backend.accepts_send(&inner.world, conv)?;
+            let waits = conv.status.is_some()
+                || conv.request.is_some()
+                || conv.queue.held
+                || inner.backend.sends_to_queue(conv);
+            if waits {
+                inner.enqueue(&conversation_id, text, now_ms);
             } else {
                 inner.prompt(&conversation_id, text, now_ms);
             }
@@ -727,8 +749,7 @@ impl OrtziCore {
         message_id: String,
         text: String,
     ) -> Result<(), OrtziError> {
-        self.run(|inner, _| {
-            inner.built()?;
+        self.run(|inner, now_ms| {
             let text = message(&text)?;
             let conv = live(&mut inner.world, &conversation_id)?;
             let queued = conv
@@ -737,7 +758,15 @@ impl OrtziCore {
                 .iter_mut()
                 .find(|m| m.id == message_id)
                 .ok_or_else(|| not_found(&message_id))?;
-            queued.text = text;
+            queued.text = text.clone();
+            inner.command(
+                Command::EditQueued {
+                    conversation_id,
+                    message_id,
+                    text,
+                },
+                now_ms,
+            );
             Ok(())
         })
     }
@@ -747,8 +776,7 @@ impl OrtziCore {
         conversation_id: String,
         message_id: String,
     ) -> Result<(), OrtziError> {
-        self.run(|inner, _| {
-            inner.built()?;
+        self.run(|inner, now_ms| {
             let conv = live(&mut inner.world, &conversation_id)?;
             let before = conv.queue.messages.len();
             conv.queue.messages.retain(|m| m.id != message_id);
@@ -756,6 +784,13 @@ impl OrtziCore {
                 return Err(not_found(&message_id));
             }
             conv.queue.held &= !conv.queue.messages.is_empty();
+            inner.command(
+                Command::RemoveQueued {
+                    conversation_id,
+                    message_id,
+                },
+                now_ms,
+            );
             Ok(())
         })
     }
@@ -778,9 +813,8 @@ impl OrtziCore {
 
     pub fn resume_queue(&self, conversation_id: String) -> Result<(), OrtziError> {
         self.run(|inner, now_ms| {
-            inner.built()?;
             live(&mut inner.world, &conversation_id)?.queue.held = false;
-            inner.start_queued(&conversation_id, now_ms);
+            inner.command(Command::ResumeQueue { conversation_id }, now_ms);
             Ok(())
         })
     }

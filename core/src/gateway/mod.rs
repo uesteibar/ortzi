@@ -4,6 +4,7 @@
 mod engine;
 mod link;
 mod map;
+mod queue;
 #[cfg(test)]
 mod recorded;
 mod session;
@@ -102,6 +103,56 @@ impl Backend for GatewayBackend {
                 });
             }
             // Unread is kept here only. The core refuses the other intents before they come.
+            Command::Queue {
+                conversation_id,
+                message_id,
+                text,
+            } => {
+                lock(&self.sessions).queue(
+                    world,
+                    &conversation_id,
+                    message_id.clone(),
+                    text.clone(),
+                );
+                let _ = self.orders.send(Order::Queue {
+                    conversation_id,
+                    submission_id: message_id,
+                    text,
+                });
+            }
+            Command::EditQueued {
+                conversation_id,
+                message_id,
+                text,
+            } => {
+                let edits = lock(&self.sessions).edit_queued(
+                    world,
+                    &conversation_id,
+                    &message_id,
+                    text,
+                    new_submission,
+                );
+                let _ = self.orders.send(Order::Replace {
+                    conversation_id,
+                    edits,
+                });
+            }
+            Command::RemoveQueued {
+                conversation_id,
+                message_id,
+            } => {
+                let held = lock(&self.sessions).remove_queued(world, &conversation_id, &message_id);
+                if let Some(submission_id) = held {
+                    let _ = self.orders.send(Order::Cancel {
+                        conversation_id,
+                        submission_id,
+                    });
+                }
+            }
+            Command::ResumeQueue { conversation_id } => {
+                lock(&self.sessions).resume_queue(world, &conversation_id);
+                let _ = self.orders.send(Order::ResumeQueue { conversation_id });
+            }
             _ => {}
         }
         Vec::new()
@@ -110,6 +161,14 @@ impl Backend for GatewayBackend {
     fn bubble_id(&mut self, _world: &mut World) -> String {
         self.submission_id = new_submission();
         map::bubble_id(&self.submission_id)
+    }
+
+    fn queued_id(&mut self, _world: &mut World) -> String {
+        new_submission()
+    }
+
+    fn sends_to_queue(&self, conv: &Conv) -> bool {
+        lock(&self.sessions).sends_to_queue(&conv.id)
     }
 
     fn accepts_send(&self, world: &World, conv: &Conv) -> Result<(), OrtziError> {

@@ -192,7 +192,10 @@ fn answer(state: &State, method: &str, params: &Value) -> Value {
             "session_id": session,
             "rows": state.rows.get(session).cloned().unwrap_or_else(|| json!([])),
         }),
-        "prompt.submit" => json!({"status": "queued"}),
+        "prompt.submit" | "prompt.replace_queued" => json!({
+            "status": "queued",
+            "admission_id": format!("adm-{}", params["submission_id"].as_str().unwrap_or_default()),
+        }),
         _ => json!({}),
     }
 }

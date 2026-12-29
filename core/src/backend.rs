@@ -43,6 +43,24 @@ pub(crate) enum Command {
         request_id: String,
         answer: String,
     },
+    /// A message was added to the queue.
+    Queue {
+        conversation_id: String,
+        message_id: String,
+        text: String,
+    },
+    EditQueued {
+        conversation_id: String,
+        message_id: String,
+        text: String,
+    },
+    RemoveQueued {
+        conversation_id: String,
+        message_id: String,
+    },
+    ResumeQueue {
+        conversation_id: String,
+    },
     SetModel {
         conversation_id: String,
         model_id: String,
@@ -82,6 +100,10 @@ pub(crate) enum Event {
     TurnEnded {
         conversation_id: String,
     },
+    /// The queue runs again and nothing else will start it: the core sends the next one.
+    QueueResumed {
+        conversation_id: String,
+    },
 }
 
 pub(crate) trait Backend: Send {
@@ -105,6 +127,17 @@ pub(crate) trait Backend: Send {
     /// The id of the bubble of a message he sends now.
     fn bubble_id(&mut self, world: &mut World) -> String {
         world.mint("i")
+    }
+
+    /// The id of a message he queues now.
+    fn queued_id(&mut self, world: &mut World) -> String {
+        world.mint("q")
+    }
+
+    /// Whether a send must join the queue although no turn shows: a new message would otherwise
+    /// run before the ones that wait.
+    fn sends_to_queue(&self, _conv: &Conv) -> bool {
+        false
     }
 
     /// Refuses a send that this backend cannot carry out.

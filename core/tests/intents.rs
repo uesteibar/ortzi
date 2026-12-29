@@ -2,6 +2,7 @@
 
 mod support;
 
+use ortzi_core::ItemBody;
 use serde_json::{Value, json};
 use support::fake_gateway::FakeGateway;
 use support::recording::Recording;
@@ -174,6 +175,137 @@ fn a_steer_that_the_gateway_refuses_keeps_its_bubble_and_says_so() {
     wait_for_lines(&harness, "slow", &lines);
 }
 
+/// The whole text of the last reply. A transcript line has its first line only.
+fn reply_of(harness: &Harness, id: &str) -> String {
+    let items = harness.conversation(id).items;
+    let replies = items.into_iter().rev().find_map(|item| match item.body {
+        ItemBody::Reply { markdown, .. } => Some(markdown),
+        _ => None,
+    });
+    replies.unwrap_or_default()
+}
+
+fn queued(harness: &Harness, id: &str) -> Vec<String> {
+    let queue = harness.conversation(id).queue;
+    queue.messages.into_iter().map(|m| m.text).collect()
+}
+
+#[test]
+fn a_queued_message_waits_out_of_the_transcript_and_then_gets_a_turn_of_its_own() {
+    for version in VERSIONS {
+        let mut recording = Recording::of(version, "d-queue");
+        let session = recording.session.clone();
+        let gateway = FakeGateway::start(state(&session));
+        let harness = opened(&gateway, &session);
+        let asked = send_first(&gateway, &harness, &mut recording);
+        let recorded = recording.calls("prompt.submit")[1].clone();
+        let next = text(&recorded, "text").to_string();
+        let user = format!("user: {asked}");
+
+        let at = recording.at("prompt.submit", 1);
+        emit(&gateway, recording.events(0..at));
+        wait_for("the turn", || {
+            status(&harness, &session).as_deref() == Some("Working")
+        });
+        harness.core.queue(session.clone(), next.clone()).unwrap();
+        let sent = gateway.called("prompt.submit");
+        assert_eq!(sent["queued"], true, "{version}");
+        recording.rename(
+            text(&recorded, "submission_id"),
+            text(&sent, "submission_id"),
+        );
+        assert_eq!(queued(&harness, &session), [next.as_str()], "{version}");
+
+        // Until the first turn is over, it is in the queue and nowhere else.
+        let complete = recording.event_at("message.complete", 0);
+        emit(&gateway, recording.events(at..complete));
+        wait_for("the whole reply", || {
+            reply_of(&harness, &session).ends_with("First done.")
+        });
+        wait_for_lines(&harness, &session, &[&user, "replying: Working."]);
+        assert_eq!(queued(&harness, &session), [next.as_str()], "{version}");
+
+        // The gateway takes it: it is his bubble, and its turn runs.
+        let started = recording.event_at("message.start", 1) + 1;
+        emit(&gateway, recording.events(complete..started));
+        let first = "reply: Working.";
+        let bubble = format!("user: {next}");
+        wait_for_lines(&harness, &session, &[&user, first, &bubble]);
+        assert_eq!(queued(&harness, &session), [""; 0], "{version}");
+        assert!(status(&harness, &session).is_some(), "{version}");
+
+        store(&gateway, &session, recording.renamed(&recording.rows));
+        emit(&gateway, recording.events(started..recording.end()));
+        let after = [&user, first, &bubble, "reply: Second done."];
+        wait_for_lines(&harness, &session, &after);
+        wait_for("the end", || status(&harness, &session).is_none());
+
+        let fresh = opened(&gateway, &session);
+        assert_eq!(
+            transcript(&fresh.conversation(&session)),
+            after,
+            "{version}"
+        );
+    }
+}
+
+#[test]
+fn an_edit_and_a_removal_keep_the_queue_in_his_order() {
+    let gateway = FakeGateway::start(state("slow"));
+    let harness = mid_turn(&gateway, "slow");
+    let core = &harness.core;
+    let sent: Vec<Value> = ["One.", "Two.", "Three."]
+        .iter()
+        .map(|text| {
+            core.queue("slow".into(), (*text).into()).unwrap();
+            gateway.called("prompt.submit")
+        })
+        .collect();
+    let messages = harness.conversation("slow").queue.messages;
+    let ids: Vec<String> = messages.iter().map(|m| m.id.clone()).collect();
+
+    core.edit_queued("slow".into(), ids[1].clone(), "Two, better.".into())
+        .unwrap();
+    // The gateway puts an edited message at the end: the ones after it follow.
+    for (old, now) in [(&sent[1], "Two, better."), (&sent[2], "Three.")] {
+        let call = gateway.called("prompt.replace_queued");
+        let admission = format!("adm-{}", text(old, "submission_id"));
+        assert_eq!(call["admission_id"], admission.as_str());
+        assert_eq!(call["text"], now);
+        assert_ne!(call["submission_id"], old["submission_id"]);
+    }
+    assert_eq!(queued(&harness, "slow"), ["One.", "Two, better.", "Three."]);
+    let messages = harness.conversation("slow").queue.messages;
+    assert!(messages.iter().map(|m| &m.id).eq(&ids), "the ids stay");
+
+    core.remove_queued("slow".into(), ids[0].clone()).unwrap();
+    let cancelled = gateway.called("prompt.cancel");
+    let admission = format!("adm-{}", text(&sent[0], "submission_id"));
+    assert_eq!(cancelled["admission_id"], admission.as_str());
+    assert_eq!(queued(&harness, "slow"), ["Two, better.", "Three."]);
+    let lines = ["user: Go.", "replying: First."];
+    assert_eq!(transcript(&harness.conversation("slow")), lines);
+}
+
+#[test]
+fn an_edit_that_the_gateway_refuses_leaves_the_message_as_it_was() {
+    let mut state = state("slow");
+    state
+        .refusals
+        .insert("prompt.replace_queued".into(), "admission_conflict".into());
+    let gateway = FakeGateway::start(state);
+    let harness = mid_turn(&gateway, "slow");
+    harness.core.queue("slow".into(), "One.".into()).unwrap();
+    let id = harness.conversation("slow").queue.messages[0].id.clone();
+
+    harness
+        .core
+        .edit_queued("slow".into(), id, "One, better.".into())
+        .unwrap();
+
+    wait_for("the old text", || queued(&harness, "slow") == ["One."]);
+}
+
 #[test]
 fn a_second_viewer_reads_one_reply_and_gets_the_split_when_the_turn_ends() {
     for version in VERSIONS {
@@ -191,9 +323,7 @@ fn a_second_viewer_reads_one_reply_and_gets_the_split_when_the_turn_ends() {
         let replying = "replying: Running the tool first.";
         wait_for_lines(&viewer, &session, &[&asked, replying]);
         wait_for("the whole reply", || {
-            let conversation = viewer.conversation(&session);
-            let last = conversation.items.last().unwrap();
-            matches!(&last.body, ortzi_core::ItemBody::Reply { markdown, .. } if markdown.ends_with("part20"))
+            reply_of(&viewer, &session).ends_with("part20")
         });
         assert_eq!(viewer.conversation(&session).items.len(), 2, "{version}");
 

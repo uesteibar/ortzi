@@ -5,6 +5,7 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 use std::time::Instant;
 
 use super::map::{self, Kept, WORKING, WRITING};
+use super::queue::{Replacement, Waiting};
 use super::turn::Turn;
 use super::wire::{
     Complete, Info, PendingInput, PendingPrompt, Profile, ProjectTree, Row, Signal, StoredSession,
@@ -60,6 +61,9 @@ struct Thread {
     done: HashSet<String>,
     /// What the gateway has taken in and not finished.
     pending: Vec<PendingInput>,
+    queue: Waiting,
+    /// Submission id → what the queue calls name it by.
+    admissions: HashMap<String, String>,
     /// Which run of the session the gateway is at: calls that act on it name it.
     generation: Option<u64>,
     /// The turn id of the last turn that started.
@@ -92,9 +96,11 @@ impl Thread {
         self.turns.iter().find(|t| t.live())
     }
 
-    /// The turn that the events are about.
+    /// The turn that the events are about: the one that started, else the one that waits to.
     fn receiving(&mut self) -> Option<&mut Turn> {
-        self.turns.iter_mut().find(|t| t.receives())
+        let started = self.turns.iter().position(|t| t.receives() && t.started);
+        let at = started.or_else(|| self.turns.iter().position(Turn::receives))?;
+        self.turns.get_mut(at)
     }
 
     /// Whether the rows reach the end of a turn.
@@ -119,28 +125,72 @@ impl Thread {
         }
     }
 
-    /// Takes up a turn that this core did not start, as soon as the gateway says what it answers.
-    fn adopt(&mut self, now_ms: i64) {
-        let Some(input) = self
-            .pending
-            .iter()
-            .find(|p| p.status == STARTED && !p.steering)
-        else {
-            return;
-        };
+    /// Whether this core shows the message of this submission, or has dropped it.
+    fn known(&self, submission_id: &str) -> bool {
+        self.done.contains(submission_id)
+            || self.turns.iter().any(|t| t.submission_id == submission_id)
+    }
+
+    /// Takes the word of the gateway on what runs and what waits.
+    fn take_in(&mut self, info: Info) {
+        self.generation = info.execution_generation.or(self.generation);
+        self.busy = info.running.unwrap_or(self.busy);
+        if let Some(pending) = info.pending {
+            let named = pending
+                .iter()
+                .filter_map(|p| Some((p.input_id.clone()?, p.admission_id.clone()?)));
+            self.admissions.extend(named);
+            self.pending = pending;
+        }
+        let mut queue = std::mem::take(&mut self.queue);
+        queue.update(&self.pending, info.queue_held, self.busy, |id| {
+            self.known(id)
+        });
+        self.queue = queue;
+    }
+
+    /// The gateway has started this input. Its turn comes before the ones that wait; one that
+    /// this core did not send as a turn is taken up.
+    fn start(&mut self, input: &PendingInput, now_ms: i64) {
         let Some(id) = input.input_id.clone() else {
             return;
         };
-        if self.done.contains(&id) || self.turns.iter().any(|t| t.submission_id == id) {
+        let queued = self.queue.take(&id);
+        if self.done.contains(&id) {
             return;
         }
-        let text = input.text.clone().unwrap_or_default();
-        let bubble = map::user_item(map::bubble_id(&id), now_ms, &text, false);
-        self.retire_the_over();
-        let mut turn = Turn::new(bubble, id);
-        turn.started = true;
-        turn.turn_id = self.turn_id.clone();
-        self.turns.push(turn);
+        let at = match self.turns.iter().position(|t| t.submission_id == id) {
+            Some(at) => at,
+            None => {
+                let text = input.text.clone().or(queued).unwrap_or_default();
+                let bubble = map::user_item(map::bubble_id(&id), now_ms, &text, false);
+                self.retire_the_over();
+                self.turns.push(Turn::new(bubble, id.clone()));
+                self.turns.len() - 1
+            }
+        };
+        if self.turns[at].started {
+            return;
+        }
+        self.turns[at].started = true;
+        self.turns[at].turn_id = self.turn_id.clone();
+        let waiting = self.turns[..at]
+            .iter()
+            .position(|t| t.receives() && !t.started);
+        if let Some(first) = waiting {
+            self.turns[first..=at].rotate_right(1);
+        }
+    }
+
+    /// Takes up the turn that the gateway says it runs.
+    fn adopt(&mut self, now_ms: i64) {
+        let started = self
+            .pending
+            .iter()
+            .find(|p| p.status == STARTED && !p.steering);
+        if let Some(input) = started.cloned() {
+            self.start(&input, now_ms);
+        }
     }
 }
 
@@ -225,6 +275,7 @@ impl Sessions {
             return;
         };
         conv.items = thread.items();
+        conv.queue = thread.queue.view();
         if let Some(last) = conv.items.last() {
             conv.updated_ms = conv.updated_ms.max(last.time_ms);
         }
@@ -239,6 +290,15 @@ impl Sessions {
             .push(Turn::new(bubble, submission_id.to_string()));
     }
 
+    /// Whether a new message is to wait in the queue: it is held, so that the message goes after
+    /// what was held, or the gateway is between two queued turns.
+    pub fn sends_to_queue(&self, id: &str) -> bool {
+        self.threads.get(id).is_some_and(|thread| {
+            let between = !thread.turns.iter().any(Turn::receives);
+            thread.queue.held() || (between && thread.queue.next_comes())
+        })
+    }
+
     /// He steers the running turn: the reply splits here. Returns the run that the steer is for.
     pub fn steer(&mut self, world: &mut World, id: &str, bubble: Item) -> Option<u64> {
         let thread = self.threads.get_mut(id)?;
@@ -248,6 +308,115 @@ impl Sessions {
             self.compose(world, id);
         }
         generation
+    }
+
+    pub fn queue(&mut self, world: &mut World, id: &str, message_id: String, text: String) {
+        let thread = self.threads.entry(id.to_string()).or_default();
+        thread.queue.add(message_id, text);
+        self.compose(world, id);
+    }
+
+    pub fn edit_queued(
+        &mut self,
+        world: &mut World,
+        id: &str,
+        message_id: &str,
+        text: String,
+        new_id: impl FnMut() -> String,
+    ) -> Vec<Replacement> {
+        let Some(thread) = self.threads.get_mut(id) else {
+            return Vec::new();
+        };
+        let replacements = thread.queue.edit(message_id, text, new_id);
+        self.compose(world, id);
+        replacements
+    }
+
+    /// Returns the submission id that the gateway holds the message under.
+    pub fn remove_queued(
+        &mut self,
+        world: &mut World,
+        id: &str,
+        message_id: &str,
+    ) -> Option<String> {
+        let thread = self.threads.get_mut(id)?;
+        let (held, replaced) = thread.queue.remove(message_id)?;
+        thread.done.insert(held.clone());
+        thread.done.extend(replaced);
+        self.compose(world, id);
+        Some(held)
+    }
+
+    /// The gateway did not take the removal: it has started the message, or it still waits.
+    pub fn removal_failed(
+        &mut self,
+        world: &mut World,
+        id: &str,
+        submission_id: &str,
+        now_ms: i64,
+    ) {
+        let Some(thread) = self.threads.get_mut(id) else {
+            return;
+        };
+        thread.done.remove(submission_id);
+        let info = Info {
+            pending: Some(thread.pending.clone()),
+            ..Info::default()
+        };
+        thread.take_in(info);
+        thread.adopt(now_ms);
+        self.compose(world, id);
+    }
+
+    /// The gateway did not take an edit: it still has the old message.
+    pub fn edit_failed(&mut self, world: &mut World, id: &str, edit: &Replacement) {
+        if let Some(thread) = self.threads.get_mut(id) {
+            thread.queue.keep_old(&edit.input_id);
+            self.compose(world, id);
+        }
+    }
+
+    pub fn admitted(&mut self, id: &str, submission_id: &str, admission_id: String) {
+        if let Some(thread) = self.threads.get_mut(id) {
+            thread
+                .admissions
+                .insert(submission_id.to_string(), admission_id);
+        }
+    }
+
+    pub fn admission(&self, id: &str, submission_id: &str) -> Option<String> {
+        let thread = self.threads.get(id)?;
+        thread.admissions.get(submission_id).cloned()
+    }
+
+    /// A queued message did not reach the gateway: it becomes a bubble that says so.
+    pub fn queue_failed(&mut self, world: &mut World, id: &str, submission_id: &str, now_ms: i64) {
+        let Some(thread) = self.threads.get_mut(id) else {
+            return;
+        };
+        let Some(text) = thread.queue.take(submission_id) else {
+            return;
+        };
+        let bubble = map::user_item(map::bubble_id(submission_id), now_ms, &text, false);
+        let mut turn = Turn::new(bubble, submission_id.to_string());
+        turn.over = true;
+        turn.failed = true;
+        thread.turns.push(turn);
+        self.compose(world, id);
+    }
+
+    pub fn resume_queue(&mut self, world: &mut World, id: &str) {
+        if let Some(thread) = self.threads.get_mut(id) {
+            thread.queue.resume();
+            self.compose(world, id);
+        }
+    }
+
+    pub fn hold_queue(&mut self, world: &mut World, id: &str) {
+        if let Some(thread) = self.threads.get_mut(id) {
+            thread.queue.hold();
+            self.compose(world, id);
+        }
     }
 
     pub fn steer_failed(&mut self, world: &mut World, id: &str, item_id: &str) {
@@ -370,6 +539,7 @@ impl Sessions {
         if settled {
             thread.ended = Some(Instant::now());
             if !thread.busy
+                && !thread.queue.next_comes()
                 && thread.running().is_none()
                 && let Some(conv) = world.conv_mut(id)
             {
@@ -411,21 +581,28 @@ impl Sessions {
         };
         let mut read = false;
         match signal {
-            Signal::TurnStarted { turn_id } => {
+            Signal::TurnStarted {
+                admission_id,
+                turn_id,
+            } => {
                 thread.busy = true;
-                thread.turn_id = turn_id.clone();
-                match thread.receiving() {
-                    Some(turn) if !turn.started => {
-                        turn.started = true;
-                        turn.turn_id = turn_id;
-                        conv.set_status(now_ms, WORKING);
-                    }
-                    Some(_) => {}
-                    None => {
-                        conv.set_status(now_ms, WORKING);
-                        read = true;
-                    }
+                thread.turn_id.clone_from(&turn_id);
+                let input = thread
+                    .pending
+                    .iter()
+                    .find(|p| admission_id.is_some() && p.admission_id == admission_id);
+                match input.cloned() {
+                    Some(input) => thread.start(&input, now_ms),
+                    None => match thread.receiving() {
+                        Some(turn) if !turn.started => {
+                            turn.started = true;
+                            turn.turn_id = turn_id;
+                        }
+                        Some(_) => {}
+                        None => read = true,
+                    },
                 }
+                conv.set_status(now_ms, WORKING);
             }
             Signal::Delta(place) => {
                 conv.set_status(now_ms, WRITING);
@@ -460,34 +637,32 @@ impl Sessions {
                         }
                     }
                     None => {
-                        if !settling {
+                        if !settling && !thread.queue.next_comes() {
                             conv.status = None;
                         }
                         read = true;
                     }
                 }
             }
-            Signal::Info(Info {
-                running,
-                execution_generation,
-                pending,
-            }) => {
-                thread.generation = execution_generation.or(thread.generation);
-                if let Some(pending) = pending {
-                    thread.pending = pending;
-                }
-                thread.busy = running.unwrap_or(thread.busy);
+            Signal::Info(info) => {
+                let running = info.running;
+                thread.take_in(info);
                 if thread.busy {
                     thread.adopt(now_ms);
+                    if conv.status.is_none() {
+                        conv.set_status(now_ms, WORKING);
+                    }
                 }
                 if running == Some(false) {
+                    let next = thread.queue.next_comes();
                     match thread.receiving() {
                         Some(turn) if turn.started => {
                             turn.ended = Some(Instant::now());
                             read = true;
                         }
                         Some(_) => {}
-                        None => read = settling || conv.status.take().is_some(),
+                        // The status line stays for the queued message that runs next.
+                        None => read = settling || (!next && conv.status.take().is_some()),
                     }
                 }
             }

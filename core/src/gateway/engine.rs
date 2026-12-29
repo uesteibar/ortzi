@@ -11,9 +11,10 @@ use tokio::time::{interval, sleep};
 
 use super::link::{self, Address, Incoming, LinkError, Rest, Rpc};
 use super::map;
+use super::queue::Replacement;
 use super::session::{Listing, Sessions, Statuses};
 use super::wire::{
-    ActiveSessions, Method, Profile, Profiles, ProjectTree, Resumed, SessionList, Signal,
+    ActiveSessions, Info, Method, Profile, Profiles, ProjectTree, Resumed, SessionList, Signal,
     Submitted, Transcript,
 };
 use crate::OrtziCore;
@@ -53,6 +54,23 @@ pub(crate) enum Order {
         text: String,
         generation: Option<u64>,
     },
+    Queue {
+        conversation_id: String,
+        submission_id: String,
+        text: String,
+    },
+    Replace {
+        conversation_id: String,
+        /// In the order in which they are to wait.
+        edits: Vec<Replacement>,
+    },
+    Cancel {
+        conversation_id: String,
+        submission_id: String,
+    },
+    ResumeQueue {
+        conversation_id: String,
+    },
 }
 
 /// The reason with which the gateway refuses to steer a turn that is over.
@@ -69,6 +87,23 @@ enum Note {
         conversation_id: String,
         live_id: String,
         model: Option<String>,
+        /// What runs and what waits at the moment of attaching.
+        state: Box<Info>,
+    },
+    QueueFailed {
+        conversation_id: String,
+        submission_id: String,
+    },
+    EditFailed {
+        conversation_id: String,
+        edit: Replacement,
+    },
+    RemovalFailed {
+        conversation_id: String,
+        submission_id: String,
+    },
+    ResumeFailed {
+        conversation_id: String,
     },
     SubmitFailed {
         conversation_id: String,
@@ -92,6 +127,9 @@ struct Gateway {
     rpc: Rpc,
     rest: Rest,
     notes: mpsc::UnboundedSender<Note>,
+    sessions: Arc<Mutex<Sessions>>,
+    /// Held by each call that brings in or moves a message, so that they arrive in his order.
+    turnstile: Arc<tokio::sync::Mutex<()>>,
 }
 
 impl Gateway {
@@ -108,6 +146,7 @@ impl Gateway {
             conversation_id: id.to_string(),
             live_id: resumed.session_id.clone(),
             model: resumed.info.as_ref().and_then(|i| i.model.clone()),
+            state: Box::new(resumed.state.clone()),
         });
         Ok(resumed)
     }
@@ -125,23 +164,120 @@ impl Gateway {
         self.note(Note::Read(id.to_string(), asked, page));
     }
 
+    fn sessions(&self) -> std::sync::MutexGuard<'_, Sessions> {
+        super::lock(&self.sessions)
+    }
+
+    /// Takes in the answer of a call that brings in a message.
+    fn accepted(&self, id: &str, submission_id: &str, answer: Submitted) -> Result<(), LinkError> {
+        if matches!(answer.status.as_deref(), Some("error" | "rejected")) {
+            return Err(LinkError::Failed);
+        }
+        if let Some(admission_id) = answer.admission_id {
+            self.sessions().admitted(id, submission_id, admission_id);
+        }
+        Ok(())
+    }
+
+    async fn send(
+        &self,
+        profile: &str,
+        id: &str,
+        submission_id: &str,
+        text: &str,
+        queued: bool,
+    ) -> Result<(), LinkError> {
+        let _turn = self.turnstile.lock().await;
+        let live_id = self.attach(profile, id).await?.session_id;
+        let mut params = json!({
+            "profile": profile, "session_id": live_id,
+            "submission_id": submission_id, "text": text,
+        });
+        if queued {
+            params["queued"] = json!(true);
+        }
+        let answer = self.rpc.call(Method::Submit, params).await?;
+        self.accepted(id, submission_id, answer)
+    }
+
     async fn submit(&self, profile: &str, id: &str, submission_id: &str, text: &str) {
-        let sent = async {
-            let live_id = self.attach(profile, id).await?.session_id;
-            let params = json!({
-                "profile": profile, "session_id": live_id,
-                "submission_id": submission_id, "text": text,
-            });
-            let answer: Submitted = self.rpc.call(Method::Submit, params).await?;
-            match answer.status.as_deref() {
-                Some("error" | "rejected") => Err(LinkError::Failed),
-                _ => Ok(()),
-            }
-        };
-        if sent.await.is_err() {
+        if self
+            .send(profile, id, submission_id, text, false)
+            .await
+            .is_err()
+        {
             self.note(Note::SubmitFailed {
                 conversation_id: id.to_string(),
                 submission_id: submission_id.to_string(),
+            });
+        }
+    }
+
+    async fn queue(&self, profile: &str, id: &str, submission_id: &str, text: &str) {
+        if self
+            .send(profile, id, submission_id, text, true)
+            .await
+            .is_err()
+        {
+            self.note(Note::QueueFailed {
+                conversation_id: id.to_string(),
+                submission_id: submission_id.to_string(),
+            });
+        }
+    }
+
+    async fn replace(&self, profile: &str, id: &str, edits: Vec<Replacement>) {
+        let _turn = self.turnstile.lock().await;
+        let live_id = self.attach(profile, id).await.map(|r| r.session_id);
+        for edit in edits {
+            let admission = self.sessions().admission(id, &edit.old);
+            let sent = async {
+                let (Ok(live_id), Some(admission_id)) = (&live_id, admission) else {
+                    return Err(LinkError::Failed);
+                };
+                let params = json!({
+                    "profile": profile, "session_id": live_id, "admission_id": admission_id,
+                    "submission_id": edit.input_id, "text": edit.text,
+                });
+                let answer = self.rpc.call(Method::ReplaceQueued, params).await?;
+                self.accepted(id, &edit.input_id, answer)
+            };
+            if sent.await.is_err() {
+                self.note(Note::EditFailed {
+                    conversation_id: id.to_string(),
+                    edit,
+                });
+            }
+        }
+    }
+
+    async fn cancel(&self, profile: &str, id: &str, submission_id: &str) {
+        let _turn = self.turnstile.lock().await;
+        let sent = async {
+            let live_id = self.attach(profile, id).await?.session_id;
+            let admission = self.sessions().admission(id, submission_id);
+            let admission_id = admission.ok_or(LinkError::Failed)?;
+            let params = json!({"session_id": live_id, "admission_id": admission_id});
+            self.rpc.call::<Value>(Method::Cancel, params).await
+        };
+        if sent.await.is_err() {
+            self.note(Note::RemovalFailed {
+                conversation_id: id.to_string(),
+                submission_id: submission_id.to_string(),
+            });
+        }
+    }
+
+    async fn resume_queue(&self, profile: &str, id: &str) {
+        let _turn = self.turnstile.lock().await;
+        let sent = async {
+            let live_id = self.attach(profile, id).await?.session_id;
+            let params = json!({"profile": profile, "session_id": live_id});
+            self.rpc.call::<Value>(Method::ResumeQueue, params).await
+        };
+        if sent.await.is_err() {
+            self.note(Note::ResumeFailed {
+                conversation_id: id.to_string(),
             });
         }
     }
@@ -154,11 +290,12 @@ impl Gateway {
         generation: Option<u64>,
         text: String,
     ) {
+        let _turn = self.turnstile.lock().await;
         let sent = async {
             let resumed = self.attach(profile, id).await?;
             let params = json!({
                 "profile": profile, "session_id": resumed.session_id,
-                "execution_generation": resumed.execution_generation.or(generation),
+                "execution_generation": resumed.state.execution_generation.or(generation),
                 "text": text,
             });
             self.rpc.call::<Value>(Method::Steer, params).await
@@ -297,6 +434,8 @@ impl Engine {
             rpc,
             rest: Rest::new(self.address.clone()),
             notes,
+            sessions: self.sessions.clone(),
+            turnstile: Arc::default(),
         });
         let mut tick = interval(TICK);
         loop {
@@ -394,11 +533,7 @@ impl Engine {
     fn order(&mut self, core: &OrtziCore, gateway: Option<&Gateway>, order: Order) {
         match order {
             Order::Load { conversation_id } => {
-                let profile = self
-                    .sessions()
-                    .profile(&conversation_id)
-                    .map(str::to_string);
-                match (gateway.cloned(), profile) {
+                match self.reach(gateway, &conversation_id) {
                     (Some(gateway), Some(profile)) => {
                         tokio::spawn(async move {
                             // Without the events the rows are still worth having.
@@ -416,51 +551,107 @@ impl Engine {
                 conversation_id,
                 submission_id,
                 text,
-            } => {
-                let profile = self
-                    .sessions()
-                    .profile(&conversation_id)
-                    .map(str::to_string);
-                match (gateway.cloned(), profile) {
-                    (Some(gateway), Some(profile)) => {
-                        tokio::spawn(async move {
-                            gateway
-                                .submit(&profile, &conversation_id, &submission_id, &text)
-                                .await;
-                        });
-                    }
-                    _ => core.update(|world, _, _| {
-                        self.sessions()
-                            .submit_failed(world, &conversation_id, &submission_id);
-                    }),
+            } => match self.reach(gateway, &conversation_id) {
+                (Some(gateway), Some(profile)) => {
+                    tokio::spawn(async move {
+                        gateway
+                            .submit(&profile, &conversation_id, &submission_id, &text)
+                            .await;
+                    });
                 }
-            }
+                _ => core.update(|world, _, _| {
+                    self.sessions()
+                        .submit_failed(world, &conversation_id, &submission_id);
+                }),
+            },
             Order::Steer {
                 conversation_id,
                 submission_id,
                 text,
                 generation,
-            } => {
-                let profile = self
-                    .sessions()
-                    .profile(&conversation_id)
-                    .map(str::to_string);
-                match (gateway.cloned(), profile) {
-                    (Some(gateway), Some(profile)) => {
-                        tokio::spawn(async move {
-                            gateway
-                                .steer(&profile, &conversation_id, submission_id, generation, text)
-                                .await;
-                        });
-                    }
-                    _ => core.update(|world, _, _| {
-                        let item_id = map::bubble_id(&submission_id);
-                        self.sessions()
-                            .steer_failed(world, &conversation_id, &item_id);
-                    }),
+            } => match self.reach(gateway, &conversation_id) {
+                (Some(gateway), Some(profile)) => {
+                    tokio::spawn(async move {
+                        gateway
+                            .steer(&profile, &conversation_id, submission_id, generation, text)
+                            .await;
+                    });
                 }
-            }
+                _ => core.update(|world, _, _| {
+                    let item_id = map::bubble_id(&submission_id);
+                    self.sessions()
+                        .steer_failed(world, &conversation_id, &item_id);
+                }),
+            },
+            Order::Queue {
+                conversation_id,
+                submission_id,
+                text,
+            } => match self.reach(gateway, &conversation_id) {
+                (Some(gateway), Some(profile)) => {
+                    tokio::spawn(async move {
+                        gateway
+                            .queue(&profile, &conversation_id, &submission_id, &text)
+                            .await;
+                    });
+                }
+                _ => core.update(|world, _, now_ms| {
+                    self.sessions()
+                        .queue_failed(world, &conversation_id, &submission_id, now_ms);
+                }),
+            },
+            Order::Replace {
+                conversation_id,
+                edits,
+            } => match self.reach(gateway, &conversation_id) {
+                (Some(gateway), Some(profile)) => {
+                    tokio::spawn(async move {
+                        gateway.replace(&profile, &conversation_id, edits).await;
+                    });
+                }
+                _ => core.update(|world, _, _| {
+                    for edit in &edits {
+                        self.sessions().edit_failed(world, &conversation_id, edit);
+                    }
+                }),
+            },
+            Order::Cancel {
+                conversation_id,
+                submission_id,
+            } => match self.reach(gateway, &conversation_id) {
+                (Some(gateway), Some(profile)) => {
+                    tokio::spawn(async move {
+                        gateway
+                            .cancel(&profile, &conversation_id, &submission_id)
+                            .await;
+                    });
+                }
+                _ => core.update(|world, _, now_ms| {
+                    self.sessions()
+                        .removal_failed(world, &conversation_id, &submission_id, now_ms);
+                }),
+            },
+            Order::ResumeQueue { conversation_id } => match self.reach(gateway, &conversation_id) {
+                (Some(gateway), Some(profile)) => {
+                    tokio::spawn(async move {
+                        gateway.resume_queue(&profile, &conversation_id).await;
+                    });
+                }
+                _ => core.update(|world, _, _| {
+                    self.sessions().hold_queue(world, &conversation_id);
+                }),
+            },
         }
+    }
+
+    /// What a call about a conversation needs.
+    fn reach(
+        &self,
+        gateway: Option<&Gateway>,
+        conversation_id: &str,
+    ) -> (Option<Gateway>, Option<String>) {
+        let profile = self.sessions().profile(conversation_id).map(str::to_string);
+        (gateway.cloned(), profile)
     }
 
     fn read(&self, gateway: &Gateway, conversation_id: String) {
@@ -543,16 +734,46 @@ impl Engine {
                 conversation_id,
                 live_id,
                 model,
+                state,
             } => {
-                if let Some(model) = model {
-                    core.update(|world, _, _| {
-                        if let Some(conv) = world.conv_mut(&conversation_id) {
-                            conv.model_id = model;
-                        }
-                    });
+                let read = core.update(|world, _, now_ms| {
+                    if let Some(model) = model
+                        && let Some(conv) = world.conv_mut(&conversation_id)
+                    {
+                        conv.model_id = model;
+                    }
+                    let state = Signal::Info(*state);
+                    self.sessions()
+                        .apply_signal(world, &conversation_id, state, now_ms)
+                });
+                if read {
+                    self.read(gateway, conversation_id.clone());
                 }
                 self.attached.insert(live_id, conversation_id);
             }
+            Note::QueueFailed {
+                conversation_id,
+                submission_id,
+            } => core.update(|world, _, now_ms| {
+                self.sessions()
+                    .queue_failed(world, &conversation_id, &submission_id, now_ms);
+            }),
+            Note::EditFailed {
+                conversation_id,
+                edit,
+            } => core.update(|world, _, _| {
+                self.sessions().edit_failed(world, &conversation_id, &edit);
+            }),
+            Note::RemovalFailed {
+                conversation_id,
+                submission_id,
+            } => core.update(|world, _, now_ms| {
+                self.sessions()
+                    .removal_failed(world, &conversation_id, &submission_id, now_ms);
+            }),
+            Note::ResumeFailed { conversation_id } => core.update(|world, _, _| {
+                self.sessions().hold_queue(world, &conversation_id);
+            }),
             Note::SubmitFailed {
                 conversation_id,
                 submission_id,
