@@ -9,6 +9,8 @@ export interface FakeApp {
   keychain: boolean;
   /** The system has nothing to show a web page with, and `open_link` says this. */
   noBrowser?: string;
+  /** A gateway that has not listed its models: drafts name none until `window.listModels()`. */
+  modelsLater?: boolean;
 }
 
 /** `session_connect` waits for `window.answerConnect()` when the address holds this. */
@@ -16,7 +18,7 @@ export const SLOW_HOST = 'slow.gateway.test';
 
 export function installTauri(page: Page, app: FakeApp) {
   return page.addInitScript(
-    ({ bridge, token: accepted, keychain, noBrowser, slow }) => {
+    ({ bridge, token: accepted, keychain, noBrowser, modelsLater, slow }) => {
       const KEY = 'fake.session';
       interface Kept {
         mode: 'connect' | 'demo' | 'gateway';
@@ -37,6 +39,18 @@ export function installTauri(page: Page, app: FakeApp) {
       const waiting = new Map<number, { done(result: Json): void; fail(error: Json): void }>();
       let lastId = 0;
       let socket: Promise<WebSocket> | null = null;
+      let unlisted = !!modelsLater;
+      let roster: Json = null;
+      const emit = (payload: Json) => {
+        for (const id of listeners) callbacks.get(id)!({ id, payload });
+      };
+      // The gateway's answer to its models: a roster, and drafts that name one.
+      Object.assign(window, {
+        listModels: () => {
+          unlisted = false;
+          emit(roster);
+        },
+      });
 
       const core = () =>
         (socket ??= new Promise((opened) => {
@@ -45,7 +59,8 @@ export function installTauri(page: Page, app: FakeApp) {
           next.onmessage = (event: MessageEvent<string>) => {
             const message = JSON.parse(event.data) as Json;
             if ('event' in message) {
-              for (const id of listeners) callbacks.get(id)!({ id, payload: message });
+              if (message.event === 'roster') roster = message;
+              emit(message);
               return;
             }
             const call = waiting.get(message.id);
@@ -92,7 +107,11 @@ export function installTauri(page: Page, app: FakeApp) {
           lastId += 1;
           const id = lastId;
           open.send(JSON.stringify({ id, ...call }));
-          return new Promise((done, fail) => waiting.set(id, { done, fail }));
+          const result = await new Promise<Json>((done, fail) => waiting.set(id, { done, fail }));
+          if (unlisted && call.method === 'draft') {
+            Object.assign(result.composer, { modelId: '', modelName: '' });
+          }
+          return result;
         },
       };
 

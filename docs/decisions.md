@@ -140,3 +140,5 @@ Choices made while building, where the documents did not decide. One line of rea
 
 - **The composer under a question still says "Another answer".** The approved mock says it, and those words already tell him that what he types answers the card.
 - **The composer under a card has no Queue button, and `Ctrl+Enter` there does not queue a second way.** It is the composer of a resting conversation, and `Enter` already queues under an approval.
+- **A draft asked again takes only the new composer, under what he picked.** His text and his place are the shell's, and a change of the place object would move the focus.
+- **A failed re-ask of a draft says nothing.** The draft on screen still works, and the next roster asks again.

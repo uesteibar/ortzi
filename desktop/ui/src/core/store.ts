@@ -26,6 +26,8 @@ export function createCoreStore(transport: CoreTransport) {
   let state: CoreState = { roster: null, conversation: null, openId: null, draft: null };
   let online = false;
   let rosterRevision = -1;
+  /** How many rosters have come, so that an answer can tell whether one came after it was asked. */
+  let rosters = 0;
   /** The conversation that the draft took the place of. */
   let from: string | null = null;
   /** Model and effort of the drafts, by `draftKey`. They last as long as the visit. */
@@ -68,12 +70,43 @@ export function createCoreStore(transport: CoreTransport) {
     openCall(conversationId);
   }
 
+  /** A draft's composer as the core offers it, with what he picked for that place. */
+  const picked = ({ place, composer }: Draft): Composer => ({
+    ...composer,
+    ...choices.get(draftKey(place)),
+  });
+
+  /**
+   * A `Draft` is not pushed, and the models may be listed after it was made. So the draft on screen
+   * is asked for again. Only its composer is taken, and a failure leaves it as it is.
+   */
+  async function refreshDraft() {
+    const place = state.draft?.place;
+    if (!place) return;
+    const { botId, projectId } = place;
+    let fresh: Draft;
+    try {
+      fresh = (await transport.call({
+        method: 'draft',
+        params: { place: { botId, projectId } },
+      })) as Draft;
+    } catch {
+      return;
+    }
+    // He may have left the draft or changed its place meanwhile.
+    const { draft } = state;
+    if (!draft || draftKey(draft.place) !== draftKey(place)) return;
+    set({ draft: share(draft, { ...draft, composer: picked(fresh) }) });
+  }
+
   function receive(push: Push) {
     switch (push.event) {
       case 'roster':
         if (push.payload.revision < rosterRevision) return;
         rosterRevision = push.payload.revision;
+        rosters += 1;
         set({ roster: share(state.roster, push.payload) });
+        void refreshDraft();
         return;
       case 'conversation': {
         if (push.payload.id !== state.openId) return;
@@ -118,17 +151,20 @@ export function createCoreStore(transport: CoreTransport) {
 
     /** Shows the empty new session of a place. */
     async startDraft(place: PlaceRef) {
+      const seen = rosters;
       const answer = await ask<Draft>({ method: 'draft', params: { place } });
       if (!answer) return;
       const draft = answer.result;
       const previous = state.openId;
       from = previous ?? from;
       set({
-        draft: { ...draft, composer: { ...draft.composer, ...choices.get(draftKey(place)) } },
+        draft: { ...draft, composer: picked(draft) },
         openId: null,
         conversation: null,
       });
       if (previous !== null && online) closeCall(previous);
+      // The app's IPC does not keep the order of a push and an answer.
+      if (rosters !== seen) void refreshDraft();
     },
 
     /** Back to what the draft covered. */
