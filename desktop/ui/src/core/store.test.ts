@@ -3,7 +3,7 @@ import { createCoreStore } from './store';
 import type { CoreHandlers, CoreTransport } from './transport';
 import type { BotRow, Call, Change, Conversation, Draft, Item, Push, Roster } from './types';
 
-function fakeCore() {
+function fakeCore(pins?: () => readonly string[]) {
   const calls: Call[] = [];
   const answers: Partial<Record<Call['method'], unknown>> = {};
   let handlers!: CoreHandlers;
@@ -16,7 +16,7 @@ function fakeCore() {
       return Promise.resolve(answers[call.method] ?? null);
     },
   };
-  const store = createCoreStore(transport);
+  const store = createCoreStore(transport, pins);
   return {
     store,
     calls,
@@ -190,6 +190,28 @@ describe('the open conversation', () => {
     core.connect();
 
     expect(core.methods()).toEqual(['openConversation']);
+  });
+});
+
+describe('the pinned bots', () => {
+  it('are told to the core after each connect and on each change, never while it is away', () => {
+    let pins = ['orbit'];
+    const core = fakeCore(() => pins);
+    const told = () =>
+      core.calls.flatMap((c) => (c.method === 'setPinnedBots' ? [c.params.botIds] : []));
+
+    core.store.tellPins();
+    expect(told()).toEqual([]);
+
+    core.connect();
+    pins = ['orbit', 'juno'];
+    core.store.tellPins();
+    core.disconnect();
+    pins = [];
+    core.store.tellPins();
+    core.connect();
+
+    expect(told()).toEqual([['orbit'], ['orbit', 'juno'], []]);
   });
 });
 

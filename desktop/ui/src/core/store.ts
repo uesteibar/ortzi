@@ -33,7 +33,8 @@ type Choice = Partial<Pick<Composer, 'modelId' | 'modelName' | 'effort'>>;
 
 export const draftKey = ({ botId, projectId }: PlaceRef) => `new|${botId}|${projectId ?? ''}`;
 
-export function createCoreStore(transport: CoreTransport) {
+/** `pinned`: the bots that this screen keeps pinned, in his order. The core is told them. */
+export function createCoreStore(transport: CoreTransport, pinned?: () => readonly string[]) {
   let state: CoreState = {
     roster: null,
     conversation: null,
@@ -104,6 +105,13 @@ export function createCoreStore(transport: CoreTransport) {
   const closeCall = (conversationId: string) =>
     void send({ method: 'closeConversation', params: { conversationId } });
 
+  /** While the core is away this does nothing: it is told with the next connect. */
+  function tellPins() {
+    if (online && pinned) {
+      void send({ method: 'setPinnedBots', params: { botIds: [...pinned()] } });
+    }
+  }
+
   /** Puts a conversation on screen. The one that leaves it is closed. */
   function open(conversationId: string) {
     const previous = state.openId;
@@ -170,6 +178,7 @@ export function createCoreStore(transport: CoreTransport) {
     push: receive,
     connected: () => {
       online = true;
+      tellPins();
       if (state.openId !== null) openCall(state.openId);
     },
     disconnected: () => {
@@ -193,6 +202,7 @@ export function createCoreStore(transport: CoreTransport) {
     attempt,
     send,
     open,
+    tellPins,
 
     /** Shows the empty new session of a place. */
     async startDraft(place: PlaceRef) {
