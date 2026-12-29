@@ -13,7 +13,8 @@ use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
 use tokio::sync::broadcast;
 use tokio_tungstenite::tungstenite::Message;
-use tokio_tungstenite::tungstenite::handshake::server::{Request, Response};
+use tokio_tungstenite::tungstenite::handshake::server::{ErrorResponse, Request, Response};
+use tokio_tungstenite::tungstenite::http::StatusCode;
 use tokio_tungstenite::tungstenite::protocol::CloseFrame;
 
 pub const TOKEN: &str = "test-token";
@@ -43,6 +44,14 @@ pub struct State {
     pub refusals: HashMap<String, String>,
     /// The revision that every session is at, when a mutation has to name it.
     pub revision: Option<u64>,
+    /// While set, a new connection is closed at once, as with a gateway that is not there.
+    pub down: bool,
+    /// The gateway is not reached by a host name that it accepts.
+    pub refuses_host: bool,
+    /// Method → the answer to give in place of the usual one.
+    pub answers: HashMap<String, Value>,
+    /// The methods whose calls get no answer.
+    pub unanswered: Vec<String>,
 }
 
 pub struct FakeGateway {
@@ -134,6 +143,9 @@ async fn serve(
     seen: mpsc::Sender<(String, Value)>,
     events: broadcast::Receiver<Option<String>>,
 ) {
+    if state.lock().unwrap().down {
+        return;
+    }
     let mut start = [0; 20];
     while stream.peek(&mut start).await.is_ok_and(|n| n < start.len()) {
         tokio::task::yield_now().await;
@@ -161,6 +173,8 @@ async fn rest(mut stream: TcpStream, state: Arc<Mutex<State>>) {
         let signed_in = request.contains(&format!("authorization: bearer {TOKEN}"));
         if !signed_in {
             ("401 Unauthorized", json!({}))
+        } else if state.refuses_host {
+            ("400 Bad Request", json!({}))
         } else if request.starts_with("get /api/profiles/sessions") {
             // As the real gateway does: the archived ones only when asked for.
             let all = request.contains("archived=include");
@@ -188,6 +202,9 @@ async fn rest(mut stream: TcpStream, state: Arc<Mutex<State>>) {
 
 fn answer(state: &State, method: &str, params: &Value) -> Value {
     let session = params["session_id"].as_str().unwrap_or_default();
+    if let Some(answer) = state.answers.get(method) {
+        return answer.clone();
+    }
     match method {
         "profiles.list" => json!({"profiles": state.profiles}),
         "session.active_list" => {
@@ -234,8 +251,17 @@ async fn socket(
     let asked = path.clone();
     // As the real gateway does with a token: it selects no subprotocol, whatever was offered.
     #[allow(clippy::result_large_err)]
+    let refuses_host = state.lock().unwrap().refuses_host;
     let greet = move |request: &Request, response: Response| {
-        *asked.lock().unwrap() = request.uri().to_string();
+        let uri = request.uri().to_string();
+        let signed_in = uri.ends_with(&format!("token={TOKEN}"));
+        *asked.lock().unwrap() = uri;
+        // As the real gateway does: the one answer for a bad token and for a bad host.
+        if refuses_host || !signed_in {
+            let mut refused = ErrorResponse::new(None);
+            *refused.status_mut() = StatusCode::FORBIDDEN;
+            return Err(refused);
+        }
         Ok(response)
     };
     let Ok(mut socket) = tokio_tungstenite::accept_hdr_async(stream, greet).await else {
@@ -265,7 +291,11 @@ async fn socket(
                 let frame: Value = serde_json::from_str(&text).unwrap();
                 let method = frame["method"].as_str().unwrap_or_default().to_string();
                 let result = answer(&state.lock().unwrap(), &method, &frame["params"]);
+                let unanswered = state.lock().unwrap().unanswered.contains(&method);
                 let _ = seen.send((method, frame["params"].clone()));
+                if unanswered {
+                    continue;
+                }
                 let refusal = state.lock().unwrap().refusals.get(frame["method"].as_str().unwrap_or_default()).cloned();
                 // A mutation that names an old revision is told the present one.
                 let moved = frame["method"] == "session.mutate"

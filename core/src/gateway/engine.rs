@@ -1,7 +1,7 @@
 //! The loop that talks to the gateway. It never waits for the network itself: each call runs as a
 //! task of its own, which reports back into the one inbox.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::mpsc::Sender;
 use std::sync::{Arc, Mutex, Weak};
 use std::time::{Duration, Instant};
@@ -16,8 +16,8 @@ use super::map;
 use super::queue::Replacement;
 use super::session::{Change, Listing, Sessions, Statuses};
 use super::wire::{
-    ActiveSessions, Info, Method, ModelOptions, Profile, Profiles, ProjectTree, Resumed,
-    SessionList, Signal, Submitted, Transcript,
+    ActiveSessions, Event, Info, Method, ModelOptions, Profile, Profiles, ProjectTree, Replay,
+    Resumed, SessionList, Signal, Submitted, Transcript,
 };
 use crate::OrtziCore;
 use crate::view::{Connection, ConnectionState};
@@ -36,6 +36,9 @@ const LONGEST_RETRY: Duration = Duration::from_secs(3);
 const STARTING: &str = "The gateway is starting";
 const UNREACHABLE: &str = "The gateway cannot be reached";
 const UNAUTHORIZED: &str = "The gateway refused the token";
+/// Followed by the address.
+const NOT_ACCEPTED: &str = "The gateway does not accept the address";
+const REFUSED: &str = "The gateway refused the connection";
 const UNREADABLE: &str = "The gateway gave no roster";
 const LOST: &str = "Connection lost";
 
@@ -113,7 +116,21 @@ fn too_late(error: &LinkError) -> bool {
 
 /// What a task reports.
 enum Note {
+    Connected(Rpc),
+    /// A try to connect failed.
+    Unconnected(LinkError),
     Link(Incoming),
+    /// The events of this session are now heard under its live id.
+    Joining {
+        conversation_id: String,
+        live_id: String,
+    },
+    /// What the gateway says of a session that was taken up, and what it replayed.
+    CaughtUp {
+        conversation_id: String,
+        state: Option<Box<Info>>,
+        replayed: Vec<Event>,
+    },
     Listed(Result<Box<Listing>, LinkError>),
     Polled(Option<Statuses>),
     /// A conversation's rows, and when they were asked for.
@@ -186,10 +203,62 @@ impl Gateway {
         let _ = self.notes.send(note);
     }
 
+    async fn resume(&self, profile: &str, id: &str) -> Result<Resumed, LinkError> {
+        let params = json!({"profile": profile, "session_id": id, "omit_messages": true});
+        self.rpc.call(Method::Resume, params).await
+    }
+
+    /// Takes up a session: its events arrive here from now on, and a turn that was not told to
+    /// its end is replayed. `mark` is the last event that was heard of it.
+    async fn catch_up(&self, profile: &str, id: String, mark: Option<Mark>) {
+        let Ok(resumed) = self.resume(profile, &id).await else {
+            self.note(Note::CaughtUp {
+                conversation_id: id,
+                state: None,
+                replayed: Vec::new(),
+            });
+            return;
+        };
+        self.note(Note::Joining {
+            conversation_id: id.clone(),
+            live_id: resumed.session_id.clone(),
+        });
+        let mut replayed = Vec::new();
+        let unfinished = super::lock(&self.sessions).unfinished(&id);
+        if resumed.state.running == Some(true) || unfinished.is_some() {
+            // Only a turn that was heard from its start can be taken up where it was left.
+            let heard = unfinished.as_ref().is_some_and(|turn| turn.heard);
+            let seen = mark
+                .filter(|mark| heard && Some(&mark.epoch) == resumed.replay_epoch.as_ref())
+                .map(|mark| mark.seq);
+            let params = json!({
+                "profile": profile, "session_id": resumed.session_id,
+                "last_seen": seen.unwrap_or_default(), "replay_epoch": resumed.replay_epoch,
+            });
+            let replay: Result<Replay, _> = self.rpc.call(Method::EventsSince, params).await;
+            replayed = replay.map(|replay| replay.events).unwrap_or_default();
+            // With nothing to go on from, the turns before the unfinished one are left out, or
+            // those before the one that runs.
+            if seen.is_none() {
+                let admission = unfinished.and_then(|turn| turn.admission_id);
+                let starts = |e: &Event| matches!(e.signal(), Signal::TurnStarted { .. });
+                let own = replayed
+                    .iter()
+                    .position(|e| starts(e) && admission.is_some() && e.admission_id == admission);
+                let start = own.or_else(|| replayed.iter().rposition(starts));
+                replayed.drain(..start.unwrap_or_default());
+            }
+        }
+        self.note(Note::CaughtUp {
+            conversation_id: id,
+            state: Some(Box::new(resumed.whole_state())),
+            replayed,
+        });
+    }
+
     /// Attaches to a session, so that its events arrive here.
     async fn attach(&self, profile: &str, id: &str) -> Result<Resumed, LinkError> {
-        let params = json!({"profile": profile, "session_id": id, "omit_messages": true});
-        let resumed: Resumed = self.rpc.call(Method::Resume, params).await?;
+        let resumed = self.resume(profile, id).await?;
         self.note(Note::Attached {
             conversation_id: id.to_string(),
             live_id: resumed.session_id.clone(),
@@ -532,12 +601,48 @@ fn owner(key: &str, profiles: &[Profile], sessions: &SessionList) -> Option<(Str
     })
 }
 
+/// The last event that was heard of a session.
+#[derive(Clone)]
+struct Mark {
+    epoch: String,
+    seq: u64,
+}
+
+/// Connects, trying again with longer waits until it does. A refused token stays refused.
+async fn dial(address: Address, notes: mpsc::UnboundedSender<Note>) {
+    let mut wait = FIRST_RETRY;
+    loop {
+        let heard = notes.clone();
+        let incoming = move |incoming| heard.send(Note::Link(incoming)).is_ok();
+        let error = match link::connect(&address, incoming).await {
+            // Sent with no wait in between, so that it arrives before what the gateway says.
+            Ok(rpc) => {
+                let _ = notes.send(Note::Connected(rpc));
+                return;
+            }
+            Err(error) => error,
+        };
+        let refused = error == LinkError::Unauthorized;
+        if notes.send(Note::Unconnected(error)).is_err() || refused {
+            return;
+        }
+        sleep(wait).await;
+        wait = (wait * 2).min(LONGEST_RETRY);
+    }
+}
+
 pub(crate) struct Engine {
     core: Weak<OrtziCore>,
     sessions: Arc<Mutex<Sessions>>,
     address: Address,
+    online: bool,
     /// Live session id → conversation id.
     attached: HashMap<String, String>,
+    /// The conversations that were opened or acted on: a new connection takes them up again.
+    followed: HashSet<String>,
+    /// The conversations that are being taken up, with the events that arrived meanwhile.
+    joining: HashMap<String, Vec<Event>>,
+    marks: HashMap<String, Mark>,
     profiles: Vec<String>,
     statuses: Statuses,
     /// The roster is out of date.
@@ -557,7 +662,11 @@ impl Engine {
             core,
             sessions,
             address,
+            online: false,
             attached: HashMap::new(),
+            followed: HashSet::new(),
+            joining: HashMap::new(),
+            marks: HashMap::new(),
             profiles: Vec::new(),
             statuses: Statuses::new(),
             dirty: true,
@@ -572,16 +681,9 @@ impl Engine {
     /// Runs until the core is gone.
     pub async fn run(mut self, mut orders: mpsc::UnboundedReceiver<Order>) {
         let (notes, mut inbox) = mpsc::unbounded_channel();
-        let Some(rpc) = self.connect(&notes, &mut orders).await else {
-            return;
-        };
-        let mut gateway = Some(Gateway {
-            rpc,
-            rest: Rest::new(self.address.clone()),
-            notes,
-            sessions: self.sessions.clone(),
-            turnstile: Arc::default(),
-        });
+        tokio::spawn(dial(self.address.clone(), notes.clone()));
+        // It stays after a loss, so that what was under way can still say that it failed.
+        let mut gateway: Option<Gateway> = None;
         let mut tick = interval(TICK);
         loop {
             tokio::select! {
@@ -589,24 +691,45 @@ impl Engine {
                     let (Some(order), Some(core)) = (order, self.core.upgrade()) else {
                         return;
                     };
-                    self.order(&core, gateway.as_ref(), order);
+                    let reached = gateway.as_ref().filter(|_| self.online);
+                    self.order(&core, reached, order);
                 }
                 note = inbox.recv() => {
                     let (Some(note), Some(core)) = (note, self.core.upgrade()) else {
                         return;
                     };
-                    if matches!(note, Note::Link(Incoming::Closed)) {
-                        gateway = None;
-                        self.lost(&core);
-                    } else if let Some(gateway) = &gateway {
-                        self.note(&core, gateway, note);
+                    match note {
+                        Note::Connected(rpc) => {
+                            let connected = Gateway {
+                                rpc,
+                                rest: Rest::new(self.address.clone()),
+                                notes: notes.clone(),
+                                sessions: self.sessions.clone(),
+                                turnstile: Arc::default(),
+                            };
+                            self.back(&connected);
+                            gateway = Some(connected);
+                        }
+                        Note::Unconnected(error) => {
+                            let (state, message) = self.refusal(&error);
+                            self.connection(&core, state, Some(&message));
+                        }
+                        Note::Link(Incoming::Closed) => {
+                            self.lost(&core);
+                            tokio::spawn(dial(self.address.clone(), notes.clone()));
+                        }
+                        note => {
+                            if let Some(gateway) = &gateway {
+                                self.note(&core, gateway, note);
+                            }
+                        }
                     }
                 }
                 _ = tick.tick() => {
                     if self.core.strong_count() == 0 {
                         return;
                     }
-                    if let Some(gateway) = &gateway {
+                    if let Some(gateway) = gateway.as_ref().filter(|_| self.online) {
                         self.tick(gateway);
                     }
                 }
@@ -614,46 +737,78 @@ impl Engine {
         }
     }
 
-    /// Tries until it is connected. `None` when the core is gone first.
-    async fn connect(
-        &self,
-        notes: &mpsc::UnboundedSender<Note>,
-        orders: &mut mpsc::UnboundedReceiver<Order>,
-    ) -> Option<Rpc> {
-        let mut wait = FIRST_RETRY;
-        loop {
-            let notes = notes.clone();
-            let incoming = move |incoming| notes.send(Note::Link(incoming)).is_ok();
-            let error = match link::connect(&self.address, incoming).await {
-                Ok(rpc) => return Some(rpc),
-                Err(error) => error,
-            };
-            let (state, message) = match error {
-                LinkError::Starting => (ConnectionState::Connecting, STARTING),
-                LinkError::Unauthorized => (ConnectionState::Offline, UNAUTHORIZED),
-                LinkError::Unreachable
-                | LinkError::Failed
-                | LinkError::Refused(_)
-                | LinkError::Moved { .. } => (ConnectionState::Offline, UNREACHABLE),
-            };
-            self.connection(&*self.core.upgrade()?, state, Some(message));
-            let delay = wait;
-            // A refused token stays refused.
-            let refused = error == LinkError::Unauthorized;
-            let pause = async move {
-                if refused {
-                    std::future::pending::<()>().await;
-                }
-                sleep(delay).await;
-            };
-            tokio::pin!(pause);
-            loop {
-                tokio::select! {
-                    () = &mut pause => break,
-                    order = orders.recv() => { order?; }
-                }
+    /// What the connection says when a try to connect failed.
+    fn refusal(&self, error: &LinkError) -> (ConnectionState, String) {
+        let (state, message) = match error {
+            LinkError::Starting => (ConnectionState::Connecting, STARTING.to_string()),
+            LinkError::Unauthorized => (ConnectionState::Offline, UNAUTHORIZED.to_string()),
+            LinkError::Address => {
+                let message = format!("{NOT_ACCEPTED} {}", self.address.shown());
+                (ConnectionState::Offline, message)
             }
-            wait = (wait * 2).min(LONGEST_RETRY);
+            LinkError::Refused(_) => (ConnectionState::Offline, REFUSED.to_string()),
+            LinkError::Unreachable | LinkError::Failed | LinkError::Moved { .. } => {
+                (ConnectionState::Offline, UNREACHABLE.to_string())
+            }
+        };
+        (state, message)
+    }
+
+    /// A new connection: all that it holds of the gateway may be old.
+    fn back(&mut self, gateway: &Gateway) {
+        self.online = true;
+        self.dirty = true;
+        self.models_read = false;
+        for id in self.followed.clone() {
+            self.catch_up(gateway, id);
+        }
+    }
+
+    /// Takes a conversation up, unless that is already under way.
+    fn catch_up(&mut self, gateway: &Gateway, conversation_id: String) {
+        let profile = self
+            .sessions()
+            .profile(&conversation_id)
+            .map(str::to_string);
+        let Some(profile) = profile else {
+            return;
+        };
+        if self.joining.contains_key(&conversation_id) {
+            return;
+        }
+        self.joining.insert(conversation_id.clone(), Vec::new());
+        let mark = self.marks.get(&conversation_id).cloned();
+        let gateway = gateway.clone();
+        tokio::spawn(async move { gateway.catch_up(&profile, conversation_id, mark).await });
+    }
+
+    /// Applies an event of a conversation.
+    fn heard(
+        &mut self,
+        core: &OrtziCore,
+        gateway: &Gateway,
+        conversation_id: String,
+        event: Event,
+    ) {
+        let signal = event.signal();
+        self.mark(&conversation_id, &event);
+        let read = core.update(|world, _, now_ms| {
+            self.sessions()
+                .apply_signal(world, &conversation_id, signal, now_ms)
+        });
+        self.change_again(core, gateway, &conversation_id);
+        if read {
+            self.read(gateway, conversation_id);
+        }
+    }
+
+    fn mark(&mut self, conversation_id: &str, event: &Event) {
+        if let (Some(epoch), Some(seq)) = (&event.replay_epoch, event.seq) {
+            let mark = Mark {
+                epoch: epoch.clone(),
+                seq,
+            };
+            self.marks.insert(conversation_id.to_string(), mark);
         }
     }
 
@@ -671,7 +826,11 @@ impl Engine {
     }
 
     fn lost(&mut self, core: &OrtziCore) {
+        self.online = false;
         self.attached.clear();
+        self.joining.clear();
+        self.refreshing = false;
+        self.polling = false;
         core.update(|world, _, _| self.sessions().connection_lost(world));
         self.connection(core, ConnectionState::Offline, Some(LOST));
     }
@@ -679,15 +838,11 @@ impl Engine {
     fn order(&mut self, core: &OrtziCore, gateway: Option<&Gateway>, order: Order) {
         match order {
             Order::Load { conversation_id } => {
-                match self.reach(gateway, &conversation_id) {
-                    (Some(gateway), Some(profile)) => {
-                        tokio::spawn(async move {
-                            // Without the events the rows are still worth having.
-                            let _ = gateway.attach(&profile, &conversation_id).await;
-                            gateway.read(&profile, &conversation_id).await;
-                        });
-                    }
-                    _ => core.update(|world, _, _| {
+                self.followed.insert(conversation_id.clone());
+                match gateway {
+                    Some(gateway) => self.catch_up(gateway, conversation_id),
+                    // It is taken up when the gateway is back.
+                    None => core.update(|world, _, _| {
                         self.sessions()
                             .settle(world, &conversation_id, Instant::now());
                     }),
@@ -903,7 +1058,39 @@ impl Engine {
 
     fn note(&mut self, core: &OrtziCore, gateway: &Gateway, note: Note) {
         match note {
-            Note::Link(Incoming::Closed) => {}
+            // Handled by the loop.
+            Note::Connected(_) | Note::Unconnected(_) | Note::Link(Incoming::Closed) => {}
+            // What an old connection asked for says nothing about this one.
+            Note::Listed(_) | Note::Polled(_) if !self.online => {}
+            Note::Joining {
+                conversation_id,
+                live_id,
+            } => {
+                self.attached.insert(live_id, conversation_id);
+            }
+            Note::CaughtUp {
+                conversation_id,
+                state,
+                replayed,
+            } => {
+                let live = self.joining.remove(&conversation_id).unwrap_or_default();
+                let last = replayed.iter().filter_map(|e| e.seq).max();
+                // What arrived while the replay was asked for may be in it too.
+                let new = live.into_iter().filter(|e| e.seq.is_none() || e.seq > last);
+                let events: Vec<Event> = replayed.into_iter().chain(new).collect();
+                for event in &events {
+                    self.mark(&conversation_id, event);
+                }
+                let signals = events.iter().map(Event::signal).collect();
+                core.update(|world, _, now_ms| {
+                    let state = state.map(|state| *state);
+                    self.sessions()
+                        .catch_up(world, &conversation_id, state, signals, now_ms)
+                });
+                self.change_again(core, gateway, &conversation_id);
+                // After the events, so that the rows are asked for after all that they say.
+                self.read(gateway, conversation_id);
+            }
             Note::Link(Incoming::Event(event)) => {
                 let signal = event.signal();
                 if matches!(signal, Signal::RosterChanged) {
@@ -914,18 +1101,13 @@ impl Engine {
                 if matches!(signal, Signal::Asked(_) | Signal::Settled(_)) {
                     self.dirty = true;
                 }
-                let Some(id) = event
-                    .session_id
-                    .and_then(|s| self.attached.get(&s).cloned())
-                else {
+                let attached = event.session_id.as_ref();
+                let Some(id) = attached.and_then(|s| self.attached.get(s).cloned()) else {
                     return;
                 };
-                let read = core.update(|world, _, now_ms| {
-                    self.sessions().apply_signal(world, &id, signal, now_ms)
-                });
-                self.change_again(core, gateway, &id);
-                if read {
-                    self.read(gateway, id);
+                match self.joining.get_mut(&id) {
+                    Some(held) => held.push(event),
+                    None => self.heard(core, gateway, id, event),
                 }
             }
             Note::Listed(Ok(listing)) => {
@@ -985,15 +1167,20 @@ impl Engine {
                 live_id,
                 state,
             } => {
-                let read = core.update(|world, _, now_ms| {
-                    let state = Signal::Info(*state);
-                    self.sessions()
-                        .apply_signal(world, &conversation_id, state, now_ms)
-                });
-                if read {
-                    self.read(gateway, conversation_id.clone());
+                self.followed.insert(conversation_id.clone());
+                // While it is taken up, the replay says how it went on: this would end its turn
+                // before that.
+                if !self.joining.contains_key(&conversation_id) {
+                    let read = core.update(|world, _, now_ms| {
+                        let state = Signal::Info(*state);
+                        self.sessions()
+                            .apply_signal(world, &conversation_id, state, now_ms)
+                    });
+                    if read {
+                        self.read(gateway, conversation_id.clone());
+                    }
+                    self.change_again(core, gateway, &conversation_id);
                 }
-                self.change_again(core, gateway, &conversation_id);
                 self.attached.insert(live_id, conversation_id);
             }
             Note::Models(options) => {

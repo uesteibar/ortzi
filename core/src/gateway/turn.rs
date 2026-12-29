@@ -90,6 +90,11 @@ impl Turn {
         !self.over && self.ended.is_none()
     }
 
+    /// Whether its reply is there from the first word on.
+    pub fn heard_from_start(&self) -> bool {
+        self.segments.get(&0).is_some_and(|s| !s.text.is_empty())
+    }
+
     /// The text between two places, as paragraphs.
     fn text_between(&self, from: (u32, usize), to: (u32, usize)) -> String {
         let parts = self

@@ -21,12 +21,18 @@ pub struct Recording {
     pub session: String,
     /// The rows of the last transcript that was read.
     pub rows: Value,
+    /// What the gateway answered, by the method that was called, in order.
+    answers: Vec<(String, Value)>,
     ids: Vec<(String, String)>,
 }
 
 impl Recording {
     /// The scenario as viewer `a` saw it.
     pub fn of(version: &str, name: &str) -> Self {
+        Self::seen_by(version, name, "a")
+    }
+
+    pub fn seen_by(version: &str, name: &str, viewer: &str) -> Self {
         let path = format!(
             "{}/../fixtures/{version}/{name}.jsonl",
             env!("CARGO_MANIFEST_DIR")
@@ -35,9 +41,11 @@ impl Recording {
         let mut steps = Vec::new();
         let mut session = String::new();
         let mut rows = Value::Null;
+        let mut answers = Vec::new();
+        let mut asked: Vec<(Value, String)> = Vec::new();
         for line in text.lines() {
             let mut line: Value = serde_json::from_str(line).expect("a recorded line");
-            if line["viewer"] != "a" {
+            if line["viewer"] != viewer {
                 continue;
             }
             let sent = line["dir"] == "send";
@@ -50,6 +58,7 @@ impl Recording {
                     {
                         session = id.to_string();
                     }
+                    asked.push((frame["id"].clone(), method.to_string()));
                     steps.push(Step::Call(Call {
                         method: method.to_string(),
                         params: frame["params"].clone(),
@@ -62,6 +71,9 @@ impl Recording {
                     {
                         rows = frame["result"]["rows"].clone();
                     }
+                    if let Some((_, method)) = asked.iter().find(|(id, _)| *id == frame["id"]) {
+                        answers.push((method.clone(), frame["result"].clone()));
+                    }
                 }
             }
         }
@@ -69,8 +81,15 @@ impl Recording {
             steps,
             session,
             rows,
+            answers,
             ids: Vec::new(),
         }
+    }
+
+    /// The answers to the calls of a method, in order.
+    pub fn answers(&self, method: &str) -> Vec<&Value> {
+        let of = self.answers.iter().filter(|(name, _)| name == method);
+        of.map(|(_, result)| result).collect()
     }
 
     /// The parameters of the calls of a method, in order.

@@ -560,7 +560,7 @@ fn a_bot_with_no_chat_yet_takes_no_message() {
 }
 
 #[test]
-fn a_lost_connection_shows_and_ends_the_turn() {
+fn a_lost_connection_shows_and_takes_no_message() {
     let gateway = FakeGateway::start(state("slow"));
     let harness = online(&gateway);
     harness.core.open_conversation("slow".into()).unwrap();

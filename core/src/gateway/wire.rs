@@ -24,11 +24,12 @@ pub(crate) enum Method {
     Create,
     Mutate,
     ModelOptions,
+    EventsSince,
 }
 
 impl Method {
     #[cfg(test)]
-    pub const ALL: [Method; 17] = [
+    pub const ALL: [Method; 18] = [
         Method::Hello,
         Method::Capabilities,
         Method::Profiles,
@@ -46,6 +47,7 @@ impl Method {
         Method::Create,
         Method::Mutate,
         Method::ModelOptions,
+        Method::EventsSince,
     ];
 
     pub fn name(self) -> &'static str {
@@ -67,6 +69,7 @@ impl Method {
             Method::Create => "session.create",
             Method::Mutate => "session.mutate",
             Method::ModelOptions => "model.options",
+            Method::EventsSince => "session.events.since",
         }
     }
 }
@@ -97,6 +100,9 @@ pub(crate) struct Event {
     pub session_id: Option<String>,
     /// The submission that the event is about.
     pub admission_id: Option<String>,
+    /// Its place among the events of the session, and the epoch that the number belongs to.
+    pub seq: Option<u64>,
+    pub replay_epoch: Option<String>,
     #[serde(default)]
     pub payload: Value,
 }
@@ -260,8 +266,17 @@ pub(crate) struct Resumed {
     #[serde(default)]
     pub prompts: Vec<PendingPrompt>,
     pub info: Option<SessionInfo>,
+    /// The epoch of the event numbers. It changes when the gateway starts anew.
+    pub replay_epoch: Option<String>,
     #[serde(flatten)]
     pub state: Info,
+}
+
+/// `session.events.since`: what was said after an event.
+#[derive(Debug, Default, Deserialize)]
+#[serde(default)]
+pub(crate) struct Replay {
+    pub events: Vec<Event>,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -459,6 +474,7 @@ mod tests {
                                     parses::<ActiveSessions>(&result, &what);
                                 }
                                 Some(Method::Resume) => parses::<Resumed>(&result, &what),
+                                Some(Method::EventsSince) => parses::<Replay>(&result, &what),
                                 Some(Method::Transcript) => parses::<Transcript>(&result, &what),
                                 Some(
                                     Method::Submit
@@ -485,6 +501,7 @@ mod tests {
                 "profiles.list",
                 "session.active_list",
                 "session.resume",
+                "session.events.since",
                 "session.transcript",
                 "prompt.submit",
                 "message.delta",

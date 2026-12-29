@@ -317,6 +317,12 @@ pub(crate) struct Sessions {
     folders: HashMap<String, String>,
 }
 
+/// A turn that is not told to its end.
+pub(crate) struct Unfinished {
+    pub heard: bool,
+    pub admission_id: Option<String>,
+}
+
 /// One row of the listing that becomes a conversation.
 struct Wanted {
     id: String,
@@ -621,15 +627,88 @@ impl Sessions {
         });
     }
 
-    /// The connection is gone: nothing more arrives.
+    /// The connection is gone: nothing works that this device can see. The conversations keep
+    /// what they show; the next connection says how their turns went on.
     pub fn connection_lost(&mut self, world: &mut World) {
-        let ids: Vec<String> = self.threads.keys().cloned().collect();
-        for id in ids {
-            self.give_up(world, &id, false, |_| true);
-        }
         for conv in &mut world.convs {
             conv.status = None;
         }
+    }
+
+    /// The oldest turn of a conversation that is not told to its end.
+    pub fn unfinished(&self, id: &str) -> Option<Unfinished> {
+        let thread = self.threads.get(id)?;
+        let turn = thread.running()?;
+        Some(Unfinished {
+            heard: turn.heard_from_start(),
+            admission_id: thread.admissions.get(&turn.submission_id).cloned(),
+        })
+    }
+
+    /// Takes up a session that this core was away from: what the gateway says now, and what was
+    /// said meanwhile. True when its rows are to be read again.
+    pub fn catch_up(
+        &mut self,
+        world: &mut World,
+        id: &str,
+        state: Option<Info>,
+        events: Vec<Signal>,
+        now_ms: i64,
+    ) -> bool {
+        let mut read = false;
+        // First what the replayed events build on: the inputs, and that a turn runs. That none
+        // runs is for after them, or the turn would end before its last words.
+        if let Some(state) = &state {
+            let mut before = state.clone();
+            before.running = before.running.filter(|running| *running);
+            read |= self.apply_signal(world, id, Signal::Info(before), now_ms);
+        }
+        let under_way = self.started(id);
+        let mut told = false;
+        for signal in events {
+            told |= matches!(&signal, Signal::Info(info) if info.running.is_some());
+            read |= self.apply_signal(world, id, signal, now_ms);
+        }
+        let taken_in = state
+            .as_ref()
+            .and_then(|state| state.pending.as_ref())
+            .map(|pending| pending.iter().filter_map(|p| p.input_id.clone()));
+        if let Some(taken_in) = taken_in {
+            read |= self.end_the_gone(id, under_way, &taken_in.collect());
+        }
+        if let Some(state) = state.filter(|_| !told) {
+            read |= self.apply_signal(world, id, Signal::Info(state), now_ms);
+        }
+        read
+    }
+
+    /// The submissions whose turns have started and not ended.
+    fn started(&self, id: &str) -> Vec<String> {
+        let turns = self.threads.get(id).into_iter().flat_map(|t| &t.turns);
+        let started = turns.filter(|t| t.started && t.receives());
+        started.map(|t| t.submission_id.clone()).collect()
+    }
+
+    /// Ends the turns among `under_way` that the gateway no longer has: it ran them to their end
+    /// unheard, and the rows say how.
+    fn end_the_gone(
+        &mut self,
+        id: &str,
+        under_way: Vec<String>,
+        taken_in: &HashSet<String>,
+    ) -> bool {
+        let Some(thread) = self.threads.get_mut(id) else {
+            return false;
+        };
+        let mut ended = false;
+        for turn in thread.turns.iter_mut().filter(|t| t.receives()) {
+            let id = &turn.submission_id;
+            if under_way.contains(id) && !taken_in.contains(id) {
+                turn.ended = Some(Instant::now());
+                ended = true;
+            }
+        }
+        ended
     }
 
     /// The newest rows of a conversation.
@@ -657,7 +736,8 @@ impl Sessions {
         while let Some(index) = thread
             .turns
             .iter()
-            .position(|t| t.ended.is_some() && thread.stored(t))
+            // Also one that was given up, such as a message whose answer was lost.
+            .position(|t| (t.ended.is_some() || t.over) && thread.stored(t))
         {
             thread.retire(index);
             settled = true;
@@ -733,7 +813,14 @@ impl Sessions {
                     .iter()
                     .find(|p| admission_id.is_some() && p.admission_id == admission_id);
                 match input.cloned() {
-                    Some(input) => thread.start(&input, now_ms),
+                    Some(input) => {
+                        thread.start(&input, now_ms);
+                        // It may have been taken up before its start was heard.
+                        let of = |t: &&mut Turn| Some(&t.submission_id) == input.input_id.as_ref();
+                        if let Some(turn) = thread.turns.iter_mut().find(of) {
+                            turn.turn_id = turn_id;
+                        }
+                    }
                     None => match thread.receiving() {
                         Some(turn) if !turn.started => {
                             turn.started = true;

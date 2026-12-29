@@ -480,7 +480,8 @@ impl OrtziCore {
         })
     }
 
-    /// Blocks until the roster of the gateway is there. For a terminal or a test: a shell reads
+    /// Blocks until the roster of the gateway is there, or until the gateway cannot give it. A
+    /// gateway that is starting is waited for. For a terminal or a test: a shell reads
     /// `Roster.connection` and listens.
     pub fn wait_online(&self, timeout: Duration) -> Result<(), OrtziError> {
         let deadline = Instant::now() + timeout;
@@ -491,7 +492,8 @@ impl OrtziCore {
             if connection.state == ConnectionState::Online {
                 return Ok(());
             }
-            if Instant::now() >= deadline {
+            let failed = connection.state == ConnectionState::Offline;
+            if failed || Instant::now() >= deadline {
                 let reason = connection.message.unwrap_or_else(|| NO_ANSWER.to_string());
                 return Err(refused(reason));
             }
