@@ -350,7 +350,10 @@ fn transcripts() -> Vec<(&'static str, i64, ItemBody)> {
 /// A turn that runs: conversation, seconds since it started, steps as (seconds ago, text).
 type Running = (&'static str, i64, &'static [(i64, &'static str)]);
 
-const RUNNING: [Running; 3] = [
+const RUNNING: [Running; 5] = [
+    // These two wait for him: their turns run, and no status line shows until he answers.
+    ("s_mer377", 290, &[(290, "Rebasing the branch")]),
+    ("c_juno", 390, &[(390, "Looking for a free slot")]),
     (
         "s_mer378",
         662,

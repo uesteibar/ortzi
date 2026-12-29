@@ -189,6 +189,33 @@ fn a_queued_message_can_be_edited_and_removed() {
 }
 
 #[test]
+fn a_waiting_chat_has_a_running_turn_and_its_status_line_returns_with_the_answer() {
+    let h = harness();
+    for (id, after) in [
+        ("s_mer377", "Running the command"),
+        ("c_juno", "Continuing"),
+    ] {
+        let waiting = h.open(id);
+        assert_eq!(waiting.status, None, "{id}");
+        assert!(waiting.composer.turn_running, "{id}");
+
+        match waiting.request.expect("a waiting chat") {
+            Request::Approval { id: request, .. } => {
+                h.core
+                    .answer_approval(id.into(), request, ApprovalDecision::AllowOnce)
+            }
+            Request::Question { id: request, .. } => {
+                h.core.answer_question(id.into(), request, "Friday".into())
+            }
+        }
+        .unwrap();
+
+        let status = h.conversation(id).status.expect("it works again");
+        assert_eq!(status.text, after);
+    }
+}
+
+#[test]
 fn an_approval_answer_leaves_a_receipt_and_shortens_needs_you() {
     let h = harness();
     assert_eq!(needs(&h), ["c_juno", "s_mer377"]);

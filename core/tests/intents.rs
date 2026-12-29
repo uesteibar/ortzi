@@ -362,6 +362,34 @@ fn a_draft_and_an_open_conversation_learn_the_models_that_are_listed_later() {
 }
 
 #[test]
+fn a_turn_that_waits_for_him_shows_no_status_line() {
+    let approval = json!({"kind": "approval", "prompt_id": "p1", "command": "rm x"});
+    let question = json!({"kind": "clarify", "prompt_id": "p2", "question": "Which one?"});
+    for (kind, prompt) in [("approval", approval), ("clarify", question)] {
+        let gateway = FakeGateway::start(state("slow"));
+        let harness = mid_turn(&gateway, "slow");
+        let prompt_id = prompt["prompt_id"].clone();
+
+        gateway.event(Some("slow"), &format!("{kind}.request"), prompt);
+        wait_for("the request", || {
+            harness.conversation("slow").request.is_some()
+        });
+
+        let waiting = harness.conversation("slow");
+        assert_eq!(waiting.status, None, "{kind}");
+        assert!(waiting.composer.turn_running, "the turn still runs: {kind}");
+        assert_eq!(harness.replay("slow").0, waiting, "{kind}");
+
+        let settled = json!({"prompt_id": prompt_id});
+        gateway.event(Some("slow"), &format!("{kind}.settled"), settled);
+        wait_for("the status line again", || {
+            status(&harness, "slow").is_some()
+        });
+        assert_eq!(harness.replay("slow").0, harness.conversation("slow"));
+    }
+}
+
+#[test]
 fn a_steer_with_no_tool_call_after_it_keeps_the_reply_above_it() {
     let gateway = FakeGateway::start(state("slow"));
     let harness = mid_turn(&gateway, "slow");
