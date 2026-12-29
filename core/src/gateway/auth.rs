@@ -22,7 +22,7 @@ const TOKEN_PATH: &str = "auth/native/token";
 /// The gateway only takes a loopback address. Nothing has to listen there: the code is read from
 /// the answer, and the address is not followed.
 const REDIRECT_URI: &str = "http://127.0.0.1:1/callback";
-const JSON: &str = "application/json";
+pub(crate) const JSON: &str = "application/json";
 /// How long no sign-in is tried after the gateway asked for that, or after it gave a bearer that
 /// it did not take. The gateway counts the attempts of a minute.
 const HOLD_OFF: Duration = Duration::from_secs(60);

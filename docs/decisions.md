@@ -166,3 +166,9 @@ Choices made while building, where the documents did not decide. One line of rea
 
 - **Password credentials use a versioned payload inside the existing Keystore AES-256-GCM blob, keeping backward compatibility with stored tokens.** Keeps all credentials encrypted in the backup-excluded preference without a second store.
 - **Toggling between password and session token keeps the gateway address and clears any error; a refused password sign-in empties only the password field.** Avoids retyping the address and username while clearing the rejected secret.
+
+## I1 · core 5, a voice note
+
+- **The gateway gets 25 seconds to transcribe.** With the four seconds of a new session that stays under the 30 an intent may wait.
+- **The core remembers the seconds of a note by the id of its bubble.** They then survive the stored rows replacing the live ones, a queued start and an edit of the queue, and nothing is stored.
+- **A rig bot hears a note as the bytes of its audio (a `command` speech-to-text provider).** A test chooses the words, with no model and no network.

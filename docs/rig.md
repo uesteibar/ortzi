@@ -46,6 +46,10 @@ Once the root `justfile` imports `rig.just`, drop the `-f tools/rig/rig.just`.
 
 A `default` profile exists too: Hermes always has it.
 
+`alpha` has speech-to-text: a `command` provider that copies the audio to the transcript, so the
+words of a voice note are its bytes and may carry a marker of the fake model. `beta` and `default`
+have speech-to-text turned off. No model and no network are needed.
+
 ## The fake model
 
 `tools/rig/fake_model.py` does what the prompt says. A marker in the prompt text is one model call;

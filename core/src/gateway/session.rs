@@ -153,6 +153,9 @@ struct Thread {
     changing: usize,
     /// The choices that he made during a turn, to send again when it ends.
     held: Vec<Change>,
+    /// Bubble id → the seconds of the voice note that it was. The gateway stores the words only,
+    /// so this core alone knows.
+    voices: HashMap<String, u32>,
 }
 
 impl Thread {
@@ -219,6 +222,11 @@ impl Thread {
     fn items(&self) -> Vec<Item> {
         let mut items = map::items(&self.rows, self.live_from(), &self.kept);
         items.extend(self.turns.iter().flat_map(Turn::items));
+        for item in &mut items {
+            if let ItemBody::User { voice_seconds, .. } = &mut item.body {
+                *voice_seconds = self.voices.get(&item.id).copied();
+            }
+        }
         items
     }
 
@@ -436,6 +444,14 @@ impl Sessions {
         self.threads.entry(id.to_string()).or_default().profile = profile;
     }
 
+    /// The bubble with this id is a voice note, if it has seconds.
+    pub fn voiced(&mut self, id: &str, item_id: &str, voice_seconds: Option<u32>) {
+        if let Some(seconds) = voice_seconds {
+            let thread = self.threads.entry(id.to_string()).or_default();
+            thread.voices.insert(item_id.to_string(), seconds);
+        }
+    }
+
     /// He sent a message. Its bubble is in the conversation already.
     pub fn begin(&mut self, id: &str, submission_id: &str, bubble: Item) {
         let thread = self.threads.entry(id.to_string()).or_default();
@@ -493,6 +509,13 @@ impl Sessions {
             return Vec::new();
         };
         let replacements = thread.queue.edit(message_id, text, new_id);
+        // The messages after the edited one are put in again under new ids, as they were.
+        for moved in replacements.iter().skip(1) {
+            if let Some(&seconds) = thread.voices.get(&map::bubble_id(&moved.old)) {
+                let item_id = map::bubble_id(&moved.input_id);
+                thread.voices.insert(item_id, seconds);
+            }
+        }
         self.compose(world, id);
         replacements
     }

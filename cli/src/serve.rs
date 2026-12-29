@@ -215,7 +215,9 @@ async fn client(stream: TcpStream, core: Arc<OrtziCore>, hub: Arc<Hub>) {
 
     while let Some(Ok(message)) = stream.next().await {
         if let Message::Text(message) = message {
-            let _ = outbox.send(respond(&core, &hub, id, &message));
+            // An intent may wait for the gateway, a voice note for up to 30 seconds.
+            let response = tokio::task::block_in_place(|| respond(&core, &hub, id, &message));
+            let _ = outbox.send(response);
         }
     }
 

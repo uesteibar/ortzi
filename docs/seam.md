@@ -16,7 +16,7 @@ One handle, `OrtziCore`, and one listener, `CoreListener`.
 | `roster()` | `Roster` |
 | `conversation(id)` | `Conversation`, without opening it |
 | `openConversation(id)` / `closeConversation(id)` | starts or stops the snapshot and patches |
-| `send(id, text)` | message when idle, steer while a turn runs, answer to an open question, queued while an approval waits |
+| `send(id, text, voice?)` | message when idle, steer while a turn runs, answer to an open question, queued while an approval waits |
 | `queue(id, text)` | a message for after this turn |
 | `editQueued(id, messageId, text)` / `removeQueued(id, messageId)` | |
 | `stop(id)` / `resumeQueue(id)` | stop holds the queue |
@@ -26,7 +26,7 @@ One handle, `OrtziCore`, and one listener, `CoreListener`.
 | `archive(id)` / `restore(id)` | only an idle session can be archived |
 | `markUnread(id)` / `markRead(id)` | closing a conversation also marks it read |
 | `draft(place)` | `Draft`: the new session screen |
-| `createSession(place, text, modelId?, effort?)` | the new conversation's id; it is opened already |
+| `createSession(place, text, modelId?, effort?, voice?)` | the new conversation's id; it is opened already |
 | `search(query)` | `SearchResults`, grouped |
 | `places(query)` | `Places` |
 | `models(query)` | `ModelList` |
@@ -40,6 +40,22 @@ may call the core. It must not throw.
 
 Errors are `OrtziError`: `notFound{id}`, `refused{reason}` (the reason can be shown) and
 `invalid{reason}` (the bridge could not read a request).
+
+## Voice notes
+
+`voice` is a recorded note: `VoiceNote { audioBase64, mimeType, seconds }`, or null. With one,
+`text` is ignored. The core has the gateway transcribe the note with the bot's own speech-to-text,
+then does what `send` or `createSession` does with the transcript as text, so a note during a
+running turn is a steer.
+
+- **It waits.** With a note, `send` and `createSession` may wait for the gateway, at most 30
+  seconds. Call them off the thread that draws.
+- A note that cannot be transcribed sends nothing and makes no session. The intent gives `refused`
+  with `The gateway could not transcribe the note` (the bot has no speech-to-text, or the gateway
+  failed) or `The note has no words`. The shell keeps the recording to try again.
+- The message's item has `voiceSeconds` and `text` holds the transcript. **This holds only on the
+  device that sent the note, for as long as its core lives.** The gateway stores only the text:
+  after a restart, and on another device, it is a normal message.
 
 ## Applying a patch
 
@@ -90,8 +106,8 @@ card. The status line returns when the request is answered or settled.
   password` or `The gateway refused the token`.
 - With a password the core keeps what the gateway gives in memory only and signs in again by
   itself. It stores nothing: the shell keeps the username and the password, in the system keychain.
-- `createSession` is the one intent that waits for the gateway, at most four seconds: the gateway
-  chooses the id.
+- Without a voice note, `createSession` is the one intent that waits for the gateway, at most four
+  seconds: the gateway chooses the id. For a note see "Voice notes".
 - `OrtziCore::wait_online` and `wait_loaded` block until the roster, or a conversation's rows,
   are there, or until the gateway is said to be offline. They are for a caller that asks once,
   like the CLI. A shell uses the listener.
@@ -138,4 +154,5 @@ moment it starts. Nothing is kept: a restart gives the same content again.
 - A message to an idle conversation starts a turn: a status line, then a reply in word chunks,
   then the turn ends. A steer closes the reply and a new one follows it.
 - Every scripted reply is the same sample text.
+- Every voice note is "transcribed" to `This is a sample voice note from the fixture backend.`
 - `s_long` (bot `sentinel`, 40 days old) holds 2,000 generated items, to try the speed of a shell.
