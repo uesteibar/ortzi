@@ -1,5 +1,7 @@
+import { Archive } from 'lucide-react';
 import { memo, useLayoutEffect, useRef } from 'react';
 import type { BotChatRow, SessionRow } from '../../core/types';
+import { archiveSession } from '../archive';
 import { useCore, useCoreStore } from '../core';
 import { when } from '../format';
 import { Mark, MARK_CLASS } from '../Mark';
@@ -59,16 +61,33 @@ export const SessionEntry = memo(function SessionEntry({ row }: { row: SessionRo
   const store = useCoreStore();
   const { selected, props } = useRow(row.conversationId);
   const time = useNow((now) => when(row.timeMs, now));
+  const { allowed } = row.archive;
   return (
-    <button
-      {...props}
-      className={`navrow srow${selected ? ' on' : ''}`}
-      data-mark={MARK_CLASS[row.mark]}
-      onClick={() => store.open(row.conversationId)}
-    >
-      <Mark mark={row.mark} />
-      <span className="st cut">{row.title}</span>
-      <span className="sat">{time}</span>
-    </button>
+    <div className={`srw${allowed ? ' can' : ''}`}>
+      <button
+        {...props}
+        className={`navrow srow${selected ? ' on' : ''}`}
+        data-mark={MARK_CLASS[row.mark]}
+        data-session={row.conversationId}
+        onClick={() => store.open(row.conversationId)}
+      >
+        <Mark mark={row.mark} />
+        <span className="st cut">{row.title}</span>
+        <span className="sat">{time}</span>
+      </button>
+      {allowed && (
+        // For the mouse. The keyboard has E on the row itself.
+        <button
+          type="button"
+          className="arch"
+          tabIndex={-1}
+          title="Archive (E)"
+          aria-label={`Archive ${row.title}`}
+          onClick={() => void archiveSession(store, row.conversationId)}
+        >
+          <Archive size={15} />
+        </button>
+      )}
+    </div>
   );
 });

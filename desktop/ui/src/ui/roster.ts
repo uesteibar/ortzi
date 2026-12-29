@@ -16,6 +16,12 @@ export const hasSessions = (bot: BotRow) => bot.projects.length > 0;
 export const shownBot = ({ roster, openId, draft }: CoreState): BotRow | undefined =>
   draft ? roster?.bots.find((bot) => bot.id === draft.place.botId) : botOf(roster, openId);
 
+export const sessionRow = (roster: Roster | null, conversationId: string) =>
+  roster?.bots
+    .flatMap((bot) => bot.projects)
+    .flatMap((project) => project.sessions)
+    .find((session) => session.conversationId === conversationId);
+
 /** Where a session is. `undefined` for a bot chat and for what the roster does not hold. */
 export function placeOf(roster: Roster | null, conversationId: string): PlaceRef | undefined {
   for (const bot of roster?.bots ?? []) {

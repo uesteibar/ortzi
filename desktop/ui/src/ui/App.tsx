@@ -7,6 +7,7 @@ import { Finder } from './finder/Finder';
 import { getPrefs, setPrefs, usePrefs } from './prefs';
 import { BotColumn } from './rail/BotColumn';
 import { botOf } from './roster';
+import { Toast } from './Toast';
 import { useShortcuts } from './useShortcuts';
 
 /** Puts a conversation on screen at the start, and remembers which one it is. */
@@ -49,6 +50,7 @@ export function App() {
     <>
       <Columns />
       <Finder />
+      <Toast />
     </>
   );
 }

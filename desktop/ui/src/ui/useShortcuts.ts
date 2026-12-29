@@ -1,6 +1,7 @@
 // The desktop keys of docs/design.md, in one table. Ctrl works wherever ⌘ does.
 import { useEffect } from 'react';
 import type { CoreStore } from '../core/store';
+import { archiveFocused, undoArchive } from './archive';
 import { setColumnClosed } from './column/useColumn';
 import { useCoreStore } from './core';
 import { listKey } from './listKeys';
@@ -30,7 +31,8 @@ interface Binding {
   shift?: boolean;
   /** Also while the finder is open. */
   overFinder?: boolean;
-  run(store: CoreStore): void;
+  /** `false`: the key was not for this, and does what it would do without it. */
+  run(store: CoreStore): void | boolean;
 }
 
 const toggleFinder = () => finder.set(finder.get() ? null : { mode: 'search' });
@@ -44,6 +46,8 @@ const KEYS: Binding[] = [
   { key: 'n', alt: true, run: newHere },
   { key: 'n', mod: true, shift: true, run: newPlace },
   { key: 'n', alt: true, shift: true, run: newPlace },
+  { key: 'e', run: archiveFocused },
+  { key: 'z', mod: true, run: undoArchive },
   { key: 'b', mod: true, run: toggleBots },
   { key: 'Backslash', mod: true, run: toggleSessions },
   ...Array.from({ length: 8 }, (_, index): Binding => ({
@@ -85,9 +89,8 @@ export function useShortcuts() {
       }
       const covered = finder.get() !== null;
       const binding = KEYS.find((b) => (!covered || b.overFinder) && matches(b, event));
-      if (binding) {
+      if (binding && binding.run(store) !== false) {
         event.preventDefault();
-        binding.run(store);
       } else if (!covered) {
         listKey(event);
         typeAnywhere(event);

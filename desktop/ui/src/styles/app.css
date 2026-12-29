@@ -254,6 +254,24 @@ button:disabled.gplus { cursor: default; }
 .send[disabled] .send-c { background: var(--sunk2); color: var(--ink3); }
 .send.stop svg { fill: currentColor; }
 
+/* ------------------------------------------------------------ archive: the button on a row, and the toast */
+.srw { position: relative; }
+.arch { position: absolute; right: 4px; top: 50%; width: 26px; height: 26px; margin-top: -13px; display: none; place-items: center; border-radius: 7px; color: var(--ink2); transition: background-color var(--t1); }
+.srw.can .srow:focus-visible + .arch { display: grid; }
+.srw.can .srow:focus-visible .sat { visibility: hidden; }
+@media (hover: hover) {
+  .srw.can:hover .arch { display: grid; }
+  .srw.can:hover .sat { visibility: hidden; }
+  .arch:hover { background: var(--sel2); color: var(--ink); }
+}
+.toast { position: fixed; bottom: 14px; z-index: 44; width: 264px; display: flex; align-items: center; gap: 8px; min-height: 40px; padding: 0 6px 0 12px; border-radius: 12px; background: var(--bg); box-shadow: var(--sh-pop), 0 0 0 1px var(--sel); font-size: 13px; animation: rise 200ms var(--out); }
+@keyframes rise { from { opacity: 0; transform: translateY(6px); } }
+.to-l { flex: none; color: var(--ink3); }
+.to-t { flex: 1 1 auto; color: var(--ink); }
+.toast .lnk { flex: none; display: inline-flex; align-items: center; gap: 7px; height: 28px; padding: 0 8px; border-radius: var(--r1); color: var(--ink); font-size: 13px; font-weight: 560; }
+@media (hover: hover) { .toast .lnk:hover { background: var(--sel); } }
+body:has(.toast) .jump { display: none; }
+
 /* ------------------------------------------------------------ the model picker */
 .chip[aria-expanded="true"] { background: var(--sel); }
 .pop[data-kind="model"] { width: 308px; height: 420px; max-height: calc(100vh - 150px); padding: 0; display: flex; flex-direction: column; overflow: hidden; }

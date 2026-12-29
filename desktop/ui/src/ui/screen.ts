@@ -2,7 +2,7 @@
 import { useSyncExternalStore } from 'react';
 import type { PlaceRef } from '../core/types';
 
-function value<T>(initial: T) {
+export function value<T>(initial: T) {
   let now = initial;
   const listeners = new Set<() => void>();
   const subscribe = (listener: () => void) => {
