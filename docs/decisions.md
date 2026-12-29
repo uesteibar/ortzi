@@ -249,3 +249,7 @@ Choices made while building, where the documents did not decide. One line of rea
 
 - **A sent voice note is a row of the shell until its message is there.** It gives way to a new voice message of the same length, or, once the core has answered, to what else became of it (a queued message, the receipt of an answer): the app's IPC does not keep the order of a push and an answer. Text he had typed and not sent stays in the field.
 - **A new-session draft makes one session.** While its first note is on its way he can write and record, and both can be sent once the session is there; what he typed, is recording or was refused goes with the draft into the session.
+
+## I3 · Android 11
+
+- **Shell-owned pending voice notes live in `OrtziState.pendingVoiceNotes` keyed by target and settle in the same `conversationChanged` frame as the core's matching `voiceSeconds` item.** Keeps pending and failed rows visible across navigation without blocking the composer or flashing duplicate rows.

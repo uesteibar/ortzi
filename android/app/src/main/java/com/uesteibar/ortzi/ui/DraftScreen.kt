@@ -5,6 +5,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -17,6 +18,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Text
@@ -149,20 +151,47 @@ fun DraftScreen(
             HorizontalDivider(thickness = 1.dp, color = OrtziColors.Line2)
         }
 
-        Box(
-            modifier = Modifier
-                .weight(1f)
-                .fillMaxWidth()
-                .padding(top = 96.dp, start = 24.dp, end = 24.dp),
-            contentAlignment = Alignment.TopCenter,
-        ) {
-            Text(
-                text = "The session starts with your first message.",
-                fontSize = 13.5.sp,
-                lineHeight = 20.sp,
-                color = OrtziColors.Ink3,
-                textAlign = TextAlign.Center,
-            )
+        val placeKey = Formatting.draftPlaceKey(place.botId, place.projectId)
+        val pendingVoices = state.pendingVoicesForDraft(placeKey)
+
+        if (pendingVoices.isEmpty()) {
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth()
+                    .padding(top = 96.dp, start = 24.dp, end = 24.dp),
+                contentAlignment = Alignment.TopCenter,
+            ) {
+                Text(
+                    text = "The session starts with your first message.",
+                    fontSize = 13.5.sp,
+                    lineHeight = 20.sp,
+                    color = OrtziColors.Ink3,
+                    textAlign = TextAlign.Center,
+                )
+            }
+        } else {
+            LazyColumn(
+                reverseLayout = true,
+                verticalArrangement = Arrangement.Top,
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth()
+                    .testTag("draft_transcript_list"),
+                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 24.dp),
+            ) {
+                items(
+                    count = pendingVoices.size,
+                    key = { idx -> "pending_voice_${pendingVoices[pendingVoices.lastIndex - idx].id}" },
+                ) { idx ->
+                    val note = pendingVoices[pendingVoices.lastIndex - idx]
+                    PendingVoiceRow(
+                        note = note,
+                        onRetry = { state.retryPendingVoice(note.id) },
+                        onDiscard = { state.discardPendingVoice(note.id) },
+                    )
+                }
+            }
         }
 
         Box(
@@ -170,7 +199,6 @@ fun DraftScreen(
                 .fillMaxWidth()
                 .padding(start = 12.dp, end = 12.dp, bottom = 6.dp),
         ) {
-            val placeKey = Formatting.draftPlaceKey(place.botId, place.projectId)
             val draftVoiceRecording = state.voiceRecording?.takeIf {
                 it.target == VoiceTarget.Draft(placeKey)
             }

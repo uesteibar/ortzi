@@ -1,6 +1,7 @@
 package com.uesteibar.ortzi
 
 import android.Manifest
+import android.graphics.Bitmap
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
@@ -22,6 +23,8 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import java.io.File
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
 
 @RunWith(AndroidJUnit4::class)
@@ -67,6 +70,18 @@ class OrtziVoiceTest {
 
     private fun voiceDir(): File =
         AndroidVoiceRecorderFactory.voiceNotesDir(InstrumentationRegistry.getInstrumentation().targetContext)
+
+    private fun captureIfRequested(name: String) {
+        if (InstrumentationRegistry.getArguments().getString("capture_voice_shots") != "true") return
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        val bitmap = instrumentation.uiAutomation.takeScreenshot() ?: return
+        val outDir = File(instrumentation.targetContext.externalCacheDir ?: instrumentation.targetContext.cacheDir, "shots")
+        outDir.mkdirs()
+        File(outDir, "$name.png").outputStream().use { out ->
+            bitmap.compress(Bitmap.CompressFormat.PNG, 100, out)
+        }
+        bitmap.recycle()
+    }
 
     private fun openBotChat(botId: String) {
         rule.onNodeWithTag("home_list").performScrollToNode(hasTestTag("bot_hit_$botId"))
@@ -132,10 +147,13 @@ class OrtziVoiceTest {
     }
 
     @Test
-    fun fakeRecorder_sendShowsVoiceBubbleWithLengthAndTranscript() {
+    fun fakeRecorder_sendReturnsComposerAtOnceShowsPendingRowAllowsTextAndReplacesOnce() {
         val fakeFactory = FakeTestRecorderFactory(voiceDir())
+        val gate = CountDownLatch(1)
         InstrumentationRegistry.getInstrumentation().runOnMainSync {
-            appState().setVoiceRecorderForTest(factory = fakeFactory, permissionGranted = true)
+            val st = appState()
+            st.setVoiceRecorderForTest(factory = fakeFactory, permissionGranted = true)
+            st.voiceSendGateForTest = { gate.await(10, TimeUnit.SECONDS) }
         }
 
         openBotChat("civic")
@@ -148,21 +166,47 @@ class OrtziVoiceTest {
 
         rule.onNodeWithTag("voice_send").performClick()
 
-        // Composer returns and voice bubble shows duration + fixture transcript
+        // Composer returns at once (empty, microphone back) and pending row shows "Transcribing…"
         rule.waitUntil(5_000) {
             rule.onAllNodes(hasTestTag("voice_recording_bar")).fetchSemanticsNodes().isEmpty() &&
-                rule.onAllNodes(hasText(FIXTURE_TRANSCRIPT)).fetchSemanticsNodes().isNotEmpty()
+                rule.onAllNodes(hasText("Transcribing…")).fetchSemanticsNodes().isNotEmpty()
         }
         rule.onNodeWithTag("composer_box").assertIsDisplayed()
-        rule.onNodeWithText(FIXTURE_TRANSCRIPT).assertIsDisplayed()
-        val hasDuration = rule.onAllNodes(hasText("0:01")).fetchSemanticsNodes().isNotEmpty() ||
-            rule.onAllNodes(hasText("0:02")).fetchSemanticsNodes().isNotEmpty()
-        assertTrue("Expected voice bubble duration 0:01 or 0:02", hasDuration)
+        rule.onNodeWithTag("composer_mic").assertIsDisplayed()
+        rule.onNodeWithText("Transcribing…").assertIsDisplayed()
+        captureIfRequested("pending")
+
+        // Leaving and coming back while pending still shows the pending row
+        rule.onNodeWithTag("chat_up").performClick()
+        rule.waitUntil(5_000) {
+            rule.onAllNodes(hasTestTag("home_list")).fetchSemanticsNodes().isNotEmpty()
+        }
+        openBotChat("civic")
+        rule.onNodeWithText("Transcribing…").assertIsDisplayed()
+
+        // Text can be typed and sent while the voice note is still pending
+        val concurrentText = "Follow-up while transcribing"
+        rule.onNodeWithTag("composer_input").performTextInput(concurrentText)
+        Espresso.closeSoftKeyboard()
+        rule.onNodeWithTag("composer_action").performClick()
+        rule.waitUntil(5_000) {
+            rule.onAllNodes(hasText(concurrentText)).fetchSemanticsNodes().isNotEmpty()
+        }
+        rule.onNodeWithText("Transcribing…").assertIsDisplayed()
+
+        // Release transcription -> real voice bubble replaces pending row ONCE with no double
+        gate.countDown()
+        rule.waitUntil(5_000) {
+            rule.onAllNodes(hasText("Transcribing…")).fetchSemanticsNodes().isEmpty() &&
+                rule.onAllNodes(hasText(FIXTURE_TRANSCRIPT)).fetchSemanticsNodes().isNotEmpty()
+        }
+        rule.onAllNodes(hasText(FIXTURE_TRANSCRIPT)).assertCountEquals(1)
+        rule.onAllNodes(hasText("Transcribing…")).assertCountEquals(0)
         assertFalse("Expected temp audio file deleted after send", fakeFactory.lastFile?.exists() == true)
     }
 
     @Test
-    fun fakeRecorder_refusalKeepsRecordingShowsReasonAndAllowsRetryOrDiscard() {
+    fun fakeRecorder_refusalShowsReasonAndButtons_tryAgainSendsAgainAndDiscardRemoves() {
         val fakeFactory = FakeTestRecorderFactory(voiceDir())
         InstrumentationRegistry.getInstrumentation().runOnMainSync {
             val st = appState()
@@ -182,40 +226,86 @@ class OrtziVoiceTest {
                 rule.onAllNodes(hasText("0:02")).fetchSemanticsNodes().isNotEmpty()
         }
 
-        // First send is refused: reason shows in snackbar and recording stays
+        // Send returns composer immediately; refusal shows reason + Try again + Discard under the row
+        rule.onNodeWithTag("voice_send").performClick()
+        rule.waitUntil(5_000) {
+            rule.onAllNodes(hasText("Restore it first")).fetchSemanticsNodes().isNotEmpty() &&
+                rule.onAllNodes(hasText("Try again")).fetchSemanticsNodes().isNotEmpty() &&
+                rule.onAllNodes(hasText("Discard")).fetchSemanticsNodes().isNotEmpty()
+        }
+        rule.onNodeWithTag("composer_box").assertIsDisplayed()
+        rule.onAllNodes(hasTestTag("voice_recording_bar")).assertCountEquals(0)
+        rule.onAllNodes(hasText("Transcribing…")).assertCountEquals(0)
+        val firstFile = fakeFactory.lastFile
+        assertNotNull(firstFile)
+        assertTrue("Expected temp file kept after refusal for retry", firstFile!!.exists())
+
+        // Leaving and coming back keeps the failed row visible
+        rule.onNodeWithTag("chat_up").performClick()
+        rule.waitUntil(5_000) {
+            rule.onAllNodes(hasTestTag("home_list")).fetchSemanticsNodes().isNotEmpty()
+        }
+        InstrumentationRegistry.getInstrumentation().runOnMainSync {
+            appState().openConversation("s_mer366")
+        }
+        rule.waitUntil(5_000) {
+            rule.onAllNodes(hasText("Restore it first")).fetchSemanticsNodes().isNotEmpty()
+        }
+        rule.onNodeWithText("Try again").assertIsDisplayed()
+        rule.onNodeWithText("Discard").assertIsDisplayed()
+        captureIfRequested("failed")
+
+        // Tap Discard on the failed row -> row disappears and temp file is deleted
+        rule.onNodeWithText("Discard").performClick()
+        rule.waitUntil(5_000) {
+            rule.onAllNodes(hasText("Restore it first")).fetchSemanticsNodes().isEmpty()
+        }
+        rule.onAllNodes(hasText("Try again")).assertCountEquals(0)
+        assertFalse("Expected temp file deleted after Discard", firstFile.exists())
+
+        // Record a second note on archived s_mer366, refuse it, restore s_mer366, then Try again succeeds
+        rule.onNodeWithTag("composer_mic").performClick()
+        rule.waitUntil(5_000) {
+            rule.onAllNodes(hasText("0:01")).fetchSemanticsNodes().isNotEmpty() ||
+                rule.onAllNodes(hasText("0:02")).fetchSemanticsNodes().isNotEmpty()
+        }
         rule.onNodeWithTag("voice_send").performClick()
         rule.waitUntil(5_000) {
             rule.onAllNodes(hasText("Restore it first")).fetchSemanticsNodes().isNotEmpty()
         }
-        rule.onNodeWithTag("home_snackbar").assertIsDisplayed()
-        rule.onNodeWithTag("voice_recording_bar").assertIsDisplayed()
-        rule.onNodeWithText("Recorded").assertIsDisplayed()
-        val file = fakeFactory.lastFile
-        assertNotNull(file)
-        assertTrue("Expected temp file kept after refusal for retry", file!!.exists())
+        val secondFile = fakeFactory.lastFile
+        assertNotNull(secondFile)
+        assertTrue("Expected second temp file kept on refusal", secondFile!!.exists())
 
-        // Retry send is still possible with the kept recording (no new recording started)
-        rule.onNodeWithTag("voice_send").performClick()
-        rule.waitUntil(5_000) {
-            rule.onAllNodes(hasText("Restore it first")).fetchSemanticsNodes().isNotEmpty() &&
-                rule.onAllNodes(hasText("Recorded")).fetchSemanticsNodes().isNotEmpty()
+        val retryGate = CountDownLatch(1)
+        InstrumentationRegistry.getInstrumentation().runOnMainSync {
+            val st = appState()
+            st.restoreForTest("s_mer366")
+            st.voiceSendGateForTest = { retryGate.await(10, TimeUnit.SECONDS) }
         }
-        assertTrue("Expected single recording reused on retry", fakeFactory.starts.get() == 1)
-
-        // Discard deletes the file and returns to composer
-        rule.onNodeWithTag("voice_discard").performClick()
+        rule.onNodeWithText("Try again").performClick()
         rule.waitUntil(5_000) {
-            rule.onAllNodes(hasTestTag("voice_recording_bar")).fetchSemanticsNodes().isEmpty()
+            rule.onAllNodes(hasText("Transcribing…")).fetchSemanticsNodes().isNotEmpty()
         }
-        rule.onNodeWithTag("composer_box").assertIsDisplayed()
-        assertFalse("Expected temp file deleted after discard", file.exists())
+        assertTrue("Expected Try again to reuse recorded audio without recording again", fakeFactory.starts.get() == 2)
+        retryGate.countDown()
+        rule.waitUntil(5_000) {
+            rule.onAllNodes(hasText("Transcribing…")).fetchSemanticsNodes().isEmpty() &&
+                rule.onAllNodes(hasText(FIXTURE_TRANSCRIPT)).fetchSemanticsNodes().isNotEmpty()
+        }
+        rule.onAllNodes(hasText(FIXTURE_TRANSCRIPT)).assertCountEquals(1)
+        rule.onAllNodes(hasText("Restore it first")).assertCountEquals(0)
+        assertFalse("Expected temp file deleted after retry succeeds", secondFile.exists())
     }
 
     @Test
-    fun fakeRecorder_draftCreatesSessionWithVoiceNote() {
+    fun fakeRecorder_draftShowsPendingRowAndBecomesConversation() {
         val fakeFactory = FakeTestRecorderFactory(voiceDir())
+        val gate = CountDownLatch(1)
         InstrumentationRegistry.getInstrumentation().runOnMainSync {
-            appState().setVoiceRecorderForTest(factory = fakeFactory, permissionGranted = true)
+            val st = appState()
+            st.setVoiceRecorderForTest(factory = fakeFactory, permissionGranted = true)
+            st.voiceSendGateForTest = { gate.await(10, TimeUnit.SECONDS) }
         }
 
         rule.onNodeWithTag("bot_toggle_orbit").performClick()
@@ -235,13 +325,22 @@ class OrtziVoiceTest {
         }
         rule.onNodeWithTag("voice_send").performClick()
 
-        // Creates the session and opens the chat with the voice bubble
+        // Composer returns at once and pending row shows inside the draft
+        rule.waitUntil(5_000) {
+            rule.onAllNodes(hasTestTag("voice_recording_bar")).fetchSemanticsNodes().isEmpty() &&
+                rule.onAllNodes(hasText("Transcribing…")).fetchSemanticsNodes().isNotEmpty()
+        }
+        rule.onNodeWithTag("composer_box").assertIsDisplayed()
+
+        // Release transcription -> creates the session and opens the chat with the voice bubble once
+        gate.countDown()
         rule.waitUntil(5_000) {
             rule.onAllNodes(hasTestTag("chat_screen")).fetchSemanticsNodes().isNotEmpty() &&
                 rule.onAllNodes(hasText(FIXTURE_TRANSCRIPT)).fetchSemanticsNodes().isNotEmpty()
         }
         rule.onAllNodes(hasTestTag("draft_screen")).assertCountEquals(0)
-        rule.onNodeWithText(FIXTURE_TRANSCRIPT).assertIsDisplayed()
+        rule.onAllNodes(hasText("Transcribing…")).assertCountEquals(0)
+        rule.onAllNodes(hasText(FIXTURE_TRANSCRIPT)).assertCountEquals(1)
         assertFalse("Expected temp file deleted after draft voice send", fakeFactory.lastFile?.exists() == true)
     }
 
