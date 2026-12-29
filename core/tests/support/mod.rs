@@ -3,6 +3,8 @@
 #![allow(dead_code)]
 
 pub mod fake_gateway;
+pub mod recording;
+pub mod scene;
 
 use std::sync::{Arc, Mutex};
 

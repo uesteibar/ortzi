@@ -97,7 +97,7 @@ fn live<'a>(world: &'a mut World, id: &str) -> Result<&'a mut Conv, OrtziError> 
 
 impl Inner {
     fn command(&mut self, command: Command, now_ms: i64) {
-        let events = self.backend.command(command, now_ms);
+        let events = self.backend.command(&mut self.world, command, now_ms);
         self.apply(events, now_ms);
     }
 

@@ -16,7 +16,7 @@ use tokio_tungstenite::tungstenite::protocol::CloseFrame;
 use tokio_tungstenite::tungstenite::{Error as SocketError, Message};
 use tokio_tungstenite::{MaybeTlsStream, WebSocketStream, connect_async};
 
-use super::wire::{EVENT, Event, Frame, Method};
+use super::wire::{EVENT, Event, Frame, Method, RpcError};
 
 const SOCKET_PATH: &str = "api/ws";
 const TOKEN_PARAMETER: &str = "token";
@@ -28,7 +28,7 @@ type Socket = WebSocketStream<MaybeTlsStream<TcpStream>>;
 type Waiting = Arc<Mutex<Option<HashMap<u64, oneshot::Sender<Result<Value, LinkError>>>>>>;
 
 /// Why a connection or a call failed. It never carries the address or the token.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum LinkError {
     Unreachable,
     /// The gateway is up and not ready yet.
@@ -37,6 +37,13 @@ pub(crate) enum LinkError {
     Unauthorized,
     /// The gateway answered with something else than asked for.
     Failed,
+    /// The gateway refused the call, with this reason.
+    Refused(String),
+}
+
+fn refusal(error: RpcError) -> LinkError {
+    let reason = error.data.as_ref().and_then(|data| data["reason"].as_str());
+    reason.map_or(LinkError::Failed, |r| LinkError::Refused(r.to_string()))
 }
 
 /// Where the gateway is, and the token for it.
@@ -271,7 +278,7 @@ pub(crate) async fn connect(
                     if let Some(answer) = answer {
                         let result = match frame.error {
                             None => Ok(frame.result.unwrap_or_default()),
-                            Some(_) => Err(LinkError::Failed),
+                            Some(error) => Err(refusal(error)),
                         };
                         let _ = answer.send(result);
                     }

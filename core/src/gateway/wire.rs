@@ -1,7 +1,6 @@
 //! The messages of the gateway that Ortzi uses, written by hand. Every type takes unknown fields
 //! and missing optional ones: the gateway grows.
 
-use serde::de::IgnoredAny;
 use serde::{Deserialize, Deserializer};
 use serde_json::Value;
 
@@ -15,11 +14,12 @@ pub(crate) enum Method {
     Resume,
     Transcript,
     Submit,
+    Steer,
 }
 
 impl Method {
     #[cfg(test)]
-    pub const ALL: [Method; 7] = [
+    pub const ALL: [Method; 8] = [
         Method::Hello,
         Method::Capabilities,
         Method::Profiles,
@@ -27,6 +27,7 @@ impl Method {
         Method::Resume,
         Method::Transcript,
         Method::Submit,
+        Method::Steer,
     ];
 
     pub fn name(self) -> &'static str {
@@ -38,6 +39,7 @@ impl Method {
             Method::Resume => "session.resume",
             Method::Transcript => "session.transcript",
             Method::Submit => "prompt.submit",
+            Method::Steer => "session.steer",
         }
     }
 }
@@ -49,7 +51,13 @@ pub(crate) struct Frame {
     pub method: Option<String>,
     pub params: Option<Value>,
     pub result: Option<Value>,
-    pub error: Option<IgnoredAny>,
+    pub error: Option<RpcError>,
+}
+
+#[derive(Debug, Default, Deserialize)]
+#[serde(default)]
+pub(crate) struct RpcError {
+    pub data: Option<Value>,
 }
 
 pub(crate) const EVENT: &str = "event";
@@ -80,8 +88,28 @@ pub(crate) enum Signal {
     },
     ToolEnded,
     Complete(Complete),
-    Running(bool),
+    /// The state of the session: whether it runs, and what it has taken in.
+    Info(Info),
     Other,
+}
+
+#[derive(Debug, Default, Deserialize)]
+#[serde(default)]
+pub(crate) struct Info {
+    pub running: Option<bool>,
+    pub execution_generation: Option<u64>,
+    pub pending: Option<Vec<PendingInput>>,
+}
+
+/// A message that the gateway has taken in and not finished.
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(default)]
+pub(crate) struct PendingInput {
+    /// The submission id that it was sent with.
+    pub input_id: Option<String>,
+    pub text: Option<String>,
+    pub status: String,
+    pub steering: bool,
 }
 
 #[derive(Debug, Default, Deserialize)]
@@ -115,12 +143,6 @@ struct Tool {
     tool_name: Option<String>,
 }
 
-#[derive(Default, Deserialize)]
-#[serde(default)]
-struct Info {
-    running: Option<bool>,
-}
-
 impl Event {
     pub fn signal(&self) -> Signal {
         fn read<T: for<'de> Deserialize<'de> + Default>(payload: &Value) -> T {
@@ -142,9 +164,7 @@ impl Event {
                 }
             }
             "tool.complete" => Signal::ToolEnded,
-            "session.info" => read::<Info>(&self.payload)
-                .running
-                .map_or(Signal::Other, Signal::Running),
+            "session.info" => Signal::Info(read(&self.payload)),
             _ if kind.starts_with("approval.") || kind.starts_with("clarify.") => {
                 Signal::RosterChanged
             }
@@ -195,6 +215,7 @@ pub(crate) struct Resumed {
     #[serde(default)]
     pub prompts: Vec<PendingPrompt>,
     pub info: Option<SessionInfo>,
+    pub execution_generation: Option<u64>,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -357,7 +378,9 @@ mod tests {
                                 }
                                 Some(Method::Resume) => parses::<Resumed>(&result, &what),
                                 Some(Method::Transcript) => parses::<Transcript>(&result, &what),
-                                Some(Method::Submit) => parses::<Submitted>(&result, &what),
+                                Some(Method::Submit | Method::Steer) => {
+                                    parses::<Submitted>(&result, &what);
+                                }
                                 _ => continue,
                             }
                             read.insert(method.clone());

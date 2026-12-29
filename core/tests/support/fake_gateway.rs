@@ -37,6 +37,8 @@ pub struct State {
     /// While set, transcripts are asked for but not answered.
     pub hold_transcripts: bool,
     pub held: Vec<String>,
+    /// Method → the reason with which its calls are refused.
+    pub refusals: HashMap<String, String>,
 }
 
 pub struct FakeGateway {
@@ -237,7 +239,13 @@ async fn socket(
                 let method = frame["method"].as_str().unwrap_or_default().to_string();
                 let result = answer(&state.lock().unwrap(), &method, &frame["params"]);
                 let _ = seen.send((method, frame["params"].clone()));
-                let response = json!({"jsonrpc": "2.0", "id": frame["id"], "result": result}).to_string();
+                let refusal = state.lock().unwrap().refusals.get(frame["method"].as_str().unwrap_or_default()).cloned();
+                let response = match refusal {
+                    None => json!({"jsonrpc": "2.0", "id": frame["id"], "result": result}),
+                    Some(reason) => json!({"jsonrpc": "2.0", "id": frame["id"],
+                        "error": {"code": 4001, "message": reason, "data": {"reason": reason}}}),
+                }
+                .to_string();
                 {
                     let mut state = state.lock().unwrap();
                     if state.hold_transcripts && frame["method"] == "session.transcript" {

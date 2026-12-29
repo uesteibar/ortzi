@@ -562,8 +562,6 @@ fn what_is_not_built_yet_is_refused() {
     });
 
     let intents = [
-        // Steer: a message into a running turn.
-        core.send(id(), "Also this.".into()),
         core.queue(id(), "Later.".into()),
         core.stop(id()),
         core.resume_queue(id()),

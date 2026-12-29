@@ -88,8 +88,9 @@ pub(crate) trait Backend: Send {
     /// What exists when the core starts.
     fn load(&mut self, now_ms: i64) -> World;
 
-    /// Carries out a command. The events returned have happened already.
-    fn command(&mut self, command: Command, now_ms: i64) -> Vec<Event>;
+    /// Carries out a command. The events returned have happened already. A backend that keeps
+    /// its own record of the items writes them into `world` itself.
+    fn command(&mut self, world: &mut World, command: Command, now_ms: i64) -> Vec<Event>;
 
     /// When the next later event is due.
     fn next_due_ms(&self) -> Option<i64> {

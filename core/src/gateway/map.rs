@@ -1,7 +1,8 @@
 //! From the words of the gateway to the words of the view models.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 
+use super::turn::{Turn, not_sent};
 use super::wire::Row;
 use crate::view::{Face, FaceShape, Item, ItemBody};
 
@@ -112,13 +113,124 @@ pub(crate) fn paragraphs<'a>(parts: impl Iterator<Item = &'a str>) -> String {
     parts.join("\n\n")
 }
 
-/// The items of the stored rows, in row order. The rows of the running turn are left out: the
-/// live items stand for them. `running` is its submission id.
-pub(crate) fn items(rows: &BTreeMap<i64, Row>, running: Option<&str>) -> Vec<Item> {
+/// His own bubble.
+pub(crate) fn user_item(id: String, time_ms: i64, text: &str, steer: bool) -> Item {
+    Item {
+        id,
+        time_ms,
+        body: ItemBody::User {
+            text: text.to_string(),
+            steer,
+            voice_seconds: None,
+        },
+    }
+}
+
+/// Items that this device saw and the rows do not have.
+pub(crate) struct Mark {
+    /// The row that they follow.
+    after_row: i64,
+    /// Set for a turn that is not among the rows: they go when the rows have it.
+    unstored: Option<String>,
+    items: Vec<Item>,
+}
+
+/// What this device knows about finished turns beside their rows.
+#[derive(Default)]
+pub(crate) struct Kept {
+    /// The id that the bubble of a row had while its turn was live.
+    names: HashMap<i64, String>,
+    /// In row order.
+    marks: Vec<Mark>,
+}
+
+impl Kept {
+    fn mark(&mut self, after_row: i64, unstored: Option<String>, items: Vec<Item>) {
+        self.marks.push(Mark {
+            after_row,
+            unstored,
+            items,
+        });
+        // Stable: marks of one row keep the order in which they came.
+        self.marks.sort_by_key(|m| m.after_row);
+    }
+
+    /// Takes over what the rows of a turn do not say: the ids of its steers, where its receipts
+    /// stood, and the steers that the gateway dropped.
+    pub fn keep(&mut self, rows: &BTreeMap<i64, Row>, turn: &Turn) {
+        let sent = Some(turn.submission_id.as_str());
+        let own = rows
+            .iter()
+            .find(|(_, row)| row.role == USER && submission(row) == sent);
+        let Some((&own, _)) = own else {
+            let last = rows.keys().next_back().copied().unwrap_or_default();
+            self.mark(last, Some(turn.submission_id.clone()), turn.items());
+            return;
+        };
+        let end = turn.final_row.unwrap_or(i64::MAX);
+        let of_turn: Vec<(i64, &Row)> = rows
+            .iter()
+            .filter(|(id, _)| **id > own && **id <= end)
+            // Up to the next message of its own. A steer may carry a submission id too.
+            .take_while(|(_, row)| {
+                row.role != USER
+                    || row.display_kind.as_deref() == Some(STEER)
+                    || submission(row).is_none_or(|s| Some(s) == sent)
+            })
+            .map(|(id, row)| (*id, row))
+            .collect();
+        let last = of_turn.last().map_or(own, |(id, _)| *id);
+
+        // The row that the cut before stands at.
+        let mut floor = own;
+        for cut in &turn.cuts {
+            if cut.is_steer() {
+                let row = of_turn.iter().find(|(id, row)| {
+                    row.role == USER
+                        && !self.names.contains_key(id)
+                        && row.text.as_deref().map(str::trim) == Some(cut.text().trim())
+                });
+                match row {
+                    Some((id, _)) => {
+                        self.names.insert(*id, cut.item.id.clone());
+                        floor = *id;
+                    }
+                    None => {
+                        let items = vec![cut.item.clone(), not_sent(&cut.item)];
+                        self.mark(last, None, items);
+                    }
+                }
+            } else {
+                // It stays after the text that was above it.
+                let above = turn.text_above(cut);
+                let mut said = Vec::new();
+                let mut after = floor;
+                for (id, row) in of_turn.iter().filter(|(_, row)| is_said(row)) {
+                    said.push(row.text.as_deref().unwrap_or_default());
+                    if !above.starts_with(&paragraphs(said.iter().copied())) {
+                        break;
+                    }
+                    after = after.max(*id);
+                }
+                floor = after;
+                self.mark(after, None, vec![cut.item.clone()]);
+            }
+        }
+    }
+}
+
+/// The items of the stored rows, in row order. The rows from the first live turn on are left
+/// out: the live items stand for them. `running` is its submission id.
+pub(crate) fn items(rows: &BTreeMap<i64, Row>, running: Option<&str>, kept: &Kept) -> Vec<Item> {
     let mut items: Vec<Item> = Vec::new();
     let mut said: Vec<&str> = Vec::new();
     let mut reply: Option<(String, i64)> = None;
     let mut last_user: Option<String> = None;
+    let mut marks = kept
+        .marks
+        .iter()
+        .filter(|m| m.unstored.as_ref().is_none_or(|s| !has_message(rows, s)))
+        .peekable();
 
     let close = |said: &mut Vec<&str>, reply: &mut Option<(String, i64)>, items: &mut Vec<_>| {
         if let Some((id, time_ms)) = reply.take() {
@@ -133,7 +245,21 @@ pub(crate) fn items(rows: &BTreeMap<i64, Row>, running: Option<&str>) -> Vec<Ite
         }
     };
 
+    // What follows a mark is a new reply, named after its bubble, or after its receipt.
+    let after = |mark: &Mark| {
+        let bubble = mark
+            .items
+            .iter()
+            .find(|i| matches!(i.body, ItemBody::User { .. }));
+        bubble.or(mark.items.last()).map(|i| i.id.clone())
+    };
+
     for (row_id, row) in rows {
+        while let Some(mark) = marks.next_if(|m| m.after_row < *row_id) {
+            close(&mut said, &mut reply, &mut items);
+            items.extend(mark.items.iter().cloned());
+            last_user = after(mark);
+        }
         if running.is_some() && submission(row) == running {
             break;
         }
@@ -147,21 +273,19 @@ pub(crate) fn items(rows: &BTreeMap<i64, Row>, running: Option<&str>) -> Vec<Ite
             USER if kind.is_none_or(|k| HIS_KINDS.contains(&k)) => {
                 close(&mut said, &mut reply, &mut items);
                 let steer = kind == Some(STEER);
-                let id = submission(row)
-                    .filter(|_| !steer)
-                    .map(bubble_id)
-                    .filter(|id| items.iter().all(|i: &Item| i.id != *id))
+                let id = kept
+                    .names
+                    .get(row_id)
+                    .cloned()
+                    .or_else(|| {
+                        submission(row)
+                            .filter(|_| !steer)
+                            .map(bubble_id)
+                            .filter(|id| items.iter().all(|i: &Item| i.id != *id))
+                    })
                     .unwrap_or_else(|| format!("r:{row_id}"));
                 last_user = Some(id.clone());
-                items.push(Item {
-                    id,
-                    time_ms,
-                    body: ItemBody::User {
-                        text: text.to_string(),
-                        steer,
-                        voice_seconds: None,
-                    },
-                });
+                items.push(user_item(id, time_ms, text, steer));
             }
             ASSISTANT if is_said(row) => {
                 reply.get_or_insert_with(|| {
@@ -176,6 +300,7 @@ pub(crate) fn items(rows: &BTreeMap<i64, Row>, running: Option<&str>) -> Vec<Ite
         }
     }
     close(&mut said, &mut reply, &mut items);
+    items.extend(marks.flat_map(|m| m.items.iter().cloned()));
     items
 }
 
@@ -218,7 +343,7 @@ mod tests {
         for version in recorded::VERSIONS {
             let parts: Vec<String> = (1..=20).map(|n| format!("part{n}")).collect();
 
-            let items = items(&stored(version, "c-steer"), None);
+            let items = items(&stored(version, "c-steer"), None, &Kept::default());
 
             assert_eq!(
                 lines(&items),
@@ -257,7 +382,7 @@ mod tests {
         ]);
 
         assert_eq!(
-            lines(&items(&rows, None)),
+            lines(&items(&rows, None, &Kept::default())),
             ["user: Go.", "reply: Checking.\n\nDone."]
         );
     }

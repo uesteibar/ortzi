@@ -7,6 +7,7 @@ mod map;
 #[cfg(test)]
 mod recorded;
 mod session;
+mod turn;
 mod wire;
 
 use std::sync::{Arc, Mutex, MutexGuard};
@@ -38,6 +39,11 @@ fn lock(sessions: &Mutex<Sessions>) -> MutexGuard<'_, Sessions> {
     sessions.lock().expect("the sessions")
 }
 
+/// The id that a message is sent with, which its stored row then carries.
+fn new_submission() -> String {
+    Uuid::new_v4().simple().to_string()
+}
+
 impl Backend for GatewayBackend {
     fn load(&mut self, _now_ms: i64) -> World {
         World {
@@ -57,7 +63,7 @@ impl Backend for GatewayBackend {
         }
     }
 
-    fn command(&mut self, command: Command, now_ms: i64) -> Vec<Event> {
+    fn command(&mut self, world: &mut World, command: Command, now_ms: i64) -> Vec<Event> {
         // The engine is gone only when the core goes, so a failed send has nobody to tell.
         match command {
             Command::Load { conversation_id } => {
@@ -72,12 +78,27 @@ impl Backend for GatewayBackend {
                 lock(&self.sessions).begin(
                     &conversation_id,
                     &submission_id,
-                    engine::bubble(item_id, now_ms, &text),
+                    map::user_item(item_id, now_ms, &text, false),
                 );
                 let _ = self.orders.send(Order::Submit {
                     conversation_id,
                     submission_id,
                     text,
+                });
+            }
+            Command::Steer {
+                conversation_id,
+                text,
+            } => {
+                let submission_id = new_submission();
+                let item_id = map::bubble_id(&submission_id);
+                let bubble = map::user_item(item_id, now_ms, &text, true);
+                let generation = lock(&self.sessions).steer(world, &conversation_id, bubble);
+                let _ = self.orders.send(Order::Steer {
+                    conversation_id,
+                    submission_id,
+                    text,
+                    generation,
                 });
             }
             // Unread is kept here only. The core refuses the other intents before they come.
@@ -87,7 +108,7 @@ impl Backend for GatewayBackend {
     }
 
     fn bubble_id(&mut self, _world: &mut World) -> String {
-        self.submission_id = Uuid::new_v4().simple().to_string();
+        self.submission_id = new_submission();
         map::bubble_id(&self.submission_id)
     }
 
@@ -95,8 +116,8 @@ impl Backend for GatewayBackend {
         if world.connection.state != ConnectionState::Online {
             return Err(refused(NOT_CONNECTED));
         }
-        // Steer, queue, answers and a first bot chat come later.
-        if conv.status.is_some() || conv.request.is_some() || session::is_placeholder(&conv.id) {
+        // Queue, answers and a first bot chat come later.
+        if conv.request.is_some() || session::is_placeholder(&conv.id) {
             return Err(refused(NOT_BUILT));
         }
         Ok(())

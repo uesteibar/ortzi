@@ -101,7 +101,7 @@ impl Backend for FixtureBackend {
         data::world(now_ms)
     }
 
-    fn command(&mut self, command: Command, now_ms: i64) -> Vec<Event> {
+    fn command(&mut self, _world: &mut World, command: Command, now_ms: i64) -> Vec<Event> {
         match command {
             Command::Prompt {
                 conversation_id, ..

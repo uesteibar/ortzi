@@ -5,7 +5,7 @@ use std::collections::HashMap;
 use std::sync::{Arc, Mutex, Weak};
 use std::time::{Duration, Instant};
 
-use serde_json::json;
+use serde_json::{Value, json};
 use tokio::sync::mpsc;
 use tokio::time::{interval, sleep};
 
@@ -17,7 +17,7 @@ use super::wire::{
     Submitted, Transcript,
 };
 use crate::OrtziCore;
-use crate::view::{Connection, ConnectionState, Item, ItemBody};
+use crate::view::{Connection, ConnectionState};
 
 const SESSIONS_PATH: &str = "api/profiles/sessions?profile=all&limit=500";
 const TREE_PATH: &str = "api/profiles/projects/tree";
@@ -46,7 +46,17 @@ pub(crate) enum Order {
         submission_id: String,
         text: String,
     },
+    Steer {
+        conversation_id: String,
+        /// The id that the text is sent with if it becomes a message of its own.
+        submission_id: String,
+        text: String,
+        generation: Option<u64>,
+    },
 }
+
+/// The reason with which the gateway refuses to steer a turn that is over.
+const STALE: &str = "stale_generation";
 
 /// What a task reports.
 enum Note {
@@ -60,19 +70,20 @@ enum Note {
         live_id: String,
         model: Option<String>,
     },
-    SubmitFailed(String),
-}
-
-pub(crate) fn bubble(id: String, now_ms: i64, text: &str) -> Item {
-    Item {
-        id,
-        time_ms: now_ms,
-        body: ItemBody::User {
-            text: text.to_string(),
-            steer: false,
-            voice_seconds: None,
-        },
-    }
+    SubmitFailed {
+        conversation_id: String,
+        submission_id: String,
+    },
+    SteerFailed {
+        conversation_id: String,
+        submission_id: String,
+    },
+    /// The turn was over before the steer arrived.
+    SteerTooLate {
+        conversation_id: String,
+        submission_id: String,
+        text: String,
+    },
 }
 
 /// A connected gateway.
@@ -128,7 +139,44 @@ impl Gateway {
             }
         };
         if sent.await.is_err() {
-            self.note(Note::SubmitFailed(id.to_string()));
+            self.note(Note::SubmitFailed {
+                conversation_id: id.to_string(),
+                submission_id: submission_id.to_string(),
+            });
+        }
+    }
+
+    async fn steer(
+        &self,
+        profile: &str,
+        id: &str,
+        submission_id: String,
+        generation: Option<u64>,
+        text: String,
+    ) {
+        let sent = async {
+            let resumed = self.attach(profile, id).await?;
+            let params = json!({
+                "profile": profile, "session_id": resumed.session_id,
+                "execution_generation": resumed.execution_generation.or(generation),
+                "text": text,
+            });
+            self.rpc.call::<Value>(Method::Steer, params).await
+        };
+        let conversation_id = id.to_string();
+        match sent.await {
+            Ok(_) => {}
+            Err(LinkError::Refused(reason)) if reason == STALE => {
+                self.note(Note::SteerTooLate {
+                    conversation_id,
+                    submission_id,
+                    text,
+                });
+            }
+            Err(_) => self.note(Note::SteerFailed {
+                conversation_id,
+                submission_id,
+            }),
         }
     }
 
@@ -299,15 +347,16 @@ impl Engine {
             let (state, message) = match error {
                 LinkError::Starting => (ConnectionState::Connecting, STARTING),
                 LinkError::Unauthorized => (ConnectionState::Offline, UNAUTHORIZED),
-                LinkError::Unreachable | LinkError::Failed => {
+                LinkError::Unreachable | LinkError::Failed | LinkError::Refused(_) => {
                     (ConnectionState::Offline, UNREACHABLE)
                 }
             };
             self.connection(&*self.core.upgrade()?, state, Some(message));
             let delay = wait;
+            // A refused token stays refused.
+            let refused = error == LinkError::Unauthorized;
             let pause = async move {
-                // A refused token stays refused.
-                if error == LinkError::Unauthorized {
+                if refused {
                     std::future::pending::<()>().await;
                 }
                 sleep(delay).await;
@@ -381,7 +430,33 @@ impl Engine {
                         });
                     }
                     _ => core.update(|world, _, _| {
-                        self.sessions().submit_failed(world, &conversation_id);
+                        self.sessions()
+                            .submit_failed(world, &conversation_id, &submission_id);
+                    }),
+                }
+            }
+            Order::Steer {
+                conversation_id,
+                submission_id,
+                text,
+                generation,
+            } => {
+                let profile = self
+                    .sessions()
+                    .profile(&conversation_id)
+                    .map(str::to_string);
+                match (gateway.cloned(), profile) {
+                    (Some(gateway), Some(profile)) => {
+                        tokio::spawn(async move {
+                            gateway
+                                .steer(&profile, &conversation_id, submission_id, generation, text)
+                                .await;
+                        });
+                    }
+                    _ => core.update(|world, _, _| {
+                        let item_id = map::bubble_id(&submission_id);
+                        self.sessions()
+                            .steer_failed(world, &conversation_id, &item_id);
                     }),
                 }
             }
@@ -478,9 +553,42 @@ impl Engine {
                 }
                 self.attached.insert(live_id, conversation_id);
             }
-            Note::SubmitFailed(id) => core.update(|world, _, _| {
-                self.sessions().submit_failed(world, &id);
+            Note::SubmitFailed {
+                conversation_id,
+                submission_id,
+            } => core.update(|world, _, _| {
+                self.sessions()
+                    .submit_failed(world, &conversation_id, &submission_id);
             }),
+            Note::SteerFailed {
+                conversation_id,
+                submission_id,
+            } => core.update(|world, _, _| {
+                let item_id = map::bubble_id(&submission_id);
+                self.sessions()
+                    .steer_failed(world, &conversation_id, &item_id);
+            }),
+            Note::SteerTooLate {
+                conversation_id,
+                submission_id,
+                text,
+            } => {
+                core.update(|world, _, now_ms| {
+                    self.sessions().steer_to_prompt(
+                        world,
+                        &conversation_id,
+                        &submission_id,
+                        &text,
+                        now_ms,
+                    );
+                });
+                let order = Order::Submit {
+                    conversation_id,
+                    submission_id,
+                    text,
+                };
+                self.order(core, Some(gateway), order);
+            }
         }
     }
 

@@ -4,10 +4,11 @@
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::time::Instant;
 
-use super::map::{self, WORKING, WRITING};
+use super::map::{self, Kept, WORKING, WRITING};
+use super::turn::Turn;
 use super::wire::{
-    Complete, PendingPrompt, Profile, ProjectTree, Row, Signal, StoredSession, TextPlace,
-    Transcript,
+    Complete, Info, PendingInput, PendingPrompt, Profile, ProjectTree, Row, Signal, StoredSession,
+    TextPlace, Transcript,
 };
 use crate::state::{Bot, Conv, Project, World};
 use crate::view::*;
@@ -17,9 +18,10 @@ const KEPT_SOURCES: [&str; 6] = ["local", "desktop", "gui", "tui", "cli", "acp"]
 const PLACEHOLDER_CHAT: &str = "chat:";
 const BOT_CHAT: &str = "Bot chat";
 const UNTITLED: &str = "Untitled";
-const NOT_SENT: &str = "Not sent";
 const WAITING: &str = "waiting";
 const BUSY: [&str; 2] = ["working", "starting"];
+/// The status of a pending input that the running turn answers.
+const STARTED: &str = "started";
 
 /// Stored session id → the status that the gateway gives it.
 pub(crate) type Statuses = BTreeMap<String, String>;
@@ -45,114 +47,25 @@ pub(crate) fn is_placeholder(conversation_id: &str) -> bool {
 }
 
 #[derive(Default)]
-struct Segment {
-    text: String,
-    /// The gateway has given its full text.
-    whole: bool,
-}
-
-/// A turn that this core started.
-struct Turn {
-    bubble: Item,
-    submission_id: String,
-    started: bool,
-    turn_id: Option<String>,
-    segments: BTreeMap<u32, Segment>,
-    reply_ms: Option<i64>,
-    /// When the gateway ended it. The stored rows take its place when they arrive.
-    ended: Option<Instant>,
-    /// The last row that the gateway saved for it.
-    final_row: Option<i64>,
-    /// No more will come: it was not sent, or the connection or the last read was lost.
-    over: bool,
-    failed: bool,
-}
-
-impl Turn {
-    fn live(&self) -> bool {
-        !self.over
-    }
-
-    fn receives(&self) -> bool {
-        !self.over && self.ended.is_none()
-    }
-
-    fn items(&self) -> Vec<Item> {
-        let mut items = vec![self.bubble.clone()];
-        let markdown = map::paragraphs(self.segments.values().map(|s| s.text.as_str()));
-        if !markdown.is_empty() {
-            items.push(Item {
-                id: map::reply_id(&self.bubble.id),
-                time_ms: self.reply_ms.unwrap_or(self.bubble.time_ms),
-                body: ItemBody::Reply {
-                    markdown,
-                    streaming: !self.over,
-                },
-            });
-        }
-        if self.failed {
-            items.push(Item {
-                id: format!("x:{}", self.bubble.id),
-                time_ms: self.bubble.time_ms,
-                body: ItemBody::Receipt {
-                    text: NOT_SENT.to_string(),
-                },
-            });
-        }
-        items
-    }
-
-    /// Puts streamed text where the gateway says it goes. Text after a gap is left out: the full
-    /// text of the segment follows.
-    fn place(&mut self, place: &TextPlace) {
-        let segment = self.segments.entry(place.segment).or_default();
-        let mut units = 0;
-        let mut at = segment.text.len();
-        for (index, character) in segment.text.char_indices() {
-            if units >= place.offset {
-                at = index;
-                break;
-            }
-            units += character.len_utf16();
-        }
-        if at == segment.text.len() {
-            units = segment.text.encode_utf16().count();
-            if place.offset > units {
-                return;
-            }
-        }
-        segment.text.truncate(at);
-        segment.text.push_str(&place.text);
-    }
-
-    /// The final text is that of the last segment, which may not have streamed.
-    fn finish(&mut self, text: &str) {
-        let last = self.segments.iter().next_back();
-        let number = match last {
-            Some((number, segment)) if segment.whole => {
-                if segment.text.trim() == text.trim() {
-                    return;
-                }
-                number + 1
-            }
-            Some((number, _)) => *number,
-            None => 0,
-        };
-        if !text.is_empty() {
-            let segment = self.segments.entry(number).or_default();
-            segment.text = text.to_string();
-            segment.whole = true;
-        }
-    }
-}
-
-#[derive(Default)]
 struct Thread {
     profile: String,
     /// The session that carries the bot chat on after a compression.
     resolved_id: Option<String>,
     rows: BTreeMap<i64, Row>,
-    turn: Option<Turn>,
+    /// The turns that the rows do not stand for yet, oldest first.
+    turns: Vec<Turn>,
+    /// What this device saw of the finished turns and the rows do not say.
+    kept: Kept,
+    /// The submissions whose turns are over, so that late news does not bring them back.
+    done: HashSet<String>,
+    /// What the gateway has taken in and not finished.
+    pending: Vec<PendingInput>,
+    /// Which run of the session the gateway is at: calls that act on it name it.
+    generation: Option<u64>,
+    /// The turn id of the last turn that started.
+    turn_id: Option<String>,
+    /// The gateway runs a turn.
+    busy: bool,
     /// The newest reply he saw, or the last activity at start.
     seen_ms: Option<i64>,
     /// The next rows are the first of a bot chat that was there at start: he has read them.
@@ -164,15 +77,70 @@ struct Thread {
 }
 
 impl Thread {
+    /// The submission id from whose row on the live turns stand for the rows.
+    fn live_from(&self) -> Option<&str> {
+        self.turns.first().map(|t| t.submission_id.as_str())
+    }
+
     fn items(&self) -> Vec<Item> {
-        let running = self.turn.as_ref().map(|t| t.submission_id.as_str());
-        let mut items = map::items(&self.rows, running);
-        items.extend(self.turn.iter().flat_map(Turn::items));
+        let mut items = map::items(&self.rows, self.live_from(), &self.kept);
+        items.extend(self.turns.iter().flat_map(Turn::items));
         items
     }
 
     fn running(&self) -> Option<&Turn> {
-        self.turn.as_ref().filter(|t| t.live())
+        self.turns.iter().find(|t| t.live())
+    }
+
+    /// The turn that the events are about.
+    fn receiving(&mut self) -> Option<&mut Turn> {
+        self.turns.iter_mut().find(|t| t.receives())
+    }
+
+    /// Whether the rows reach the end of a turn.
+    fn stored(&self, turn: &Turn) -> bool {
+        match turn.final_row {
+            Some(row) => self.rows.contains_key(&row),
+            None => map::has_message(&self.rows, &turn.submission_id),
+        }
+    }
+
+    /// Takes a turn out of the live ones, and keeps what its rows do not say.
+    fn retire(&mut self, index: usize) {
+        let turn = self.turns.remove(index);
+        self.done.insert(turn.submission_id.clone());
+        self.kept.keep(&self.rows, &turn);
+    }
+
+    /// The turns that will get no more make room for a new one.
+    fn retire_the_over(&mut self) {
+        while let Some(index) = self.turns.iter().position(|t| !t.live()) {
+            self.retire(index);
+        }
+    }
+
+    /// Takes up a turn that this core did not start, as soon as the gateway says what it answers.
+    fn adopt(&mut self, now_ms: i64) {
+        let Some(input) = self
+            .pending
+            .iter()
+            .find(|p| p.status == STARTED && !p.steering)
+        else {
+            return;
+        };
+        let Some(id) = input.input_id.clone() else {
+            return;
+        };
+        if self.done.contains(&id) || self.turns.iter().any(|t| t.submission_id == id) {
+            return;
+        }
+        let text = input.text.clone().unwrap_or_default();
+        let bubble = map::user_item(map::bubble_id(&id), now_ms, &text, false);
+        self.retire_the_over();
+        let mut turn = Turn::new(bubble, id);
+        turn.started = true;
+        turn.turn_id = self.turn_id.clone();
+        self.turns.push(turn);
     }
 }
 
@@ -251,7 +219,7 @@ impl Sessions {
             .collect()
     }
 
-    /// Takes the items of the stored rows and the running turn into the conversation.
+    /// Takes the items of the stored rows and the live turns into the conversation.
     fn compose(&self, world: &mut World, id: &str) {
         let (Some(thread), Some(conv)) = (self.threads.get(id), world.conv_mut(id)) else {
             return;
@@ -265,54 +233,104 @@ impl Sessions {
     /// He sent a message. Its bubble is in the conversation already.
     pub fn begin(&mut self, id: &str, submission_id: &str, bubble: Item) {
         let thread = self.threads.entry(id.to_string()).or_default();
-        thread.turn = Some(Turn {
-            bubble,
-            submission_id: submission_id.to_string(),
-            started: false,
-            turn_id: None,
-            segments: BTreeMap::new(),
-            reply_ms: None,
-            ended: None,
-            final_row: None,
-            over: false,
-            failed: false,
-        });
+        thread.retire_the_over();
+        thread
+            .turns
+            .push(Turn::new(bubble, submission_id.to_string()));
     }
 
-    fn give_up(&mut self, world: &mut World, id: &str, failed: bool) {
+    /// He steers the running turn: the reply splits here. Returns the run that the steer is for.
+    pub fn steer(&mut self, world: &mut World, id: &str, bubble: Item) -> Option<u64> {
+        let thread = self.threads.get_mut(id)?;
+        let generation = thread.generation;
+        if let Some(turn) = thread.receiving() {
+            turn.cut(bubble);
+            self.compose(world, id);
+        }
+        generation
+    }
+
+    pub fn steer_failed(&mut self, world: &mut World, id: &str, item_id: &str) {
         let Some(thread) = self.threads.get_mut(id) else {
             return;
         };
-        let Some(turn) = thread.turn.as_mut().filter(|t| t.live()) else {
+        let cuts = thread.turns.iter_mut().flat_map(|t| t.cuts.iter_mut());
+        for cut in cuts.filter(|c| c.item.id == item_id) {
+            cut.failed = true;
+        }
+        self.compose(world, id);
+    }
+
+    /// The turn that he steered was over: his text is a message of its own.
+    pub fn steer_to_prompt(
+        &mut self,
+        world: &mut World,
+        id: &str,
+        submission_id: &str,
+        text: &str,
+        now_ms: i64,
+    ) {
+        let Some(thread) = self.threads.get_mut(id) else {
             return;
         };
-        turn.over = true;
-        turn.failed = failed;
-        thread.ended = Some(Instant::now());
+        let item_id = map::bubble_id(submission_id);
+        for turn in &mut thread.turns {
+            turn.uncut(&item_id);
+        }
+        let bubble = map::user_item(item_id, now_ms, text, false);
+        self.begin(id, submission_id, bubble);
         if let Some(conv) = world.conv_mut(id) {
+            conv.set_status(now_ms, WORKING);
+        }
+        self.compose(world, id);
+    }
+
+    /// Closes the turns that `which` picks: no more comes for them.
+    fn give_up(
+        &mut self,
+        world: &mut World,
+        id: &str,
+        failed: bool,
+        which: impl Fn(&Turn) -> bool,
+    ) {
+        let Some(thread) = self.threads.get_mut(id) else {
+            return;
+        };
+        let mut any = false;
+        for turn in thread.turns.iter_mut().filter(|t| t.live() && which(t)) {
+            turn.over = true;
+            turn.failed = failed;
+            any = true;
+        }
+        if !any {
+            return;
+        }
+        thread.ended = Some(Instant::now());
+        if thread.running().is_none()
+            && let Some(conv) = world.conv_mut(id)
+        {
             conv.status = None;
         }
         self.compose(world, id);
     }
 
-    pub fn submit_failed(&mut self, world: &mut World, id: &str) {
-        self.give_up(world, id, true);
+    pub fn submit_failed(&mut self, world: &mut World, id: &str, submission_id: &str) {
+        self.give_up(world, id, true, |turn| turn.submission_id == submission_id);
     }
 
     /// The rows asked for at `asked` were read, or could not be. A turn that had ended by then
     /// and is still not among them keeps what it showed.
     pub fn settle(&mut self, world: &mut World, id: &str, asked: Instant) {
-        let turn = self.threads.get(id).and_then(Thread::running);
-        if turn.is_some_and(|t| t.ended.is_some_and(|ended| ended <= asked)) {
-            self.give_up(world, id, false);
-        }
+        self.give_up(world, id, false, |turn| {
+            turn.ended.is_some_and(|ended| ended <= asked)
+        });
     }
 
     /// The connection is gone: nothing more arrives.
     pub fn connection_lost(&mut self, world: &mut World) {
         let ids: Vec<String> = self.threads.keys().cloned().collect();
         for id in ids {
-            self.give_up(world, &id, false);
+            self.give_up(world, &id, false, |_| true);
         }
         for conv in &mut world.convs {
             conv.status = None;
@@ -332,6 +350,7 @@ impl Sessions {
         let mut rows = rows.peekable();
         if page.reset {
             thread.rows.clear();
+            thread.kept = Kept::default();
         } else if let Some((first, _)) = rows.peek() {
             // The page stands for everything from its first row on.
             thread.rows.split_off(first);
@@ -339,18 +358,21 @@ impl Sessions {
         thread.rows.extend(rows);
 
         // The stored rows take the place of a turn once they reach its end.
-        let stored = |turn: &Turn| match turn.final_row {
-            Some(row) => thread.rows.contains_key(&row),
-            None => map::has_message(&thread.rows, &turn.submission_id),
-        };
-        if thread
-            .turn
-            .as_ref()
-            .is_some_and(|t| t.ended.is_some() && stored(t))
+        let mut settled = false;
+        while let Some(index) = thread
+            .turns
+            .iter()
+            .position(|t| t.ended.is_some() && thread.stored(t))
         {
-            thread.turn = None;
+            thread.retire(index);
+            settled = true;
+        }
+        if settled {
             thread.ended = Some(Instant::now());
-            if let Some(conv) = world.conv_mut(id) {
+            if !thread.busy
+                && thread.running().is_none()
+                && let Some(conv) = world.conv_mut(id)
+            {
                 conv.status = None;
             }
         }
@@ -361,8 +383,7 @@ impl Sessions {
         };
         conv.loaded = true;
         let read_at_start = std::mem::take(&mut thread.read_at_start);
-        let running = thread.turn.as_ref().map(|t| t.submission_id.as_str());
-        if let Some(newest) = map::last_reply_ms(&thread.rows, running) {
+        if let Some(newest) = map::last_reply_ms(&thread.rows, thread.live_from()) {
             let new = thread.seen_ms.is_some_and(|seen| newest > seen) && !read_at_start;
             if new && !is_open(id) {
                 conv.unread = true;
@@ -383,43 +404,40 @@ impl Sessions {
         let Some(conv) = world.conv_mut(id) else {
             return false;
         };
-        // Our turn has ended and waits for its rows: the status line stays until they are there.
-        let settling = thread
-            .turn
-            .as_ref()
-            .is_some_and(|t| t.live() && t.ended.is_some());
-        // Without a turn of ours, the event is of a turn that another client started.
-        let turn = thread.turn.as_mut().filter(|t| t.receives());
+        // A turn has ended and waits for its rows: the status line stays until they are there.
+        let settling = thread.turns.iter().any(|t| t.live() && t.ended.is_some());
         let ours = |turn: &Turn, place: &TextPlace| {
             turn.turn_id.is_none() || turn.turn_id == place.turn_id
         };
         let mut read = false;
         match signal {
-            Signal::TurnStarted { turn_id } => match turn {
-                Some(turn) if !turn.started => {
-                    turn.started = true;
-                    turn.turn_id = turn_id;
-                    conv.set_status(now_ms, WORKING);
+            Signal::TurnStarted { turn_id } => {
+                thread.busy = true;
+                thread.turn_id = turn_id.clone();
+                match thread.receiving() {
+                    Some(turn) if !turn.started => {
+                        turn.started = true;
+                        turn.turn_id = turn_id;
+                        conv.set_status(now_ms, WORKING);
+                    }
+                    Some(_) => {}
+                    None => {
+                        conv.set_status(now_ms, WORKING);
+                        read = true;
+                    }
                 }
-                Some(_) => {}
-                None => {
-                    conv.set_status(now_ms, WORKING);
-                    read = true;
-                }
-            },
+            }
             Signal::Delta(place) => {
                 conv.set_status(now_ms, WRITING);
-                if let Some(turn) = turn.filter(|t| ours(t, &place)) {
-                    turn.reply_ms.get_or_insert(now_ms);
+                if let Some(turn) = thread.receiving().filter(|t| ours(t, &place)) {
+                    turn.arrived(now_ms);
                     turn.place(&place);
                 }
             }
             Signal::Interim(place) => {
-                if let Some(turn) = turn.filter(|t| ours(t, &place)) {
-                    turn.reply_ms.get_or_insert(now_ms);
-                    let segment = turn.segments.entry(place.segment).or_default();
-                    segment.text = place.text;
-                    segment.whole = true;
+                if let Some(turn) = thread.receiving().filter(|t| ours(t, &place)) {
+                    turn.arrived(now_ms);
+                    turn.whole(place);
                 }
             }
             Signal::ToolStarted { name } => conv.set_status(now_ms, map::status_phrase(&name)),
@@ -427,34 +445,53 @@ impl Sessions {
             Signal::Complete(Complete {
                 text,
                 persisted_turn,
-            }) => match turn {
-                Some(turn) => {
-                    let persisted = persisted_turn.unwrap_or_default();
-                    let of = persisted.submission_id;
-                    if of.is_none_or(|of| of == turn.submission_id) {
-                        turn.final_row = persisted.final_assistant_row_id;
-                        turn.reply_ms.get_or_insert(now_ms);
-                        turn.finish(&text.unwrap_or_default());
-                        turn.ended = Some(Instant::now());
+            }) => {
+                thread.busy = false;
+                match thread.receiving() {
+                    Some(turn) => {
+                        let persisted = persisted_turn.unwrap_or_default();
+                        let of = persisted.submission_id;
+                        if of.is_none_or(|of| of == turn.submission_id) {
+                            turn.final_row = persisted.final_assistant_row_id;
+                            turn.arrived(now_ms);
+                            turn.finish(&text.unwrap_or_default());
+                            turn.ended = Some(Instant::now());
+                            read = true;
+                        }
+                    }
+                    None => {
+                        if !settling {
+                            conv.status = None;
+                        }
                         read = true;
                     }
                 }
-                None => {
-                    if !settling {
-                        conv.status = None;
+            }
+            Signal::Info(Info {
+                running,
+                execution_generation,
+                pending,
+            }) => {
+                thread.generation = execution_generation.or(thread.generation);
+                if let Some(pending) = pending {
+                    thread.pending = pending;
+                }
+                thread.busy = running.unwrap_or(thread.busy);
+                if thread.busy {
+                    thread.adopt(now_ms);
+                }
+                if running == Some(false) {
+                    match thread.receiving() {
+                        Some(turn) if turn.started => {
+                            turn.ended = Some(Instant::now());
+                            read = true;
+                        }
+                        Some(_) => {}
+                        None => read = settling || conv.status.take().is_some(),
                     }
-                    read = true;
                 }
-            },
-            Signal::Running(false) => match turn {
-                Some(turn) if turn.started => {
-                    turn.ended = Some(Instant::now());
-                    read = true;
-                }
-                Some(_) => {}
-                None => read = settling || conv.status.take().is_some(),
-            },
-            Signal::Running(true) | Signal::RosterChanged | Signal::Other => {}
+            }
+            Signal::RosterChanged | Signal::Other => {}
         }
         self.compose(world, id);
         read
