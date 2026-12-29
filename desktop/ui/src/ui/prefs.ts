@@ -12,12 +12,14 @@ export interface Prefs {
   closed: Record<string, boolean>;
   /** The conversation to show again after a reload. */
   lastId: string | null;
+  /** The bots he pinned to the top, in the order in which he pinned them. */
+  pinned: string[];
 }
 
 export const foldKey = (botId: string, projectId: string | null) => `${botId}|${projectId ?? ''}`;
 
 function load(): Prefs {
-  const fresh: Prefs = { bots: 'rail', folded: {}, closed: {}, lastId: null };
+  const fresh: Prefs = { bots: 'rail', folded: {}, closed: {}, lastId: null, pinned: [] };
   try {
     return { ...fresh, ...(JSON.parse(localStorage.getItem(KEY) ?? '{}') as Partial<Prefs>) };
   } catch {
@@ -30,6 +32,15 @@ const listeners = new Set<() => void>();
 
 export function getPrefs(): Prefs {
   return (prefs ??= load());
+}
+
+export const pinnedBots = () => getPrefs().pinned;
+
+export function setPinned(botId: string, pinned: boolean) {
+  setPrefs((p) => {
+    const others = p.pinned.filter((id) => id !== botId);
+    return { pinned: pinned ? [...others, botId] : others };
+  });
 }
 
 /** A session that he opens or starts opens its project. */

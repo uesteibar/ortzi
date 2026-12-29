@@ -42,7 +42,7 @@ test('the first conversation says that it is loading, then is there', async ({ p
   await expect(field(page)).toHaveCount(0);
 
   history.arrive();
-  await expect(heading(page, 'Juno')).toBeVisible();
+  await expect(heading(page, 'Orbit')).toBeVisible();
   await expect(field(page)).toBeVisible();
   await expect(loading(page)).toHaveCount(0);
 });
@@ -55,23 +55,23 @@ test('a slow one takes the place of the last, and a quick one does so without a 
   const history = await slowHistory(page, core);
   await page.clock.install();
   await open(page, site, core);
-  await expect(heading(page, 'Juno')).toBeVisible();
+  await expect(heading(page, 'Orbit')).toBeVisible();
   await page.clock.pauseAt(Date.now() + 60_000);
 
   history.hold();
-  await botRow(page, 'Orbit').click();
+  await botRow(page, 'Juno').click();
   // For a moment the last one stays: most arrive within it.
   await page.clock.runFor(100);
-  await expect(heading(page, 'Juno')).toBeVisible();
+  await expect(heading(page, 'Orbit')).toBeVisible();
   await expect(loading(page)).toHaveCount(0);
 
   // Then it goes, and with it the field that would still write to it.
   await page.clock.runFor(1000);
   await expect(loading(page)).toBeVisible();
-  await expect(heading(page, 'Juno')).toHaveCount(0);
+  await expect(heading(page, 'Orbit')).toHaveCount(0);
   await expect(field(page)).toHaveCount(0);
 
   history.arrive();
-  await expect(heading(page, 'Orbit')).toBeVisible();
+  await expect(heading(page, 'Juno')).toBeVisible();
   await expect(loading(page)).toHaveCount(0);
 });

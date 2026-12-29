@@ -7,9 +7,9 @@ const field = (app: Page) => app.getByRole('textbox', { name: 'Message' });
 
 test('⌘ and a number, or Ctrl and a number, open the bot chats in order', async ({ app }) => {
   for (const [keys, name] of [
-    ['Meta+2', 'Orbit'],
+    ['Meta+2', 'Sentinel'],
     ['Control+4', 'Civic'],
-    ['Control+1', 'Juno'],
+    ['Control+1', 'Orbit'],
   ] as const) {
     await app.keyboard.press(keys);
     await expect(heading(app)).toHaveText(name);
@@ -17,8 +17,8 @@ test('⌘ and a number, or Ctrl and a number, open the bot chats in order', asyn
 });
 
 test('arrows move in a list and between the columns, and Enter opens', async ({ app }) => {
-  await botRow(app, 'Juno').focus();
-  await app.keyboard.press('ArrowDown');
+  await botRow(app, 'Sentinel').focus();
+  await app.keyboard.press('ArrowUp');
   await expect(botRow(app, 'Orbit')).toBeFocused();
   await app.keyboard.press('Enter');
   await expect(heading(app)).toHaveText('Orbit');

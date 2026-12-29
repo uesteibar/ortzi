@@ -57,6 +57,39 @@ test('⌘\\ closes the column for one bot only, and the header carries the way b
   await expect.poll(() => columnWidth(app)).toBe(280);
 });
 
+test('an empty project shows its header, and its "+" starts a session there', async ({ app }) => {
+  await botRow(app, 'Orbit').click();
+  const project = column(app).getByRole('region', { name: 'Atlas' });
+  const header = project.locator('.gh');
+  const plus = project.getByRole('button', { name: 'New session in Orbit › Atlas' });
+  await expect(header).toBeVisible();
+  await expect(project.locator('.srow')).toHaveCount(0);
+
+  await expect(plus).toHaveCSS('opacity', '0');
+  await header.focus();
+  await expect(plus).toHaveCSS('opacity', '1');
+  await header.blur();
+  await header.hover();
+  await expect(plus).toHaveCSS('opacity', '1');
+
+  await plus.click();
+  await expect(app.getByRole('button', { name: /^Starts in / })).toHaveText('Orbit › Atlas');
+  await expect(app.getByRole('textbox', { name: 'Message' })).toBeFocused();
+});
+
+test('a filter keeps an empty project only when it names it', async ({ app }) => {
+  await botRow(app, 'Orbit').click();
+  const filter = column(app).getByRole('textbox', { name: 'Filter sessions' });
+  const empty = column(app).getByRole('region', { name: 'Atlas' });
+
+  await filter.fill('atl');
+  await expect(empty).toBeVisible();
+  await expect(column(app)).not.toContainText('No session matches');
+
+  await filter.fill('no such session');
+  await expect(empty).toHaveCount(0);
+});
+
 test('the filter narrows the sessions and Esc clears it', async ({ app }) => {
   await botRow(app, 'Orbit').click();
   const filter = column(app).getByRole('textbox', { name: 'Filter sessions' });

@@ -82,7 +82,7 @@ function Panel({ botId }: { botId: string }) {
 
 export function SessionsColumn() {
   const { botId, has, off } = useColumn();
-  // A bot without sessions has no column: what was there slides out as it is.
+  // A bot with nothing to list has no column: what was there slides out as it is.
   const [shown, setShown] = useState(botId);
   if (has && botId !== shown) setShown(botId);
   return (

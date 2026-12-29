@@ -39,6 +39,7 @@ Take every value from `mocks/r3/shared/tokens.css`. The main ones:
 - Radius: 6, 10 (rows, inputs), 14 (cards), 20 (composer, sheets).
 - Type: Allo variable for everything, system mono for code. Desktop base 14 px, phone base 16 px. Tabular numerals.
 - Chat reading type: Allo variable with roundness (`ROND`) at 100 for message text in the transcript (his bubbles, bot replies and opened peer blocks); everything else keeps `ROND` at 30, and code stays mono.
+- Roundness (Allo's `ROND` axis): 30 (`--rond`), and 100 (`--rond-chat`) for the text of the messages in the transcript only: his bubbles, the replies and the opened "Message from" block. The owner asked for it, as chat text read hard on the eye.
 - Icons: Lucide only. 16 px in rows, 18 px in bars.
 
 ## Marks and faces
@@ -89,6 +90,8 @@ Take every value from `mocks/r3/shared/tokens.css`. The main ones:
 - **The sessions column** (280 px): the bot's face and name, a "+", a pinned two-line "Bot chat" row, a filter field, then every project with its sessions, active first, with sticky project headers.
 - ⌘\ closes and opens the sessions column. When it is closed, a breadcrumb in the chat header ("Orbit › Meridian › MER-378") shows the place and opens it again. The choice is kept per bot.
 - **A bot without sessions has no sessions column.** The chat takes the room, and its header has a "New session" button with a text label. When the first session starts, the column comes in.
+- **An empty project** shows like any other: its header (count 0) with no rows under it, so that "+" can start its first session. A bot with only empty projects has a sessions column. The filter keeps an empty project only when it names it.
+- **Pinned bots:** a right click on a bot row or face offers "Pin to top" or "Unpin", in the same menu as a session row. Pinned bots come first, in the order in which he pinned them, the others by latest activity. A small grey pin stands next to a pinned name (in the rail, on its hover card). The pins are kept on the device.
 - Widths: the chat starts at 352 px with the column, at 72 px without it, and at 528 px in list mode.
 - The column opens and closes in 220 ms. The text column of the chat stays centred in the room that is left.
 - **Rename a session:** a right click on its row opens a small menu (white, hairline border, 13 px) with "Rename" and "Archive"; a right click on the title over the chat offers "Rename". The title becomes a text field in place, selected: Enter saves, Esc cancels, leaving the field saves. A bot chat has no name of its own, so it offers neither.
@@ -102,6 +105,8 @@ Take every value from `mocks/r3/shared/tokens.css`. The main ones:
 - **The status line** sits at the tail while a turn runs: the working mark, what the bot does now in plain words, and the elapsed time. It replaces itself and never stacks. The line is plain: it is not a button and it opens nothing (decided by the owner on 2026-12-29).
 - **Steer:** a message sent while the turn runs closes the current reply where it is and shows after it. All later text goes into a new reply below.
 - **Queue:** a queued message sits in a tray directly above the composer, with edit and remove. It enters the transcript when its turn starts.
+- **Running tasks** (desktop): while processes or subagents run behind a conversation, one quiet grey line sits on the top edge of the composer: the working mark, "1 task running" or "N tasks running", and a chevron. A press opens one row per task above the line (a terminal or agent glyph, the title on one line, the time since it started), and a second press closes it. It is closed by default, takes its own room so that the transcript ends above it, offers no actions, and goes with the last task.
+- **Selecting text** (desktop): the text of every message, code block, receipt and opened "Message from" block can be selected and copied, also across messages. Controls and the times that show on hover are not selectable.
 - **Composer:** text field, attach, microphone, a model chip such as "Opus 5.6 · High", send. On the phone the microphone and send share one place (the microphone when the composer is empty, send when it has text), decided by the owner on 2026-12-29.
   - While a turn runs, Enter sends a steer. Queue is a visible second choice. With an empty composer, the send button is Stop.
   - Stop ends the turn, removes the status line and holds the queue ("Queue held", with Resume).

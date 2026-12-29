@@ -6,7 +6,7 @@ test('Ctrl+K opens the finder, typing filters, ↓ and ↵ open the second row, 
   const finder = app.getByRole('dialog', { name: 'Search' });
   const field = finder.getByRole('combobox', { name: 'Search bot chats and sessions' });
   const rows = finder.getByRole('option');
-  await expect(app.getByRole('main').getByRole('heading', { level: 1 })).toHaveText('Juno');
+  await expect(app.getByRole('main').getByRole('heading', { level: 1 })).toHaveText('Orbit');
 
   await app.keyboard.press('Control+k');
   await expect(field).toBeFocused();

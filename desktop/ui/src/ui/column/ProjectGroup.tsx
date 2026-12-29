@@ -54,11 +54,12 @@ export const ProjectGroup = memo(function ProjectGroup({ botId, botName, project
   const folded = usePrefs((p) => !!p.folded[key]);
   const shut = !query && folded;
   const rows = useFold(folded, shut);
-  const matches =
-    !query || project.name.toLowerCase().includes(query)
-      ? project.sessions
-      : project.sessions.filter((s) => s.title.toLowerCase().includes(query));
-  if (!matches.length) return null;
+  const named = !query || project.name.toLowerCase().includes(query);
+  const matches = named
+    ? project.sessions
+    : project.sessions.filter((s) => s.title.toLowerCase().includes(query));
+  // An empty project shows too, unless the filter is for something else.
+  if (!named && !matches.length) return null;
   const place = project.id === null ? botName : `${botName} › ${project.name}`;
   return (
     <section className="grp" aria-label={project.name} data-project={project.id ?? ''}>
