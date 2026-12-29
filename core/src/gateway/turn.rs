@@ -112,13 +112,18 @@ impl Turn {
         }
     }
 
-    /// What stands where the message of this turn does: its bubble, or, when the gateway wrote
-    /// it, the quiet line that the note leaves, if it leaves one.
+    /// What stands where the message of this turn does: its bubble, or, when he did not write
+    /// it, the message of another bot or the quiet line that a note leaves, if it leaves one.
     fn opening(&self) -> Option<Item> {
         if !self.unsaid {
             return Some(self.bubble.clone());
         }
-        let text = notes::process_end(self.words()?)?;
+        let words = self.words()?;
+        if let Some(peer) = notes::peer(None, words) {
+            let id = self.bubble.id.clone();
+            return Some(map::peer_item(id, self.bubble.time_ms, &peer));
+        }
+        let text = notes::process_end(words)?;
         Some(Item {
             id: self.bubble.id.clone(),
             time_ms: self.bubble.time_ms,
@@ -159,22 +164,31 @@ impl Turn {
 
     pub fn items(&self) -> Vec<Item> {
         let mut items: Vec<Item> = self.opening().into_iter().collect();
+        let mut to = items.first().and_then(|item| match &item.body {
+            ItemBody::Peer { from, .. } => Some(from.clone()),
+            _ => None,
+        });
         let mut from = (0, 0);
         let mut after = self.bubble.id.as_str();
         let mut time_ms = self.reply_ms;
-        let reply = |after: &str, time_ms: Option<i64>, markdown: String, streaming| Item {
-            id: map::reply_id(after),
-            time_ms: time_ms.unwrap_or(self.bubble.time_ms),
-            body: ItemBody::Reply {
-                markdown,
-                streaming,
-                to: None,
-            },
-        };
+        let reply =
+            |after: &str, time_ms: Option<i64>, to: Option<String>, markdown, streaming| Item {
+                id: map::reply_id(after),
+                time_ms: time_ms.unwrap_or(self.bubble.time_ms),
+                body: ItemBody::Reply {
+                    markdown,
+                    streaming,
+                    to,
+                },
+            };
         for cut in &self.cuts {
             let markdown = self.text_between(from, (cut.segment, cut.at));
             if !markdown.is_empty() {
-                items.push(reply(after, time_ms, markdown, false));
+                items.push(reply(after, time_ms, to.clone(), markdown, false));
+            }
+            // What follows a steer answers him.
+            if cut.is_steer() {
+                to = None;
             }
             items.push(cut.item.clone());
             if cut.failed {
@@ -187,7 +201,7 @@ impl Turn {
         let markdown = self.text_between(from, (u32::MAX, usize::MAX));
         if !markdown.is_empty() {
             let streaming = !self.over && !self.stopped;
-            items.push(reply(after, time_ms, markdown, streaming));
+            items.push(reply(after, time_ms, to, markdown, streaming));
         }
         if self.failed && !self.unsaid {
             items.push(not_sent(&self.bubble));

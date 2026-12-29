@@ -3,7 +3,7 @@
 use std::collections::{BTreeMap, HashMap};
 use std::time::{Duration, Instant};
 
-use super::notes::{self, Note, STEER};
+use super::notes::{self, Note, Peer, STEER};
 use super::turn::{Turn, not_sent};
 use super::wire::Row;
 use super::words::words;
@@ -124,6 +124,18 @@ pub(crate) fn user_item(id: String, time_ms: i64, text: &str, steer: bool) -> It
             text: words(text),
             steer,
             voice_seconds: None,
+        },
+    }
+}
+
+/// The quiet item of a message of another bot.
+pub(crate) fn peer_item(id: String, time_ms: i64, peer: &Peer) -> Item {
+    Item {
+        id,
+        time_ms,
+        body: ItemBody::Peer {
+            from: peer.from.to_string(),
+            markdown: peer.markdown.to_string(),
         },
     }
 }
@@ -249,8 +261,10 @@ pub(crate) fn items(rows: &BTreeMap<i64, Row>, running: Option<i64>, kept: &Kept
     let mut in_rules = Duration::ZERO;
     let mut items: Vec<Item> = Vec::new();
     let mut said: Vec<&str> = Vec::new();
-    let mut reply: Option<(String, i64)> = None;
+    let mut reply: Option<(String, i64, Option<String>)> = None;
     let mut last_user: Option<String> = None;
+    // Who the bot answers, while what it answers is a message of another bot.
+    let mut answering: Option<String> = None;
     let mut marks = kept
         .marks
         .iter()
@@ -260,15 +274,15 @@ pub(crate) fn items(rows: &BTreeMap<i64, Row>, running: Option<i64>, kept: &Kept
         })
         .peekable();
 
-    let close = |said: &mut Vec<&str>, reply: &mut Option<(String, i64)>, items: &mut Vec<_>| {
-        if let Some((id, time_ms)) = reply.take() {
+    let close = |said: &mut Vec<&str>, reply: &mut Option<_>, items: &mut Vec<_>| {
+        if let Some((id, time_ms, to)) = reply.take() {
             items.push(Item {
                 id,
                 time_ms,
                 body: ItemBody::Reply {
                     markdown: paragraphs(said.drain(..)),
                     streaming: false,
-                    to: None,
+                    to,
                 },
             });
         }
@@ -302,13 +316,29 @@ pub(crate) fn items(rows: &BTreeMap<i64, Row>, running: Option<i64>, kept: &Kept
         let kind = row.display_kind.as_deref();
         let time_ms = row.timestamp.map(millis).unwrap_or_default();
         // A kept name is that of a steer of this device, whatever the row says.
-        let note = (row.role == USER && !kept.names.contains_key(row_id))
+        let not_steered = row.role == USER && !kept.names.contains_key(row_id);
+        let peer = not_steered.then(|| notes::peer(kind, text)).flatten();
+        let note = (not_steered && peer.is_none())
             .then(|| notes::note(kind, text))
             .flatten();
         in_rules += ruled.elapsed();
+        if let Some(peer) = peer {
+            close(&mut said, &mut reply, &mut items);
+            // Named as the live turn of it was, when this device saw it.
+            let seen = kept.answered.get(row_id).cloned();
+            let id = seen
+                .or_else(|| submission(row).map(bubble_id))
+                .filter(|id| items.iter().all(|i: &Item| i.id != *id))
+                .unwrap_or_else(|| format!("r:{row_id}"));
+            answering = Some(peer.from.to_string());
+            last_user = Some(id.clone());
+            items.push(peer_item(id, time_ms, &peer));
+            continue;
+        }
         match row.role.as_str() {
             USER if note == Some(Note::StartsTurn) => {
                 close(&mut said, &mut reply, &mut items);
+                answering = None;
                 // Named as the live turn of it was, when this device saw it.
                 let seen = kept.answered.get(row_id).cloned();
                 let named = seen.or_else(|| submission(row).map(bubble_id));
@@ -324,6 +354,7 @@ pub(crate) fn items(rows: &BTreeMap<i64, Row>, running: Option<i64>, kept: &Kept
             }
             USER if note.is_none() => {
                 close(&mut said, &mut reply, &mut items);
+                answering = None;
                 // Kept names are those of steers: a steer may be stored as any other message.
                 let steer = kind == Some(STEER) || kept.names.contains_key(row_id);
                 let id = kept
@@ -345,7 +376,7 @@ pub(crate) fn items(rows: &BTreeMap<i64, Row>, running: Option<i64>, kept: &Kept
                     let id = last_user
                         .as_deref()
                         .map_or_else(|| reply_id(&format!("r{row_id}")), reply_id);
-                    (id, time_ms)
+                    (id, time_ms, answering.clone())
                 });
                 said.push(stored);
             }
