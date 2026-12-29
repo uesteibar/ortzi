@@ -200,7 +200,7 @@ const OLDER: [&str; 18] = [
 const OLDER_COUNT: usize = 36;
 
 /// One session is long, to try the speed of a shell. It is old, so it stays out of the way.
-const LONG_ID: &str = "s_long";
+pub(super) const LONG_ID: &str = "s_long";
 const LONG_BOT: &str = "sentinel";
 const LONG_TITLE: &str = "Home server migration log";
 const LONG_AGE: i64 = 40 * DAY;
@@ -321,6 +321,10 @@ fn conv(id: &str, bot: &str, kind: ConversationKind, title: &str, updated_ms: i6
         revision: 0,
         loaded: true,
         partial: false,
+        has_older: false,
+        seen_ms: None,
+        held: Vec::new(),
+        held_queued: Vec::new(),
         stored_preview: String::new(),
     }
 }

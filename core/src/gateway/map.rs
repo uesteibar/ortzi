@@ -92,9 +92,16 @@ pub(crate) fn message_row(rows: &BTreeMap<i64, Row>, sent: &Sent, kept: &Kept) -
     named.or_else(worded).map(|(id, _)| *id)
 }
 
+const BUBBLE: &str = "u:";
+
 /// The id of the bubble of a message sent with this submission id.
 pub(crate) fn bubble_id(submission_id: &str) -> String {
-    format!("u:{submission_id}")
+    format!("{BUBBLE}{submission_id}")
+}
+
+/// The submission id of a bubble that `bubble_id` named.
+pub(crate) fn submission_of(bubble_id: &str) -> &str {
+    bubble_id.strip_prefix(BUBBLE).unwrap_or(bubble_id)
 }
 
 /// The id of the reply that follows a message.

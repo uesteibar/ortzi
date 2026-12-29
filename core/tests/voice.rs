@@ -179,6 +179,70 @@ fn what_he_sends_after_a_note_goes_after_it() {
     assert_eq!(gateway.called("session.steer")["text"], "Second note.");
 }
 
+fn queued(harness: &Harness) -> Vec<(String, String)> {
+    let messages = harness.conversation(CHAT).queue.messages.into_iter();
+    messages.map(|m| (m.id, m.text)).collect()
+}
+
+#[test]
+fn what_waits_behind_a_note_shows_at_once_and_the_note_comes_in_above_it() {
+    let gateway = slow_to_transcribe(Some(HEARD));
+    let harness = opened(&gateway, CHAT);
+    let core = &harness.core;
+    let before = harness.conversation(CHAT).items.len();
+
+    let (typed, later) = std::thread::scope(|scope| {
+        let note = scope.spawn(|| core.send(CHAT.into(), String::new(), note()));
+        gateway.called(TRANSCRIBE);
+        core.send(CHAT.into(), "Typed.".into(), None).unwrap();
+        core.queue(CHAT.into(), "Later.".into()).unwrap();
+
+        let waiting = harness.conversation(CHAT);
+        assert_eq!(transcript(&waiting)[before..], ["user: Typed."]);
+        let later = queued(&harness);
+        assert_eq!(later.len(), 1);
+        assert_eq!(later[0].1, "Later.");
+        assert_eq!(harness.replay(CHAT).0, waiting);
+        gateway.release();
+        note.join().unwrap().unwrap();
+        (waiting.items[before].id.clone(), later)
+    });
+
+    let after = harness.conversation(CHAT);
+    assert_eq!(
+        transcript(&after)[before..],
+        [format!("user: {HEARD}"), "steer: Typed.".into()]
+    );
+    assert_eq!(after.items[before + 1].id, typed);
+    assert_eq!(queued(&harness), later);
+    assert_eq!(harness.replay(CHAT).0, after);
+    assert_eq!(harness.snapshots(CHAT), 1);
+}
+
+#[test]
+fn what_he_queued_behind_a_note_can_still_be_changed_or_dropped() {
+    let gateway = slow_to_transcribe(Some(HEARD));
+    let harness = opened(&gateway, CHAT);
+    let core = &harness.core;
+
+    std::thread::scope(|scope| {
+        let note = scope.spawn(|| core.send(CHAT.into(), String::new(), note()));
+        gateway.called(TRANSCRIBE);
+        core.queue(CHAT.into(), "One.".into()).unwrap();
+        core.queue(CHAT.into(), "Two.".into()).unwrap();
+        let ids: Vec<String> = queued(&harness).into_iter().map(|m| m.0).collect();
+        core.edit_queued(CHAT.into(), ids[0].clone(), "One, better.".into())
+            .unwrap();
+        core.remove_queued(CHAT.into(), ids[1].clone()).unwrap();
+        gateway.release();
+        note.join().unwrap().unwrap();
+    });
+
+    assert_eq!(gateway.called("prompt.submit")["text"], HEARD);
+    assert_eq!(gateway.called("prompt.submit")["text"], "One, better.");
+    assert_eq!(gateway.calls("prompt.submit"), 0);
+}
+
 #[test]
 fn a_note_that_is_refused_lets_what_came_after_it_go() {
     let gateway = slow_to_transcribe(None);

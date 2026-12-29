@@ -47,6 +47,7 @@ function conversation(id: string, items: Item[], revision = 1): Conversation {
     title: 'Bot chat',
     path: '',
     items,
+    hasOlder: false,
     firstNewItemId: null,
     status: null,
     queue: { held: false, messages: [] },

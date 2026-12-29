@@ -32,6 +32,20 @@ impl Conversation {
                 };
                 *old = item.clone();
             }
+            Change::ItemsInserted {
+                items,
+                before_item_id,
+            } => {
+                let at = match before_item_id {
+                    None => Some(self.items.len()),
+                    Some(id) => self.items.iter().position(|i| i.id == *id),
+                };
+                let Some(at) = at else {
+                    return false;
+                };
+                self.items.splice(at..at, items.iter().cloned());
+            }
+            Change::OlderChanged { has_older } => self.has_older = *has_older,
             Change::StatusChanged { status } => self.status = status.clone(),
             Change::QueueChanged { queue } => self.queue = queue.clone(),
             Change::RequestChanged { request } => self.request = request.clone(),
@@ -71,6 +85,20 @@ fn set<T: PartialEq + Clone>(old: &mut T, new: T) -> Option<T> {
     })
 }
 
+/// Items that are new to the shell and stand together: one patch, whatever their number. One
+/// item below the last is `ItemAdded`.
+fn inserted(mut items: Vec<Item>, before_item_id: Option<String>) -> Change {
+    match (items.len(), &before_item_id) {
+        (1, None) => Change::ItemAdded {
+            item: items.remove(0),
+        },
+        _ => Change::ItemsInserted {
+            items,
+            before_item_id,
+        },
+    }
+}
+
 /// Brings `shadow`, what the shell has, up to the state of `conv`, and returns the changes in
 /// the order to apply them. Patches only add and change items. `None` when an item went away or
 /// moved: the shell then needs a new snapshot.
@@ -79,41 +107,56 @@ pub(crate) fn changes(
     world: &World,
     conv: &Conv,
 ) -> Option<Vec<Change>> {
-    let kept = shadow.items.len() <= conv.items.len()
-        && shadow
-            .items
-            .iter()
-            .zip(&conv.items)
-            .all(|(old, new)| old.id == new.id);
-    if !kept {
+    let mut old = shadow.items.iter().peekable();
+    for item in project::items(conv) {
+        old.next_if(|old| old.id == item.id);
+    }
+    // Not all of what the shell has is still there, in its order.
+    if old.next().is_some() {
         return None;
     }
     let mut changes = Vec::new();
-    for (index, item) in conv.items.iter().enumerate() {
-        match shadow.items.get_mut(index) {
-            None => {
-                shadow.items.push(item.clone());
-                changes.push(Change::ItemAdded { item: item.clone() });
-            }
-            Some(old) if old == item => {}
-            Some(old) => {
-                changes.push(match appended(old, item) {
-                    Some(text) => Change::TextAppended {
-                        item_id: item.id.clone(),
-                        text,
-                    },
-                    None => Change::ItemReplaced { item: item.clone() },
-                });
-                *old = item.clone();
-            }
+    // Only what differs is copied: this runs for every piece of a reply.
+    let mut new = Vec::new();
+    let mut at = 0;
+    for item in project::items(conv) {
+        if shadow.items.get(at).is_none_or(|old| old.id != item.id) {
+            new.push(item.clone());
+            continue;
         }
+        if !new.is_empty() {
+            let run = std::mem::take(&mut new);
+            shadow.items.splice(at..at, run.iter().cloned());
+            at += run.len();
+            changes.push(inserted(run, Some(item.id.clone())));
+        }
+        let old = &mut shadow.items[at];
+        if old != item {
+            changes.push(match appended(old, item) {
+                Some(text) => Change::TextAppended {
+                    item_id: item.id.clone(),
+                    text,
+                },
+                None => Change::ItemReplaced { item: item.clone() },
+            });
+            *old = item.clone();
+        }
+        at += 1;
     }
+    if !new.is_empty() {
+        shadow.items.extend(new.iter().cloned());
+        changes.push(inserted(new, None));
+    }
+    changes.extend(
+        set(&mut shadow.has_older, conv.has_older)
+            .map(|has_older| Change::OlderChanged { has_older }),
+    );
     changes.extend(
         set(&mut shadow.status, project::status(conv))
             .map(|status| Change::StatusChanged { status }),
     );
     changes.extend(
-        set(&mut shadow.queue, conv.queue.clone()).map(|queue| Change::QueueChanged { queue }),
+        set(&mut shadow.queue, project::queue(conv)).map(|queue| Change::QueueChanged { queue }),
     );
     changes.extend(
         set(&mut shadow.request, conv.request.clone())

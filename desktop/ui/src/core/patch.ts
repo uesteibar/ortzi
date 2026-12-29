@@ -33,6 +33,13 @@ function changed(held: Conversation, change: Change): Partial<Conversation> {
       };
     case 'itemReplaced':
       return { items: replace(held.items, change.item.id, () => change.item) };
+    case 'itemsInserted': {
+      const before = change.beforeItemId;
+      const at = before === null ? held.items.length : held.items.findIndex((i) => i.id === before);
+      return at < 0 ? {} : { items: held.items.toSpliced(at, 0, ...change.items) };
+    }
+    case 'olderChanged':
+      return { hasOlder: change.hasOlder };
     case 'statusChanged':
       return { status: change.status };
     case 'queueChanged':

@@ -13,8 +13,8 @@ use super::pictures::Pictures;
 use super::queue::{Replacement, Waiting};
 use super::turn::Turn;
 use super::wire::{
-    Complete, Info, ModelOptions, PendingInput, PendingPrompt, Profile, ProjectTree, Row, Signal,
-    StoredSession, TextPlace, Transcript, TreeProject,
+    Complete, Info, ModelOptions, PendingInput, PendingPrompt, Profile, ProjectTree, ReadState,
+    Row, Signal, StoredSession, TextPlace, Transcript, TreeProject,
 };
 use super::words::words;
 use crate::state::{Bot, Conv, Model, Project, World};
@@ -63,6 +63,15 @@ pub(crate) struct Change {
 impl Change {
     pub const MODEL: &str = "model";
     pub const ARCHIVE: &str = "archive";
+    /// What the gateway files next to a session in its list: here, whether it is read.
+    pub const SIDEBAR: &str = "sidebar";
+
+    pub fn unread(unread: bool) -> Self {
+        Change {
+            operation: Self::SIDEBAR,
+            payload: json!({"unread": unread}),
+        }
+    }
 
     pub fn archived(archived: bool) -> Self {
         Change {
@@ -145,6 +154,8 @@ struct Thread {
     busy: bool,
     /// The newest reply he saw, or the last activity at start.
     seen_ms: Option<i64>,
+    /// The gateway's read mark as it was heard last.
+    mark: Option<Mark>,
     /// The next rows are the first of a bot chat that was there at start: he has read them.
     read_at_start: bool,
     /// The last activity that was read.
@@ -166,6 +177,21 @@ struct Thread {
 }
 
 impl Thread {
+    /// Takes the gateway's read mark, which counts when it says something new: it can be from
+    /// before he read here.
+    fn hear_mark(&mut self, conv: &mut Conv, mark: Mark) {
+        if self.mark == Some(mark) {
+            return;
+        }
+        self.mark = Some(mark);
+        conv.unread = mark.unread && !conv.archived;
+        conv.seen_ms = (mark.read_ms > 0).then_some(mark.read_ms);
+        if conv.seen_ms.is_some() {
+            self.seen_ms = conv.seen_ms;
+            self.read_at_start = false;
+        }
+    }
+
     /// Takes what the gateway says that the session runs with.
     fn hear(
         &mut self,
@@ -380,6 +406,25 @@ struct Wanted {
     last_ms: i64,
     model: Option<String>,
     archived: bool,
+    mark: Option<Mark>,
+}
+
+/// The gateway's read mark of a session. A session that was never marked has none, and counts
+/// as read there.
+#[derive(Clone, Copy, PartialEq, Eq)]
+struct Mark {
+    unread: bool,
+    /// When it was read last. 0: it was marked unread.
+    read_ms: i64,
+}
+
+impl Mark {
+    fn of(state: ReadState) -> Option<Mark> {
+        state.last_read_at.map(|at| Mark {
+            unread: state.unread.unwrap_or_default(),
+            read_ms: map::millis(at),
+        })
+    }
 }
 
 fn one_line(text: &str) -> String {
@@ -453,6 +498,8 @@ impl Sessions {
             return;
         };
         conv.items = thread.items();
+        // The gateway gives a cursor as long as there is a row before the ones it has given.
+        conv.has_older = thread.older.is_some();
         conv.queue = thread.queue.view();
         if let Some(last) = conv.items.last() {
             conv.updated_ms = conv.updated_ms.max(last.time_ms);
@@ -932,6 +979,7 @@ impl Sessions {
             let new = thread.seen_ms.is_some_and(|seen| newest > seen) && !read_at_start;
             if new && !is_open(id) {
                 conv.unread = true;
+                conv.seen_ms = conv.seen_ms.or(thread.seen_ms);
             }
             thread.seen_ms = thread.seen_ms.max(Some(newest));
         }
@@ -1271,6 +1319,15 @@ impl Sessions {
         self.compose(world, id);
     }
 
+    /// The read mark of a conversation that was asked for on its own.
+    pub fn marked(&mut self, world: &mut World, id: &str, read: ReadState) {
+        if let (Some(thread), Some(conv), Some(mark)) =
+            (self.threads.get_mut(id), world.conv_mut(id), Mark::of(read))
+        {
+            thread.hear_mark(conv, mark);
+        }
+    }
+
     /// Brings bots, projects and conversations up to the listing. Returns the conversations whose
     /// rows are to be read.
     pub fn apply_listing(
@@ -1333,6 +1390,10 @@ impl Sessions {
                 revision: 0,
                 loaded: placeholder,
                 partial: false,
+                has_older: false,
+                seen_ms: None,
+                held: Vec::new(),
+                held_queued: Vec::new(),
                 stored_preview: String::new(),
             });
             // The tree leaves the archived sessions out: theirs is the project they were in.
@@ -1406,8 +1467,14 @@ impl Sessions {
                     thread.listed_ms = wanted.last_ms;
                 } else if wanted.last_ms > thread.listed_ms && !busy {
                     thread.listed_ms = wanted.last_ms;
-                    read.push(id);
+                    read.push(id.clone());
                 }
+            }
+            // While he looks, he is the judge.
+            if let Some(mark) = wanted.mark
+                && !is_open(&id)
+            {
+                thread.hear_mark(&mut conv, mark);
             }
             world.convs.push(conv);
         }
@@ -1467,6 +1534,8 @@ fn wanted(listing: &Listing, pictures: &Pictures) -> (Vec<Bot>, Vec<Project>, Ve
                 .unwrap_or_default(),
             model: None,
             archived: false,
+            // The list of the sessions leaves it out: it is asked on its own.
+            mark: None,
         });
 
         let is_chat =
@@ -1505,6 +1574,7 @@ fn wanted(listing: &Listing, pictures: &Pictures) -> (Vec<Bot>, Vec<Project>, Ve
                 last_ms: session.last_active.map(map::millis).unwrap_or_default(),
                 model: session.model.clone(),
                 archived: session.archived,
+                mark: Mark::of(session.read),
             });
         }
         projects.extend(

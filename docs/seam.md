@@ -52,8 +52,9 @@ running turn is a steer.
 - **It waits.** With a note, `send` and `createSession` may wait for the gateway, at most 30
   seconds. Call them off the thread that draws.
 - **Sends keep the order of the calls:** what is sent while a note is still being transcribed goes
-  after it, whether or not the note is refused (a typed `send` or `queue` returns at once and shows
-  when it goes; a `createSession` for the same place waits and sends into the note's session).
+  after it, whether or not the note is refused. A typed `send` or `queue` returns and shows at once,
+  as the last item or queued message, and keeps its id when the note's item comes in above it; a
+  `createSession` for the same place waits and sends into the note's session.
 - A note that cannot be transcribed sends nothing and makes no session. The intent gives `refused`
   with `The gateway could not transcribe the note` (the bot has no speech-to-text, or the gateway
   failed) or `The note has no words`. The shell keeps the recording to try again.
@@ -72,14 +73,16 @@ running turn is a steer.
 | `change.type` | Do |
 |---|---|
 | `itemAdded` | append `item` |
+| `itemsInserted` | put `items`, in order, before the item `beforeItemId`; `null` means at the end |
 | `textAppended` | append `text` to the `markdown` of the reply `itemId` |
 | `itemReplaced` | replace the item with the same id |
+| `olderChanged` | replace `hasOlder` |
 | `statusChanged`, `queueChanged`, `requestChanged`, `composerChanged`, `archiveChanged` | replace that field |
 
-A patch never removes or moves an item, and never adds one above another: when that happens, a new
-`conversation` snapshot comes instead (rule 1). The status line goes below the last item. A
-roster carries its own `revision`: keep the highest. `Conversation::apply` in `core/src/patch.rs`
-is this in Rust.
+A patch never removes or moves an item: when that happens, a new `conversation` snapshot comes
+instead (rule 1). `itemsInserted` can add above what is shown: keep what he is reading where it is.
+The status line goes below the last item. A roster carries its own `revision`: keep the highest.
+`Conversation::apply` in `core/src/patch.rs` is this in Rust.
 
 While a request waits, `status` is null and `composer.turnRunning` stays true: the turn does run.
 A shell looks at `request` before `turnRunning`, and shows neither "Steer" nor Stop next to the
@@ -88,12 +91,15 @@ card. The status line returns when the request is answered or settled.
 ## A long conversation
 
 - An opened conversation starts with the items of its newest 200 rows (a row is a message or a
-  tool call). On a gateway those of the newest 40 show first, and the rest follow as a new
-  snapshot with items above them: keep what he is reading where it is.
-- `loadOlder(id)` adds up to 200 rows above, again as a new snapshot. Call it when he scrolls near
+  tool call). On a gateway those of the newest 40 show first, as the opening snapshot, and the
+  rest follow as one `itemsInserted` above them. A shell that already holds the empty snapshot
+  gets the first ones as an `itemsInserted` too.
+- `hasOlder` is true while `loadOlder` can bring rows above the first item.
+- `loadOlder(id)` adds up to 200 rows above, as one `itemsInserted`. Call it when he scrolls near
   the first item. It returns at once. With nothing older, or while one such read runs, it does
   nothing; after a failed read the next call asks again.
 - A conversation that was opened before shows at once with all it holds, and only its end is read.
+- The fixture's long conversation opens with its newest 40 items, and `loadOlder` brings 100 more.
 
 ## On a gateway
 
@@ -110,7 +116,15 @@ card. The status line returns when the request is answered or settled.
   `draft(place)` again on each roster.
 - A draft from before the models are listed has an empty `modelId`. `createSession` takes that as
   none, and the bot uses its own.
-- Every intent works. `search`, `places` and unread work on what the core holds.
+- Every intent works. `search` and `places` work on what the core holds.
+- Unread and `firstNewItemId` rest on the gateway's read mark, so they survive a restart and are
+  the same on every device. The core writes the mark when a conversation is closed, when a turn
+  ends in an open one, and for `markRead` and `markUnread`; while offline nothing is written. A
+  session that was never marked counts as read by the gateway: for it the core remembers, until it
+  stops. `firstNewItemId` is the first reply newer than the mark among the loaded items; a reply
+  that he saw begin counts as seen. A bot chat's mark is asked for after the roster is out, at a
+  connect and then only after a new message, a turn that ends or a mark of this device, so its
+  unread mark can follow as a roster change.
 - A reply keeps one id from its first patch until the stored rows replace the live ones.
 - A steer splits the reply at once, on the device that sends it. Another device sees one reply
   until the turn ends. The gateway names no steer while the turn runs.

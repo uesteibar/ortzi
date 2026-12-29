@@ -105,6 +105,17 @@ impl Harness {
         (replayed.expect("never opened"), applied)
     }
 
+    /// How often the conversation was pushed whole.
+    pub fn snapshots(&self, id: &str) -> usize {
+        self.recorder
+            .pushes
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|p| matches!(p, Push::Conversation(c) if c.id == id))
+            .count()
+    }
+
     pub fn roster_pushes(&self) -> usize {
         self.recorder
             .pushes

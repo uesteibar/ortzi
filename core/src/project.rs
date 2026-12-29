@@ -29,7 +29,7 @@ fn preview(conv: &Conv) -> String {
     if !conv.loaded {
         return conv.stored_preview.clone();
     }
-    let mut finished = conv.items.iter().rev().filter(|i| !Conv::is_streaming(i));
+    let mut finished = items(conv).rev().filter(|i| !Conv::is_streaming(i));
     let last = finished.find_map(|item| match &item.body {
         ItemBody::User { text, .. } => Some(text),
         ItemBody::Reply { markdown, .. } => Some(markdown),
@@ -41,6 +41,18 @@ fn preview(conv: &Conv) -> String {
     line.trim_start_matches(['#', '-', '>', ' '])
         .replace("**", "")
         .replace('`', "")
+}
+
+/// What the conversation shows: its items, then what he sent that waits behind a voice note.
+pub(crate) fn items(conv: &Conv) -> impl DoubleEndedIterator<Item = &Item> {
+    conv.items.iter().chain(&conv.held)
+}
+
+/// The queue as it shows, with what he queued that waits behind a voice note.
+pub(crate) fn queue(conv: &Conv) -> Queue {
+    let mut queue = conv.queue.clone();
+    queue.messages.extend_from_slice(&conv.held_queued);
+    queue
 }
 
 fn path(world: &World, bot: &Bot, project_id: Option<&str>) -> String {
@@ -221,10 +233,11 @@ pub(crate) fn conversation(world: &World, conv: &Conv) -> Conversation {
         project_name: project.map(|p| p.name.clone()),
         title: conv.title.clone(),
         path: path(world, bot, conv.project_id.as_deref()),
-        items: conv.items.clone(),
+        items: items(conv).cloned().collect(),
+        has_older: conv.has_older,
         first_new_item_id: conv.first_new_item_id.clone(),
         status: status(conv),
-        queue: conv.queue.clone(),
+        queue: queue(conv),
         request: conv.request.clone(),
         composer: composer(world, conv),
         archive: conv.archive_state(),
