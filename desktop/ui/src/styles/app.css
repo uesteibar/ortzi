@@ -193,6 +193,8 @@ button:disabled.gplus { cursor: default; }
 .bubble { max-width: min(78%, 560px); padding: 9px 14px; border-radius: 18px; background: var(--sunk); font-size: 15px; line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; }
 .row.bot { align-items: flex-start; gap: 14px; }
 .body { flex: 0 1 680px; min-width: 0; font-size: 15px; line-height: 1.62; overflow-wrap: anywhere; }
+/* What is read at length is rounder: his bubbles, and the replies and opened messages. */
+.bubble, .body { font-variation-settings: "ROND" var(--rond-chat); }
 .body > * + * { margin-top: 10px; }
 .body ul, .body ol { padding-left: 20px; }
 .body li + li { margin-top: 4px; }
