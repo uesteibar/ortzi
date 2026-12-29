@@ -140,6 +140,7 @@ fun ChatScreen(
                 )
             },
         )
+        ConnectionBanner(connection = state.roster?.connection)
 
         LazyColumn(
             state = listState,
@@ -158,9 +159,10 @@ fun ChatScreen(
                         contentAlignment = Alignment.Center,
                     ) {
                         Text(
-                            text = "No messages in this conversation",
+                            text = "No messages yet",
                             fontSize = 13.5.sp,
                             color = OrtziColors.Ink3,
+                            modifier = Modifier.testTag("chat_empty"),
                         )
                     }
                 }
@@ -346,26 +348,46 @@ private fun TranscriptRow(
 ) {
     when (val body = item.body) {
         is ItemBody.Receipt -> {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(top = 18.dp)
-                    .testTag("receipt_${item.id}"),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(7.dp),
-            ) {
-                OrtziIcon(
-                    resId = R.drawable.ic_check,
-                    contentDescription = null,
-                    size = 14.dp,
-                    tint = OrtziColors.Ink3,
-                )
-                Text(
-                    text = "${body.text} · ${Formatting.formatClock(item.timeMs)}",
-                    fontSize = 12.5.sp,
-                    lineHeight = 18.sp,
-                    color = OrtziColors.Ink3,
-                )
+            val isNotSent = body.text.equals("Not sent", ignoreCase = true)
+            if (isNotSent) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 6.dp, end = 6.dp)
+                        .testTag("receipt_${item.id}"),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(5.dp, Alignment.End),
+                ) {
+                    Text(
+                        text = body.text,
+                        fontSize = 12.5.sp,
+                        lineHeight = 18.sp,
+                        fontWeight = OrtziWeights.Medium,
+                        color = OrtziColors.Bad,
+                    )
+                }
+            } else {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 18.dp)
+                        .testTag("receipt_${item.id}"),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(7.dp),
+                ) {
+                    OrtziIcon(
+                        resId = R.drawable.ic_check,
+                        contentDescription = null,
+                        size = 14.dp,
+                        tint = OrtziColors.Ink3,
+                    )
+                    Text(
+                        text = "${body.text} · ${Formatting.formatClock(item.timeMs)}",
+                        fontSize = 12.5.sp,
+                        lineHeight = 18.sp,
+                        color = OrtziColors.Ink3,
+                    )
+                }
             }
         }
 
@@ -563,7 +585,7 @@ private fun RequestCard(
     request: Request,
     nowMs: Long,
     onApprovalDecision: (ApprovalDecision) -> Unit,
-    onQuestionAnswer: (String) -> Unit,
+    onQuestionAnswer: (String) -> Boolean,
 ) {
     val title = when (request) {
         is Request.Approval -> request.title
@@ -666,7 +688,9 @@ private fun RequestCard(
                                 request.choices.forEach { choice ->
                                     SecondaryButton(
                                         label = choice,
-                                        onClick = { onQuestionAnswer(choice) },
+                                        onClick = {
+                                            onQuestionAnswer(choice).let {}
+                                        },
                                         modifier = Modifier.weight(1f),
                                     )
                                 }
@@ -680,7 +704,9 @@ private fun RequestCard(
                                 request.choices.forEach { choice ->
                                     SecondaryButton(
                                         label = choice,
-                                        onClick = { onQuestionAnswer(choice) },
+                                        onClick = {
+                                            onQuestionAnswer(choice).let {}
+                                        },
                                     )
                                 }
                             }
@@ -716,8 +742,9 @@ private fun RequestCard(
                             onSend = {
                                 if (freeAnswer.isNotBlank()) {
                                     val text = freeAnswer
-                                    freeAnswer = ""
-                                    onQuestionAnswer(text)
+                                    if (onQuestionAnswer(text)) {
+                                        freeAnswer = ""
+                                    }
                                 }
                             },
                         ),
@@ -754,8 +781,9 @@ private fun RequestCard(
                                     onClick = {
                                         if (freeAnswer.isNotBlank()) {
                                             val text = freeAnswer
-                                            freeAnswer = ""
-                                            onQuestionAnswer(text)
+                                            if (onQuestionAnswer(text)) {
+                                                freeAnswer = ""
+                                            }
                                         }
                                     },
                                 )
@@ -960,8 +988,13 @@ internal fun ComposerBox(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(5.dp),
                 ) {
+                    val chipLabel = if (composer.modelName.isNotBlank()) {
+                        "${composer.modelName} · ${Formatting.effortLabel(composer.effort)}"
+                    } else {
+                        Formatting.effortLabel(composer.effort)
+                    }
                     Text(
-                        text = "${composer.modelName} · ${Formatting.effortLabel(composer.effort)}",
+                        text = chipLabel,
                         fontSize = 14.sp,
                         fontWeight = OrtziWeights.Medium,
                         color = OrtziColors.Ink2,
