@@ -1,4 +1,5 @@
-// A link in a reply. The fixture has none, so one of its replies is rewritten on its way here.
+// Links in a reply and in a message of his. The fixture has none in a reply, so one of its replies
+// is rewritten on its way here.
 import type { Page } from '@playwright/test';
 import { botRow, expect, test } from './harness';
 import { installTauri } from './tauriFake';
@@ -69,4 +70,49 @@ test('the app says why a link did not open', async ({ page, site, core }) => {
 
   await link(page, 'the page').click();
   await expect(page.getByRole('status').filter({ hasText: noBrowser })).toBeVisible();
+});
+
+const LONG = `https://example.org/${'a-very-long-segment/'.repeat(12)}1?b=2#c`;
+
+test('an address in his message is a link that stays inside its bubble', async ({
+  page,
+  site,
+  core,
+}) => {
+  await installTauri(page, { bridge: core, token: 'fake', keychain: true });
+  await page.goto(site);
+  await page.getByRole('button', { name: 'Demo' }).click();
+  await botRow(page, 'Civic').click();
+  const field = main(page).getByRole('textbox', { name: 'Message' });
+  await field.fill(`Look at ${LONG}.\nAnd **this** is as I typed it, \`ftp://example.org\` too`);
+  await field.press('Enter');
+
+  const bubble = main(page).locator('.row.me .bubble').last();
+  const own = bubble.getByRole('link');
+  await expect(own).toHaveText(LONG);
+  await expect(own).toHaveAttribute('href', LONG);
+  await expect(own).toHaveCSS('text-decoration-line', 'underline');
+  // The rest of his words are not markdown.
+  await expect(bubble).toContainText(`Look at ${LONG}.\nAnd **this** is as I typed it`, {
+    useInnerText: true,
+  });
+  await expect(bubble.locator('code')).toHaveText('ftp://example.org');
+
+  // The address wraps: the bubble keeps its width, and nothing reaches out of it.
+  const fits = await bubble.evaluate((node) => {
+    const box = node.getBoundingClientRect();
+    const row = node.parentElement!.getBoundingClientRect();
+    const lines = [...node.querySelector('a')!.getClientRects()];
+    return {
+      wraps: lines.length > 1,
+      inside: lines.every((line) => line.left >= box.left && line.right <= box.right),
+      narrow: box.width <= Math.min(560, row.width * 0.78) + 1,
+      overflow: node.scrollWidth - node.clientWidth,
+    };
+  });
+  expect(fits).toEqual({ wraps: true, inside: true, narrow: true, overflow: 0 });
+
+  await own.click();
+  const opened = () => page.evaluate(() => (window as { opened?: string[] }).opened);
+  await expect.poll(opened).toEqual([LONG]);
 });

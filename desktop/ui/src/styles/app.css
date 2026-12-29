@@ -191,7 +191,7 @@ button:disabled.gplus { cursor: default; }
 .body li + li { margin-top: 4px; }
 .body li::marker { color: var(--ink4); }
 .body h1, .body h2, .body h3 { font-weight: 650; }
-.body a { text-decoration: underline; text-underline-offset: 2px; }
+.body a, .bubble a { text-decoration: underline; text-underline-offset: 2px; }
 .body img { max-width: 100%; }
 .body blockquote { padding-left: 12px; border-left: 2px solid var(--line); color: var(--ink2); }
 .body table { display: block; overflow-x: auto; border-collapse: collapse; }
