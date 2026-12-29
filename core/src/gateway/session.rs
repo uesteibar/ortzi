@@ -775,6 +775,7 @@ impl Sessions {
     pub fn connection_lost(&mut self, world: &mut World) {
         for conv in &mut world.convs {
             conv.status = None;
+            conv.tasks.clear();
         }
     }
 
@@ -1171,7 +1172,8 @@ impl Sessions {
                 thread.renamed = Some(at);
                 conv.title = title;
             }
-            Signal::RosterChanged | Signal::Other => {}
+            // The engine reads the tasks again.
+            Signal::RosterChanged | Signal::TasksStirred | Signal::Other => {}
         }
         // He stopped it: nothing that still arrives for it brings the status line back.
         if thread.receiving().is_some_and(|turn| turn.stopped) {

@@ -5,7 +5,7 @@ mod support;
 
 use std::sync::Arc;
 use std::thread::sleep;
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use ortzi_core::*;
 use serde_json::{Value, json};
@@ -691,4 +691,116 @@ fn a_lost_connection_shows_and_takes_no_message() {
             reason: "Not connected".into()
         })
     );
+}
+
+fn now_ms() -> i64 {
+    let since = SystemTime::now().duration_since(UNIX_EPOCH).unwrap();
+    i64::try_from(since.as_millis()).unwrap()
+}
+
+fn process(id: &str, command: &str, status: &str, uptime: u32) -> Value {
+    json!({"session_id": id, "command": command, "status": status, "uptime_seconds": uptime})
+}
+
+fn subagent(id: &str, goal: &str, started_at_ms: i64) -> Value {
+    let started_at = started_at_ms as f64 / 1000.0;
+    json!({"subagent_id": id, "goal": goal, "status": "running", "started_at": started_at})
+}
+
+/// What the gateway lists as running in every session from now on.
+fn runs(gateway: &FakeGateway, processes: Vec<Value>, subagents: Vec<Value>) {
+    let mut state = gateway.state.lock().unwrap();
+    let processes = json!({"processes": processes});
+    state.answers.insert("process.list".into(), processes);
+    let subagents = json!({"subagents": subagents, "delegations": []});
+    state.answers.insert("subagent.list".into(), subagents);
+}
+
+fn tasks(harness: &Harness) -> Vec<(TaskKind, String, String)> {
+    let tasks = harness.conversation(CHAT).tasks.into_iter();
+    tasks.map(|t| (t.kind, t.id, t.title)).collect()
+}
+
+fn opened(gateway: &FakeGateway) -> Harness {
+    let harness = online(gateway);
+    harness.core.open_conversation(CHAT.into()).unwrap();
+    harness.core.wait_loaded(CHAT, PATIENCE).unwrap();
+    harness
+}
+
+#[test]
+fn a_chat_shows_what_runs_for_it_when_it_opens() {
+    let gateway = FakeGateway::start(state("slow"));
+    let long = format!("cargo test {}\nsecond line", "x".repeat(100));
+    let delegated = now_ms() - 30_000;
+    runs(
+        &gateway,
+        vec![
+            process("proc-done", "true", "exited", 5),
+            process("proc-1", &long, "running", 120),
+        ],
+        vec![subagent(
+            "sub-1",
+            "Check the index\nThen report.",
+            delegated,
+        )],
+    );
+    let before = now_ms();
+
+    let harness = opened(&gateway);
+    wait_for("the tasks", || tasks(&harness).len() == 2);
+
+    let cut = format!("cargo test {}…", "x".repeat(68));
+    assert_eq!(
+        tasks(&harness),
+        [
+            (TaskKind::Process, "proc-1".into(), cut),
+            (TaskKind::Subagent, "sub-1".into(), "Check the index".into()),
+        ]
+    );
+    let started: Vec<i64> = harness
+        .conversation(CHAT)
+        .tasks
+        .iter()
+        .map(|t| t.started_ms)
+        .collect();
+    assert!((before - 120_000..=now_ms() - 120_000).contains(&started[0]));
+    assert_eq!(started[1], delegated);
+}
+
+#[test]
+fn a_task_shows_when_a_tool_ends_and_leaves_when_the_gateway_drops_it() {
+    let gateway = FakeGateway::start(state("slow"));
+    runs(&gateway, Vec::new(), Vec::new());
+    let harness = opened(&gateway);
+    gateway.called("subagent.list");
+    assert_eq!(tasks(&harness), []);
+
+    runs(
+        &gateway,
+        vec![process("proc-1", "sleep 60", "running", 1)],
+        Vec::new(),
+    );
+    gateway.event(Some(CHAT), "tool.complete", json!({"name": "terminal"}));
+    wait_for("the process", || tasks(&harness).len() == 1);
+    let started = harness.conversation(CHAT).tasks[0].started_ms;
+
+    // The same process, read again: it did not start anew.
+    runs(
+        &gateway,
+        vec![process("proc-1", "sleep 60", "running", 1)],
+        vec![subagent("sub-1", "Check the index", now_ms())],
+    );
+    sleep(Duration::from_millis(1_100));
+    gateway.event(
+        Some(CHAT),
+        "subagent.start",
+        json!({"subagent_id": "sub-1"}),
+    );
+    wait_for("the sub-agent", || tasks(&harness).len() == 2);
+    assert_eq!(harness.conversation(CHAT).tasks[0].started_ms, started);
+
+    // A process can end without a word from the gateway.
+    runs(&gateway, Vec::new(), Vec::new());
+    wait_for("nothing runs", || tasks(&harness).is_empty());
 }

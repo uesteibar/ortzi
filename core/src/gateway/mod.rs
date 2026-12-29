@@ -13,6 +13,7 @@ mod queue;
 #[cfg(test)]
 mod recorded;
 mod session;
+mod tasks;
 mod turn;
 mod wire;
 mod words;

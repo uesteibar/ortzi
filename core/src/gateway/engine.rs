@@ -17,6 +17,7 @@ use super::link::{self, Address, Incoming, LinkError, Rest, Rpc};
 use super::map;
 use super::queue::Replacement;
 use super::session::{ABOUT_TO_START, Change, Listing, Reported, Sessions, Statuses, WAITING};
+use super::tasks::{self, Processes, Subagents};
 use super::wire::{
     ActiveSessions, Asset, Event, Method, ModelOptions, Profile, Profiles, ProjectTree, ReadState,
     Replay, Resumed, SessionList, Signal, Submitted, Transcript,
@@ -178,6 +179,8 @@ enum Note {
         answer: Box<Reported>,
     },
     Models(Vec<(String, ModelOptions)>),
+    /// What runs for a conversation. A list that could not be read is missing.
+    Tasks(String, Option<Processes>, Option<Subagents>),
     /// A bot's stored picture. Not `Debug`: it is never written to a log.
     Picture(String, Result<Asset, LinkError>),
     Changed {
@@ -309,6 +312,16 @@ impl Gateway {
             })),
             replayed,
         });
+    }
+
+    /// Asks what runs for an attached session.
+    async fn tasks(&self, profile: &str, id: String, live_id: String) {
+        let params = json!({"profile": profile, "session_id": live_id});
+        let (processes, subagents) = tokio::join!(
+            self.rpc.call(Method::Processes, params.clone()),
+            self.rpc.call(Method::Subagents, params),
+        );
+        self.note(Note::Tasks(id, processes.ok(), subagents.ok()));
     }
 
     /// Attaches to a session, so that its events arrive here.
@@ -810,6 +823,8 @@ pub(crate) struct Engine {
     /// The conversations that are being taken up, with the events that arrived meanwhile.
     joining: HashMap<String, Vec<Event>>,
     marks: HashMap<String, Mark>,
+    /// When what runs for the conversations is read.
+    tasks: tasks::Reads,
     /// The bot chats whose read mark was asked for on this connection.
     mark_asks: HashMap<String, MarkAsk>,
     /// The number of the last ask for a read mark.
@@ -838,6 +853,7 @@ impl Engine {
             followed: HashSet::new(),
             joining: HashMap::new(),
             marks: HashMap::new(),
+            tasks: tasks::Reads::default(),
             mark_asks: HashMap::new(),
             asked: 0,
             profiles: Vec::new(),
@@ -903,6 +919,9 @@ impl Engine {
                         return;
                     }
                     if let Some(gateway) = gateway.as_ref().filter(|_| self.online) {
+                        if let Some(core) = self.core.upgrade() {
+                            self.read_tasks(&core, gateway);
+                        }
                         self.tick(gateway);
                     }
                 }
@@ -989,6 +1008,9 @@ impl Engine {
         let signal = event.signal();
         self.mark(&conversation_id, &event);
         let ended = matches!(signal, Signal::Complete(_));
+        if ended || matches!(signal, Signal::ToolEnded | Signal::TasksStirred) {
+            self.tasks.stirred(&conversation_id);
+        }
         let (read, seen) = core.update(|world, is_open, now_ms| {
             let read = self
                 .sessions()
@@ -1089,6 +1111,7 @@ impl Engine {
         self.online = false;
         self.attached.clear();
         self.joining.clear();
+        self.tasks.reset();
         self.refreshing = false;
         self.polling = false;
         core.update(|world, _, _| self.sessions().connection_lost(world));
@@ -1401,6 +1424,7 @@ impl Engine {
                 conversation_id,
                 live_id,
             } => {
+                self.tasks.attached(&conversation_id, &live_id);
                 self.attached.insert(live_id, conversation_id);
             }
             Note::CaughtUp {
@@ -1437,6 +1461,7 @@ impl Engine {
                         .flatten()
                 });
                 self.change_again(core, gateway, &conversation_id);
+                self.tasks.stirred(&conversation_id);
                 // After the events, so that the rows are asked for after all that they say.
                 match held {
                     Some(held) => self.read_since(gateway, conversation_id, held),
@@ -1558,6 +1583,8 @@ impl Engine {
                     }
                     self.change_again(core, gateway, &conversation_id);
                 }
+                self.tasks.attached(&conversation_id, &live_id);
+                self.tasks.stirred(&conversation_id);
                 self.attached.insert(live_id, conversation_id);
             }
             Note::Models(options) => {
@@ -1567,6 +1594,16 @@ impl Engine {
                 core.update(|world, _, _| self.sessions().pictured(world, &bot, asset.data));
             }
             Note::Picture(bot, Err(_)) => self.sessions().pictures.failed(&bot),
+            Note::Tasks(id, processes, subagents) => {
+                let running = core.update(|world, _, now_ms| {
+                    let Some(conv) = world.conv_mut(&id) else {
+                        return false;
+                    };
+                    conv.tasks = tasks::read(processes, subagents, &conv.tasks, now_ms);
+                    !conv.tasks.is_empty()
+                });
+                self.tasks.answered(&id, running);
+            }
             Note::Changed {
                 conversation_id,
                 operation,
@@ -1665,6 +1702,28 @@ impl Engine {
                 };
                 self.order(core, Some(gateway), order);
             }
+        }
+    }
+
+    /// Reads what runs for the conversations that something happened to, and again and again
+    /// for an open one that has tasks.
+    fn read_tasks(&mut self, core: &OrtziCore, gateway: &Gateway) {
+        let now = Instant::now();
+        let mut ready = self.tasks.changed(now);
+        let polled = self.tasks.polled(now);
+        if !polled.is_empty() {
+            core.update(|_, is_open, _| ready.extend(polled.into_iter().filter(|id| is_open(id))));
+        }
+        for id in ready {
+            let profile = self.sessions().profile(&id).map(str::to_string);
+            let Some(profile) = profile else {
+                continue;
+            };
+            let Some(live_id) = self.tasks.ask(&id, now) else {
+                continue;
+            };
+            let gateway = gateway.clone();
+            tokio::spawn(async move { gateway.tasks(&profile, id, live_id).await });
         }
     }
 

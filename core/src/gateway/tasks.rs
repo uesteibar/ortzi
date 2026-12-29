@@ -1,0 +1,192 @@
+//! What runs in the background for a conversation: the processes and the sub-agents that the
+//! gateway lists for an attached session. No event tells how a process ends, so the lists are read
+//! again when something may have changed, and on a timer while an open chat has tasks.
+
+use std::collections::{HashMap, HashSet};
+use std::time::{Duration, Instant};
+
+use serde::Deserialize;
+
+use crate::view::{Task, TaskKind};
+
+/// How long an open chat with tasks goes without a reading. The official app takes the same.
+const POLL: Duration = Duration::from_secs(5);
+/// The least time between two readings of one conversation: a turn can end many tools in a row.
+const GAP: Duration = Duration::from_secs(1);
+/// The most characters of a title.
+const TITLE: usize = 80;
+const RUNNING: &str = "running";
+/// A sub-agent that waits for its turn is work that is not over.
+const QUEUED: &str = "queued";
+
+#[derive(Default, Deserialize)]
+#[serde(default)]
+pub(crate) struct Processes {
+    processes: Vec<Process>,
+}
+
+#[derive(Default, Deserialize)]
+#[serde(default)]
+struct Process {
+    session_id: String,
+    command: String,
+    status: String,
+    uptime_seconds: f64,
+}
+
+#[derive(Default, Deserialize)]
+#[serde(default)]
+pub(crate) struct Subagents {
+    subagents: Vec<Subagent>,
+}
+
+#[derive(Default, Deserialize)]
+#[serde(default)]
+struct Subagent {
+    subagent_id: String,
+    goal: String,
+    status: String,
+    /// Seconds since 1970.
+    started_at: f64,
+}
+
+/// The tasks of one reading, the oldest first. `held` are those shown: a list that could not be
+/// read keeps its own, and a process keeps the start that was first worked out for it.
+pub(crate) fn read(
+    processes: Option<Processes>,
+    subagents: Option<Subagents>,
+    held: &[Task],
+    now_ms: i64,
+) -> Vec<Task> {
+    let kept = |kind: TaskKind| held.iter().filter(move |t| t.kind == kind).cloned();
+    let mut tasks: Vec<Task> = match processes {
+        None => kept(TaskKind::Process).collect(),
+        Some(listed) => listed
+            .processes
+            .into_iter()
+            .filter(|p| p.status == RUNNING)
+            .map(|p| {
+                let first = kept(TaskKind::Process).find(|t| t.id == p.session_id);
+                let worked_out = || now_ms - (p.uptime_seconds * 1000.0) as i64;
+                Task {
+                    started_ms: first.map_or_else(worked_out, |t| t.started_ms),
+                    title: title(&p.command),
+                    kind: TaskKind::Process,
+                    id: p.session_id,
+                }
+            })
+            .collect(),
+    };
+    match subagents {
+        None => tasks.extend(kept(TaskKind::Subagent)),
+        Some(listed) => tasks.extend(
+            listed
+                .subagents
+                .into_iter()
+                .filter(|s| matches!(s.status.as_str(), "" | RUNNING | QUEUED))
+                .map(|s| Task {
+                    started_ms: super::map::millis(s.started_at),
+                    title: title(&s.goal),
+                    kind: TaskKind::Subagent,
+                    id: s.subagent_id,
+                }),
+        ),
+    }
+    tasks.sort_by(|a, b| (a.started_ms, &a.id).cmp(&(b.started_ms, &b.id)));
+    tasks
+}
+
+fn title(text: &str) -> String {
+    let line = text
+        .lines()
+        .map(str::trim)
+        .find(|line| !line.is_empty())
+        .unwrap_or_default();
+    if line.chars().count() <= TITLE {
+        return line.to_string();
+    }
+    let mut cut: String = line.chars().take(TITLE - 1).collect();
+    cut.push('…');
+    cut
+}
+
+/// Which conversations are to be read, and when.
+#[derive(Default)]
+pub(crate) struct Reads {
+    /// Conversation → the live session that carries it on this connection.
+    live: HashMap<String, String>,
+    /// Something happened that may have started or ended a task.
+    due: HashSet<String>,
+    /// Asked and not answered.
+    out: HashSet<String>,
+    asked: HashMap<String, Instant>,
+    /// Their last reading found something.
+    running: HashSet<String>,
+}
+
+impl Reads {
+    /// A new connection knows nothing of the sessions of the one before.
+    pub fn reset(&mut self) {
+        *self = Self::default();
+    }
+
+    pub fn attached(&mut self, conversation_id: &str, live_id: &str) {
+        self.live
+            .insert(conversation_id.to_string(), live_id.to_string());
+    }
+
+    pub fn stirred(&mut self, conversation_id: &str) {
+        self.due.insert(conversation_id.to_string());
+    }
+
+    /// The conversations that something happened to and that can be asked now.
+    pub fn changed(&mut self, now: Instant) -> Vec<String> {
+        let ready: Vec<String> = self
+            .due
+            .iter()
+            .filter(|id| !self.out.contains(*id) && self.waited(id, now, GAP))
+            .cloned()
+            .collect();
+        for id in &ready {
+            self.due.remove(id);
+        }
+        ready
+    }
+
+    /// The conversations with tasks whose turn has come again.
+    pub fn polled(&mut self, now: Instant) -> Vec<String> {
+        let ready: Vec<String> = self
+            .running
+            .iter()
+            .filter(|id| !self.out.contains(*id) && self.waited(id, now, POLL))
+            .cloned()
+            .collect();
+        // Also one that nobody looks at waits this long to be considered again.
+        for id in &ready {
+            self.asked.insert(id.clone(), now);
+        }
+        ready
+    }
+
+    /// The live session to ask; the conversation counts as asked from here.
+    pub fn ask(&mut self, conversation_id: &str, now: Instant) -> Option<String> {
+        let live_id = self.live.get(conversation_id)?.clone();
+        self.out.insert(conversation_id.to_string());
+        self.asked.insert(conversation_id.to_string(), now);
+        Some(live_id)
+    }
+
+    pub fn answered(&mut self, conversation_id: &str, running: bool) {
+        self.out.remove(conversation_id);
+        if running {
+            self.running.insert(conversation_id.to_string());
+        } else {
+            self.running.remove(conversation_id);
+        }
+    }
+
+    fn waited(&self, conversation_id: &str, now: Instant, gap: Duration) -> bool {
+        let asked = self.asked.get(conversation_id);
+        asked.is_none_or(|at| now.duration_since(*at) >= gap)
+    }
+}
