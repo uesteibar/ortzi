@@ -134,3 +134,4 @@ Choices made while building, where the documents did not decide. One line of rea
 - **A late `session.resume` answer also leaves out its queue and model when the gateway has said them since.** They are the same class as `running`.
 - **A roster is pushed when the models are listed, also when nothing in it changed.** A `Draft` is not pushed, and this needs no new public type.
 - **The fixture's waiting chats have a running turn.** On a gateway a request always belongs to one, so both backends show no status line and `turnRunning` true.
+- **`createSession` takes an empty model id as none.** A draft made before the models are listed holds one, and the core does not refuse its own draft.
