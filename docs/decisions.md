@@ -262,3 +262,4 @@ Choices made while building, where the documents did not decide. One line of rea
 - **"Seen" rests on the gateway's read mark** (`session.mutate` sidebar writes it, the list and the session give it), which replaces "unread is held in memory". A session that was never marked is remembered by the core only.
 - **A turn that ends in an open conversation writes the mark**, so that an app that is quit without closing it does not come back unread.
 - **A reply that he saw begin counts as seen**, so a conversation left in the middle of a reply can be unread with no first new item.
+- **A bot chat's read mark is asked only for a reason** (connect, a new message, a turn end, a mark of this device) and after the roster; a read elsewhere with no new message shows at the next connect.

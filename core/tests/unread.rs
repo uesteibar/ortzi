@@ -6,7 +6,7 @@ mod support;
 use ortzi_core::ItemBody;
 use serde_json::{Value, json};
 use support::Harness;
-use support::fake_gateway::FakeGateway;
+use support::fake_gateway::{FakeGateway, READ_MARK};
 use support::scene::*;
 
 /// A session in alpha's project.
@@ -60,6 +60,77 @@ fn written(gateway: &FakeGateway) -> (String, bool) {
             return (id, params["payload"]["unread"].as_bool().unwrap());
         }
     }
+}
+
+/// The scene's bots that have a chat: alpha and beta.
+const BOT_CHATS: usize = 2;
+
+/// The sessions whose read mark was asked for, one entry per ask.
+fn asked(gateway: &FakeGateway) -> Vec<String> {
+    let state = gateway.state.lock().unwrap();
+    let ids = state.seen.iter().filter_map(|request| {
+        let path = request.strip_prefix("get /api/sessions/")?;
+        path.split('?').next()
+    });
+    ids.filter(|id| !id.contains('/'))
+        .map(str::to_string)
+        .collect()
+}
+
+/// How many times the roster was read.
+fn readings(gateway: &FakeGateway) -> usize {
+    let state = gateway.state.lock().unwrap();
+    let lists = state.seen.iter();
+    lists
+        .filter(|r| r.starts_with("get /api/profiles/sessions"))
+        .count()
+}
+
+/// Has the gateway say that something changed, and waits until the roster is read again.
+fn read_again(gateway: &FakeGateway) {
+    let before = readings(gateway);
+    gateway.event(None, "sessions.changed", json!({}));
+    wait_for("another roster reading", || readings(gateway) > before);
+}
+
+#[test]
+fn a_bot_chat_s_read_mark_is_asked_again_only_for_a_new_message() {
+    let gateway = marked(CHAT, true, 100.0);
+    let harness = online(&gateway);
+    wait_for("the unread mark", || harness.bot("alpha").chat.unread);
+    wait_for("an ask for every bot chat", || {
+        asked(&gateway).len() == BOT_CHATS
+    });
+
+    read_again(&gateway);
+    read_again(&gateway);
+    gateway.state.lock().unwrap().profiles[0]["canonical_session"]["last_active"] =
+        (THEN + 60.0).into();
+    read_again(&gateway);
+
+    // The ask for the new message is the only one since the connect, so the two readings
+    // before it, with nothing new, asked for none.
+    wait_for("the ask for the new message", || {
+        asked(&gateway).len() > BOT_CHATS
+    });
+    assert_eq!(asked(&gateway).len(), BOT_CHATS + 1);
+    assert_eq!(asked(&gateway).last().map(String::as_str), Some(CHAT));
+}
+
+#[test]
+fn the_roster_does_not_wait_for_the_read_marks() {
+    let gateway = marked(CHAT, true, 100.0);
+    gateway.state.lock().unwrap().holding = vec![READ_MARK.to_string()];
+
+    let harness = online(&gateway);
+
+    // All are asked while none is answered.
+    wait_for("an ask for every bot chat", || {
+        asked(&gateway).len() == BOT_CHATS
+    });
+    assert!(!harness.bot("alpha").chat.unread);
+    gateway.release();
+    wait_for("the unread mark", || harness.bot("alpha").chat.unread);
 }
 
 #[test]

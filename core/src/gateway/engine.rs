@@ -158,6 +158,8 @@ enum Note {
     },
     Listed(Result<Box<Listing>, LinkError>),
     Polled(Option<Statuses>),
+    /// The read mark of a bot chat, and the number of the ask that it answers.
+    Marked(String, u64, ReadState),
     /// A conversation's rows, whether they are a whole page, and when they were asked for.
     Read(String, bool, Instant, Result<Transcript, LinkError>),
     /// The rows before the held ones, and the cursor that they were read from.
@@ -694,15 +696,10 @@ impl Gateway {
             }
         }
         let mut pages = Vec::new();
-        let mut marks = HashMap::new();
         for profile in &profiles {
             let Some(chat) = &profile.canonical_session else {
                 continue;
             };
-            let one = format!("api/sessions/{}?profile={}", chat.id, profile.name);
-            if let Ok(read) = self.rest.get::<ReadState>(&one).await {
-                marks.insert(chat.id.clone(), read);
-            }
             let last_ms = chat.last_active.map(map::millis).unwrap_or_default();
             if listed.get(&chat.id).is_none_or(|seen| last_ms > *seen)
                 && let Ok(page) = self.page(&profile.name, &chat.id, NEWEST_ROWS).await
@@ -718,10 +715,27 @@ impl Gateway {
             prompts,
             held,
             pages,
-            marks,
             started,
         })
     }
+
+    /// Asks for the read mark of one session and notes the answer. The list of the sessions
+    /// leaves the bot chats out.
+    async fn read_mark(&self, profile: String, conversation_id: String, ask: u64) {
+        let one = format!("api/sessions/{conversation_id}?profile={profile}");
+        match self.rest.get::<ReadState>(&one).await {
+            Ok(read) => self.note(Note::Marked(conversation_id, ask, read)),
+            Err(error) => log::warn!("the read mark was not read: {error:?}"),
+        }
+    }
+}
+
+/// The last ask for the read mark of a bot chat.
+struct MarkAsk {
+    /// Only the answer to the last ask of a chat counts.
+    number: u64,
+    /// The last activity of the chat that is known to this ask.
+    last_ms: i64,
 }
 
 /// The profile and the conversation of a session key.
@@ -779,6 +793,10 @@ pub(crate) struct Engine {
     /// The conversations that are being taken up, with the events that arrived meanwhile.
     joining: HashMap<String, Vec<Event>>,
     marks: HashMap<String, Mark>,
+    /// The bot chats whose read mark was asked for on this connection.
+    mark_asks: HashMap<String, MarkAsk>,
+    /// The number of the last ask for a read mark.
+    asked: u64,
     profiles: Vec<String>,
     statuses: Statuses,
     /// The roster is out of date.
@@ -803,6 +821,8 @@ impl Engine {
             followed: HashSet::new(),
             joining: HashMap::new(),
             marks: HashMap::new(),
+            mark_asks: HashMap::new(),
+            asked: 0,
             profiles: Vec::new(),
             statuses: Statuses::new(),
             dirty: true,
@@ -904,6 +924,7 @@ impl Engine {
         self.online = true;
         self.dirty = true;
         self.models_read = false;
+        self.mark_asks.clear();
         self.sessions().pictures.retry();
         for id in self.followed.clone() {
             self.catch_up(gateway, id);
@@ -968,6 +989,8 @@ impl Engine {
                 unread: false,
             };
             self.order(core, Some(gateway), order);
+        } else if ended {
+            self.mark_again(gateway, &conversation_id, None);
         }
         self.change_again(core, gateway, &conversation_id);
         if read {
@@ -987,6 +1010,53 @@ impl Engine {
 
     fn sessions(&self) -> std::sync::MutexGuard<'_, Sessions> {
         super::lock(&self.sessions)
+    }
+
+    /// Asks for the read mark of the bot chats that there is a reason to ask for: not asked on
+    /// this connection, or with a new message since. Each ask runs beside the others.
+    fn ask_marks(&mut self, gateway: &Gateway, chats: Vec<(String, String, i64)>) {
+        for (conversation_id, profile, last_ms) in chats {
+            let known = self.mark_asks.get(&conversation_id);
+            if known.is_some_and(|ask| last_ms <= ask.last_ms) {
+                continue;
+            }
+            self.asked += 1;
+            let number = self.asked;
+            let ask = MarkAsk { number, last_ms };
+            self.mark_asks.insert(conversation_id.clone(), ask);
+            let gateway = gateway.clone();
+            tokio::spawn(async move {
+                gateway.read_mark(profile, conversation_id, number).await;
+            });
+        }
+    }
+
+    /// Writes his mark of a conversation, if there is one to write. A bot chat's mark is then
+    /// asked again, and what was asked before counts no more.
+    fn mark_again(&mut self, gateway: &Gateway, conversation_id: &str, unread: Option<bool>) {
+        let profile = self.sessions().profile(conversation_id).map(str::to_string);
+        let Some(profile) = profile else {
+            return;
+        };
+        let number = self.mark_asks.get_mut(conversation_id).map(|ask| {
+            self.asked += 1;
+            ask.number = self.asked;
+            self.asked
+        });
+        let gateway = gateway.clone();
+        let conversation_id = conversation_id.to_string();
+        tokio::spawn(async move {
+            if let Some(unread) = unread {
+                let change = Change::unread(unread);
+                if let Err(error) = gateway.mutate(&profile, &conversation_id, &change).await {
+                    log::warn!("the read mark was not written: {error:?}");
+                    return;
+                }
+            }
+            if let Some(number) = number {
+                gateway.read_mark(profile, conversation_id, number).await;
+            }
+        });
     }
 
     fn connection(&self, core: &OrtziCore, state: ConnectionState, message: Option<&str>) {
@@ -1137,15 +1207,9 @@ impl Engine {
                 conversation_id,
                 unread,
             } => {
-                let (Some(gateway), Some(profile)) = self.reach(gateway, &conversation_id) else {
-                    return;
-                };
-                tokio::spawn(async move {
-                    let change = Change::unread(unread);
-                    if let Err(error) = gateway.mutate(&profile, &conversation_id, &change).await {
-                        log::warn!("the read mark was not written: {error:?}");
-                    }
-                });
+                if let Some(gateway) = gateway {
+                    self.mark_again(gateway, &conversation_id, Some(unread));
+                }
             }
             Order::Change {
                 conversation_id,
@@ -1289,7 +1353,18 @@ impl Engine {
             // Handled by the loop.
             Note::Connected(_) | Note::Unconnected(_) | Note::Link(Incoming::Closed) => {}
             // What an old connection asked for says nothing about this one.
-            Note::Listed(_) | Note::Polled(_) if !self.online => {}
+            Note::Listed(_) | Note::Polled(_) | Note::Marked(..) if !self.online => {}
+            Note::Marked(conversation_id, number, read) => {
+                let asked = self.mark_asks.get(&conversation_id);
+                if asked.is_some_and(|ask| ask.number == number) {
+                    core.update(|world, is_open, _| {
+                        // While he looks, he is the judge.
+                        if !is_open(&conversation_id) {
+                            self.sessions().marked(world, &conversation_id, read);
+                        }
+                    });
+                }
+            }
             Note::Joining {
                 conversation_id,
                 live_id,
@@ -1364,6 +1439,15 @@ impl Engine {
                     let gateway = gateway.clone();
                     tokio::spawn(async move { gateway.picture(bot).await });
                 }
+                let chats: Vec<(String, String, i64)> = listing
+                    .profiles
+                    .iter()
+                    .filter_map(|p| {
+                        let chat = p.canonical_session.as_ref()?;
+                        let last_ms = chat.last_active.map(map::millis).unwrap_or_default();
+                        Some((chat.id.clone(), p.name.clone(), last_ms))
+                    })
+                    .collect();
                 let read = core.update(|world, is_open, now_ms| {
                     let read = self
                         .sessions()
@@ -1377,6 +1461,8 @@ impl Engine {
                 for id in read {
                     self.read(gateway, id);
                 }
+                // The roster is out: the marks follow it.
+                self.ask_marks(gateway, chats);
                 if !self.models_read {
                     self.models_read = true;
                     let gateway = gateway.clone();

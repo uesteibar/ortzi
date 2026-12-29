@@ -49,8 +49,6 @@ pub(crate) struct Listing {
     pub held: HashSet<String>,
     /// The newest rows of the bot chats that changed, by conversation id.
     pub pages: Vec<(String, Transcript)>,
-    /// The read marks of the bot chats, which the session list leaves out.
-    pub marks: HashMap<String, ReadState>,
     /// When the reading began.
     pub started: Instant,
 }
@@ -179,6 +177,21 @@ struct Thread {
 }
 
 impl Thread {
+    /// Takes the gateway's read mark, which counts when it says something new: it can be from
+    /// before he read here.
+    fn hear_mark(&mut self, conv: &mut Conv, mark: Mark) {
+        if self.mark == Some(mark) {
+            return;
+        }
+        self.mark = Some(mark);
+        conv.unread = mark.unread && !conv.archived;
+        conv.seen_ms = (mark.read_ms > 0).then_some(mark.read_ms);
+        if conv.seen_ms.is_some() {
+            self.seen_ms = conv.seen_ms;
+            self.read_at_start = false;
+        }
+    }
+
     /// Takes what the gateway says that the session runs with.
     fn hear(
         &mut self,
@@ -1306,6 +1319,15 @@ impl Sessions {
         self.compose(world, id);
     }
 
+    /// The read mark of a conversation that was asked for on its own.
+    pub fn marked(&mut self, world: &mut World, id: &str, read: ReadState) {
+        if let (Some(thread), Some(conv), Some(mark)) =
+            (self.threads.get_mut(id), world.conv_mut(id), Mark::of(read))
+        {
+            thread.hear_mark(conv, mark);
+        }
+    }
+
     /// Brings bots, projects and conversations up to the listing. Returns the conversations whose
     /// rows are to be read.
     pub fn apply_listing(
@@ -1448,19 +1470,11 @@ impl Sessions {
                     read.push(id.clone());
                 }
             }
-            // What the gateway knows of what he has seen counts when it says something new:
-            // a listing can be from before he read here. While he looks, he is the judge.
+            // While he looks, he is the judge.
             if let Some(mark) = wanted.mark
-                && thread.mark != Some(mark)
                 && !is_open(&id)
             {
-                thread.mark = Some(mark);
-                conv.unread = mark.unread && !conv.archived;
-                conv.seen_ms = (mark.read_ms > 0).then_some(mark.read_ms);
-                if conv.seen_ms.is_some() {
-                    thread.seen_ms = conv.seen_ms;
-                    thread.read_at_start = false;
-                }
+                thread.hear_mark(&mut conv, mark);
             }
             world.convs.push(conv);
         }
@@ -1520,10 +1534,8 @@ fn wanted(listing: &Listing, pictures: &Pictures) -> (Vec<Bot>, Vec<Project>, Ve
                 .unwrap_or_default(),
             model: None,
             archived: false,
-            mark: chat
-                .and_then(|c| listing.marks.get(&c.id))
-                .copied()
-                .and_then(Mark::of),
+            // The list of the sessions leaves it out: it is asked on its own.
+            mark: None,
         });
 
         let is_chat =

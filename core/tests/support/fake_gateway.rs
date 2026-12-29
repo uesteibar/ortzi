@@ -79,6 +79,8 @@ pub struct State {
 
 /// The name under which `called` gives a transcription request.
 pub const TRANSCRIBE: &str = "transcribe";
+/// The name in `holding` under which the reads of one session by its id wait.
+pub const READ_MARK: &str = "read mark";
 
 pub struct FakeGateway {
     pub url: String,
@@ -302,6 +304,8 @@ async fn http(
         } else if let Some(one) = request.strip_prefix("get /api/sessions/") {
             // One session by its id, the hidden ones too.
             let id = one.split('?').next().unwrap_or_default();
+            let held = state.holding.iter().any(|held| held == READ_MARK);
+            slow = held.then_some(state.releases);
             match state.sessions.iter().find(|s| s["id"] == id) {
                 Some(session) => ("200 OK", String::new(), session.clone()),
                 None => ("404 Not Found", String::new(), json!({})),

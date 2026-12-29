@@ -129,6 +129,6 @@ Hermes ships a stable release every 2.8 days, with no compatibility promise. On 
 - That a steer from a second device shows as a stored row early enough to split the bubble live.
 - That the newest gateway release still returns duplicates after compaction.
 - How a session gets its project when it is created.
-- Where unread state lives. The audit found none on the wire, so v1 keeps it on the device.
+- Where unread state lives: the gateway keeps a read mark per session, which the core reads and writes, and the core remembers for itself only the sessions that were never marked.
 - Sign-in without a browser, and the loopback redirect on Android.
 - Whether the live gateway speaks HTTP or HTTPS on the tailnet. Android refuses clear text by default.
