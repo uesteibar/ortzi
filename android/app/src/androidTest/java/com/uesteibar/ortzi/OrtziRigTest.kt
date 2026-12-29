@@ -194,12 +194,23 @@ class OrtziRigTest {
         Espresso.closeSoftKeyboard()
         rule.onNodeWithTag("connect_button").performClick()
 
-        // Allow up to 40 seconds for the gateway to refuse or time out
-        rule.waitUntil(40_000) {
+        // Wrong token must fail promptly (within 5 seconds) and name the token
+        val startedMs = System.currentTimeMillis()
+        rule.waitUntil(5_000) {
             rule.onAllNodes(hasTestTag("connect_error")).fetchSemanticsNodes().isNotEmpty()
         }
+        val elapsedMs = System.currentTimeMillis() - startedMs
+        assertTrue("Expected wrong token to fail within 5s, took ${elapsedMs}ms", elapsedMs <= 5_000L)
         rule.onNodeWithTag("connect_screen").assertIsDisplayed()
-        rule.onNodeWithTag("connect_error").assertIsDisplayed()
+        val errorText = rule.onNodeWithTag("connect_error")
+            .assertIsDisplayed()
+            .fetchSemanticsNode()
+            .config[SemanticsProperties.Text]
+            .joinToString(" ") { it.text }
+        assertTrue(
+            "Expected connect error to name the token, got: $errorText",
+            errorText.contains("token", ignoreCase = true),
+        )
         rule.onNodeWithText(url).assertIsDisplayed()
     }
 
