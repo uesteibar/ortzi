@@ -62,3 +62,12 @@ Choices made while building, where the documents did not decide. One line of rea
 - **Search bot-chat rows display `FoundConversation.path` (`"Bot chat"`) directly from the core view model.** Follows `docs/design.md` and keeps the shell free of roster joins.
 - **Long-press sheet on a bot row orders actions as Open, Mark unread/read, New session.** Follows the Android 2 brief's explicit action order.
 - **Leaving an empty draft opened from a conversation's `+` button returns to that conversation; once sent, Back always returns to home.** Keeps accidental taps reversible without ever returning to an empty draft after creation.
+
+## I3 · Android 3
+
+- **Gateway credentials use a small Android Keystore AES-256-GCM wrapper with no new library, excluded from Auto Backup and device transfer.** Avoids deprecated `security-crypto` and extra dependencies while keeping secrets out of plain preferences and backups.
+- **Demo mode for the existing fixture tests starts via `MainActivity.EXTRA_DEMO_MODE`.** Lets the 18 existing tests open Home directly while normal launches and Connect tests start on Connect.
+- **Live rig tests on the emulator reach the loopback rig via `adb reverse` (`http://127.0.0.1:<port>`).** Stock Hermes 1.0.5 rejects `Host: 10.0.2.2:<port>` on a `127.0.0.1`-bound rig with WebSocket close `4403`, so `adb reverse` tests against an unmodified stock rig.
+- **The snackbar overlay lives in `OrtziRoot` and refused intents keep the composer text.** Refusals from Chat, Draft, Model sheet and Home are all visible and never discard typed text.
+- **A `"Not sent"` receipt renders right-aligned under his bubble in `--bad` without a checkmark.** Distinguishes failed sends from settled-request receipts.
+- **Connect screen, connection strip, and long-press Gateway/Demo sheet follow the round-3 light monochrome tokens.** Minimal design for the undesigned screens in `docs/design.md`, submitted with screenshots for owner approval.

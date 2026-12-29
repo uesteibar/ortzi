@@ -116,3 +116,73 @@ android-shot name:
     mkdir -p android/captures
     "$ANDROID_HOME/platform-tools/adb" -s emulator-5590 exec-out screencap -p > "android/captures/{{name}}.png"
     echo "android/captures/{{name}}.png"
+
+# Live instrumented tests on emulator-5590 against a throwaway rig, stopped at the end.
+android-rig-test ref="": android-lib android-emulator
+    #!/usr/bin/env bash
+    set -euo pipefail
+    export ANDROID_HOME="${ANDROID_HOME:-$HOME/Android/Sdk}"
+    export JAVA_HOME="${JAVA_HOME:-$HOME/.gradle/jdks/eclipse_adoptium-17-amd64-linux.2}"
+    ADB="$ANDROID_HOME/platform-tools/adb"
+    SERIAL="emulator-5590"
+
+    (cd android && ./gradlew assembleDebug assembleDebugAndroidTest)
+    "$ADB" -s "$SERIAL" install -r android/app/build/outputs/apk/debug/app-debug.apk
+    "$ADB" -s "$SERIAL" install -r android/app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
+
+    name="android-rig-$$"
+    watcher_pid=""
+    rig_port=""
+    cleanup() {
+        if [ -n "$watcher_pid" ]; then kill "$watcher_pid" >/dev/null 2>&1 || true; fi
+        if [ -n "$rig_port" ]; then "$ADB" -s "$SERIAL" reverse --remove "tcp:$rig_port" >/dev/null 2>&1 || true; fi
+        just rig-down "$name" >/dev/null 2>&1 || true
+    }
+    trap cleanup EXIT
+
+    rig_json="$(just rig-up "$name" "{{ref}}" | tail -n 1)"
+    readarray -t rig_info < <(
+        RIG_JSON="$rig_json" /usr/bin/python3 -c 'import json, os; from urllib.parse import urlparse; d = json.loads(os.environ["RIG_JSON"]); u = urlparse(d["http_url"]); print(d["http_url"]); print(str(u.port or "")); print(d["auth"]["token"]); print("rig " + d["name"] + ": Hermes " + str(d["version"]) + " at " + str(d["sha"]))'
+    )
+    emu_url="${rig_info[0]}"
+    rig_port="${rig_info[1]}"
+    rig_token="${rig_info[2]}"
+    echo "${rig_info[3]}"
+    "$ADB" -s "$SERIAL" reverse "tcp:$rig_port" "tcp:$rig_port" >/dev/null
+    echo "emulator gateway url: $emu_url (via adb reverse tcp:$rig_port)"
+
+    run_rig_case() {
+        local method="$1"
+        local stop_phase="$2"
+        "$ADB" -s "$SERIAL" shell pm clear com.uesteibar.ortzi.debug >/dev/null
+        local out
+        out="$("$ADB" -s "$SERIAL" shell am instrument -w \
+            -e class "com.uesteibar.ortzi.OrtziRigTest#$method" \
+            -e ortzi_rig_url "'$emu_url'" \
+            -e ortzi_rig_token "'$rig_token'" \
+            -e ortzi_rig_stop_phase "$stop_phase" \
+            com.uesteibar.ortzi.debug.test/androidx.test.runner.AndroidJUnitRunner 2>&1)"
+        echo "$out"
+        if ! printf '%s\n' "$out" | grep -q '^OK (1 test)'; then
+            echo "FAILED: $method"
+            return 1
+        fi
+    }
+
+    run_rig_case "connectReadSendRestartAndDisconnect" "false"
+    run_rig_case "wrongToken_showsMessageAndStaysOnConnect" "false"
+
+    "$ADB" -s "$SERIAL" logcat -c
+    (
+        while IFS= read -r line; do
+            if [[ "$line" == *"READY_FOR_STOP"* ]]; then
+                just rig-down "$name" >/dev/null 2>&1 || true
+                break
+            fi
+        done < <("$ADB" -s "$SERIAL" logcat -s OrtziRigTest:I)
+    ) &
+    watcher_pid="$!"
+
+    run_rig_case "stopRigWhileHomeShown_showsOfflineAndKeepsRosterVisible" "true"
+    wait "$watcher_pid" 2>/dev/null || true
+    watcher_pid=""
