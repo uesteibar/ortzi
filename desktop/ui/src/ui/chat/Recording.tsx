@@ -1,4 +1,4 @@
-// The composer while it holds a voice note: recording, stopped, or on its way to the core.
+// The composer while it holds a voice note: recording, or stopped for him to send or discard.
 import { ArrowUp, Trash2 } from 'lucide-react';
 import { useLayoutEffect, useRef } from 'react';
 import { duration } from '../format';
@@ -10,24 +10,24 @@ const FLOOR = 0.07;
 const LABEL: Record<Take['phase'], string> = {
   recording: 'Recording',
   waiting: 'Recorded',
-  sending: 'Sending',
 };
 
 interface Props {
   take: Take;
+  /** It can not be sent now. */
+  held: boolean;
   onDiscard(): void;
   onSend(): void;
 }
 
-export function Recording({ take, onDiscard, onSend }: Props) {
-  const sending = take.phase === 'sending';
+export function Recording({ take, held, onDiscard, onSend }: Props) {
   const send = useRef<HTMLButtonElement>(null);
 
   // Enter sends, when the focus is not somewhere that he put it.
   useLayoutEffect(() => {
     const free = !document.activeElement || document.activeElement === document.body;
     if (free) send.current!.focus();
-  }, [sending]);
+  }, [held]);
 
   const silent = BARS - take.levels.length;
 
@@ -39,7 +39,6 @@ export function Recording({ take, onDiscard, onSend }: Props) {
           className="ib"
           aria-label="Discard the voice note"
           title="Discard"
-          disabled={sending}
           onClick={onDiscard}
         >
           <Trash2 size={17} />
@@ -56,12 +55,11 @@ export function Recording({ take, onDiscard, onSend }: Props) {
           className="send"
           aria-label="Send the voice note"
           title="Send the voice note"
-          aria-busy={sending}
-          disabled={sending}
+          disabled={held}
           onClick={onSend}
         >
           <span className="send-c">
-            {sending ? <span className="mk mk-work" /> : <ArrowUp size={17} strokeWidth={2} />}
+            <ArrowUp size={17} strokeWidth={2} />
           </span>
         </button>
       </div>

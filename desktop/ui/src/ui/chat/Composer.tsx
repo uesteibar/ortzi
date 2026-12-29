@@ -4,17 +4,17 @@
 import { ArrowUp, ChevronDown, ListPlus, Mic, Paperclip, Square } from 'lucide-react';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { draftKey } from '../../core/store';
-import type { Effort, QueuedMessage, VoiceNote } from '../../core/types';
+import type { Effort, QueuedMessage } from '../../core/types';
 import { showToast } from '../archive';
 import { useCore, useCoreStore } from '../core';
 import { chord } from '../keys';
-import { unfold } from '../prefs';
 import { useEscape } from '../useEscape';
 import { drafts } from './drafts';
 import { EFFORT_LABEL } from './effort';
 import { ModelPicker } from './ModelPicker';
 import { Recording } from './Recording';
-import { useTake, voiceNotes } from './voice';
+import { startSession, voiceRoute } from './sentNotes';
+import { useSent, useTake, voiceNotes } from './voice';
 
 const MAX_PX = 180;
 
@@ -41,6 +41,9 @@ export function Composer({ conversationId, editing, onEdited }: Props) {
   const question = useCore((s) => s.conversation?.request?.type === 'question');
   const place = useCore((s) => s.draft?.place);
   const textKey = conversationId ?? (place ? draftKey(place) : '');
+  const sent = useSent(textKey);
+  // A draft makes one session: while its first note is on its way, what comes after it waits.
+  const held = !conversationId && sent.some((note) => note.reason === null);
   /** The model chip, while its popover is open. */
   const [picker, setPicker] = useState<HTMLElement | null>(null);
 
@@ -100,13 +103,6 @@ export function Composer({ conversationId, editing, onEdited }: Props) {
     if (place) field.current?.focus();
   }, [place]);
 
-  async function start(value: string, voice?: VoiceNote) {
-    if (!place) return false;
-    const started = await store.startSession(value, voice);
-    if (started) unfold(place.botId, place.projectId);
-    return started;
-  }
-
   const record = async () => {
     const failure = await voiceNotes.start(textKey);
     if (!failure) return;
@@ -114,12 +110,10 @@ export function Composer({ conversationId, editing, onEdited }: Props) {
     field.current?.focus();
   };
 
-  const sendVoice = () =>
-    voiceNotes.send(textKey, (voice) =>
-      conversationId
-        ? store.send({ method: 'send', params: { conversationId, text: '', voice } })
-        : start('', voice),
-    );
+  const sendVoice = () => {
+    const { seen, give } = voiceRoute(store, conversationId);
+    return voiceNotes.send(textKey, seen, give);
+  };
 
   /** The field empties at once. What the core refuses comes back, before what he typed since. */
   const give = async (method: 'send' | 'queue') => {
@@ -127,7 +121,7 @@ export function Composer({ conversationId, editing, onEdited }: Props) {
     write('');
     const taken = conversationId
       ? await store.send({ method, params: { conversationId, text: value } })
-      : await start(value);
+      : 'result' in (await startSession(store, value));
     if (taken) return;
     const since = drafts.get(textKey);
     write(since ? `${value}\n${since}` : value);
@@ -138,7 +132,9 @@ export function Composer({ conversationId, editing, onEdited }: Props) {
       if (!has) return;
       const params = { conversationId, messageId: editing.id, text: text.trim() };
       if (await store.send({ method: 'editQueued', params })) onEdited();
-    } else if (has) await give('send');
+    } else if (has) {
+      if (!held) await give('send');
+    }
     else if (turn && conversationId) await store.send({ method: 'stop', params: { conversationId } });
   };
 
@@ -161,6 +157,7 @@ export function Composer({ conversationId, editing, onEdited }: Props) {
     return (
       <Recording
         take={take}
+        held={held}
         onDiscard={() => voiceNotes.discard(textKey)}
         onSend={() => void sendVoice()}
       />
@@ -246,7 +243,7 @@ export function Composer({ conversationId, editing, onEdited }: Props) {
           className={`send${stops ? ' stop' : ''}`}
           aria-label={label}
           title={stops ? label : `${label} (↵)`}
-          disabled={!stops && !has}
+          disabled={!stops && (!has || held)}
           onClick={() => {
             void submit();
             field.current!.focus();

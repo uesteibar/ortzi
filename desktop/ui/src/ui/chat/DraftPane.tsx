@@ -9,6 +9,8 @@ import { finder } from '../screen';
 import { Toggle } from './ChatHead';
 import { Composer } from './Composer';
 import { ConnectionLine } from './ConnectionLine';
+import { SentRow } from './SentRow';
+import { useSent } from './voice';
 
 export function DraftPane() {
   const place = useCore((s) => s.draft?.place);
@@ -17,7 +19,10 @@ export function DraftPane() {
     return !!bot && hasSessions(bot);
   });
   const closed = usePrefs((p) => !!(place && p.closed[place.botId]));
+  const key = place ? draftKey(place) : '';
+  const sent = useSent(key);
   if (!place) return null;
+  const held = sent.some((note) => note.reason === null);
   const { botId, projectId, botName, face, label } = place;
 
   return (
@@ -45,12 +50,26 @@ export function DraftPane() {
       </header>
       <div className="scroll">
         <div className="tr">
-          <p className="blank">The session starts with your first message.</p>
+          {sent.length ? (
+            <div className="waits">
+              {sent.map((note) => (
+                <SentRow
+                  key={note.id}
+                  note={note}
+                  textKey={key}
+                  conversationId={null}
+                  held={held}
+                />
+              ))}
+            </div>
+          ) : (
+            <p className="blank">The session starts with your first message.</p>
+          )}
         </div>
       </div>
       <div className="foot">
         <div className="foot-in">
-          <Composer key={draftKey(place)} conversationId={null} editing={null} onEdited={() => {}} />
+          <Composer key={key} conversationId={null} editing={null} onEdited={() => {}} />
         </div>
       </div>
     </main>

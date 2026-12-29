@@ -252,6 +252,22 @@ describe('a new session', () => {
     expect(core.calls[0]).toMatchObject({ method: 'createSession', params: { text: '', voice } });
   });
 
+  it('does not take him out of another draft when the session is made', async () => {
+    const core = opened([]);
+    core.answers.draft = draft;
+    await core.store.startDraft(meridian);
+    let made!: (id: string) => void;
+    core.answers.createSession = new Promise<string>((resolve) => (made = resolve));
+    const started = core.store.startSession('Hello');
+    const elsewhere = { ...draft, place: { ...draft.place, botId: 'other' } };
+    core.answers.draft = elsewhere;
+    await core.store.startDraft(elsewhere.place);
+    made('s_new');
+    await started;
+
+    expect(core.store.getState()).toMatchObject({ openId: null, draft: { place: elsewhere.place } });
+  });
+
   it('names no model when the draft knows none, so that the bot takes its own', async () => {
     const core = opened([]);
     const composer = { ...draft.composer, modelId: '', modelName: '' };

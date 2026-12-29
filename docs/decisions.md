@@ -244,3 +244,8 @@ Choices made while building, where the documents did not decide. One line of rea
 ## I2 · desktop 10
 
 - **Patches reach the screen once a frame; the state takes each at once.** A history that loads after its conversation is one patch per item, and drawing for each of 600 took over a second.
+
+## I2 · desktop 11
+
+- **A sent voice note is a row of the shell until its message is there.** It gives way to a new voice message of the same length, or, once the core has answered, to what else became of it (a queued message, the receipt of an answer): the app's IPC does not keep the order of a push and an answer. Text he had typed and not sent stays in the field.
+- **A new-session draft makes one session.** While its first note is on its way he can write and record, and both can be sent once the session is there; what he typed, is recording or was refused goes with the draft into the session.

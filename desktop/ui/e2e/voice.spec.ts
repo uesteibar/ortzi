@@ -49,22 +49,25 @@ function fakeMicrophone([mimeType, sound]: string[]) {
 interface Wire {
   /** Every voice note that the page sent, with the method that carried it. */
   notes: { method: string; voice: VoiceNote }[];
-  /** Voice notes are held from now on, until `refuse`. */
+  /** Voice notes are held from now on, until `refuse` or `release` answers them. */
   hold: boolean;
   refuse(): Promise<void>;
+  release(): Promise<void>;
 }
 
 const test = base.extend<{ wire: Wire }>({
   wire: async ({}, use) => {
-    await use({ notes: [], hold: false, refuse: async () => {} });
+    await use({ notes: [], hold: false, refuse: async () => {}, release: async () => {} });
   },
   page: async ({ page, core, wire }, use) => {
-    const held: (() => void)[] = [];
-    wire.refuse = async () => {
+    const held: { refuse(): void; release(): void }[] = [];
+    const answer = async (how: 'refuse' | 'release') => {
       await expect.poll(() => held.length).toBeGreaterThan(0);
       wire.hold = false;
-      held.splice(0).forEach((answer) => answer());
+      held.splice(0).forEach((call) => call[how]());
     };
+    wire.refuse = () => answer('refuse');
+    wire.release = () => answer('release');
     await page.addInitScript(fakeMicrophone, [MIME, SOUND]);
     await page.routeWebSocket(core, (socket) => {
       const server = socket.connectToServer();
@@ -78,7 +81,10 @@ const test = base.extend<{ wire: Wire }>({
         if (voice) wire.notes.push({ method: call.method, voice });
         if (!voice || !wire.hold) return server.send(message);
         const error = { type: 'refused', reason: REASON };
-        held.push(() => socket.send(JSON.stringify({ id: call.id, error })));
+        held.push({
+          refuse: () => socket.send(JSON.stringify({ id: call.id, error })),
+          release: () => server.send(message),
+        });
       });
     });
     await use(page);
@@ -95,8 +101,33 @@ const send = (app: Page) => app.getByRole('button', { name: 'Send the voice note
 const bubble = (app: Page) => main(app).getByRole('group', { name: /^Voice note, \d+:\d\d$/ });
 const toast = (app: Page) => app.locator('.toast');
 const sessions = (app: Page) => app.getByRole('complementary', { name: 'Sessions' });
+const tryAgain = (app: Page) => main(app).getByRole('button', { name: 'Try again' });
+const drop = (app: Page) => main(app).getByRole('button', { name: 'Discard', exact: true });
+const opacity = (app: Page) => bubble(app).evaluate((node) => getComputedStyle(node).opacity);
 const microphoneStates = (app: Page) =>
   app.evaluate(() => (window as unknown as FakeWindow).tracks.map((track) => track.readyState));
+
+async function sendNote(app: Page) {
+  await mic(app).click();
+  await expect(timer(app)).toHaveText('0:01');
+  await send(app).click();
+}
+
+/** Every number of voice bubbles that the conversation has had from now on. */
+async function countBubbles(app: Page) {
+  await app.evaluate(() => {
+    const counts = new Set<number>();
+    const count = () =>
+      counts.add(document.querySelectorAll('main [aria-label^="Voice note, "]').length);
+    new MutationObserver(count).observe(document.querySelector('main')!, {
+      childList: true,
+      subtree: true,
+    });
+    count();
+    Object.assign(window, { counts });
+  });
+  return () => app.evaluate(() => [...(window as unknown as { counts: Set<number> }).counts]);
+}
 
 async function openIdle(app: Page) {
   await botRow(app, 'Orbit').click();
@@ -151,39 +182,165 @@ test('send hands the note to the core and shows it as a voice note', async ({ ap
   expect(await microphoneStates(app)).toEqual(['ended']);
 });
 
-test('a voice note starts a new session', async ({ app, wire }) => {
+test('send gives the composer back at once, and the row waits for the message', async ({
+  app,
+  wire,
+}) => {
+  await openIdle(app);
+  wire.hold = true;
+  await sendNote(app);
+
+  await expect(recording(app)).toHaveCount(0);
+  await expect(field(app)).toHaveValue('');
+  await expect(field(app)).toBeFocused();
+  await expect(mic(app)).toBeEnabled();
+  await expect(bubble(app)).toContainText('Transcribing…');
+  await expect(bubble(app)).toContainText('0:01');
+  await expect(bubble(app).locator('.vbars')).toHaveCount(1);
+  expect(Number(await opacity(app))).toBeLessThan(1);
+
+  const counts = await countBubbles(app);
+  await wire.release();
+  await expect(bubble(app)).toContainText(TRANSCRIPT);
+  await expect(bubble(app)).not.toContainText('Transcribing…');
+  await expect.poll(() => opacity(app)).toBe('1');
+  // The message took the row's place: never none, never both.
+  expect(await counts()).toEqual([1]);
+});
+
+test('a refused note says why, and can be sent again', async ({ app, wire }) => {
+  await openIdle(app);
+  wire.hold = true;
+  await sendNote(app);
+  await wire.refuse();
+
+  await expect(main(app)).toContainText(REASON);
+  await expect(toast(app)).toHaveCount(0);
+  await expect(bubble(app)).not.toContainText('Transcribing…');
+  await expect.poll(() => opacity(app)).toBe('1');
+  await expect(tryAgain(app)).toBeVisible();
+  await expect(drop(app)).toBeVisible();
+
+  await tryAgain(app).click();
+  await expect(bubble(app)).toContainText(TRANSCRIPT);
+  await expect(bubble(app)).toHaveCount(1);
+  await expect(main(app)).not.toContainText(REASON);
+  expect(wire.notes[1]).toEqual(wire.notes[0]);
+});
+
+test('a refused note can be discarded', async ({ app, wire }) => {
+  await openIdle(app);
+  wire.hold = true;
+  await sendNote(app);
+  await wire.refuse();
+  await drop(app).click();
+
+  await expect(bubble(app)).toHaveCount(0);
+  await expect(main(app)).not.toContainText(REASON);
+  expect(wire.notes).toHaveLength(1);
+});
+
+test('while a note is on its way he writes, and records another', async ({ app, wire }) => {
+  await openIdle(app);
+  wire.hold = true;
+  await sendNote(app);
+  await field(app).fill(TYPED);
+  await field(app).press('Enter');
+  await expect(main(app).locator('.bubble', { hasText: TYPED })).toBeVisible();
+
+  await sendNote(app);
+  await expect(bubble(app).filter({ hasText: 'Transcribing…' })).toHaveCount(2);
+  await wire.release();
+  await expect(bubble(app).filter({ hasText: TRANSCRIPT })).toHaveCount(2);
+  await expect(bubble(app)).toHaveCount(2);
+});
+
+test('a note that is pending or refused is there when he comes back', async ({ app, wire }) => {
+  await openIdle(app);
+  wire.hold = true;
+  await sendNote(app);
+  await botRow(app, 'Civic').click();
+  await expect(bubble(app)).toHaveCount(0);
+  await openIdle(app);
+  await expect(bubble(app)).toContainText('Transcribing…');
+
+  await botRow(app, 'Civic').click();
+  await expect(bubble(app)).toHaveCount(0);
+  await wire.refuse();
+  await openIdle(app);
+  await expect(main(app)).toContainText(REASON);
+  await expect(tryAgain(app)).toBeVisible();
+});
+
+async function newSession(app: Page) {
   await botRow(app, 'Civic').click();
   await app.getByRole('button', { name: 'New session', exact: true }).click();
+  await expect(main(app).getByRole('heading', { level: 1 })).toHaveText('New session');
+}
+
+const title = (app: Page) => main(app).getByRole('heading', { level: 1 });
+
+test('a voice note starts a new session', async ({ app, wire }) => {
+  await newSession(app);
+  wire.hold = true;
   await mic(app).click();
   await expect(recording(app)).toContainText('Recording');
   // Esc leaves only an empty draft, and this one holds a note.
   await app.keyboard.press('Escape');
   await send(app).click();
 
+  await expect(bubble(app)).toContainText('Transcribing…');
+  await app.keyboard.press('Escape');
+  await expect(title(app)).toHaveText('New session');
+
+  // The session is not there yet: what he writes waits for it.
+  await field(app).fill(TYPED);
+  await field(app).press('Enter');
+  await expect(main(app).getByRole('button', { name: 'Send', exact: true })).toBeDisabled();
+  await expect(field(app)).toHaveValue(TYPED);
+
+  await wire.release();
+  await expect(title(app)).not.toHaveText('New session');
   await expect(bubble(app)).toContainText(TRANSCRIPT);
-  await expect(main(app).getByRole('heading', { level: 1 })).not.toHaveText('New session');
+  await expect(bubble(app)).toHaveCount(1);
+  await expect(field(app)).toHaveValue(TYPED);
   expect(wire.notes.map((note) => note.method)).toEqual(['createSession']);
 });
 
-test('while the core works the note stays, and a refusal keeps it', async ({ app, wire }) => {
-  await openIdle(app);
+test('a second note recorded in the draft goes with it into the session', async ({
+  app,
+  wire,
+}) => {
+  await newSession(app);
   wire.hold = true;
+  await sendNote(app);
   await mic(app).click();
-  await expect(timer(app)).toHaveText('0:01');
+  await expect(send(app)).toBeDisabled();
+
+  await wire.release();
+  await expect(title(app)).not.toHaveText('New session');
+  await expect(recording(app)).toContainText('Recording');
   await send(app).click();
+  await expect(bubble(app).filter({ hasText: TRANSCRIPT })).toHaveCount(2);
+  expect(wire.notes.map((note) => note.method)).toEqual(['createSession', 'send']);
+});
 
-  await expect(recording(app)).toContainText('Sending');
-  await expect(send(app)).toHaveAttribute('aria-busy', 'true');
-  await expect(discard(app)).toBeDisabled();
-
+test('a refused first note stays in the draft, and can start the session', async ({
+  app,
+  wire,
+}) => {
+  await newSession(app);
+  wire.hold = true;
+  await sendNote(app);
   await wire.refuse();
-  await expect(toast(app)).toContainText(REASON);
-  await expect(recording(app)).toContainText('Recorded');
-  await expect(timer(app)).toHaveText('0:01');
+  await expect(main(app)).toContainText(REASON);
 
-  await send(app).click();
+  await botRow(app, 'Orbit').click();
+  await newSession(app);
+  await tryAgain(app).click();
+  await expect(title(app)).not.toHaveText('New session');
   await expect(bubble(app)).toContainText(TRANSCRIPT);
-  expect(wire.notes[1]).toEqual(wire.notes[0]);
+  expect(wire.notes.map((note) => note.method)).toEqual(['createSession', 'createSession']);
 });
 
 test('leaving the conversation stops the recording and keeps it', async ({ app }) => {

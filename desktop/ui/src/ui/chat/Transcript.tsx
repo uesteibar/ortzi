@@ -6,7 +6,10 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useCore } from '../core';
 import type { Item } from '../../core/types';
 import { Row } from './Row';
+import { shownNotes } from './sentNotes';
+import { SentRow } from './SentRow';
 import { Status } from './Status';
+import { useSent } from './voice';
 
 const STATUS_KEY = 'status';
 const ROW_GAP = 18;
@@ -21,9 +24,12 @@ const tailMark = (last: Item | undefined) =>
   last ? `${last.id}:${last.body.type === 'reply' ? last.body.markdown.length : ''}` : '';
 
 export function Transcript() {
+  const id = useCore((s) => s.conversation!.id);
   const items = useCore((s) => s.conversation!.items);
   const status = useCore((s) => s.conversation!.status);
   const firstNewId = useCore((s) => s.conversation!.firstNewItemId);
+  /** His voice notes that are not messages yet: they stand where the messages will. */
+  const waiting = shownNotes(useSent(id), items);
   const scroller = useRef<HTMLDivElement>(null);
   const sizer = useRef<HTMLDivElement>(null);
   const atTail = useRef(true);
@@ -35,13 +41,14 @@ export function Transcript() {
   latest.current = tail;
   /** The end as it was when he was last there. */
   const seen = useRef(tail);
-  const count = items.length + (status ? 1 : 0);
+  const count = items.length + waiting.length + (status ? 1 : 0);
+  const noteAt = (i: number) => waiting[i - items.length];
 
   const virtualizer = useVirtualizer({
     count,
     getScrollElement: () => scroller.current,
     estimateSize: () => ROW_GUESS,
-    getItemKey: (i) => items[i]?.id ?? STATUS_KEY,
+    getItemKey: (i) => items[i]?.id ?? (noteAt(i) ? `note:${noteAt(i)!.id}` : STATUS_KEY),
     // The library rounds heights to whole pixels, which moves the gaps off the mock's.
     measureElement: (node) => node.getBoundingClientRect().height,
     gap: ROW_GAP,
@@ -84,7 +91,7 @@ export function Transcript() {
   };
 
   // What he just sent comes into sight, wherever he was reading.
-  const own = items.filter((i) => i.body.type === 'user').length;
+  const own = items.filter((i) => i.body.type === 'user').length + waiting.length;
   const before = useRef(own);
   useLayoutEffect(() => {
     if (own > before.current) toEnd();
@@ -121,6 +128,7 @@ export function Transcript() {
         <div className="sizer" ref={sizer} style={{ height: virtualizer.getTotalSize() }}>
           {virtualizer.getVirtualItems().map((row) => {
             const item = items[row.index];
+            const note = noteAt(row.index);
             return (
               <div
                 key={row.key}
@@ -134,7 +142,13 @@ export function Transcript() {
                     <span>New</span>
                   </div>
                 )}
-                {item ? <Row item={item} /> : status && <Status status={status} />}
+                {item ? (
+                  <Row item={item} />
+                ) : note ? (
+                  <SentRow note={note} textKey={id} conversationId={id} />
+                ) : (
+                  status && <Status status={status} />
+                )}
               </div>
             );
           })}

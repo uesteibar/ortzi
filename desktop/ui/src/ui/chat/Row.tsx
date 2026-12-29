@@ -36,7 +36,7 @@ const VOICE_BARS = [
 ];
 
 /** His voice note: how long it was, and what the gateway heard. */
-function VoiceBubble({ seconds, text }: { seconds: number; text: string }) {
+export function VoiceBubble({ seconds, text }: { seconds: number; text: string }) {
   const length = duration(seconds);
   return (
     <div className="bubble" role="group" aria-label={`Voice note, ${length}`}>
