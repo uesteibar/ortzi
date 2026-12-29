@@ -9,8 +9,6 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -55,6 +53,8 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.layout.Placeable
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -62,18 +62,24 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
 import com.uesteibar.ortzi.Formatting
 import com.uesteibar.ortzi.OrtziState
 import com.uesteibar.ortzi.R
+import com.uesteibar.ortzi.SessionMode
+import com.uesteibar.ortzi.TranscriptEmptyPolicy
+import com.uesteibar.ortzi.TranscriptEmptyState
 import com.uesteibar.ortzi.theme.OrtziBaseTextStyle
 import com.uesteibar.ortzi.theme.OrtziColors
 import com.uesteibar.ortzi.theme.OrtziWeights
 import kotlinx.coroutines.delay
 import uniffi.ortzi_core.ApprovalDecision
 import uniffi.ortzi_core.Composer
+import uniffi.ortzi_core.ConnectionState
 import uniffi.ortzi_core.Conversation
 import uniffi.ortzi_core.ConversationKind
 import uniffi.ortzi_core.Item
@@ -99,6 +105,33 @@ fun ChatScreen(
     var showStepsSheet by remember(conversation.id) { mutableStateOf(false) }
 
     val status = conversation.status
+    val isGateway = state.sessionMode is SessionMode.Gateway
+    val isOnline = state.roster?.connection?.state == null ||
+        state.roster?.connection?.state == ConnectionState.ONLINE
+    var settledEmpty by remember(conversation.id) { mutableStateOf(false) }
+
+    LaunchedEffect(conversation.id, isGateway, isOnline, conversation.items.isEmpty(), status == null) {
+        if (isGateway &&
+            !conversation.id.startsWith("chat:") &&
+            isOnline &&
+            conversation.items.isEmpty() &&
+            status == null
+        ) {
+            delay(TranscriptEmptyPolicy.SETTLE_DELAY_MS)
+            settledEmpty = true
+        } else {
+            settledEmpty = false
+        }
+    }
+
+    val emptyState = TranscriptEmptyPolicy.resolve(
+        itemCount = conversation.items.size,
+        hasStatus = status != null,
+        isGateway = isGateway,
+        conversationId = conversation.id,
+        settledEmpty = settledEmpty,
+    )
+
     LaunchedEffect(status != null) {
         while (true) {
             delay(if (status != null) 1_000L else 30_000L)
@@ -150,7 +183,7 @@ fun ChatScreen(
                 .testTag("transcript_list"),
             contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 24.dp),
         ) {
-            if (conversation.items.isEmpty() && status == null) {
+            if (emptyState != TranscriptEmptyState.NONE) {
                 item(key = "empty") {
                     Box(
                         modifier = Modifier
@@ -158,11 +191,12 @@ fun ChatScreen(
                             .padding(top = 96.dp),
                         contentAlignment = Alignment.Center,
                     ) {
+                        val isLoading = emptyState == TranscriptEmptyState.LOADING
                         Text(
-                            text = "No messages yet",
+                            text = if (isLoading) "Loading messages…" else "No messages yet",
                             fontSize = 13.5.sp,
                             color = OrtziColors.Ink3,
-                            modifier = Modifier.testTag("chat_empty"),
+                            modifier = Modifier.testTag(if (isLoading) "chat_loading" else "chat_empty"),
                         )
                     }
                 }
@@ -579,7 +613,6 @@ private fun StepsSheetContent(status: StatusLine) {
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun RequestCard(
     request: Request,
@@ -680,35 +713,18 @@ private fun RequestCard(
                     var freeAnswer by remember(request.id) { mutableStateOf("") }
                     if (request.choices.isNotEmpty()) {
                         Spacer(modifier = Modifier.height(12.dp))
-                        if (request.choices.size == 2) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            ) {
-                                request.choices.forEach { choice ->
-                                    SecondaryButton(
-                                        label = choice,
-                                        onClick = {
-                                            onQuestionAnswer(choice).let {}
-                                        },
-                                        modifier = Modifier.weight(1f),
-                                    )
-                                }
-                            }
-                        } else {
-                            FlowRow(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                verticalArrangement = Arrangement.spacedBy(8.dp),
-                            ) {
-                                request.choices.forEach { choice ->
-                                    SecondaryButton(
-                                        label = choice,
-                                        onClick = {
-                                            onQuestionAnswer(choice).let {}
-                                        },
-                                    )
-                                }
+                        FlexWrapButtons(
+                            horizontalGap = 8.dp,
+                            verticalGap = 8.dp,
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            request.choices.forEach { choice ->
+                                SecondaryButton(
+                                    label = choice,
+                                    onClick = {
+                                        onQuestionAnswer(choice).let {}
+                                    },
+                                )
                             }
                         }
                     }
@@ -830,6 +846,13 @@ private fun QueueTray(
     ) {
         Column(modifier = Modifier.padding(start = 14.dp)) {
             queue.messages.forEachIndexed { index, msg ->
+                if (index > 0) {
+                    HorizontalDivider(
+                        thickness = 1.dp,
+                        color = OrtziColors.Line2,
+                        modifier = Modifier.padding(end = 14.dp),
+                    )
+                }
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -871,6 +894,7 @@ private fun QueueTray(
                         onClick = { onEdit(msg.id, msg.text) },
                         iconSize = 15.dp,
                         tint = OrtziColors.Ink3,
+                        modifier = Modifier.testTag("queue_edit_${msg.id}"),
                     )
                     OrtziIconButton(
                         resId = R.drawable.ic_x,
@@ -878,6 +902,7 @@ private fun QueueTray(
                         onClick = { onRemove(msg.id) },
                         iconSize = 15.dp,
                         tint = OrtziColors.Ink3,
+                        modifier = Modifier.testTag("queue_remove_${msg.id}"),
                     )
                 }
             }
@@ -896,6 +921,7 @@ internal fun ComposerBox(
     onQueue: () -> Unit,
     onCancelEdit: () -> Unit,
     onOpenModelSheet: () -> Unit = {},
+    submitting: Boolean = false,
     focusRequester: FocusRequester? = null,
     modifier: Modifier = Modifier,
 ) {
@@ -1036,7 +1062,8 @@ internal fun ComposerBox(
 
                 ComposerActionButton(
                     mode = mode,
-                    enabled = mode != "send" || hasText,
+                    enabled = !submitting && (mode != "send" || hasText),
+                    submitting = submitting,
                     onClick = onSubmit,
                 )
             }
@@ -1048,6 +1075,7 @@ internal fun ComposerBox(
 private fun ComposerActionButton(
     mode: String,
     enabled: Boolean,
+    submitting: Boolean = false,
     onClick: () -> Unit,
 ) {
     val label = when (mode) {
@@ -1108,14 +1136,22 @@ private fun ComposerActionButton(
                     modifier = Modifier
                         .size(40.dp)
                         .clip(CircleShape)
-                        .background(if (enabled) OrtziColors.Ink else OrtziColors.Sunk2),
+                        .background(if (enabled || submitting) OrtziColors.Ink else OrtziColors.Sunk2),
                 ) {
-                    OrtziIcon(
-                        resId = R.drawable.ic_arrow_up,
-                        contentDescription = null,
-                        size = 16.dp,
-                        tint = if (enabled) OrtziColors.Bg else OrtziColors.Ink4,
-                    )
+                    if (submitting) {
+                        WorkingSpinner(
+                            size = 14.dp,
+                            trackColor = OrtziColors.Bg.copy(alpha = 0.28f),
+                            indicatorColor = OrtziColors.Bg,
+                        )
+                    } else {
+                        OrtziIcon(
+                            resId = R.drawable.ic_arrow_up,
+                            contentDescription = null,
+                            size = 16.dp,
+                            tint = if (enabled) OrtziColors.Bg else OrtziColors.Ink4,
+                        )
+                    }
                 }
             }
         }
@@ -1175,6 +1211,76 @@ private fun SecondaryButton(
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )
+    }
+}
+
+@Composable
+private fun FlexWrapButtons(
+    horizontalGap: Dp,
+    verticalGap: Dp,
+    modifier: Modifier = Modifier,
+    content: @Composable () -> Unit,
+) {
+    Layout(content = content, modifier = modifier) { measurables, constraints ->
+        val hGap = horizontalGap.roundToPx()
+        val vGap = verticalGap.roundToPx()
+        val maxWidth = constraints.maxWidth
+        val naturalConstraints = constraints.copy(minWidth = 0, minHeight = 0)
+        val naturalWidths = measurables.map { it.maxIntrinsicWidth(constraints.maxHeight).coerceAtMost(maxWidth) }
+
+        val rows = mutableListOf<MutableList<Int>>()
+        var currentRow = mutableListOf<Int>()
+        var currentWidth = 0
+        for (i in measurables.indices) {
+            val w = naturalWidths[i]
+            val needed = if (currentRow.isEmpty()) w else currentWidth + hGap + w
+            if (currentRow.isNotEmpty() && needed > maxWidth) {
+                rows.add(currentRow)
+                currentRow = mutableListOf(i)
+                currentWidth = w
+            } else {
+                currentRow.add(i)
+                currentWidth = needed
+            }
+        }
+        if (currentRow.isNotEmpty()) {
+            rows.add(currentRow)
+        }
+
+        val placedRows = rows.map { rowIndices ->
+            val totalGap = hGap * (rowIndices.size - 1)
+            val baseSum = rowIndices.sumOf { naturalWidths[it] }
+            val extra = (maxWidth - totalGap - baseSum).coerceAtLeast(0)
+            val perItem = extra / rowIndices.size
+            val remainder = extra % rowIndices.size
+            rowIndices.mapIndexed { idx, i ->
+                val targetWidth = (naturalWidths[i] + perItem + if (idx < remainder) 1 else 0)
+                    .coerceAtMost(maxWidth)
+                measurables[i].measure(
+                    Constraints(
+                        minWidth = targetWidth,
+                        maxWidth = targetWidth,
+                        minHeight = naturalConstraints.minHeight,
+                        maxHeight = naturalConstraints.maxHeight,
+                    ),
+                )
+            }
+        }
+
+        val rowHeights = placedRows.map { row -> row.maxOfOrNull(Placeable::height) ?: 0 }
+        val totalHeight = rowHeights.sum() + vGap * (placedRows.size - 1).coerceAtLeast(0)
+
+        layout(maxWidth, totalHeight) {
+            var y = 0
+            placedRows.forEachIndexed { rowIdx, row ->
+                var x = 0
+                row.forEach { placeable ->
+                    placeable.placeRelative(x, y)
+                    x += placeable.width + hGap
+                }
+                y += rowHeights[rowIdx] + vGap
+            }
+        }
     }
 }
 

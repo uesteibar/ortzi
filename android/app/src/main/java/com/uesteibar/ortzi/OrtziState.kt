@@ -118,6 +118,9 @@ class OrtziState(
     var editingQueuedId: String? by mutableStateOf(null)
         private set
 
+    var draftSending: Boolean by mutableStateOf(false)
+        private set
+
     private var closedForBackground = false
     private var creatingSession = false
     private var coreGeneration = 0L
@@ -263,6 +266,7 @@ class OrtziState(
         snackbar = null
         drafts = emptyMap()
         editingQueuedId = null
+        draftSending = false
         closedForBackground = false
         creatingSession = false
     }
@@ -285,6 +289,11 @@ class OrtziState(
                 if (creatingSession || openConversationId == conversation.id) {
                     openConversationId = conversation.id
                     this@OrtziState.conversation = conversation
+                    if (editingQueuedId != null &&
+                        conversation.queue.messages.none { it.id == editingQueuedId }
+                    ) {
+                        editingQueuedId = null
+                    }
                     if (conversation.kind == ConversationKind.SESSION) {
                         ensureProjectVisible(conversation.botId, conversation.projectId)
                     }
@@ -561,41 +570,84 @@ class OrtziState(
     fun sendDraft() {
         val active = core ?: return
         val current = activeDraft ?: return
+        if (draftSending) return
         val place = current.draft.place
         val placeKey = Formatting.draftPlaceKey(place.botId, place.projectId)
         val text = draftFor(placeKey).trim()
         if (text.isEmpty()) return
 
-        creatingSession = true
-        val newId = try {
-            active.createSession(
-                place = PlaceRef(botId = place.botId, projectId = place.projectId),
-                text = text,
-                modelId = current.modelId,
-                effort = current.effort,
-            )
-        } catch (e: OrtziException.Refused) {
-            showRefused(e.reason)
-            null
-        } catch (_: OrtziException) {
-            null
-        } finally {
+        val placeRef = PlaceRef(botId = place.botId, projectId = place.projectId)
+        val modelId = current.modelId.takeIf { it.isNotBlank() }
+        val effort = current.effort
+
+        fun finishCreate(newId: String?, refusedReason: String?) {
             creatingSession = false
+            draftSending = false
+            if (newId != null) {
+                drafts = drafts - placeKey
+                activeDraft = null
+                searchOpen = false
+                closedForBackground = false
+                editingQueuedId = null
+                openConversationId = newId
+                if (conversation?.id != newId) {
+                    safeCore {
+                        conversation = active.conversation(newId)
+                    }
+                }
+                ensureProjectVisible(place.botId, place.projectId)
+            } else if (refusedReason != null) {
+                showRefused(refusedReason)
+            }
         }
 
-        if (newId != null) {
-            drafts = drafts - placeKey
-            activeDraft = null
-            searchOpen = false
-            closedForBackground = false
-            editingQueuedId = null
-            openConversationId = newId
-            if (conversation?.id != newId) {
-                safeCore {
-                    conversation = active.conversation(newId)
-                }
+        creatingSession = true
+        if (sessionMode !is SessionMode.Gateway) {
+            var refusedReason: String? = null
+            val newId = try {
+                active.createSession(
+                    place = placeRef,
+                    text = text,
+                    modelId = modelId,
+                    effort = effort,
+                )
+            } catch (e: OrtziException.Refused) {
+                refusedReason = e.reason
+                null
+            } catch (_: OrtziException) {
+                null
             }
-            ensureProjectVisible(place.botId, place.projectId)
+            finishCreate(newId, refusedReason)
+            return
+        }
+
+        draftSending = true
+        val gen = coreGeneration
+        Thread(
+            {
+                var refusedReason: String? = null
+                val newId = try {
+                    active.createSession(
+                        place = placeRef,
+                        text = text,
+                        modelId = modelId,
+                        effort = effort,
+                    )
+                } catch (e: OrtziException.Refused) {
+                    refusedReason = e.reason
+                    null
+                } catch (_: OrtziException) {
+                    null
+                }
+                postMain {
+                    if (gen != coreGeneration) return@postMain
+                    finishCreate(newId, refusedReason)
+                }
+            },
+            "ortzi-create-session",
+        ).apply {
+            isDaemon = true
+            start()
         }
     }
 

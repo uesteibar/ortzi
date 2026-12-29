@@ -178,6 +178,7 @@ fun DraftScreen(
                 onQueue = {},
                 onCancelEdit = {},
                 onOpenModelSheet = onOpenModelSheet,
+                submitting = state.draftSending,
                 focusRequester = focusRequester,
             )
         }

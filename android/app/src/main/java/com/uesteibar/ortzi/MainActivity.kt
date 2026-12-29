@@ -278,6 +278,19 @@ private fun ChatLoadingScaffold(
         }
         HorizontalDivider(thickness = 1.dp, color = OrtziColors.Line2)
         ConnectionBanner(connection = state.roster?.connection)
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(top = 96.dp),
+            contentAlignment = Alignment.Center,
+        ) {
+            Text(
+                text = "Loading messages…",
+                fontSize = 13.5.sp,
+                color = OrtziColors.Ink3,
+                modifier = Modifier.testTag("chat_loading"),
+            )
+        }
     }
 }
 

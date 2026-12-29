@@ -42,7 +42,7 @@ internal fun SwipeableHomeRow(
     canArchive: Boolean,
     unread: Boolean,
     excludeRight: Dp = 0.dp,
-    onArchiveCommit: () -> Unit,
+    onArchiveCommit: () -> Boolean,
     onArchiveRefused: () -> Unit,
     onToggleUnread: () -> Unit,
     modifier: Modifier = Modifier,
@@ -178,7 +178,13 @@ internal fun SwipeableHomeRow(
                                 targetValue = -rowWidth,
                                 animationSpec = tween(180, easing = FastOutSlowInEasing),
                             )
-                            latestOnArchiveCommit()
+                            val committed = latestOnArchiveCommit()
+                            if (!committed) {
+                                offsetX.animateTo(
+                                    targetValue = 0f,
+                                    animationSpec = tween(200, easing = FastOutSlowInEasing),
+                                )
+                            }
                             armed = false
                             activeSwipe = false
                         }
