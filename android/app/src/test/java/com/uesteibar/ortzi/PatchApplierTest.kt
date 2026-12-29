@@ -279,7 +279,7 @@ class PatchApplierTest {
         assertFalse(approvalTyped.showMicButton)
         assertTrue(approvalTyped.actionEnabled)
 
-        // Question waiting with running turn: answer placeholder, calm send state
+        // Question waiting with running turn: normal calm send state and placeholder
         val questionEmpty = ComposerPolicy.resolve(
             botName = "Juno",
             turnRunning = true,
@@ -288,7 +288,7 @@ class PatchApplierTest {
             hasText = false,
         )
         assertEquals(ComposerActionMode.SEND, questionEmpty.mode)
-        assertEquals("Answer…", questionEmpty.placeholder)
+        assertEquals("Message Juno", questionEmpty.placeholder)
         assertFalse(questionEmpty.showQueueButton)
         assertTrue(questionEmpty.showMicButton)
         assertFalse(questionEmpty.actionEnabled)
@@ -301,7 +301,7 @@ class PatchApplierTest {
             hasText = true,
         )
         assertEquals(ComposerActionMode.SEND, questionTyped.mode)
-        assertEquals("Answer…", questionTyped.placeholder)
+        assertEquals("Message Juno", questionTyped.placeholder)
         assertFalse(questionTyped.showQueueButton)
         assertTrue(questionTyped.actionEnabled)
 

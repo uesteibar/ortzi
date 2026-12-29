@@ -213,7 +213,7 @@ android-rig-test ref="": android-lib android-emulator
     run_rig_case "approval_showsCardAndNeedsYouThenDenyClearsBoth" "false"
     run_rig_case "approvalDeny_turnContinuesAndComposerReturnsToSteer" "false"
     run_rig_case "question_showsChoicesTapBlueAnswersAndShowsReceipt" "false"
-    run_rig_case "question_typedAnswerInComposerIsAcceptedAndShowsReceipt" "false"
+    run_rig_case "question_typedAnswerInCardIsAcceptedAndShowsReceipt" "false"
     run_rig_case "archive_swipeIdleArchivesAndUndoRestores_workingRefusesWithReason" "false"
     run_rig_case "effort_modelSheetChangesEffortAndSurvivesAppRestart" "false"
     run_rig_case "wrongToken_showsMessageAndStaysOnConnect" "false"

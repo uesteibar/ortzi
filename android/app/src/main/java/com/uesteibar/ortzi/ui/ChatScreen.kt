@@ -30,6 +30,8 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.ModalBottomSheet
@@ -58,6 +60,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
@@ -710,6 +713,7 @@ private fun RequestCard(
                 }
 
                 is Request.Question -> {
+                    var freeAnswer by remember(request.id) { mutableStateOf("") }
                     if (request.choices.isNotEmpty()) {
                         Spacer(modifier = Modifier.height(12.dp))
                         FlexWrapButtons(
@@ -723,6 +727,99 @@ private fun RequestCard(
                                     onClick = {
                                         onQuestionAnswer(choice).let {}
                                     },
+                                )
+                            }
+                        }
+                    }
+
+                    Spacer(modifier = Modifier.height(8.dp))
+                    var inputFocused by remember { mutableStateOf(false) }
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(50.dp)
+                            .clip(RoundedCornerShape(12.dp))
+                            .border(
+                                width = 1.dp,
+                                color = if (inputFocused) OrtziColors.Ink4 else OrtziColors.Line,
+                                shape = RoundedCornerShape(12.dp),
+                            )
+                            .padding(start = 14.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        BasicTextField(
+                            value = freeAnswer,
+                            onValueChange = { freeAnswer = it },
+                            singleLine = true,
+                            textStyle = OrtziBaseTextStyle.copy(
+                                fontSize = 16.sp,
+                                color = OrtziColors.Ink,
+                            ),
+                            cursorBrush = SolidColor(OrtziColors.Ink),
+                            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
+                            keyboardActions = KeyboardActions(
+                                onSend = {
+                                    if (freeAnswer.isNotBlank()) {
+                                        val text = freeAnswer
+                                        if (onQuestionAnswer(text)) {
+                                            freeAnswer = ""
+                                        }
+                                    }
+                                },
+                            ),
+                            decorationBox = { innerTextField ->
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .heightIn(min = 48.dp),
+                                    contentAlignment = Alignment.CenterStart,
+                                ) {
+                                    if (freeAnswer.isEmpty()) {
+                                        Text(
+                                            text = "Another answer",
+                                            fontSize = 16.sp,
+                                            color = OrtziColors.Ink3,
+                                        )
+                                    }
+                                    innerTextField()
+                                }
+                            },
+                            modifier = Modifier
+                                .weight(1f)
+                                .heightIn(min = 48.dp)
+                                .onFocusChanged { inputFocused = it.isFocused }
+                                .testTag("question_input"),
+                        )
+                        Box(
+                            contentAlignment = Alignment.Center,
+                            modifier = Modifier
+                                .size(48.dp)
+                                .clip(CircleShape)
+                                .clickable(
+                                    role = Role.Button,
+                                    onClick = {
+                                        if (freeAnswer.isNotBlank()) {
+                                            val text = freeAnswer
+                                            if (onQuestionAnswer(text)) {
+                                                freeAnswer = ""
+                                            }
+                                        }
+                                    },
+                                )
+                                .semantics { contentDescription = "Send the answer" },
+                        ) {
+                            Box(
+                                contentAlignment = Alignment.Center,
+                                modifier = Modifier
+                                    .size(36.dp)
+                                    .clip(CircleShape)
+                                    .background(OrtziColors.Ink),
+                            ) {
+                                OrtziIcon(
+                                    resId = R.drawable.ic_arrow_up,
+                                    contentDescription = null,
+                                    size = 15.dp,
+                                    tint = OrtziColors.Bg,
                                 )
                             }
                         }

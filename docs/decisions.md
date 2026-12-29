@@ -138,4 +138,4 @@ Choices made while building, where the documents did not decide. One line of rea
 
 ## I3 · Android 5
 
-- **While a question waits, the composer is the only free-text field (placeholder `"Answer…"`), removing the duplicate `"Another answer"` field inside the question card.** Keeps the card focused on choices and avoids two stacked answer inputs on a phone screen.
+- **Under a waiting request (approval or question), the composer stays calm with its normal `"Message <bot>"` placeholder while the question card keeps its own `"Another answer"` field.** Matches the approved phone mock, while text sent from the composer during a question still reaches `core.send` and answers it.

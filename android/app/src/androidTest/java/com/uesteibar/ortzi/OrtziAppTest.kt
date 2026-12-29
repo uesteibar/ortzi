@@ -234,27 +234,27 @@ class OrtziAppTest {
     }
 
     @Test
-    fun questionWaiting_composerShowsAnswerPlaceholderAndSendingTextAnswersWithReceipt() {
+    fun questionWaiting_composerIsCalmAndCardFieldAnswersWithReceipt() {
         rule.onNodeWithTag("need_c_juno").performClick()
         rule.waitUntil(5_000) {
             rule.onAllNodes(hasTestTag("request_card")).fetchSemanticsNodes().isNotEmpty()
         }
 
-        // Calm composer with Answer placeholder: no status line, no Steer wording, no Stop
+        // Calm composer with normal placeholder: no status line, no Steer wording, no Stop
         rule.onAllNodes(hasTestTag("status_line")).assertCountEquals(0)
         rule.onAllNodes(hasText("Steer", substring = true)).assertCountEquals(0)
         rule.onAllNodes(hasContentDescription("Stop the turn")).assertCountEquals(0)
         rule.onAllNodes(hasContentDescription("Send as a steer")).assertCountEquals(0)
         rule.onAllNodes(hasTestTag("queue_button")).assertCountEquals(0)
-        rule.onNodeWithText("Answer…").assertIsDisplayed()
+        rule.onNodeWithText("Message Juno").assertIsDisplayed()
         rule.onNodeWithContentDescription("Send").assertIsDisplayed()
 
-        // Typing and sending in the composer answers the question and shows the receipt
+        // The question card holds the "Another answer" field and sends the typed answer
+        rule.onNodeWithText("Another answer").assertIsDisplayed()
         val answer = "Tuesday morning at 9"
-        rule.onNodeWithTag("composer_input").performTextInput(answer)
-        rule.onAllNodes(hasText("Steer", substring = true)).assertCountEquals(0)
-        rule.onAllNodes(hasTestTag("queue_button")).assertCountEquals(0)
-        rule.onNodeWithContentDescription("Send").performClick()
+        rule.onNodeWithTag("question_input").performTextInput(answer)
+        Espresso.closeSoftKeyboard()
+        rule.onNodeWithContentDescription("Send the answer").performClick()
 
         rule.waitUntil(5_000) {
             rule.onAllNodes(hasTestTag("request_card")).fetchSemanticsNodes().isEmpty()
@@ -265,6 +265,25 @@ class OrtziAppTest {
         rule.onNodeWithTag("status_line").assertIsDisplayed()
         rule.onNodeWithContentDescription("Stop the turn").assertIsDisplayed()
         rule.onNodeWithText("Steer Juno").assertIsDisplayed()
+    }
+
+    @Test
+    fun questionWaiting_textSentFromComposerAlsoAnswersWithReceipt() {
+        rule.onNodeWithTag("need_c_juno").performClick()
+        rule.waitUntil(5_000) {
+            rule.onAllNodes(hasTestTag("request_card")).fetchSemanticsNodes().isNotEmpty()
+        }
+
+        val answer = "Wednesday afternoon"
+        rule.onNodeWithTag("composer_input").performTextInput(answer)
+        rule.onAllNodes(hasText("Steer", substring = true)).assertCountEquals(0)
+        rule.onAllNodes(hasTestTag("queue_button")).assertCountEquals(0)
+        rule.onNodeWithContentDescription("Send").performClick()
+
+        rule.waitUntil(5_000) {
+            rule.onAllNodes(hasTestTag("request_card")).fetchSemanticsNodes().isEmpty()
+        }
+        rule.onNodeWithText("Answered: $answer ·", substring = true).assertIsDisplayed()
     }
 
     @Test

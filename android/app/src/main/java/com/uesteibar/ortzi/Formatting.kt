@@ -145,9 +145,7 @@ object ComposerPolicy {
         }
         val placeholder = when {
             isEditingQueued -> "Edit queued message"
-            request is Request.Question -> "Answer…"
-            request is Request.Approval -> "Message $botName"
-            turnRunning -> "Steer $botName"
+            steering -> "Steer $botName"
             else -> "Message $botName"
         }
         return ComposerUiState(

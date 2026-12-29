@@ -594,7 +594,7 @@ class OrtziRigTest {
         }
         rule.onNodeWithText("Which colour?").assertIsDisplayed()
         rule.onNodeWithText("red (Recommended)").assertIsDisplayed()
-        assertCalmComposer(expectedPlaceholder = "Answer…")
+        assertCalmComposer(expectedPlaceholder = "Message alpha")
         rule.onNodeWithText("blue").assertIsDisplayed().performClick()
 
         waitUntilOrExplain(45_000, "question card to clear, turn to end, and 'Answered: blue' receipt on screen") {
@@ -616,7 +616,7 @@ class OrtziRigTest {
     }
 
     @Test
-    fun question_typedAnswerInComposerIsAcceptedAndShowsReceipt() {
+    fun question_typedAnswerInCardIsAcceptedAndShowsReceipt() {
         val (url, token) = rigArgs()
         skipInStopPhase()
         connectToRig(url, token)
@@ -630,15 +630,16 @@ class OrtziRigTest {
                 rule.onAllNodes(hasTestTag("request_card")).fetchSemanticsNodes().isNotEmpty()
         }
         rule.onNodeWithText("Which colour?").assertIsDisplayed()
-        assertCalmComposer(expectedPlaceholder = "Answer…")
+        assertCalmComposer(expectedPlaceholder = "Message alpha")
+        rule.onNodeWithText("Another answer").assertIsDisplayed()
 
-        // Type "green" in the composer and send
-        rule.onNodeWithTag("composer_input").performTextInput("green")
+        // Type "green" in the card's "Another answer" field and send
+        rule.onNodeWithTag("question_input").performTextInput("green")
         Espresso.closeSoftKeyboard()
         rule.onAllNodes(hasText("Steer", substring = true)).assertCountEquals(0)
         rule.onAllNodes(hasContentDescription("Send as a steer")).assertCountEquals(0)
-        rule.onAllNodes(hasTestTag("queue_button")).assertCountEquals(0)
-        rule.onNodeWithContentDescription("Send").assertIsDisplayed().performClick()
+        rule.onAllNodes(hasContentDescription("Stop the turn")).assertCountEquals(0)
+        rule.onNodeWithContentDescription("Send the answer").assertIsDisplayed().performClick()
 
         waitUntilOrExplain(45_000, "question card to clear, turn to end, and 'Answered: green' receipt on screen") {
             val conv = appState.conversation
