@@ -9,8 +9,6 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -55,6 +53,8 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.layout.Placeable
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -62,6 +62,8 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
@@ -611,7 +613,6 @@ private fun StepsSheetContent(status: StatusLine) {
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun RequestCard(
     request: Request,
@@ -712,35 +713,18 @@ private fun RequestCard(
                     var freeAnswer by remember(request.id) { mutableStateOf("") }
                     if (request.choices.isNotEmpty()) {
                         Spacer(modifier = Modifier.height(12.dp))
-                        if (request.choices.size == 2) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            ) {
-                                request.choices.forEach { choice ->
-                                    SecondaryButton(
-                                        label = choice,
-                                        onClick = {
-                                            onQuestionAnswer(choice).let {}
-                                        },
-                                        modifier = Modifier.weight(1f),
-                                    )
-                                }
-                            }
-                        } else {
-                            FlowRow(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                verticalArrangement = Arrangement.spacedBy(8.dp),
-                            ) {
-                                request.choices.forEach { choice ->
-                                    SecondaryButton(
-                                        label = choice,
-                                        onClick = {
-                                            onQuestionAnswer(choice).let {}
-                                        },
-                                    )
-                                }
+                        FlexWrapButtons(
+                            horizontalGap = 8.dp,
+                            verticalGap = 8.dp,
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            request.choices.forEach { choice ->
+                                SecondaryButton(
+                                    label = choice,
+                                    onClick = {
+                                        onQuestionAnswer(choice).let {}
+                                    },
+                                )
                             }
                         }
                     }
@@ -1227,6 +1211,76 @@ private fun SecondaryButton(
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )
+    }
+}
+
+@Composable
+private fun FlexWrapButtons(
+    horizontalGap: Dp,
+    verticalGap: Dp,
+    modifier: Modifier = Modifier,
+    content: @Composable () -> Unit,
+) {
+    Layout(content = content, modifier = modifier) { measurables, constraints ->
+        val hGap = horizontalGap.roundToPx()
+        val vGap = verticalGap.roundToPx()
+        val maxWidth = constraints.maxWidth
+        val naturalConstraints = constraints.copy(minWidth = 0, minHeight = 0)
+        val naturalWidths = measurables.map { it.maxIntrinsicWidth(constraints.maxHeight).coerceAtMost(maxWidth) }
+
+        val rows = mutableListOf<MutableList<Int>>()
+        var currentRow = mutableListOf<Int>()
+        var currentWidth = 0
+        for (i in measurables.indices) {
+            val w = naturalWidths[i]
+            val needed = if (currentRow.isEmpty()) w else currentWidth + hGap + w
+            if (currentRow.isNotEmpty() && needed > maxWidth) {
+                rows.add(currentRow)
+                currentRow = mutableListOf(i)
+                currentWidth = w
+            } else {
+                currentRow.add(i)
+                currentWidth = needed
+            }
+        }
+        if (currentRow.isNotEmpty()) {
+            rows.add(currentRow)
+        }
+
+        val placedRows = rows.map { rowIndices ->
+            val totalGap = hGap * (rowIndices.size - 1)
+            val baseSum = rowIndices.sumOf { naturalWidths[it] }
+            val extra = (maxWidth - totalGap - baseSum).coerceAtLeast(0)
+            val perItem = extra / rowIndices.size
+            val remainder = extra % rowIndices.size
+            rowIndices.mapIndexed { idx, i ->
+                val targetWidth = (naturalWidths[i] + perItem + if (idx < remainder) 1 else 0)
+                    .coerceAtMost(maxWidth)
+                measurables[i].measure(
+                    Constraints(
+                        minWidth = targetWidth,
+                        maxWidth = targetWidth,
+                        minHeight = naturalConstraints.minHeight,
+                        maxHeight = naturalConstraints.maxHeight,
+                    ),
+                )
+            }
+        }
+
+        val rowHeights = placedRows.map { row -> row.maxOfOrNull(Placeable::height) ?: 0 }
+        val totalHeight = rowHeights.sum() + vGap * (placedRows.size - 1).coerceAtLeast(0)
+
+        layout(maxWidth, totalHeight) {
+            var y = 0
+            placedRows.forEachIndexed { rowIdx, row ->
+                var x = 0
+                row.forEach { placeable ->
+                    placeable.placeRelative(x, y)
+                    x += placeable.width + hGap
+                }
+                y += rowHeights[rowIdx] + vGap
+            }
+        }
     }
 }
 
