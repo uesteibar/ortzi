@@ -25,6 +25,8 @@ pub struct Shell {
     conversations: HashMap<String, Conversation>,
     asked: u64,
     answers: HashMap<u64, Value>,
+    /// Set by a test that works in bot chats, where product rule 1 does not hold the roster still.
+    pub bot_chats_work: bool,
 }
 
 impl Shell {
@@ -49,6 +51,7 @@ impl Shell {
             conversations: HashMap::new(),
             asked: 0,
             answers: HashMap::new(),
+            bot_chats_work: false,
         };
         shell
             .until("the roster", |s| s.state() == Some(ConnectionState::Online))
@@ -94,7 +97,7 @@ impl Shell {
         match serde_json::from_value::<Push>(message).expect("a push") {
             Push::Roster(roster) => {
                 // Product rule 1: nothing in this test works in a bot chat.
-                for bot in &roster.bots {
+                for bot in roster.bots.iter().filter(|_| !self.bot_chats_work) {
                     assert_eq!(bot.chat.mark, Mark::None, "the bot chat of {}", bot.id);
                     assert!(!bot.chat.unread, "the bot chat of {}", bot.id);
                 }

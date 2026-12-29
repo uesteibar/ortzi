@@ -52,6 +52,9 @@ Once the root `justfile` imports `rig.just`, drop the `-f tools/rig/rig.just`.
 
 A `default` profile exists too: Hermes always has it.
 
+`alpha` and `beta` carry the mark that the official apps give their bots, so that one bot chat can
+message the other.
+
 `alpha` has speech-to-text: a `command` provider that copies the audio to the transcript, so the
 words of a voice note are its bytes and may carry a marker of the fake model. `beta` and `default`
 have speech-to-text turned off. No model and no network are needed.
@@ -70,6 +73,7 @@ markers run in order.
 | `[[later SECONDS]]` | Calls `terminal` with a background `sleep SECONDS` that notifies. When it ends, the gateway writes its note into the conversation and the model answers it. |
 | `[[run TAG \| TEXT]]` | Says `TEXT`, then runs `rm -rf ./ortzi-rig-scratch-TAG`, which makes Hermes ask for approval. The path does not exist. |
 | `[[ask QUESTION \| A \| B]]` | Calls `clarify` with a question and choices. |
+| `[[dm BOT \| TEXT]]` | Calls `message_agent` to send `TEXT` to the bot `BOT`. Only a bot chat has this tool. |
 
 `| TEXT` is optional on `tool` and `run`. When the markers run out the reply is
 `rig: done. last tool said: …`, or `rig: done.` if no tool ran. A request without tools gets `ok`.

@@ -14,7 +14,7 @@ import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 MODEL = "fake-model"
-STEP = re.compile(r"\[\[(say|stream|tool|later|run|ask|print)\b([^\]]*)\]\]")
+STEP = re.compile(r"\[\[(say|stream|tool|later|run|ask|print|dm)\b([^\]]*)\]\]")
 STEER_LEAD = "[OUT-OF-BAND USER MESSAGE"
 CHUNK_CHARS = 8
 MAX_STREAM_CHUNKS = 400
@@ -68,6 +68,10 @@ def plan(messages):
         seconds = min(float(args[0]), MAX_TOOL_SECONDS)
         command = f"sleep {seconds:g} && echo rig-tool-finished"
         return {"chunks": text, "delay": 0.0, "tool": ("terminal", {"command": command})}
+    if kind == "dm":
+        # One bot messages another one; only a bot chat has the tool.
+        args = {"target": args[0], "message": args[1], "expects_reply": True}
+        return {"chunks": [], "delay": 0.0, "tool": ("message_agent", args)}
     if kind == "later":
         # A background process: when it ends the gateway writes a note of it as the user's turn.
         seconds = min(float(args[0]), MAX_TOOL_SECONDS)
