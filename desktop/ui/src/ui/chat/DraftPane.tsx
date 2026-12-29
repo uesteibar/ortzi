@@ -8,10 +8,10 @@ import { hasSessions } from '../roster';
 import { finder } from '../screen';
 import { Toggle } from './ChatHead';
 import { Composer } from './Composer';
+import { ConnectionLine } from './ConnectionLine';
 
 export function DraftPane() {
   const place = useCore((s) => s.draft?.place);
-  const error = useCore((s) => s.error);
   const has = useCore((s) => {
     const bot = s.roster?.bots.find((b) => b.id === s.draft?.place.botId);
     return !!bot && hasSessions(bot);
@@ -22,6 +22,7 @@ export function DraftPane() {
 
   return (
     <main className="main">
+      <ConnectionLine />
       <header className="chead">
         {has && <Toggle botId={botId} name={botName} off={closed} />}
         <span className={`hface${has ? '' : ' lone'}`}>
@@ -49,11 +50,6 @@ export function DraftPane() {
       </div>
       <div className="foot">
         <div className="foot-in">
-          {error && (
-            <p className="coreerr" role="alert">
-              {error}
-            </p>
-          )}
           <Composer key={draftKey(place)} conversationId={null} editing={null} onEdited={() => {}} />
         </div>
       </div>

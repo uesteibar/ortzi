@@ -153,6 +153,7 @@ button:disabled.gplus { cursor: default; }
 
 /* ------------------------------------------------------------ the conversation */
 .main { min-width: 0; min-height: 0; display: flex; flex-direction: column; background: var(--bg); }
+.connline { flex: none; display: flex; justify-content: center; height: 28px; padding: 0 16px; background: var(--sunk); border-bottom: 1px solid var(--line2); color: var(--ink2); font-size: 12.5px; line-height: 27px; }
 .chead { flex: none; height: 52px; display: flex; align-items: center; gap: 6px; padding: 0 16px 0 10px; border-bottom: 1px solid var(--line2); }
 .tog { width: auto; min-width: 32px; padding: 0 7px; display: inline-flex; align-items: center; gap: 6px; }
 .hface { flex: none; margin: 0 4px 0 4px; }

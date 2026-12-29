@@ -43,8 +43,9 @@ function Columns() {
 export function App() {
   useOpenConversation();
   useShortcuts();
-  // Drawn when there is something to draw, so that no column slides in at the start.
-  const ready = useCore((s) => s.openId !== null || s.draft !== null);
+  // Drawn when there is something to draw, so that no column slides in at the start. A core that
+  // is away from its gateway may have no bot yet, and that has to be said.
+  const ready = useCore((s) => s.openId !== null || s.draft !== null || !!s.roster?.connection);
   if (!ready) return <div className="app" />;
   return (
     <>

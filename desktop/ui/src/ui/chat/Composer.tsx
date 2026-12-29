@@ -83,14 +83,16 @@ export function Composer({ conversationId, editing, onEdited }: Props) {
     return started;
   }
 
-  /** The field empties at once. What the core refuses comes back into it. */
+  /** The field empties at once. What the core refuses comes back, before what he typed since. */
   const give = async (method: 'send' | 'queue') => {
     const value = text.trim();
     write('');
     const taken = conversationId
       ? await store.send({ method, params: { conversationId, text: value } })
       : await start(value);
-    if (!taken) write(value);
+    if (taken) return;
+    const since = drafts.get(textKey);
+    write(since ? `${value}\n${since}` : value);
   };
 
   const submit = async () => {

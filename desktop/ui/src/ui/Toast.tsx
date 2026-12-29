@@ -1,5 +1,5 @@
-import { useLayoutEffect, useRef } from 'react';
-import { toast, undoArchive } from './archive';
+import { useEffect, useLayoutEffect, useRef } from 'react';
+import { showToast, toast, undoArchive } from './archive';
 import { useCoreStore } from './core';
 import { chord } from './keys';
 
@@ -15,6 +15,9 @@ export function Toast() {
   const store = useCoreStore();
   const shown = toast.use();
   const element = useRef<HTMLDivElement>(null);
+
+  // What the core refuses is said here, whatever the intent was.
+  useEffect(() => store.onRefused((reason) => showToast({ label: reason })), [store]);
 
   useLayoutEffect(() => {
     const node = element.current;

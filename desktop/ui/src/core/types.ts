@@ -5,6 +5,7 @@ export type { BotRow } from '@bindings/BotRow';
 export type { Call } from '@bindings/Call';
 export type { Change } from '@bindings/Change';
 export type { Composer } from '@bindings/Composer';
+export type { Connection } from '@bindings/Connection';
 export type { Conversation } from '@bindings/Conversation';
 export type { ConversationPatch } from '@bindings/ConversationPatch';
 export type { Effort } from '@bindings/Effort';
