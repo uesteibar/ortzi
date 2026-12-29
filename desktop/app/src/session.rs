@@ -344,6 +344,37 @@ mod tests {
         assert!(Vault::new(folder, Box::new(keychain)).load().is_none());
     }
 
+    /// What the app does with a real gateway, with a fake keychain: never the machine's own.
+    #[test]
+    #[ignore = "needs a rig: just desktop-rig-e2e"]
+    fn a_rig_gateway_connects_and_opens_again_on_the_next_run() {
+        let variable = |name: &str| std::env::var(name).expect("run this with desktop-rig-e2e");
+        let (address, token) = (variable("ORTZI_GATEWAY"), variable("ORTZI_TOKEN"));
+        let (folder, keychain) = (folder(), Fake::working());
+
+        let first = session(folder.clone(), keychain.clone());
+        first.connect(&address, Token::new(&token)).unwrap();
+        assert_eq!(first.status().mode, Mode::Gateway);
+        let roster = first.call(&roster_call()).unwrap();
+        for bot in ["alpha", "beta", "default"] {
+            assert!(
+                roster["bots"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .any(|b| b["id"] == bot),
+                "no bot {bot}"
+            );
+        }
+        drop(first);
+
+        let next = session(folder, keychain);
+        next.resume();
+        assert_eq!(next.status().mode, Mode::Gateway);
+        assert_eq!(next.status().address.as_deref(), Some(address.as_str()));
+        settle(&next.core().unwrap(), PATIENCE).unwrap();
+    }
+
     #[test]
     fn leaving_the_demo_keeps_the_address() {
         // Without a keychain a later run has the address, and asks for the token again.

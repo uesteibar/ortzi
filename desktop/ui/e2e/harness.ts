@@ -8,9 +8,9 @@ import { preview } from 'vite';
 const UI = fileURLToPath(new URL('..', import.meta.url));
 const TARGET = process.env.CARGO_TARGET_DIR ?? resolve(UI, '../../target');
 
-/** A core on a free port. `stop` ends the process. */
-export async function startCore() {
-  const child = spawn(resolve(TARGET, 'debug/ortzi'), ['serve', '--port', '0'], {
+/** A core on a free port, the fixture one without `args`. `stop` ends the process. */
+export async function startCore(args: string[] = []) {
+  const child = spawn(resolve(TARGET, 'debug/ortzi'), [...args, 'serve', '--port', '0'], {
     stdio: ['ignore', 'pipe', 'inherit'],
   });
   const address = await new Promise<string>((done, fail) => {
