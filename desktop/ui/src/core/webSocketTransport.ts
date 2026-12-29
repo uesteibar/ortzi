@@ -1,5 +1,11 @@
 // The dev bridge of docs/seam.md (`ortzi serve`).
-import { CoreError, type CoreHandlers, type CoreTransport } from './transport';
+import {
+  CoreError,
+  reasonOf,
+  type CoreHandlers,
+  type CoreTransport,
+  type Failure,
+} from './transport';
 import type { Call, Push } from './types';
 
 const RETRY_MS = 1000;
@@ -10,11 +16,7 @@ interface Waiting {
   reject: (error: CoreError) => void;
 }
 
-type Failure = { type: 'notFound'; id: string } | { type: 'refused' | 'invalid'; reason: string };
 type Response = { id: number; result?: unknown; error?: Failure };
-
-const reasonOf = (failure: Failure) =>
-  failure.type === 'notFound' ? `Not found: ${failure.id}` : failure.reason;
 
 export function webSocketTransport(url: string): CoreTransport {
   const waiting = new Map<number, Waiting>();

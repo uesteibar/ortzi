@@ -51,6 +51,40 @@ desktop-e2e: desktop-deps
     cargo build -p ortzi-cli --locked
     cd desktop/ui && npm run e2e
 
+# Format check, clippy and tests of the desktop app crate. It embeds the built UI. On Linux it
+# needs the Tauri 2 libraries. Not part of verify.
+desktop-app-check: desktop-deps
+    cd desktop/ui && npm run build -- --logLevel error
+    cd desktop/app && cargo fmt --check && cargo clippy --all-targets --locked -- -D warnings && cargo test --locked
+
+# The desktop app in its window, the UI served by Vite. It needs a display.
+desktop-app-dev: desktop-deps
+    cd desktop/app && ../ui/node_modules/.bin/tauri dev
+
+# A release bundle under desktop/app/target/release/bundle: a .app on macOS, a .deb on Linux.
+desktop-app-build: desktop-deps
+    cd desktop/app && ../ui/node_modules/.bin/tauri build --bundles {{ if os() == "macos" { "app" } else { "deb" } }}
+
+# The live proof of the app and the UI against a rig of its own, stopped also when a step fails.
+# Not part of verify.
+desktop-rig-e2e ref="": desktop-deps
+    #!/usr/bin/env bash
+    set -euo pipefail
+    cargo build -p ortzi-cli --locked
+    (cd desktop/ui && npm run build -- --logLevel error)
+    name="desktop-rig-$$"
+    trap 'just rig-down "$name" >/dev/null 2>&1 || true' EXIT
+    rig="$(just rig-up "$name" "{{ref}}" | tail -n 1)"
+    # The rig's token goes to the tests through the environment, never to the screen.
+    field() {
+        RIG="$rig" /usr/bin/python3 -I -c 'import functools, json, os, sys; print(functools.reduce(dict.get, sys.argv[1].split("."), json.loads(os.environ["RIG"])))' "$1"
+    }
+    ORTZI_GATEWAY="$(field http_url)"
+    ORTZI_TOKEN="$(field auth.token)"
+    export ORTZI_GATEWAY ORTZI_TOKEN ORTZI_RIG="$name"
+    (cd desktop/app && cargo test --locked -- --ignored)
+    (cd desktop/ui && npx playwright test -c playwright.rig.config.ts)
+
 # npm packages of the desktop UI, installed again only when the lock file changes.
 [private]
 desktop-deps:

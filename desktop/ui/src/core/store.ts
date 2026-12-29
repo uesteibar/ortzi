@@ -13,8 +13,6 @@ export interface CoreState {
   openId: string | null;
   /** The empty new session on screen. Then no conversation is open. */
   draft: Draft | null;
-  /** Why the last intent failed. */
-  error: string | null;
 }
 
 export type CoreStore = ReturnType<typeof createCoreStore>;
@@ -25,7 +23,7 @@ type Choice = Partial<Pick<Composer, 'modelId' | 'modelName' | 'effort'>>;
 export const draftKey = ({ botId, projectId }: PlaceRef) => `new|${botId}|${projectId ?? ''}`;
 
 export function createCoreStore(transport: CoreTransport) {
-  let state: CoreState = { roster: null, conversation: null, openId: null, draft: null, error: null };
+  let state: CoreState = { roster: null, conversation: null, openId: null, draft: null };
   let online = false;
   let rosterRevision = -1;
   /** The conversation that the draft took the place of. */
@@ -33,20 +31,20 @@ export function createCoreStore(transport: CoreTransport) {
   /** Model and effort of the drafts, by `draftKey`. They last as long as the visit. */
   const choices = new Map<string, Choice>();
   const listeners = new Set<() => void>();
+  const refusals = new Set<(reason: string) => void>();
 
   function set(next: Partial<CoreState>) {
     state = { ...state, ...next };
     for (const listener of listeners) listener();
   }
 
-  /** One call and its answer. `null` when it failed: the reason is then in the state. */
+  /** One call and its answer. `null` when it failed: `onRefused` then hears why. */
   async function ask<T>(call: Call): Promise<{ result: T } | null> {
     try {
-      const result = (await transport.call(call)) as T;
-      if (state.error !== null) set({ error: null });
-      return { result };
+      return { result: (await transport.call(call)) as T };
     } catch (error) {
-      set({ error: error instanceof Error ? error.message : String(error) });
+      const reason = error instanceof Error ? error.message : String(error);
+      for (const listener of refusals) listener(reason);
       return null;
     }
   }
@@ -64,7 +62,7 @@ export function createCoreStore(transport: CoreTransport) {
   function open(conversationId: string) {
     const previous = state.openId;
     if (previous === conversationId) return;
-    set({ openId: conversationId, draft: null, error: null });
+    set({ openId: conversationId, draft: null });
     if (!online) return;
     if (previous !== null) closeCall(previous);
     openCall(conversationId);
@@ -108,6 +106,11 @@ export function createCoreStore(transport: CoreTransport) {
     subscribe(listener: () => void) {
       listeners.add(listener);
       return () => void listeners.delete(listener);
+    },
+    /** Hears why an intent failed, each time one does. */
+    onRefused(listener: (reason: string) => void) {
+      refusals.add(listener);
+      return () => void refusals.delete(listener);
     },
     ask,
     send,

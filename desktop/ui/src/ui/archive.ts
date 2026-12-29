@@ -9,7 +9,7 @@ const ARRIVE_MS = 240;
 const EASE_OUT = 'cubic-bezier(.22, 1, .36, 1)';
 const ROW = '.srow[data-session]';
 
-/** "Archived" and the title, with Undo. Or only why a row cannot be archived. */
+/** "Archived" and the title, with Undo. Or only why something was not done. */
 export interface Toast {
   label: string;
   title?: string;
@@ -18,7 +18,7 @@ export interface Toast {
 export const toast = value<Toast | null>(null);
 let hiding: ReturnType<typeof setTimeout> | undefined;
 
-function showToast(next: Toast) {
+export function showToast(next: Toast) {
   clearTimeout(hiding);
   toast.set(next);
   hiding = setTimeout(() => toast.set(null), TOAST_MS);
@@ -123,7 +123,8 @@ async function restore(store: CoreStore) {
 /** ⌘Z. `false` when the key belongs to the text field he is in. */
 export function undoArchive(store: CoreStore): boolean {
   const inField = !!document.activeElement?.matches('input, textarea, [contenteditable="true"]');
-  if (!archived.length || (inField && !toast.get())) return false;
+  // In a field, the key is the field's own unless the offer of Undo is on screen.
+  if (!archived.length || (inField && !toast.get()?.title)) return false;
   void restore(store);
   return true;
 }

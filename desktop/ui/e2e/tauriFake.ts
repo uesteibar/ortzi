@@ -1,0 +1,102 @@
+// A stand-in for the app's side of Tauri's IPC, inside the page: the session commands of
+// `desktop/app`, and behind `core_call` a dev bridge. The real commands are tested in Rust.
+import type { Page } from '@playwright/test';
+
+export interface FakeApp {
+  bridge: string;
+  /** The one token that the pretend gateway takes. */
+  token: string;
+  keychain: boolean;
+}
+
+/** `session_connect` waits for `window.answerConnect()` when the address holds this. */
+export const SLOW_HOST = 'slow.gateway.test';
+
+export function installTauri(page: Page, app: FakeApp) {
+  return page.addInitScript(
+    ({ bridge, token: accepted, keychain, slow }) => {
+      const KEY = 'fake.session';
+      interface Kept {
+        mode: 'connect' | 'demo' | 'gateway';
+        address: string | null;
+      }
+      // Arguments and answers are whatever the command takes and gives.
+      type Json = any; // eslint-disable-line @typescript-eslint/no-explicit-any
+
+      const read = (): Kept =>
+        JSON.parse(sessionStorage.getItem(KEY) ?? '{"mode":"connect","address":null}') as Kept;
+      const become = (kept: Kept) => {
+        sessionStorage.setItem(KEY, JSON.stringify(kept));
+        return { ...kept, keychain };
+      };
+
+      const callbacks = new Map<number, (event: Json) => void>();
+      const listeners: number[] = [];
+      const waiting = new Map<number, { done(result: Json): void; fail(error: Json): void }>();
+      let lastId = 0;
+      let socket: Promise<WebSocket> | null = null;
+
+      const core = () =>
+        (socket ??= new Promise((opened) => {
+          const next = new WebSocket(bridge);
+          next.onopen = () => opened(next);
+          next.onmessage = (event: MessageEvent<string>) => {
+            const message = JSON.parse(event.data) as Json;
+            if ('event' in message) {
+              for (const id of listeners) callbacks.get(id)!({ id, payload: message });
+              return;
+            }
+            const call = waiting.get(message.id);
+            waiting.delete(message.id);
+            if (message.error) call!.fail(message.error);
+            else call!.done(message.result);
+          };
+        }));
+
+      const commands: Record<string, (args: Json) => unknown> = {
+        session_status: () => ({ ...read(), keychain }),
+        session_connect: async ({ address, token }) => {
+          if (address.includes(slow)) {
+            await new Promise<void>((answer) => Object.assign(window, { answerConnect: answer }));
+          }
+          if (!/^https?:\/\/./.test(address)) {
+            throw 'A gateway needs an http or https address and a token';
+          }
+          if (token !== accepted) throw 'The gateway refused the token';
+          return become({ mode: 'gateway', address });
+        },
+        session_demo: () => become({ mode: 'demo', address: read().address }),
+        session_leave: () => {
+          const { mode, address } = read();
+          return become({ mode: 'connect', address: mode === 'gateway' ? null : address });
+        },
+        'plugin:event|listen': ({ handler }) => {
+          listeners.push(handler);
+          return handler;
+        },
+        'plugin:event|unlisten': () => null,
+        core_call: async ({ call }) => {
+          const open = await core();
+          lastId += 1;
+          const id = lastId;
+          open.send(JSON.stringify({ id, ...call }));
+          return new Promise((done, fail) => waiting.set(id, { done, fail }));
+        },
+      };
+
+      Object.assign(window, {
+        isTauri: true,
+        __TAURI_EVENT_PLUGIN_INTERNALS__: { unregisterListener() {} },
+        __TAURI_INTERNALS__: {
+          transformCallback(callback: (event: Json) => void) {
+            lastId += 1;
+            callbacks.set(lastId, callback);
+            return lastId;
+          },
+          invoke: async (command: string, args: Json) => commands[command]!(args),
+        },
+      });
+    },
+    { ...app, slow: SLOW_HOST },
+  );
+}

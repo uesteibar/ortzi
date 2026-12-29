@@ -1,6 +1,7 @@
 import { Fragment } from 'react';
 import { useCore } from '../core';
 import { ChatHead } from './ChatHead';
+import { ConnectionLine } from './ConnectionLine';
 import { DraftPane } from './DraftPane';
 import { Foot } from './Foot';
 import { Transcript } from './Transcript';
@@ -12,6 +13,7 @@ export function ChatPane() {
   if (drafting) return <DraftPane />;
   return (
     <main className="main">
+      <ConnectionLine />
       <ChatHead />
       {id !== undefined && (
         <Fragment key={id}>

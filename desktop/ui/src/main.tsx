@@ -1,7 +1,9 @@
+import { isTauri } from '@tauri-apps/api/core';
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { createCoreStore } from './core/store';
 import { webSocketTransport } from './core/webSocketTransport';
+import { startDesktop } from './desktop/start';
 import './styles/tokens.css';
 import './styles/app.css';
 import { App } from './ui/App';
@@ -14,7 +16,10 @@ const bridge =
 
 const root = createRoot(document.getElementById('root')!);
 
-if (bridge) {
+// Inside the app the core is in the same process. A browser has the dev bridge.
+if (isTauri()) {
+  void startDesktop(root);
+} else if (bridge) {
   const store = createCoreStore(webSocketTransport(bridge));
   root.render(
     <StrictMode>
