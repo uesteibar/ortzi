@@ -453,6 +453,8 @@ impl Sessions {
             return;
         };
         conv.items = thread.items();
+        // The gateway gives a cursor as long as there is a row before the ones it has given.
+        conv.has_older = thread.older.is_some();
         conv.queue = thread.queue.view();
         if let Some(last) = conv.items.last() {
             conv.updated_ms = conv.updated_ms.max(last.time_ms);

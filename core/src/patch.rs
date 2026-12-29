@@ -116,32 +116,37 @@ pub(crate) fn changes(
         return None;
     }
     let mut changes = Vec::new();
-    let mut old = std::mem::take(&mut shadow.items).into_iter().peekable();
+    // Only what differs is copied: this runs for every piece of a reply.
     let mut new = Vec::new();
+    let mut at = 0;
     for item in &conv.items {
-        match old.next_if(|old| old.id == item.id) {
-            None => new.push(item.clone()),
-            Some(was) => {
-                if !new.is_empty() {
-                    let page = std::mem::take(&mut new);
-                    changes.push(inserted(page, Some(item.id.clone())));
-                }
-                if was != *item {
-                    changes.push(match appended(&was, item) {
-                        Some(text) => Change::TextAppended {
-                            item_id: item.id.clone(),
-                            text,
-                        },
-                        None => Change::ItemReplaced { item: item.clone() },
-                    });
-                }
-            }
+        if shadow.items.get(at).is_none_or(|old| old.id != item.id) {
+            new.push(item.clone());
+            continue;
         }
+        if !new.is_empty() {
+            let run = std::mem::take(&mut new);
+            shadow.items.splice(at..at, run.iter().cloned());
+            at += run.len();
+            changes.push(inserted(run, Some(item.id.clone())));
+        }
+        let old = &mut shadow.items[at];
+        if old != item {
+            changes.push(match appended(old, item) {
+                Some(text) => Change::TextAppended {
+                    item_id: item.id.clone(),
+                    text,
+                },
+                None => Change::ItemReplaced { item: item.clone() },
+            });
+            *old = item.clone();
+        }
+        at += 1;
     }
     if !new.is_empty() {
+        shadow.items.extend(new.iter().cloned());
         changes.push(inserted(new, None));
     }
-    shadow.items.clone_from(&conv.items);
     changes.extend(
         set(&mut shadow.has_older, conv.has_older)
             .map(|has_older| Change::OlderChanged { has_older }),

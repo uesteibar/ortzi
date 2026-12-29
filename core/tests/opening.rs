@@ -3,6 +3,7 @@
 
 mod support;
 
+use ortzi_core::Change;
 use serde_json::Value;
 use support::fake_gateway::FakeGateway;
 use support::scene::*;
@@ -130,6 +131,66 @@ fn older_messages_come_when_they_are_asked_for_and_stay() {
     wait_for_newest(&harness, 451);
     assert_eq!(shown(&harness), lines(1..=451));
     assert_eq!(gateway.calls("session.transcript"), 0);
+}
+
+/// What the patches did to the list, and what they said about older messages.
+fn paged(harness: &Harness) -> Vec<String> {
+    harness
+        .patches(LONG)
+        .into_iter()
+        .filter_map(|patch| match patch.change {
+            Change::ItemsInserted {
+                items,
+                before_item_id,
+            } => {
+                let place = before_item_id.map_or("at the end", |_| "above");
+                Some(format!("{} inserted {place}", items.len()))
+            }
+            Change::ItemAdded { .. } => Some("added".to_string()),
+            Change::OlderChanged { has_older } => Some(format!("older: {has_older}")),
+            _ => None,
+        })
+        .collect()
+}
+
+#[test]
+fn every_page_is_one_patch_and_says_whether_there_is_more() {
+    let gateway = holding_rows(450);
+    gateway.state.lock().unwrap().holding = vec!["session.resume".to_string()];
+    let harness = online(&gateway);
+    harness.core.open_conversation(LONG.to_string()).unwrap();
+    wait_for_newest(&harness, 450);
+    assert!(harness.conversation(LONG).has_older);
+
+    gateway.release();
+    wait_for("the newest page", || shown(&harness) == lines(251..=450));
+    harness.core.load_older(LONG.to_string()).unwrap();
+    wait_for("the page before", || shown(&harness) == lines(51..=450));
+    assert!(harness.conversation(LONG).has_older);
+    harness.core.load_older(LONG.to_string()).unwrap();
+    wait_for("the first message", || shown(&harness) == lines(1..=450));
+
+    let conversation = harness.conversation(LONG);
+    assert!(!conversation.has_older);
+    assert_eq!(
+        paged(&harness),
+        [
+            "160 inserted above",
+            "200 inserted above",
+            "50 inserted above",
+            "older: false",
+        ]
+    );
+    assert_eq!(harness.replay(LONG).0, conversation);
+}
+
+#[test]
+fn a_short_session_has_nothing_older() {
+    let gateway = holding_rows(30);
+    let harness = opened(&gateway, LONG);
+
+    assert_eq!(shown(&harness), lines(1..=30));
+    assert!(!harness.conversation(LONG).has_older);
 }
 
 #[test]
