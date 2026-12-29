@@ -34,6 +34,14 @@ Choices made while building, where the documents did not decide. One line of rea
 - **The transcript keeps fractional row heights.** Rounded heights move the gaps off the mock's by up to 2px.
 - **oxlint is the linter, and jsdom is there for the sanitiser test.** Both are the smallest tools that do the job.
 
+## I2-DESKTOP-2 · finder, new session, model picker, archive
+
+- **`E` archives only the focused session row, not the open conversation.** With nothing focused, a letter goes to the composer.
+- **Typed text moves to a newly picked place only when there is some, and then replaces what that place held.** An empty draft must not wipe text kept for the other place.
+- **A draft keeps its model and effort per place for the visit.** The text is kept per place too.
+- **`E` on a row that cannot be archived shows the core's reason in a toast without Undo.** The mock does this.
+- **Closing the model picker puts the focus in the composer.** The mock does this.
+
 ## I3 · Android 1
 
 - **Bots start collapsed on first launch; open bots and collapsed projects persist in `SharedPreferences`.** Shows the collapsed-bot session-work line on first view and lets a fresh process prove opening a bot and collapsing a project across restarts.

@@ -254,7 +254,8 @@ function Panel({ opened }: { opened: Opened }) {
         </div>
         <div className="f-foot">
           <span>
-            <kbd>↑↓</kbd>move
+            <kbd>↑</kbd>
+            <kbd>↓</kbd>move
           </span>
           <span>
             <kbd>↵</kbd>

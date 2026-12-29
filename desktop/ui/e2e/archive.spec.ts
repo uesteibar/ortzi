@@ -60,6 +60,20 @@ test('E archives the focused row and Ctrl+Z restores it', async ({ app }) => {
   await expect(counted).toHaveText(String(count));
 });
 
+test('Undo scrolls to the row that comes back', async ({ app }) => {
+  const { row, button } = await setUp(app);
+  await row.hover();
+  await button.click();
+  await expect(row).toHaveCount(0);
+
+  await meridian(app).hover();
+  await app.mouse.wheel(0, 5000);
+  await expect(meridian(app).locator('.srow').first()).not.toBeInViewport();
+
+  await app.keyboard.press('Control+z');
+  await expect(row).toBeInViewport();
+});
+
 test('the toast leaves after five seconds', async ({ app }) => {
   const { row, button } = await setUp(app);
   await row.hover();

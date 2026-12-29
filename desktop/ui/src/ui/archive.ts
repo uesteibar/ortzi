@@ -5,6 +5,7 @@ import { value } from './screen';
 
 const TOAST_MS = 5000;
 const LEAVE_MS = 180;
+const ARRIVE_MS = 240;
 const EASE_OUT = 'cubic-bezier(.22, 1, .36, 1)';
 const ROW = '.srow[data-session]';
 
@@ -26,6 +27,24 @@ function showToast(next: Toast) {
 /** What he archived in this visit. Undo takes the last one. */
 const archived: { conversationId: string; wasOpen: boolean }[] = [];
 const leaving = new Set<string>();
+/** Restored rows that have not been drawn yet. */
+const returning = new Set<string>();
+
+const reducedMotion = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+/** The ref of a row's box. A restored row comes into view and rises in. */
+export function arrive(box: HTMLElement | null, conversationId: string) {
+  if (!box || !returning.delete(conversationId)) return;
+  box.scrollIntoView({ block: 'nearest' });
+  if (reducedMotion()) return;
+  box.animate(
+    [
+      { opacity: 0, transform: 'translateY(6px)' },
+      { opacity: 1, transform: 'none' },
+    ],
+    { duration: ARRIVE_MS, easing: EASE_OUT },
+  );
+}
 
 const rowElement = (conversationId: string) =>
   [...document.querySelectorAll<HTMLElement>(ROW)].find(
@@ -44,7 +63,7 @@ function neighbour(row: HTMLElement) {
 /** The row closes its own gap before it goes. */
 function collapse(wrapper: Element | null | undefined) {
   if (!(wrapper instanceof HTMLElement) || document.visibilityState !== 'visible') return;
-  if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+  if (reducedMotion()) return;
   wrapper.style.overflow = 'hidden';
   return wrapper.animate(
     [
@@ -94,8 +113,11 @@ async function restore(store: CoreStore) {
   clearTimeout(hiding);
   toast.set(null);
   const { conversationId, wasOpen } = last;
+  // Set before the call: the row can be drawn before the answer is here.
+  if (!wasOpen) returning.add(conversationId);
   const taken = await store.send({ method: 'restore', params: { conversationId } });
-  if (taken && wasOpen) store.open(conversationId);
+  if (!taken) returning.delete(conversationId);
+  else if (wasOpen) store.open(conversationId);
 }
 
 /** ⌘Z. `false` when the key belongs to the text field he is in. */

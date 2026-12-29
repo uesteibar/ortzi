@@ -1,7 +1,7 @@
 import { Archive } from 'lucide-react';
 import { memo, useLayoutEffect, useRef } from 'react';
 import type { BotChatRow, SessionRow } from '../../core/types';
-import { archiveSession } from '../archive';
+import { archiveSession, arrive } from '../archive';
 import { useCore, useCoreStore } from '../core';
 import { when } from '../format';
 import { Mark, MARK_CLASS } from '../Mark';
@@ -63,7 +63,10 @@ export const SessionEntry = memo(function SessionEntry({ row }: { row: SessionRo
   const time = useNow((now) => when(row.timeMs, now));
   const { allowed } = row.archive;
   return (
-    <div className={`srw${allowed ? ' can' : ''}`}>
+    <div
+      className={`srw${allowed ? ' can' : ''}`}
+      ref={(box) => arrive(box, row.conversationId)}
+    >
       <button
         {...props}
         className={`navrow srow${selected ? ' on' : ''}`}
