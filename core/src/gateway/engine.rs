@@ -431,7 +431,9 @@ impl Gateway {
             let live_id = self.attach(profile, id).await?.session_id;
             let admission = self.sessions().admission(id, submission_id);
             let admission_id = admission.ok_or(LinkError::Failed)?;
-            let params = json!({"session_id": live_id, "admission_id": admission_id});
+            let params = json!({
+                "profile": profile, "session_id": live_id, "admission_id": admission_id,
+            });
             self.rpc.call::<Value>(Method::Cancel, params).await
         };
         if sent.await.is_err() {

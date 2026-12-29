@@ -337,6 +337,28 @@ fn a_steer_with_no_tool_call_after_it_keeps_the_reply_above_it() {
         "replying: Second.",
     ];
     wait_for_lines(&harness, "slow", &lines);
+    let ids_during = ids(&harness, "slow");
+
+    // Without a tool call before it, the gateway stores it as a message like any other. This
+    // device knows that it was a steer, and his bubble stays as it was.
+    let mut rows = json!([
+        row(1, "user", "Go."),
+        row(2, "assistant", "First."),
+        row(3, "user", "Also this."),
+        row(4, "assistant", "Second."),
+    ]);
+    let sent = ids_during[0].trim_start_matches("u:");
+    rows[0]["display_metadata"] = json!({"submission_id": sent});
+    store(&gateway, "slow", rows);
+    say(
+        "message.complete",
+        json!({"text": "Second.", "status": "complete",
+            "persisted_turn": {"final_assistant_row_id": 4}}),
+    );
+
+    let after = [lines[0], lines[1], lines[2], "reply: Second."];
+    wait_for_lines(&harness, "slow", &after);
+    assert_eq!(ids(&harness, "slow"), ids_during);
 }
 
 #[test]
@@ -597,6 +619,9 @@ fn an_edit_and_a_removal_keep_the_queue_in_his_order() {
     let cancelled = gateway.called("prompt.cancel");
     let admission = format!("adm-{}", text(&sent[0], "submission_id"));
     assert_eq!(cancelled["admission_id"], admission.as_str());
+    // A call that names no profile goes to the default one, which has no such message.
+    assert_eq!(cancelled["profile"], sent[0]["profile"]);
+    assert!(cancelled["profile"].is_string());
     assert_eq!(queued(&harness, "slow"), ["Two, better.", "Three."]);
     let lines = ["user: Go.", "replying: First."];
     assert_eq!(transcript(&harness.conversation("slow")), lines);

@@ -280,7 +280,8 @@ pub(crate) fn items(rows: &BTreeMap<i64, Row>, running: Option<&str>, kept: &Kep
         match row.role.as_str() {
             USER if kind.is_none_or(|k| HIS_KINDS.contains(&k)) => {
                 close(&mut said, &mut reply, &mut items);
-                let steer = kind == Some(STEER);
+                // Kept names are those of steers: a steer may be stored as any other message.
+                let steer = kind == Some(STEER) || kept.names.contains_key(row_id);
                 let id = kept
                     .names
                     .get(row_id)
