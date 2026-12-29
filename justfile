@@ -205,6 +205,7 @@ android-rig-test ref="": android-lib android-emulator
     }
 
     run_rig_case "connectReadSendRestartAndDisconnect" "false"
+    run_rig_case "draft_openedAtOnceAfterConnectLearnsModelAndKeepsTypedText" "false"
     run_rig_case "newSession_fromProjectDraftCreatesSessionAndBackShowsItOnHome" "false"
     run_rig_case "steer_showsAtOnceBelowReplyAndSettlesInOrderWithoutDoubles" "false"
     run_rig_case "queue_twoMessagesEditFirstRemoveSecondRunsEditedOnly" "false"

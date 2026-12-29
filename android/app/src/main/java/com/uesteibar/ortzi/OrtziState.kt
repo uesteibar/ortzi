@@ -36,8 +36,38 @@ data class ActiveDraft(
     val modelId: String,
     val modelName: String,
     val effort: Effort,
+    val modelPicked: Boolean = false,
+    val effortPicked: Boolean = false,
     val returnToConversationId: String? = null,
 )
+
+object DraftRefreshPolicy {
+    fun merge(current: ActiveDraft, fetched: Draft): ActiveDraft {
+        val hasFetchedModel =
+            fetched.composer.modelId.isNotBlank() || fetched.composer.modelName.isNotBlank()
+        val nextModelId = if (current.modelPicked || !hasFetchedModel) {
+            current.modelId
+        } else {
+            fetched.composer.modelId
+        }
+        val nextModelName = if (current.modelPicked || !hasFetchedModel) {
+            current.modelName
+        } else {
+            fetched.composer.modelName
+        }
+        val nextEffort = if (current.effortPicked) {
+            current.effort
+        } else {
+            fetched.composer.effort
+        }
+        return current.copy(
+            draft = fetched,
+            modelId = nextModelId,
+            modelName = nextModelName,
+            effort = nextEffort,
+        )
+    }
+}
 
 data class SnackbarNotice(
     val id: Long,
@@ -279,6 +309,7 @@ class OrtziState(
                     handleConnectRoster(generation, roster)
                 } else if (PatchApplier.shouldAcceptRoster(this@OrtziState.roster, roster)) {
                     this@OrtziState.roster = roster
+                    refreshActiveDraft()
                 }
             }
         }
@@ -538,7 +569,22 @@ class OrtziState(
             val typed = draftFor(oldKey)
             drafts = drafts - oldKey + (newKey to typed)
         }
-        activeDraft = current.copy(draft = fetched)
+        activeDraft = DraftRefreshPolicy.merge(current, fetched)
+    }
+
+    private fun refreshActiveDraft() {
+        val current = activeDraft ?: return
+        val active = core ?: return
+        val placeRef = PlaceRef(
+            botId = current.draft.place.botId,
+            projectId = current.draft.place.projectId,
+        )
+        val fetched = try {
+            active.draft(placeRef)
+        } catch (_: OrtziException) {
+            return
+        }
+        activeDraft = DraftRefreshPolicy.merge(current, fetched)
     }
 
     fun closeDraft() {
@@ -559,12 +605,19 @@ class OrtziState(
 
     fun setDraftModel(modelId: String, modelName: String) {
         val current = activeDraft ?: return
-        activeDraft = current.copy(modelId = modelId, modelName = modelName)
+        activeDraft = current.copy(
+            modelId = modelId,
+            modelName = modelName,
+            modelPicked = true,
+        )
     }
 
     fun setDraftEffort(effort: Effort) {
         val current = activeDraft ?: return
-        activeDraft = current.copy(effort = effort)
+        activeDraft = current.copy(
+            effort = effort,
+            effortPicked = true,
+        )
     }
 
     fun sendDraft() {

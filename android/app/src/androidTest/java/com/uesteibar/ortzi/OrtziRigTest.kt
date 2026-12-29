@@ -29,6 +29,7 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import uniffi.ortzi_core.ItemBody
+import uniffi.ortzi_core.PlaceRef
 import uniffi.ortzi_core.Request
 
 @RunWith(AndroidJUnit4::class)
@@ -241,6 +242,62 @@ class OrtziRigTest {
         }
         rule.onNodeWithTag("session_$newId").assertIsDisplayed()
         rule.onNode(projectHeaderMatcher("Atlas", (countBefore + 1).toString())).assertIsDisplayed()
+    }
+
+    @Test
+    fun draft_openedAtOnceAfterConnectLearnsModelAndKeepsTypedText() {
+        val (url, token) = rigArgs()
+        skipInStopPhase()
+
+        val appState = appState()
+        rule.onNodeWithTag("connect_screen").assertIsDisplayed()
+        rule.onNodeWithTag("connect_address_input").performTextInput(url)
+        rule.onNodeWithTag("connect_token_input").performTextInput(token)
+        Espresso.closeSoftKeyboard()
+        rule.onNodeWithTag("connect_button").performClick()
+
+        // Open a new-session draft the instant the first online roster arrives, before models are listed
+        var sawBlankModelOnOpen = false
+        val typedText = "Draft text kept while models load"
+        waitUntilOrExplain(45_000, "gateway to come online and open draft immediately") {
+            if (appState.connectError != null) {
+                throw AssertionError("Connect failed with error=${appState.connectError}")
+            }
+            val online = appState.sessionMode is SessionMode.Gateway &&
+                appState.roster?.bots?.any { it.id == "alpha" } == true
+            if (online && appState.activeDraft == null) {
+                InstrumentationRegistry.getInstrumentation().runOnMainSync {
+                    if (appState.activeDraft == null) {
+                        appState.openDraft(PlaceRef(botId = "alpha", projectId = null))
+                        val opened = appState.activeDraft
+                        if (opened != null) {
+                            sawBlankModelOnOpen = opened.modelName.isBlank()
+                            appState.updateDraftForPlace(opened.draft.place, typedText)
+                        }
+                    }
+                }
+            }
+            appState.activeDraft != null
+        }
+
+        assertTrue(
+            "Expected draft to open right after Connect before models were listed, but modelName was '${appState.activeDraft?.modelName}'",
+            sawBlankModelOnOpen,
+        )
+        waitUntilOrExplain(10_000, "draft_screen to appear") {
+            rule.onAllNodes(hasTestTag("draft_screen")).fetchSemanticsNodes().isNotEmpty()
+        }
+        rule.onNodeWithText(typedText).assertIsDisplayed()
+
+        // Wait without leaving the draft: the model chip learns the model name and typed text stays
+        waitUntilOrExplain(30_000, "model_chip on draft to show 'fake-model · High'") {
+            rule.onAllNodes(hasTestTag("draft_screen")).fetchSemanticsNodes().isNotEmpty() &&
+                rule.onAllNodes(hasTestTag("model_chip") and hasText("fake-model · High"))
+                    .fetchSemanticsNodes().isNotEmpty()
+        }
+        rule.onNodeWithTag("draft_screen").assertIsDisplayed()
+        rule.onNode(hasTestTag("model_chip") and hasText("fake-model · High")).assertIsDisplayed()
+        rule.onNodeWithText(typedText).assertIsDisplayed()
     }
 
     @Test
