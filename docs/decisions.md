@@ -127,3 +127,8 @@ Choices made while building, where the documents did not decide. One line of rea
 - **A link to anything but a web page is shown as plain words.** A link that does nothing when clicked looks broken.
 - **The app refuses every navigation away from its own pages.** The webview's menu can ask for one without a click that the UI sees.
 - **A conversation that has not arrived after 300 ms is said to be loading, in place of the previous one.** Most arrive sooner, and the previous one has a composer that would still write to it.
+
+## I1 · core 3
+
+- **A replayed turn start counts as older than the resume, unless it was also heard live.** A replay holds events from before the resume, and an end that only the resume reports must still end such a turn.
+- **A late `session.resume` answer also leaves out its queue and model when the gateway has said them since.** They are the same class as `running`.

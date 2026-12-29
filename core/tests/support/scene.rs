@@ -129,3 +129,16 @@ pub fn opened(gateway: &FakeGateway, id: &str) -> Harness {
     harness.core.wait_loaded(id, PATIENCE).unwrap();
     harness
 }
+
+/// Opens a session and lets a turn run in it, which has said one word.
+pub fn mid_turn(gateway: &FakeGateway, id: &str) -> Harness {
+    let harness = opened(gateway, id);
+    harness.core.send(id.into(), "Go.".into()).unwrap();
+    gateway.called("prompt.submit");
+    let say = |kind, payload| gateway.event(Some(id), kind, payload);
+    say("message.start", json!({"turn_id": "t1"}));
+    let delta = json!({"text": "First.", "turn_id": "t1", "segment": 0, "offset": 0});
+    say("message.delta", delta);
+    wait_for_lines(&harness, id, &["user: Go.", "replying: First."]);
+    harness
+}

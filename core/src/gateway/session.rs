@@ -94,6 +94,14 @@ pub(crate) fn is_placeholder(conversation_id: &str) -> bool {
     conversation_id.starts_with(PLACEHOLDER_CHAT)
 }
 
+/// What `session.resume` or `session.create` answered. The answer can arrive after newer news.
+#[derive(Clone)]
+pub struct Reported {
+    /// When it was asked: the gateway knew at least what had happened by then.
+    pub asked: Instant,
+    pub state: Info,
+}
+
 #[derive(Default)]
 struct Thread {
     profile: String,
@@ -117,8 +125,15 @@ struct Thread {
     turn_id: Option<String>,
     /// The requests that are answered or over: news that is older must not show them again.
     settled: HashSet<String>,
-    /// When the gateway last asked for him: a listing that is older knows nothing of it.
+    /// When a request was last asked or settled: a listing that is older knows nothing of it.
     asked: Option<Instant>,
+    /// When the running turn, or the last one, began, and when the last one ended: an answer
+    /// that was asked before knows nothing of it.
+    began: Option<Instant>,
+    /// When the gateway last said what the session runs with and what waits in it.
+    told: Option<Instant>,
+    /// When the newest page of rows that is applied was asked for.
+    paged: Option<Instant>,
     /// The gateway runs a turn.
     busy: bool,
     /// The newest reply he saw, or the last activity at start.
@@ -127,7 +142,6 @@ struct Thread {
     read_at_start: bool,
     /// The last activity that was read.
     listed_ms: i64,
-    /// When the last turn of this core ended.
     ended: Option<Instant>,
     /// The model, its provider and the effort that the gateway last named. A report counts when
     /// it says something new: an old one does not undo his choice.
@@ -671,35 +685,65 @@ impl Sessions {
         &mut self,
         world: &mut World,
         id: &str,
-        state: Option<Info>,
-        events: Vec<Signal>,
+        answer: Option<Reported>,
+        events: Vec<(Instant, Signal)>,
         now_ms: i64,
     ) -> bool {
         let mut read = false;
         // First what the replayed events build on: the inputs, and that a turn runs. That none
         // runs is for after them, or the turn would end before its last words.
-        if let Some(state) = &state {
-            let mut before = state.clone();
-            before.running = before.running.filter(|running| *running);
-            read |= self.apply_signal(world, id, Signal::Info(before), now_ms);
+        if let Some(answer) = &answer {
+            let mut before = answer.clone();
+            before.state.running = before.state.running.filter(|running| *running);
+            read |= self.apply_answer(world, id, before, now_ms);
         }
         let under_way = self.started(id);
         let mut told = false;
-        for signal in events {
+        for (at, signal) in events {
             told |= matches!(&signal, Signal::Info(info) if info.running.is_some());
-            read |= self.apply_signal(world, id, signal, now_ms);
+            read |= self.apply_at(world, id, signal, at, now_ms);
         }
-        let taken_in = state
+        let taken_in = answer
             .as_ref()
-            .and_then(|state| state.pending.as_ref())
+            .and_then(|answer| answer.state.pending.as_ref())
             .map(|pending| pending.iter().filter_map(|p| p.input_id.clone()));
         if let Some(taken_in) = taken_in {
             read |= self.end_the_gone(id, under_way, &taken_in.collect());
         }
-        if let Some(state) = state.filter(|_| !told) {
-            read |= self.apply_signal(world, id, Signal::Info(state), now_ms);
+        if let Some(answer) = answer.filter(|_| !told) {
+            read |= self.apply_answer(world, id, answer, now_ms);
         }
         read
+    }
+
+    /// What the gateway answered about a session. What it says of anything that changed since
+    /// it was asked is left out. True when the rows are to be read again.
+    pub fn apply_answer(
+        &mut self,
+        world: &mut World,
+        id: &str,
+        answer: Reported,
+        now_ms: i64,
+    ) -> bool {
+        let Reported { asked, mut state } = answer;
+        if let Some(thread) = self.threads.get(id) {
+            let since = |at: Option<Instant>| at.is_some_and(|at| at > asked);
+            let began = since(thread.began);
+            let ended = since(thread.ended);
+            state.running = state
+                .running
+                .filter(|running| !if *running { ended } else { began });
+            if since(thread.told) {
+                state = Info {
+                    running: state.running,
+                    execution_generation: state
+                        .execution_generation
+                        .filter(|_| thread.generation.is_none()),
+                    ..Info::default()
+                };
+            }
+        }
+        self.apply_at(world, id, Signal::Info(state), asked, now_ms)
     }
 
     /// The submissions whose turns have started and not ended.
@@ -731,26 +775,31 @@ impl Sessions {
         ended
     }
 
-    /// The newest rows of a conversation.
+    /// The newest rows of a conversation, as they were asked for at `asked`.
     pub fn apply_page(
         &mut self,
         world: &mut World,
         id: &str,
         page: Transcript,
+        asked: Instant,
         is_open: &dyn Fn(&str) -> bool,
     ) {
         let thread = self.threads.entry(id.to_string()).or_default();
-        let rows = page.rows.into_iter().filter_map(|r| Some((r.row_id?, r)));
-        let mut rows = rows.peekable();
-        if page.reset {
-            thread.rows.clear();
-        } else if let Some((first, _)) = rows.peek() {
-            // The page stands for everything from its first row on.
-            thread.rows.split_off(first);
-        }
-        thread.rows.extend(rows);
-        if page.reset {
-            thread.kept.forget_the_gone(&thread.rows);
+        // An older page does not take away what a newer one brought.
+        if thread.paged.is_none_or(|newest| newest <= asked) {
+            thread.paged = Some(asked);
+            let rows = page.rows.into_iter().filter_map(|r| Some((r.row_id?, r)));
+            let mut rows = rows.peekable();
+            if page.reset {
+                thread.rows.clear();
+            } else if let Some((first, _)) = rows.peek() {
+                // The page stands for everything from its first row on.
+                thread.rows.split_off(first);
+            }
+            thread.rows.extend(rows);
+            if page.reset {
+                thread.kept.forget_the_gone(&thread.rows);
+            }
         }
 
         // The stored rows take the place of a turn once they reach its end.
@@ -798,6 +847,18 @@ impl Sessions {
         signal: Signal,
         now_ms: i64,
     ) -> bool {
+        self.apply_at(world, id, signal, Instant::now(), now_ms)
+    }
+
+    /// Applies what the gateway said at `at`, or later than that.
+    fn apply_at(
+        &mut self,
+        world: &mut World,
+        id: &str,
+        signal: Signal,
+        at: Instant,
+        now_ms: i64,
+    ) -> bool {
         let thread = self.threads.entry(id.to_string()).or_default();
         if let Signal::Info(info) = &signal {
             let conv = world.convs.iter_mut().find(|c| c.id == id);
@@ -829,6 +890,7 @@ impl Sessions {
                 turn_id,
             } => {
                 thread.busy = true;
+                thread.began = thread.began.max(Some(at));
                 thread.turn_id.clone_from(&turn_id);
                 let input = thread
                     .pending
@@ -882,12 +944,14 @@ impl Sessions {
                     conv.request = None;
                 }
                 thread.settled.insert(prompt_id);
+                thread.asked = Some(Instant::now());
             }
             Signal::Complete(Complete {
                 text,
                 persisted_turn,
             }) => {
                 thread.busy = false;
+                thread.ended = thread.ended.max(Some(at));
                 match thread.receiving() {
                     Some(turn) => {
                         let persisted = persisted_turn.unwrap_or_default();
@@ -910,6 +974,13 @@ impl Sessions {
             }
             Signal::Info(info) => {
                 let running = info.running;
+                if running == Some(true) && !thread.busy {
+                    thread.began = thread.began.max(Some(at));
+                }
+                if running == Some(false) && thread.busy {
+                    thread.ended = thread.ended.max(Some(at));
+                }
+                thread.told = thread.told.max(Some(at));
                 thread.take_in(info);
                 if thread.busy {
                     thread.adopt(now_ms);
@@ -951,6 +1022,7 @@ impl Sessions {
     ) -> Option<u64> {
         let thread = self.threads.get_mut(id)?;
         thread.settled.insert(request_id.to_string());
+        thread.asked = Some(Instant::now());
         let now_ms = receipt.time_ms;
         if let Some(turn) = thread.receiving() {
             turn.cut(receipt);
@@ -1164,13 +1236,9 @@ impl Sessions {
             if let Some(last) = conv.items.last() {
                 conv.updated_ms = conv.updated_ms.max(last.time_ms);
             }
-            thread.hear(
-                &world.models,
-                Some(&mut conv),
-                wanted.model.as_deref(),
-                None,
-                None,
-            );
+            let older = thread.told.is_some_and(|told| told >= listing.started);
+            let model = wanted.model.as_deref().filter(|_| !older);
+            thread.hear(&world.models, Some(&mut conv), model, None, None);
             if conv.model_id.is_empty() {
                 conv.model_id = world.default_model(&wanted.profile).to_string();
             }
@@ -1200,7 +1268,10 @@ impl Sessions {
                     }
                 });
             }
-            if thread.running().is_none() {
+            // Nor does a turn that began or ended while it was read change the status line.
+            let passed = thread.began.max(thread.ended);
+            let older = passed.is_some_and(|at| at >= listing.started);
+            if thread.running().is_none() && !older {
                 if !busy {
                     conv.status = None;
                 } else if conv.status.is_none() {
@@ -1238,7 +1309,7 @@ impl Sessions {
             }
         }
         for (id, page) in listing.pages {
-            self.apply_page(world, &id, page, is_open);
+            self.apply_page(world, &id, page, listing.started, is_open);
         }
         read
     }

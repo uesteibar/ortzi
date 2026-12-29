@@ -14,10 +14,10 @@ use uuid::Uuid;
 use super::link::{self, Address, Incoming, LinkError, Rest, Rpc};
 use super::map;
 use super::queue::Replacement;
-use super::session::{ABOUT_TO_START, Change, Listing, Sessions, Statuses, WAITING};
+use super::session::{ABOUT_TO_START, Change, Listing, Reported, Sessions, Statuses, WAITING};
 use super::wire::{
-    ActiveSessions, Event, Info, Method, ModelOptions, Profile, Profiles, ProjectTree, Replay,
-    Resumed, SessionList, Signal, Submitted, Transcript,
+    ActiveSessions, Event, Method, ModelOptions, Profile, Profiles, ProjectTree, Replay, Resumed,
+    SessionList, Signal, Submitted, Transcript,
 };
 use crate::OrtziCore;
 use crate::view::{Connection, ConnectionState};
@@ -128,7 +128,7 @@ enum Note {
     /// What the gateway says of a session that was taken up, and what it replayed.
     CaughtUp {
         conversation_id: String,
-        state: Option<Box<Info>>,
+        answer: Option<Box<Reported>>,
         replayed: Vec<Event>,
     },
     Listed(Result<Box<Listing>, LinkError>),
@@ -139,7 +139,7 @@ enum Note {
         conversation_id: String,
         live_id: String,
         /// What runs and what waits at the moment of attaching.
-        state: Box<Info>,
+        answer: Box<Reported>,
     },
     Models(Vec<(String, ModelOptions)>),
     Changed {
@@ -217,10 +217,11 @@ impl Gateway {
     /// Takes up a session: its events arrive here from now on, and a turn that was not told to
     /// its end is replayed. `mark` is the last event that was heard of it.
     async fn catch_up(&self, profile: &str, id: String, mark: Option<Mark>) {
+        let asked = Instant::now();
         let Ok(resumed) = self.resume(profile, &id).await else {
             self.note(Note::CaughtUp {
                 conversation_id: id,
-                state: None,
+                answer: None,
                 replayed: Vec::new(),
             });
             return;
@@ -264,18 +265,25 @@ impl Gateway {
         }
         self.note(Note::CaughtUp {
             conversation_id: id,
-            state: Some(Box::new(resumed.whole_state())),
+            answer: Some(Box::new(Reported {
+                asked,
+                state: resumed.whole_state(),
+            })),
             replayed,
         });
     }
 
     /// Attaches to a session, so that its events arrive here.
     async fn attach(&self, profile: &str, id: &str) -> Result<Resumed, LinkError> {
+        let asked = Instant::now();
         let resumed = self.resume(profile, id).await?;
         self.note(Note::Attached {
             conversation_id: id.to_string(),
             live_id: resumed.session_id.clone(),
-            state: Box::new(resumed.whole_state()),
+            answer: Box::new(Reported {
+                asked,
+                state: resumed.whole_state(),
+            }),
         });
         Ok(resumed)
     }
@@ -321,12 +329,16 @@ impl Gateway {
 
     /// Makes a session and returns its id. The gateway attaches its maker to it.
     async fn create(&self, params: Value) -> Result<String, LinkError> {
+        let asked = Instant::now();
         let made: Resumed = self.rpc.call(Method::Create, params).await?;
         let id = made.session_id.clone();
         self.note(Note::Attached {
             conversation_id: id.clone(),
             live_id: id.clone(),
-            state: Box::new(made.whole_state()),
+            answer: Box::new(Reported {
+                asked,
+                state: made.whole_state(),
+            }),
         });
         Ok(id)
     }
@@ -1113,22 +1125,30 @@ impl Engine {
             }
             Note::CaughtUp {
                 conversation_id,
-                state,
+                answer,
                 replayed,
             } => {
                 let live = self.joining.remove(&conversation_id).unwrap_or_default();
                 let last = replayed.iter().filter_map(|e| e.seq).max();
+                let first_live = live.iter().filter_map(|e| e.seq).min();
                 // What arrived while the replay was asked for may be in it too.
                 let new = live.into_iter().filter(|e| e.seq.is_none() || e.seq > last);
-                let events: Vec<Event> = replayed.into_iter().chain(new).collect();
-                for event in &events {
+                // A replayed event can be from before the resume was asked, unless it was
+                // heard live as well.
+                let now = Instant::now();
+                let asked = answer.as_ref().map_or(now, |answer| answer.asked);
+                let heard_live = |e: &Event| first_live.is_some() && e.seq >= first_live;
+                let replayed = replayed.into_iter();
+                let replayed = replayed.map(|e| (if heard_live(&e) { now } else { asked }, e));
+                let events: Vec<(Instant, Event)> = replayed.chain(new.map(|e| (now, e))).collect();
+                for (_, event) in &events {
                     self.mark(&conversation_id, event);
                 }
-                let signals = events.iter().map(Event::signal).collect();
+                let signals = events.iter().map(|(at, e)| (*at, e.signal())).collect();
                 core.update(|world, _, now_ms| {
-                    let state = state.map(|state| *state);
+                    let answer = answer.map(|answer| *answer);
                     self.sessions()
-                        .catch_up(world, &conversation_id, state, signals, now_ms)
+                        .catch_up(world, &conversation_id, answer, signals, now_ms)
                 });
                 self.change_again(core, gateway, &conversation_id);
                 // After the events, so that the rows are asked for after all that they say.
@@ -1201,23 +1221,22 @@ impl Engine {
             Note::Read(id, asked, page) => core.update(|world, is_open, _| {
                 let mut sessions = self.sessions();
                 if let Ok(page) = page {
-                    sessions.apply_page(world, &id, page, is_open);
+                    sessions.apply_page(world, &id, page, asked, is_open);
                 }
                 sessions.settle(world, &id, asked);
             }),
             Note::Attached {
                 conversation_id,
                 live_id,
-                state,
+                answer,
             } => {
                 self.followed.insert(conversation_id.clone());
                 // While it is taken up, the replay says how it went on: this would end its turn
                 // before that.
                 if !self.joining.contains_key(&conversation_id) {
                     let read = core.update(|world, _, now_ms| {
-                        let state = Signal::Info(*state);
                         self.sessions()
-                            .apply_signal(world, &conversation_id, state, now_ms)
+                            .apply_answer(world, &conversation_id, *answer, now_ms)
                     });
                     if read {
                         self.read(gateway, conversation_id.clone());

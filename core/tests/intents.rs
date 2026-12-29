@@ -333,18 +333,6 @@ fn a_steer_splits_the_reply_at_once_and_the_stored_rows_keep_the_split() {
 }
 
 /// A session whose turn runs and has said one paragraph.
-fn mid_turn(gateway: &FakeGateway, id: &str) -> Harness {
-    let harness = opened(gateway, id);
-    harness.core.send(id.into(), "Go.".into()).unwrap();
-    gateway.called("prompt.submit");
-    let say = |kind, payload| gateway.event(Some(id), kind, payload);
-    say("message.start", json!({"turn_id": "t1"}));
-    let delta = json!({"text": "First.", "turn_id": "t1", "segment": 0, "offset": 0});
-    say("message.delta", delta);
-    wait_for_lines(&harness, id, &["user: Go.", "replying: First."]);
-    harness
-}
-
 #[test]
 fn a_steer_with_no_tool_call_after_it_keeps_the_reply_above_it() {
     let gateway = FakeGateway::start(state("slow"));
