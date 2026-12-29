@@ -93,25 +93,30 @@ fn new_submission() -> String {
     Uuid::new_v4().simple().to_string()
 }
 
+/// Nothing of a gateway yet.
+fn world(connection: Connection) -> World {
+    World {
+        connection,
+        bots: Vec::new(),
+        projects: Vec::new(),
+        convs: Vec::new(),
+        models: Vec::new(),
+        recent_model_ids: Vec::new(),
+        default_model_id: String::new(),
+        bot_model_ids: Default::default(),
+        recent_places: Vec::new(),
+        other_results: Vec::new(),
+        next_id: 0,
+        models_listed: 0,
+    }
+}
+
 impl Backend for GatewayBackend {
     fn load(&mut self, _now_ms: i64) -> World {
-        World {
-            connection: Connection {
-                state: ConnectionState::Connecting,
-                message: None,
-            },
-            bots: Vec::new(),
-            projects: Vec::new(),
-            convs: Vec::new(),
-            models: Vec::new(),
-            recent_model_ids: Vec::new(),
-            default_model_id: String::new(),
-            bot_model_ids: Default::default(),
-            recent_places: Vec::new(),
-            other_results: Vec::new(),
-            next_id: 0,
-            models_listed: 0,
-        }
+        world(Connection {
+            state: ConnectionState::Connecting,
+            message: None,
+        })
     }
 
     fn command(&mut self, world: &mut World, command: Command, now_ms: i64) -> Vec<Event> {
@@ -325,6 +330,35 @@ impl Backend for GatewayBackend {
         }
         Ok(())
     }
+}
+
+/// The backend of a gateway that it does not reach.
+struct NotBuilt;
+
+impl Backend for NotBuilt {
+    fn load(&mut self, _now_ms: i64) -> World {
+        world(Connection {
+            state: ConnectionState::Offline,
+            message: Some(NOT_BUILT.to_string()),
+        })
+    }
+
+    fn command(&mut self, _world: &mut World, _command: Command, _now_ms: i64) -> Vec<Event> {
+        Vec::new()
+    }
+}
+
+pub(crate) fn start_with_password(
+    listener: Arc<dyn CoreListener>,
+    _url: &str,
+    _username: &str,
+    _password: &str,
+) -> Result<Arc<OrtziCore>, OrtziError> {
+    Ok(OrtziCore::start(
+        listener,
+        Arc::new(SystemClock),
+        Box::new(NotBuilt),
+    ))
 }
 
 pub(crate) fn start(

@@ -15,6 +15,8 @@ use ortzi_core::{
 
 const TOKEN_VAR: &str = "ORTZI_TOKEN";
 const NO_TOKEN: &str = "A gateway needs its token: set ORTZI_TOKEN or give --token-file";
+const PASSWORD_VAR: &str = "ORTZI_PASSWORD";
+const NO_PASSWORD: &str = "A user needs a password: set ORTZI_PASSWORD or give --password-file";
 /// How long a command waits for the gateway: it may still be starting.
 const PATIENCE: Duration = Duration::from_secs(30);
 
@@ -36,25 +38,52 @@ struct Backend {
     /// A file that holds the session token, in place of ORTZI_TOKEN.
     #[arg(long, global = true)]
     token_file: Option<PathBuf>,
+    /// Sign in to the gateway as this user, in place of a session token. The password comes from
+    /// ORTZI_PASSWORD.
+    #[arg(
+        long,
+        global = true,
+        requires = "gateway",
+        conflicts_with = "token_file"
+    )]
+    user: Option<String>,
+    /// A file that holds the password, in place of ORTZI_PASSWORD.
+    #[arg(long, global = true, requires = "user")]
+    password_file: Option<PathBuf>,
+}
+
+fn secret(file: Option<&PathBuf>, variable: &str, missing: &str) -> Result<String, String> {
+    match file {
+        Some(file) => {
+            std::fs::read_to_string(file).map_err(|error| format!("{}: {error}", file.display()))
+        }
+        None => std::env::var(variable).map_err(|_| missing.to_string()),
+    }
 }
 
 impl Backend {
     fn token(&self) -> Result<String, String> {
-        let token = match &self.token_file {
-            Some(file) => std::fs::read_to_string(file)
-                .map_err(|error| format!("{}: {error}", file.display()))?,
-            None => std::env::var(TOKEN_VAR).map_err(|_| NO_TOKEN.to_string())?,
-        };
+        let token = secret(self.token_file.as_ref(), TOKEN_VAR, NO_TOKEN)?;
         Ok(token.trim().to_string())
     }
 
+    /// As it is, but for the end of line that an editor leaves in a file.
+    fn password(&self) -> Result<String, String> {
+        let password = secret(self.password_file.as_ref(), PASSWORD_VAR, NO_PASSWORD)?;
+        Ok(password.trim_end_matches(['\r', '\n']).to_string())
+    }
+
     fn open(&self, listener: Arc<dyn CoreListener>) -> Result<Arc<OrtziCore>, String> {
-        match &self.gateway {
-            Some(url) => {
-                OrtziCore::gateway(listener, url.clone(), self.token()?).map_err(|e| e.to_string())
+        let Some(url) = self.gateway.clone() else {
+            return Ok(OrtziCore::fixture(listener));
+        };
+        let core = match &self.user {
+            Some(user) => {
+                OrtziCore::gateway_with_password(listener, url, user.clone(), self.password()?)
             }
-            None => Ok(OrtziCore::fixture(listener)),
-        }
+            None => OrtziCore::gateway(listener, url, self.token()?),
+        };
+        core.map_err(|e| e.to_string())
     }
 
     /// A core that has its roster.
