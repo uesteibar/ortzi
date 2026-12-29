@@ -13,8 +13,8 @@ use super::pictures::Pictures;
 use super::queue::{Replacement, Waiting};
 use super::turn::Turn;
 use super::wire::{
-    Complete, Info, ModelOptions, PendingInput, PendingPrompt, Profile, ReadState, Row, Signal,
-    StoredSession, TextPlace, Transcript, TreeProject,
+    Capability, Complete, Info, ModelOptions, PendingInput, PendingPrompt, Profile, ReadState, Row,
+    Signal, StoredSession, TextPlace, Transcript, TreeProject,
 };
 use super::words::words;
 use crate::state::{Bot, Conv, Model, Project, World};
@@ -246,6 +246,27 @@ fn listed(models: &[Model], name: &str, provider: Option<&str>) -> String {
         .find(|m| Some(&m.id) == exact.as_ref())
         .or_else(|| models.iter().find(|m| m.name == name))
         .map_or_else(|| name.to_string(), |m| m.id.clone())
+}
+
+/// The levels that a model offers, from least to most, by what the gateway says about it.
+fn levels(said: Option<&Capability>) -> Vec<Effort> {
+    let Some(said) = said else {
+        return Effort::ALL.to_vec();
+    };
+    if said.reasoning == Some(false) {
+        return Vec::new();
+    }
+    let declared = said.reasoning_efforts.as_deref().unwrap_or_default();
+    Effort::ALL
+        .into_iter()
+        .filter(|level| match level {
+            // Thinking turned off. It is not one of the levels that a model declares.
+            Effort::None => said.can_disable_reasoning != Some(false),
+            // The gateway refuses it where it does not offer it.
+            Effort::Persistent => said.persistent_reasoning == Some(true),
+            level => declared.is_empty() || declared.iter().any(|word| word == level.word()),
+        })
+        .collect()
 }
 
 /// A session that names no effort has the one of its bot, which the gateway does not tell.
@@ -1247,12 +1268,13 @@ impl Sessions {
                 for name in provider.models {
                     let id = model_id(&provider.slug, &name);
                     if world.model(&id).is_none() {
+                        let efforts = levels(provider.capabilities.get(&name));
                         world.models.push(Model {
                             id,
                             name,
                             provider: provider.name.clone(),
                             group: provider.slug.clone(),
-                            efforts: Effort::ALL.to_vec(),
+                            efforts,
                         });
                     }
                 }
