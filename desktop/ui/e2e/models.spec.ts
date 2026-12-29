@@ -1,0 +1,71 @@
+// A gateway lists its models after the draft may have opened, and then pushes a roster. The
+// fixture has its models from the start, so each way to the core is made to hold them back.
+import type { Page } from '@playwright/test';
+import { botRow, expect, test } from './harness';
+import { installTauri } from './tauriFake';
+
+const field = (page: Page) => page.getByRole('textbox', { name: 'Message' });
+const chip = (page: Page) => page.getByTitle('Model and effort');
+
+/** Opens a draft that knows no model, lets him type and pick, and then lists the models. */
+async function modelsArrive(page: Page, listModels: () => unknown) {
+  await botRow(page, 'Orbit').click();
+  await expect(page.getByRole('main').getByRole('heading', { level: 1 })).toHaveText('Orbit');
+  await page.keyboard.press('Alt+n');
+  await expect(chip(page)).toHaveText('High');
+  await field(page).fill('half a thought');
+  await chip(page).click();
+  const picker = page.getByRole('dialog', { name: 'Model and effort' });
+  await picker.getByRole('button', { name: 'Low' }).click();
+  await page.keyboard.press('Escape');
+  await expect(chip(page)).toHaveText('Low');
+
+  await listModels();
+
+  await expect(chip(page)).toHaveText(/^.+ · Low$/);
+  await expect(field(page)).toHaveValue('half a thought');
+  await expect(page.getByRole('button', { name: /^Starts in Orbit/ })).toBeVisible();
+}
+
+test('a draft learns the models that are listed after it opened', async ({
+  page,
+  site,
+  core,
+  problems,
+}) => {
+  void problems;
+  let unlisted = true;
+  let roster = '';
+  let listModels = () => {};
+  await page.routeWebSocket(/^ws:/, (socket) => {
+    const server = socket.connectToServer();
+    const drafts = new Set<number>();
+    socket.onMessage((sent) => {
+      const call = JSON.parse(String(sent)) as { id: number; method: string };
+      if (call.method === 'draft') drafts.add(call.id);
+      server.send(sent);
+    });
+    server.onMessage((received) => {
+      const message = JSON.parse(String(received));
+      if (message.event === 'roster') roster = String(received);
+      if (unlisted && drafts.has(message.id)) {
+        Object.assign(message.result.composer, { modelId: '', modelName: '' });
+      }
+      socket.send(JSON.stringify(message));
+    });
+    listModels = () => {
+      unlisted = false;
+      socket.send(roster);
+    };
+  });
+  await page.goto(`${site}/?bridge=${encodeURIComponent(core)}`);
+  await modelsArrive(page, () => listModels());
+});
+
+test('inside the app a draft learns them too', async ({ page, site, core, problems }) => {
+  void problems;
+  await installTauri(page, { bridge: core, token: 'any', keychain: true, modelsLater: true });
+  await page.goto(site);
+  await page.getByRole('button', { name: 'Try the demo' }).click();
+  await modelsArrive(page, () => page.evaluate('window.listModels()'));
+});

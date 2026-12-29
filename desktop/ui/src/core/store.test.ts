@@ -234,4 +234,65 @@ describe('a new session', () => {
 
     expect(core.calls[0]!.params).not.toHaveProperty('modelId', '');
   });
+
+  // A gateway lists its models after the draft may have opened, and then pushes a roster.
+  const unlisted: Draft = { ...draft, composer: { ...draft.composer, modelId: '', modelName: '' } };
+  const listed: Push = { event: 'roster', payload: roster(1, [bot('orbit', 'hi')]) };
+  const answered = () => new Promise((done) => setTimeout(done));
+
+  async function draftingUnlisted() {
+    const core = opened([]);
+    core.answers.draft = unlisted;
+    await core.store.startDraft(meridian);
+    core.answers.draft = draft;
+    return core;
+  }
+
+  it('learns the models with the next roster, and keeps what he picked', async () => {
+    const core = await draftingUnlisted();
+    core.store.pickForDraft({ effort: 'low' });
+    const { place } = core.store.getState().draft!;
+
+    core.push(listed);
+    await answered();
+
+    const now = core.store.getState().draft!;
+    expect(now.composer).toEqual({ ...draft.composer, effort: 'low' });
+    expect(now.place).toBe(place);
+  });
+
+  it('keeps the model that he picked over the one that the core offers', async () => {
+    const core = await draftingUnlisted();
+    core.store.pickForDraft({ modelId: 'his', modelName: 'His model' });
+
+    core.push(listed);
+    await answered();
+
+    expect(core.store.getState().draft!.composer).toMatchObject({
+      modelId: 'his',
+      modelName: 'His model',
+    });
+  });
+
+  it('does not come back when its answer arrives after he left it', async () => {
+    const core = await draftingUnlisted();
+
+    core.push(listed);
+    core.store.leaveDraft();
+    await answered();
+
+    expect(core.store.getState()).toMatchObject({ openId: 'a', draft: null });
+  });
+
+  it('is asked again when a roster came while it was on its way', async () => {
+    const core = opened([]);
+    core.answers.draft = unlisted;
+    const started = core.store.startDraft(meridian);
+    core.answers.draft = draft;
+    core.push(listed);
+    await started;
+    await answered();
+
+    expect(core.store.getState().draft!.composer.modelName).toBe('Model');
+  });
 });

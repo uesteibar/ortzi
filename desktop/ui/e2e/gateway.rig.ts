@@ -6,7 +6,7 @@
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import type { Locator, Page } from '@playwright/test';
-import { botRow, expect, startCore, test as base } from './harness';
+import { botRow, expect, expectCalm, expectSteering, startCore, test as base } from './harness';
 
 const ROOT = fileURLToPath(new URL('../../..', import.meta.url));
 /** Longer than a scripted turn with a tool call takes. */
@@ -218,13 +218,15 @@ test('Stop holds the queue, and Resume runs it', async ({ live: page }) => {
 
 test('an approval shows its command, needs him, and can be denied', async ({ live: page }) => {
   await newSession(page, 'Atlas', 'Ready to clean.');
-  await type(page, '[[run e2e | About to clean.]]');
+  // The turn goes on after the answer, for long enough to see the composer then.
+  await type(page, '[[run e2e | About to clean.]] [[stream 20 0.3]]');
 
   const card = main(page).getByRole('group', { name: 'Approval waiting for you' });
   await expect(card.locator('.req-cmd')).toContainText('rm -rf ./ortzi-rig-scratch-e2e', TURN);
   await expect(needsButton(page)).toHaveAccessibleName('Needs you: 1');
   const row = openRow(sessions(page));
   await expect(row.getByRole('img', { name: 'Needs you' })).toBeVisible();
+  await expectCalm(page, 'Message alpha');
   await picture(page, 'approval');
   await needsButton(page).click();
   await expect(page.getByRole('dialog', { name: 'Needs you' })).toContainText('alpha');
@@ -232,10 +234,11 @@ test('an approval shows its command, needs him, and can be denied', async ({ liv
 
   await card.getByRole('button', { name: 'Deny' }).click();
   await expect(card).toBeHidden();
+  await expectSteering(page, 'alpha');
   await expect(needsButton(page)).toHaveCount(0);
   await expect(row.getByRole('img', { name: 'Needs you' })).toHaveCount(0);
   await expect(main(page).locator('.row.receipt')).toContainText('Denied');
-  await expect(main(page).getByText(/rig: done\./)).toBeVisible(TURN);
+  await expect(main(page).getByText(/part20/)).toBeVisible(TURN);
   await turnOver(page);
 });
 
@@ -248,6 +251,7 @@ test('a question shows its choices, and a click answers it', async ({ live: page
   // Hermes marks the first choice as the one that the bot recommends.
   await expect(card.getByRole('button')).toHaveText([/^red/, 'blue']);
   await expect(needsButton(page)).toHaveAccessibleName('Needs you: 1');
+  await expectCalm(page, 'Another answer');
   await picture(page, 'question');
 
   await card.getByRole('button', { name: 'blue', exact: true }).click();
@@ -255,6 +259,23 @@ test('a question shows its choices, and a click answers it', async ({ live: page
   await expect(needsButton(page)).toHaveCount(0);
   await expect(main(page).locator('.row.receipt')).toContainText('Answered: blue');
   await expect(main(page).getByText(/rig: done\./)).toBeVisible(TURN);
+  await turnOver(page);
+});
+
+test('a typed answer answers a question', async ({ live: page }) => {
+  await newSession(page, 'Atlas', 'Ready to hear.');
+  await type(page, '[[ask Which colour? | red | blue]]');
+
+  const card = main(page).getByRole('group', { name: 'Question waiting for you' });
+  await expect(card.getByRole('heading', { name: 'Which colour?' })).toBeVisible(TURN);
+  await expectCalm(page, 'Another answer');
+  await type(page, 'green');
+
+  await expect(card).toBeHidden();
+  await expect(needsButton(page)).toHaveCount(0);
+  await expect(main(page).locator('.row.receipt')).toContainText('Answered: green');
+  // The gateway took it: the tool hands it to the model, which says it back.
+  await expect(main(page).getByText(/rig: done\..*green/)).toBeVisible(TURN);
   await turnOver(page);
 });
 

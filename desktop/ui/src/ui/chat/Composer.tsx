@@ -1,5 +1,6 @@
 // Enter sends. While a turn runs, Enter steers and Queue is the second choice, and with
-// nothing typed the send button is Stop.
+// nothing typed the send button is Stop. Under a card that waits for him, Enter only sends: the
+// core then queues the text, or takes it as the answer to a question.
 import { ArrowUp, ChevronDown, ListPlus, Mic, Paperclip, Square } from 'lucide-react';
 import { useLayoutEffect, useRef, useState } from 'react';
 import { draftKey } from '../../core/store';
@@ -26,7 +27,11 @@ export function Composer({ conversationId, editing, onEdited }: Props) {
   const store = useCoreStore();
   // The draft of a new session, else the open conversation.
   const botName = useCore((s) => (s.draft ? s.draft.place.botName : s.conversation?.botName));
-  const turn = useCore((s) => !!(s.draft ?? s.conversation)?.composer.turnRunning);
+  // A turn that he can steer or stop. While a card waits for him it runs too, but the card is the
+  // only thing that asks, and the composer stays calm under it.
+  const turn = useCore(
+    (s) => !s.conversation?.request && !!(s.draft ?? s.conversation)?.composer.turnRunning,
+  );
   const model = useCore((s) => (s.draft ?? s.conversation)?.composer.modelName);
   const effort = useCore((s) => (s.draft ?? s.conversation)?.composer.effort ?? 'high');
   const modelId = useCore((s) => (s.draft ?? s.conversation)?.composer.modelId ?? '');
