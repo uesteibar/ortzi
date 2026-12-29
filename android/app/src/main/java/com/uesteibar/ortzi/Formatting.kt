@@ -88,3 +88,25 @@ object Formatting {
     fun draftPlaceKey(botId: String, projectId: String?): String =
         "draft:$botId:${projectId ?: "none"}"
 }
+
+enum class TranscriptEmptyState {
+    NONE,
+    LOADING,
+    EMPTY,
+}
+
+object TranscriptEmptyPolicy {
+    const val SETTLE_DELAY_MS = 2_500L
+
+    fun resolve(
+        itemCount: Int,
+        hasStatus: Boolean,
+        isGateway: Boolean,
+        conversationId: String,
+        settledEmpty: Boolean,
+    ): TranscriptEmptyState {
+        if (itemCount > 0 || hasStatus) return TranscriptEmptyState.NONE
+        if (!isGateway || conversationId.startsWith("chat:")) return TranscriptEmptyState.EMPTY
+        return if (settledEmpty) TranscriptEmptyState.EMPTY else TranscriptEmptyState.LOADING
+    }
+}

@@ -112,3 +112,9 @@ Choices made while building, where the documents did not decide. One line of rea
 - **A caller that waits for the gateway, like the CLI, fails as soon as it is said to be offline.** A wrong token must not take the whole wait.
 - **The live test cuts the connection with a TCP relay of its own.** It needs no test-only hook in the core.
 - **The live test drives the CLI's `serve`, not one-shot commands.** A command that ends cannot watch its own steer.
+
+## I3 · Android 4
+
+- **A real gateway conversation with no items yet shows `"Loading messages…"` for 2.5 seconds while online before settling to `"No messages yet"`, while `chat:` placeholder chats show `"No messages yet"` immediately.** `Conversation` on the seam has no `loaded` flag, so this avoids both an empty screen and a flash of `"No messages yet"` during initial transcript load.
+- **On a gateway, `createSession` runs on a daemon background thread with the draft send button showing a monochrome spinner.** `createSession` can wait up to four seconds for the gateway, so running off the main thread keeps UI responsive and blocks double-taps.
+- **Queued rows in `QueueTray` are separated by a 1 dp `--line2` hairline when more than one message is queued.** Keeps multiple queued messages scannable without extra chrome.

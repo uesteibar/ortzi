@@ -68,12 +68,16 @@ import androidx.compose.ui.zIndex
 import com.uesteibar.ortzi.Formatting
 import com.uesteibar.ortzi.OrtziState
 import com.uesteibar.ortzi.R
+import com.uesteibar.ortzi.SessionMode
+import com.uesteibar.ortzi.TranscriptEmptyPolicy
+import com.uesteibar.ortzi.TranscriptEmptyState
 import com.uesteibar.ortzi.theme.OrtziBaseTextStyle
 import com.uesteibar.ortzi.theme.OrtziColors
 import com.uesteibar.ortzi.theme.OrtziWeights
 import kotlinx.coroutines.delay
 import uniffi.ortzi_core.ApprovalDecision
 import uniffi.ortzi_core.Composer
+import uniffi.ortzi_core.ConnectionState
 import uniffi.ortzi_core.Conversation
 import uniffi.ortzi_core.ConversationKind
 import uniffi.ortzi_core.Item
@@ -99,6 +103,33 @@ fun ChatScreen(
     var showStepsSheet by remember(conversation.id) { mutableStateOf(false) }
 
     val status = conversation.status
+    val isGateway = state.sessionMode is SessionMode.Gateway
+    val isOnline = state.roster?.connection?.state == null ||
+        state.roster?.connection?.state == ConnectionState.ONLINE
+    var settledEmpty by remember(conversation.id) { mutableStateOf(false) }
+
+    LaunchedEffect(conversation.id, isGateway, isOnline, conversation.items.isEmpty(), status == null) {
+        if (isGateway &&
+            !conversation.id.startsWith("chat:") &&
+            isOnline &&
+            conversation.items.isEmpty() &&
+            status == null
+        ) {
+            delay(TranscriptEmptyPolicy.SETTLE_DELAY_MS)
+            settledEmpty = true
+        } else {
+            settledEmpty = false
+        }
+    }
+
+    val emptyState = TranscriptEmptyPolicy.resolve(
+        itemCount = conversation.items.size,
+        hasStatus = status != null,
+        isGateway = isGateway,
+        conversationId = conversation.id,
+        settledEmpty = settledEmpty,
+    )
+
     LaunchedEffect(status != null) {
         while (true) {
             delay(if (status != null) 1_000L else 30_000L)
@@ -150,7 +181,7 @@ fun ChatScreen(
                 .testTag("transcript_list"),
             contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 24.dp),
         ) {
-            if (conversation.items.isEmpty() && status == null) {
+            if (emptyState != TranscriptEmptyState.NONE) {
                 item(key = "empty") {
                     Box(
                         modifier = Modifier
@@ -158,11 +189,12 @@ fun ChatScreen(
                             .padding(top = 96.dp),
                         contentAlignment = Alignment.Center,
                     ) {
+                        val isLoading = emptyState == TranscriptEmptyState.LOADING
                         Text(
-                            text = "No messages yet",
+                            text = if (isLoading) "Loading messages…" else "No messages yet",
                             fontSize = 13.5.sp,
                             color = OrtziColors.Ink3,
-                            modifier = Modifier.testTag("chat_empty"),
+                            modifier = Modifier.testTag(if (isLoading) "chat_loading" else "chat_empty"),
                         )
                     }
                 }
@@ -830,6 +862,13 @@ private fun QueueTray(
     ) {
         Column(modifier = Modifier.padding(start = 14.dp)) {
             queue.messages.forEachIndexed { index, msg ->
+                if (index > 0) {
+                    HorizontalDivider(
+                        thickness = 1.dp,
+                        color = OrtziColors.Line2,
+                        modifier = Modifier.padding(end = 14.dp),
+                    )
+                }
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -871,6 +910,7 @@ private fun QueueTray(
                         onClick = { onEdit(msg.id, msg.text) },
                         iconSize = 15.dp,
                         tint = OrtziColors.Ink3,
+                        modifier = Modifier.testTag("queue_edit_${msg.id}"),
                     )
                     OrtziIconButton(
                         resId = R.drawable.ic_x,
@@ -878,6 +918,7 @@ private fun QueueTray(
                         onClick = { onRemove(msg.id) },
                         iconSize = 15.dp,
                         tint = OrtziColors.Ink3,
+                        modifier = Modifier.testTag("queue_remove_${msg.id}"),
                     )
                 }
             }
@@ -896,6 +937,7 @@ internal fun ComposerBox(
     onQueue: () -> Unit,
     onCancelEdit: () -> Unit,
     onOpenModelSheet: () -> Unit = {},
+    submitting: Boolean = false,
     focusRequester: FocusRequester? = null,
     modifier: Modifier = Modifier,
 ) {
@@ -1036,7 +1078,8 @@ internal fun ComposerBox(
 
                 ComposerActionButton(
                     mode = mode,
-                    enabled = mode != "send" || hasText,
+                    enabled = !submitting && (mode != "send" || hasText),
+                    submitting = submitting,
                     onClick = onSubmit,
                 )
             }
@@ -1048,6 +1091,7 @@ internal fun ComposerBox(
 private fun ComposerActionButton(
     mode: String,
     enabled: Boolean,
+    submitting: Boolean = false,
     onClick: () -> Unit,
 ) {
     val label = when (mode) {
@@ -1108,14 +1152,22 @@ private fun ComposerActionButton(
                     modifier = Modifier
                         .size(40.dp)
                         .clip(CircleShape)
-                        .background(if (enabled) OrtziColors.Ink else OrtziColors.Sunk2),
+                        .background(if (enabled || submitting) OrtziColors.Ink else OrtziColors.Sunk2),
                 ) {
-                    OrtziIcon(
-                        resId = R.drawable.ic_arrow_up,
-                        contentDescription = null,
-                        size = 16.dp,
-                        tint = if (enabled) OrtziColors.Bg else OrtziColors.Ink4,
-                    )
+                    if (submitting) {
+                        WorkingSpinner(
+                            size = 14.dp,
+                            trackColor = OrtziColors.Bg.copy(alpha = 0.28f),
+                            indicatorColor = OrtziColors.Bg,
+                        )
+                    } else {
+                        OrtziIcon(
+                            resId = R.drawable.ic_arrow_up,
+                            contentDescription = null,
+                            size = 16.dp,
+                            tint = if (enabled) OrtziColors.Bg else OrtziColors.Ink4,
+                        )
+                    }
                 }
             }
         }

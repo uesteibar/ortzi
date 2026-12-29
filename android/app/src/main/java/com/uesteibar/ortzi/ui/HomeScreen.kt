@@ -158,7 +158,7 @@ fun HomeScreen(
                                 canArchive = false,
                                 unread = bot.chat.unread,
                                 excludeRight = 56.dp,
-                                onArchiveCommit = {},
+                                onArchiveCommit = { false },
                                 onArchiveRefused = {
                                     state.archiveConversation(bot.chat.conversationId, bot.name)
                                 },
@@ -502,7 +502,10 @@ private fun NeedsYouItem(
             modifier = Modifier.width(20.dp),
             contentAlignment = Alignment.Center,
         ) {
-            StatusMark(mark = Mark.NEEDS_YOU)
+            StatusMark(
+                mark = Mark.NEEDS_YOU,
+                modifier = Modifier.testTag("need_mark_${row.conversationId}"),
+            )
         }
     }
 }

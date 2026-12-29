@@ -176,4 +176,73 @@ class PatchApplierTest {
         assertEquals("23:41", Formatting.formatClock((23 * 3600 + 41 * 60) * 1000L, ZoneOffset.UTC))
         assertEquals("", Formatting.formatRelativeTime(0L, 1_000_000L, ZoneOffset.UTC))
     }
+
+    @Test
+    fun transcriptEmptyPolicyShowsLoadingBeforeItemsOnGatewayAndEmptyForPlaceholdersOrDemo() {
+        // Items present or turn running -> neither loading nor empty
+        assertEquals(
+            TranscriptEmptyState.NONE,
+            TranscriptEmptyPolicy.resolve(
+                itemCount = 1,
+                hasStatus = false,
+                isGateway = true,
+                conversationId = "s_123",
+                settledEmpty = false,
+            ),
+        )
+        assertEquals(
+            TranscriptEmptyState.NONE,
+            TranscriptEmptyPolicy.resolve(
+                itemCount = 0,
+                hasStatus = true,
+                isGateway = true,
+                conversationId = "s_123",
+                settledEmpty = false,
+            ),
+        )
+        // Demo mode -> immediately empty
+        assertEquals(
+            TranscriptEmptyState.EMPTY,
+            TranscriptEmptyPolicy.resolve(
+                itemCount = 0,
+                hasStatus = false,
+                isGateway = false,
+                conversationId = "c_orbit",
+                settledEmpty = false,
+            ),
+        )
+        // Gateway placeholder bot chat -> immediately empty
+        assertEquals(
+            TranscriptEmptyState.EMPTY,
+            TranscriptEmptyPolicy.resolve(
+                itemCount = 0,
+                hasStatus = false,
+                isGateway = true,
+                conversationId = "chat:default",
+                settledEmpty = false,
+            ),
+        )
+        // Gateway real conversation with no items yet -> quiet loading line, not empty
+        assertEquals(
+            TranscriptEmptyState.LOADING,
+            TranscriptEmptyPolicy.resolve(
+                itemCount = 0,
+                hasStatus = false,
+                isGateway = true,
+                conversationId = "20261229_abc",
+                settledEmpty = false,
+            ),
+        )
+        // Gateway real conversation settled empty -> empty
+        assertEquals(
+            TranscriptEmptyState.EMPTY,
+            TranscriptEmptyPolicy.resolve(
+                itemCount = 0,
+                hasStatus = false,
+                isGateway = true,
+                conversationId = "20261229_abc",
+                settledEmpty = true,
+            ),
+        )
+    }
 }
