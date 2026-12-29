@@ -2,7 +2,7 @@
 // is at the tail, and rows that come above the ones he reads do not move them.
 import { defaultRangeExtractor, useVirtualizer } from '@tanstack/react-virtual';
 import { ChevronDown } from 'lucide-react';
-import { useEffect, useLayoutEffect, useReducer, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useReducer, useRef, useState } from 'react';
 import { useCore, useCoreStore } from '../core';
 import type { Item } from '../../core/types';
 import { Row } from './Row';
@@ -57,6 +57,17 @@ export function Transcript() {
   const first = items[0]?.id;
   const loading = hasOlder && online && first !== undefined && asked.current === first;
   const noteAt = (i: number) => waiting[i - items.length];
+  /** The messages from other bots that he opened. Kept here, as rows out of sight are not. */
+  const [opened, setOpened] = useState<ReadonlySet<string>>(new Set());
+  const toggle = useCallback((itemId: string) => {
+    // He reads what he opened: the view must not run to the end past it.
+    atTail.current = false;
+    setOpened((was) => {
+      const next = new Set(was);
+      if (!next.delete(itemId)) next.add(itemId);
+      return next;
+    });
+  }, []);
 
   const virtualizer = useVirtualizer({
     count,
@@ -246,7 +257,7 @@ export function Transcript() {
                   </div>
                 )}
                 {item ? (
-                  <Row item={item} />
+                  <Row item={item} open={opened.has(item.id)} toggle={toggle} />
                 ) : note ? (
                   <SentRow note={note} textKey={id} conversationId={id} />
                 ) : (

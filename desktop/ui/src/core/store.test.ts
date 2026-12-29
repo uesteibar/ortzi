@@ -31,7 +31,7 @@ function fakeCore() {
 const reply = (id: string, markdown: string): Item => ({
   id,
   timeMs: 1,
-  body: { type: 'reply', markdown, streaming: true },
+  body: { type: 'reply', markdown, streaming: true, to: null },
 });
 
 function conversation(id: string, items: Item[], revision = 1): Conversation {

@@ -12,7 +12,7 @@ const LOADING = 'Loading earlier messages…';
 const reply = (id: string, markdown: string): Item => ({
   id,
   timeMs: 0,
-  body: { type: 'reply', markdown, streaming: false },
+  body: { type: 'reply', markdown, streaming: false, to: null },
 });
 
 const TALL = Array.from({ length: 30 }, (_, i) => `Paragraph ${i} of a long reply.`).join('\n\n');

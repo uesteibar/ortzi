@@ -1,5 +1,5 @@
 // One item of the transcript. It draws again only when its item changes.
-import { Check, CornerDownRight, Mic } from 'lucide-react';
+import { Check, ChevronRight, CornerDownRight, Mic } from 'lucide-react';
 import { Fragment, memo } from 'react';
 import type { Item } from '../../core/types';
 import { clock, duration } from '../format';
@@ -54,15 +54,49 @@ export function VoiceBubble({ seconds, text }: { seconds: number; text: string }
   );
 }
 
-export const Row = memo(function Row({ item }: { item: Item }) {
+interface Props {
+  item: Item;
+  /** A message from another bot whose line is open. */
+  open: boolean;
+  toggle(itemId: string): void;
+}
+
+export const Row = memo(function Row({ item, open, toggle }: Props) {
   const { body, timeMs } = item;
   const at = <time className="at">{clock(timeMs)}</time>;
   switch (body.type) {
-    case 'reply':
-      return (
+    case 'reply': {
+      const reply = (
         <div className="row bot">
           <Reply body={body} />
           {at}
+        </div>
+      );
+      if (!body.to) return reply;
+      return (
+        <div className="answer">
+          <p className="replied">Replied to {body.to}</p>
+          {reply}
+        </div>
+      );
+    }
+    case 'peer':
+      return (
+        <div className="peer">
+          <button
+            type="button"
+            className="peer-line"
+            aria-expanded={open}
+            onClick={() => toggle(item.id)}
+          >
+            Message from {body.from}
+            <ChevronRight size={13} />
+          </button>
+          {open && (
+            <div className="peer-body">
+              <Reply body={body} />
+            </div>
+          )}
         </div>
       );
     case 'receipt':

@@ -1,13 +1,15 @@
 import { ChevronRight, PanelLeft, Plus } from 'lucide-react';
-import { memo } from 'react';
+import { memo, useCallback, useState } from 'react';
 import type { Face as FaceValue } from '../../core/types';
 import { scrollToProject } from '../column/Jump';
 import { setColumnClosed } from '../column/useColumn';
 import { useCore, useCoreStore } from '../core';
 import { Face } from '../Face';
 import { chord } from '../keys';
+import { type At, Menu } from '../Menu';
 import { newSessionTip } from '../newSession';
 import { usePrefs } from '../prefs';
+import { RenameField } from '../RenameField';
 import { hasSessions } from '../roster';
 
 export const Toggle = memo(function Toggle({ botId, name, off }: { botId: string; name: string; off: boolean }) {
@@ -31,8 +33,53 @@ function openAt(botId: string, projectId: string | null) {
   if (list && projectId !== null) scrollToProject(list, projectId, 'auto');
 }
 
+interface TitleProps {
+  conversationId: string;
+  title: string;
+  /** A session can be renamed. A bot chat cannot. */
+  renamable: boolean;
+}
+
+/** The title over the chat. A right click on a session's offers Rename. */
+function Title({ conversationId, title, renamable }: TitleProps) {
+  const [menu, setMenu] = useState<At | null>(null);
+  const closeMenu = useCallback(() => setMenu(null), []);
+  const [renaming, setRenaming] = useState(false);
+  if (renaming) {
+    return (
+      <RenameField
+        conversationId={conversationId}
+        title={title}
+        onDone={() => setRenaming(false)}
+      />
+    );
+  }
+  return (
+    <>
+      <h1
+        className="ct cut"
+        onContextMenu={(e) => {
+          if (!renamable) return;
+          e.preventDefault();
+          setMenu({ x: e.clientX, y: e.clientY });
+        }}
+      >
+        {title}
+      </h1>
+      {menu && (
+        <Menu
+          at={menu}
+          onClose={closeMenu}
+          items={[{ label: 'Rename', run: () => setRenaming(true) }]}
+        />
+      )}
+    </>
+  );
+}
+
 export function ChatHead() {
   const store = useCoreStore();
+  const id = useCore((s) => s.conversation?.id ?? '');
   const botId = useCore((s) => s.conversation?.botId);
   const name = useCore((s) => s.conversation?.botName ?? '');
   const face = useCore((s): FaceValue | undefined => s.conversation?.face);
@@ -72,11 +119,11 @@ export function ChatHead() {
                 </>
               )}
             </nav>
-            <h1 className="ct cut">{title}</h1>
+            <Title key={id} conversationId={id} title={title} renamable={!botChat} />
           </>
         ) : (
           <>
-            <h1 className="ct cut">{botChat ? name : title}</h1>
+            <Title key={id} conversationId={id} title={botChat ? name : title} renamable={!botChat} />
             {botChat && <span className="csub cut">Bot chat</span>}
           </>
         )}

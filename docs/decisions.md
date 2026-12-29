@@ -280,3 +280,9 @@ Choices made while building, where the documents did not decide. One line of rea
 - **A message of another bot is known by the gateway's own signature line** (`Message from 🤖 name (@handle): …`, or the older `[Message from agent 'name']`), and `from` is the name in it; a line that he typed without those forms stays his.
 - **The gateway's `[no reply needed]` mark is not part of the message.**
 - **The core words a refused rename itself**, because the gateway answers only "internal error"; it also refuses a name over 100 characters, the gateway's limit.
+
+## I2 · desktop 13
+
+- **Rename is offered on the sessions column and the header title only.** The desktop has no home screen, and the Needs-you rows show the request, not the title.
+- **"Archive" stays in the menu of a session that cannot be archived** and says why, as the key `E` does.
+- **Opening a message from another bot leaves the newest message** when the message is long, so that the line stays under his pointer. In a chat shorter than the view, the rows rise as the block grows.

@@ -87,12 +87,14 @@ Take every value from `mocks/r3/shared/tokens.css`. The main ones:
 - **A bot without sessions has no sessions column.** The chat takes the room, and its header has a "New session" button with a text label. When the first session starts, the column comes in.
 - Widths: the chat starts at 352 px with the column, at 72 px without it, and at 528 px in list mode.
 - The column opens and closes in 220 ms. The text column of the chat stays centred in the room that is left.
+- **Rename a session:** a right click on its row opens a small menu (white, hairline border, 13 px) with "Rename" and "Archive"; a right click on the title over the chat offers "Rename". The title becomes a text field in place, selected: Enter saves, Esc cancels, leaving the field saves. A bot chat has no name of its own, so it offers neither.
 
 ## Chat
 
 - His messages: a sunk rounded bubble at the right. The bot's replies: plain text on white at the left, in a column of about 760 px at most.
 - A steer looks like his message with a small steer mark.
 - Times are hidden until hover (desktop) or tap (phone).
+- **Messages between bots:** what another bot says to this one is one quiet grey line, centred, "Message from <bot>" with a small chevron, closed until a press opens the message as markdown in a sunk block under it; it is never a bubble of his. A reply to another bot has a quiet grey line above it, "Replied to <bot>", and shows whole.
 - **The status line** sits at the tail while a turn runs: the working mark, what the bot does now in plain words, and the elapsed time. It replaces itself and never stacks. The line is plain: it is not a button and it opens nothing (decided by the owner on 2026-12-29).
 - **Steer:** a message sent while the turn runs closes the current reply where it is and shows after it. All later text goes into a new reply below.
 - **Queue:** a queued message sits in a tray directly above the composer, with edit and remove. It enters the transcript when its turn starts.
