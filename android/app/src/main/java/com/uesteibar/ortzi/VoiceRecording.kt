@@ -27,7 +27,78 @@ object VoiceNoteDefaults {
 enum class VoiceRecordingPhase {
     RECORDING,
     STOPPED,
-    SENDING,
+}
+
+sealed interface PendingVoiceStatus {
+    data object Transcribing : PendingVoiceStatus
+    data class Failed(val reason: String) : PendingVoiceStatus
+}
+
+data class PendingVoiceNote(
+    val id: String,
+    val target: VoiceTarget,
+    val seconds: Int,
+    val voiceNote: VoiceNote,
+    val recordedFile: RecordedVoiceFile,
+    val status: PendingVoiceStatus,
+    val draftPlace: uniffi.ortzi_core.PlaceRef? = null,
+    val draftModelId: String? = null,
+    val draftEffort: uniffi.ortzi_core.Effort? = null,
+)
+
+/**
+ * Pure list transitions for shell-owned pending and failed voice note rows.
+ */
+object PendingVoiceList {
+    fun markFailed(
+        notes: List<PendingVoiceNote>,
+        id: String,
+        reason: String,
+    ): List<PendingVoiceNote> = notes.map { note ->
+        if (note.id == id) note.copy(status = PendingVoiceStatus.Failed(reason)) else note
+    }
+
+    fun markTranscribing(
+        notes: List<PendingVoiceNote>,
+        id: String,
+    ): List<PendingVoiceNote> = notes.map { note ->
+        if (note.id == id) note.copy(status = PendingVoiceStatus.Transcribing) else note
+    }
+
+    /**
+     * Removes the oldest transcribing note for [conversationId] matching [voiceSeconds] when the
+     * core's real voice item arrives, so the real row replaces the pending row in one frame with
+     * no double. Returns the remaining list and the removed note (if any).
+     */
+    fun settleMatching(
+        notes: List<PendingVoiceNote>,
+        conversationId: String,
+        voiceSeconds: Int,
+    ): Pair<List<PendingVoiceNote>, PendingVoiceNote?> {
+        val target = VoiceTarget.Conversation(conversationId)
+        val idx = notes.indexOfFirst {
+            it.target == target &&
+                it.status == PendingVoiceStatus.Transcribing &&
+                it.seconds == voiceSeconds
+        }.takeIf { it >= 0 } ?: notes.indexOfFirst {
+            it.target == target && it.status == PendingVoiceStatus.Transcribing
+        }
+        if (idx < 0) return notes to null
+        val removed = notes[idx]
+        val next = notes.toMutableList().apply { removeAt(idx) }
+        return next to removed
+    }
+
+    fun removeById(
+        notes: List<PendingVoiceNote>,
+        id: String,
+    ): Pair<List<PendingVoiceNote>, PendingVoiceNote?> {
+        val idx = notes.indexOfFirst { it.id == id }
+        if (idx < 0) return notes to null
+        val removed = notes[idx]
+        val next = notes.toMutableList().apply { removeAt(idx) }
+        return next to removed
+    }
 }
 
 sealed interface VoiceTarget {
@@ -46,9 +117,6 @@ data class VoiceRecordingUiState(
 
     val isRecording: Boolean
         get() = phase == VoiceRecordingPhase.RECORDING
-
-    val isSending: Boolean
-        get() = phase == VoiceRecordingPhase.SENDING
 
     val reachedLimit: Boolean
         get() = elapsedMs >= VoiceNoteDefaults.MAX_DURATION_MS
@@ -128,9 +196,15 @@ sealed interface VoiceStartResult {
     data class Failed(val message: String) : VoiceStartResult
 }
 
-sealed interface VoicePrepareSendResult {
-    data class Ready(val voiceNote: VoiceNote, val target: VoiceTarget) : VoicePrepareSendResult
-    data class Failed(val message: String, val keepRecording: Boolean) : VoicePrepareSendResult
+sealed interface VoiceTakeForSendResult {
+    data class Ready(
+        val voiceNote: VoiceNote,
+        val recordedFile: RecordedVoiceFile,
+        val seconds: Int,
+        val target: VoiceTarget,
+    ) : VoiceTakeForSendResult
+
+    data class Failed(val message: String) : VoiceTakeForSendResult
 }
 
 /**
@@ -229,18 +303,19 @@ class VoiceRecordingController(
         }
     }
 
-    fun prepareForSend(): VoicePrepareSendResult {
-        val current = state ?: return VoicePrepareSendResult.Failed("No recording to send.", keepRecording = false)
-        if (current.phase == VoiceRecordingPhase.SENDING) {
-            return VoicePrepareSendResult.Failed("Already sending.", keepRecording = true)
-        }
+    /**
+     * Stops any active recording, encodes it into a [VoiceNote], transfers ownership of the
+     * [RecordedVoiceFile] to the caller, and immediately clears the composer recording state.
+     */
+    fun takeForSend(): VoiceTakeForSendResult {
+        val current = state ?: return VoiceTakeForSendResult.Failed("No recording to send.")
 
         var finalElapsedMs = current.elapsedMs
         val file = if (current.phase == VoiceRecordingPhase.RECORDING) {
             val session = activeSession
             if (session == null) {
                 state = null
-                return VoicePrepareSendResult.Failed("No active recording.", keepRecording = false)
+                return VoiceTakeForSendResult.Failed("No active recording.")
             }
             finalElapsedMs = (clockMs() - startedAtMs).coerceIn(0L, VoiceNoteDefaults.MAX_DURATION_MS)
             try {
@@ -249,9 +324,8 @@ class VoiceRecordingController(
                 if (stopped.isEmpty()) {
                     stopped.delete()
                     state = null
-                    return VoicePrepareSendResult.Failed("Recording was too short.", keepRecording = false)
+                    return VoiceTakeForSendResult.Failed("Recording was too short.")
                 }
-                recordedFile = stopped
                 stopped
             } catch (e: Throwable) {
                 try {
@@ -261,55 +335,45 @@ class VoiceRecordingController(
                 activeSession = null
                 state = null
                 val msg = e.message?.takeIf { it.isNotBlank() } ?: "Recording was too short."
-                return VoicePrepareSendResult.Failed(msg, keepRecording = false)
+                return VoiceTakeForSendResult.Failed(msg)
             }
         } else {
-            recordedFile ?: run {
+            val existing = recordedFile
+            recordedFile = null
+            existing ?: run {
                 state = null
-                return VoicePrepareSendResult.Failed("Recording is no longer available.", keepRecording = false)
+                return VoiceTakeForSendResult.Failed("Recording is no longer available.")
             }
         }
 
         val encoded = try {
             file.encodeBase64()
         } catch (_: Throwable) {
-            return VoicePrepareSendResult.Failed("Could not read the recording.", keepRecording = true)
+            file.delete()
+            state = null
+            return VoiceTakeForSendResult.Failed("Could not read the recording.")
         }
         if (encoded.isEmpty()) {
             file.delete()
-            recordedFile = null
             state = null
-            return VoicePrepareSendResult.Failed("Recording was empty.", keepRecording = false)
+            return VoiceTakeForSendResult.Failed("Recording was empty.")
         }
 
         val durationSeconds = ((finalElapsedMs / 1000L).toInt())
             .coerceIn(1, VoiceNoteDefaults.MAX_DURATION_SECONDS)
-        state = current.copy(
-            phase = VoiceRecordingPhase.SENDING,
-            elapsedMs = finalElapsedMs,
-        )
-        return VoicePrepareSendResult.Ready(
+        state = null
+        recordedFile = null
+        activeSession = null
+        return VoiceTakeForSendResult.Ready(
             voiceNote = VoiceNote(
                 audioBase64 = encoded,
                 mimeType = file.mimeType,
                 seconds = durationSeconds.toUInt(),
             ),
+            recordedFile = file,
+            seconds = durationSeconds,
             target = current.target,
         )
-    }
-
-    fun onSendSucceeded() {
-        recordedFile?.delete()
-        recordedFile = null
-        activeSession = null
-        state = null
-    }
-
-    fun onSendFailed() {
-        val current = state ?: return
-        if (current.phase == VoiceRecordingPhase.SENDING) {
-            state = current.copy(phase = VoiceRecordingPhase.STOPPED)
-        }
     }
 
     fun discard() {

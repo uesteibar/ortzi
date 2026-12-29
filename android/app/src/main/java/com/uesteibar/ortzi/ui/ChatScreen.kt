@@ -56,6 +56,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
@@ -74,6 +75,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
@@ -84,6 +86,8 @@ import com.uesteibar.ortzi.ComposerActionMode
 import com.uesteibar.ortzi.ComposerPolicy
 import com.uesteibar.ortzi.Formatting
 import com.uesteibar.ortzi.OrtziState
+import com.uesteibar.ortzi.PendingVoiceNote
+import com.uesteibar.ortzi.PendingVoiceStatus
 import com.uesteibar.ortzi.R
 import com.uesteibar.ortzi.SessionMode
 import com.uesteibar.ortzi.TranscriptEmptyPolicy
@@ -124,16 +128,25 @@ fun ChatScreen(
     var shownTimeIds by remember(conversation.id) { mutableStateOf(emptySet<String>()) }
 
     val status = conversation.status
+    val pendingVoices = state.pendingVoicesForConversation(conversation.id)
     val isGateway = state.sessionMode is SessionMode.Gateway
     val isOnline = state.roster?.connection?.state == null ||
         state.roster?.connection?.state == ConnectionState.ONLINE
     var settledEmpty by remember(conversation.id) { mutableStateOf(false) }
 
-    LaunchedEffect(conversation.id, isGateway, isOnline, conversation.items.isEmpty(), status == null) {
+    LaunchedEffect(
+        conversation.id,
+        isGateway,
+        isOnline,
+        conversation.items.isEmpty(),
+        pendingVoices.isEmpty(),
+        status == null,
+    ) {
         if (isGateway &&
             !conversation.id.startsWith("chat:") &&
             isOnline &&
             conversation.items.isEmpty() &&
+            pendingVoices.isEmpty() &&
             status == null
         ) {
             delay(TranscriptEmptyPolicy.SETTLE_DELAY_MS)
@@ -144,7 +157,7 @@ fun ChatScreen(
     }
 
     val emptyState = TranscriptEmptyPolicy.resolve(
-        itemCount = conversation.items.size,
+        itemCount = conversation.items.size + pendingVoices.size,
         hasStatus = status != null,
         isGateway = isGateway,
         conversationId = conversation.id,
@@ -169,11 +182,14 @@ fun ChatScreen(
     var programmaticScroll by remember(conversation.id) { mutableStateOf(false) }
     val coroutineScope = rememberCoroutineScope()
 
-    val layoutKeys = remember(conversation.items, status != null, emptyState) {
+    val layoutKeys = remember(conversation.items, pendingVoices, status != null, emptyState) {
         if (emptyState != TranscriptEmptyState.NONE) {
             listOf<Any>("empty")
         } else {
-            buildList(conversation.items.size + if (status != null) 1 else 0) {
+            buildList(conversation.items.size + pendingVoices.size + if (status != null) 1 else 0) {
+                for (i in pendingVoices.lastIndex downTo 0) {
+                    add("pending_voice_${pendingVoices[i].id}")
+                }
                 if (status != null) add("status_line")
                 for (i in conversation.items.lastIndex downTo 0) {
                     add(conversation.items[i].id)
@@ -325,6 +341,18 @@ fun ChatScreen(
                         }
                     }
                 } else {
+                    items(
+                        count = pendingVoices.size,
+                        key = { idx -> "pending_voice_${pendingVoices[pendingVoices.lastIndex - idx].id}" },
+                    ) { idx ->
+                        val note = pendingVoices[pendingVoices.lastIndex - idx]
+                        PendingVoiceRow(
+                            note = note,
+                            onRetry = { state.retryPendingVoice(note.id) },
+                            onDiscard = { state.discardPendingVoice(note.id) },
+                        )
+                    }
+
                     if (status != null) {
                         item(key = "status_line") {
                             StatusLineRow(
@@ -1098,10 +1126,87 @@ internal fun rememberVoiceMicStarter(
 }
 
 @Composable
+internal fun PendingVoiceRow(
+    note: PendingVoiceNote,
+    onRetry: () -> Unit,
+    onDiscard: () -> Unit,
+) {
+    val failed = note.status as? PendingVoiceStatus.Failed
+    val isTranscribing = failed == null
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(top = 20.dp)
+            .testTag("pending_voice_${note.id}"),
+        horizontalAlignment = Alignment.End,
+    ) {
+        BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
+            val bubbleMaxWidth = maxWidth * 0.86f
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.End,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Box(
+                    modifier = Modifier
+                        .weight(1f, fill = false)
+                        .widthIn(max = bubbleMaxWidth)
+                        .clip(RoundedCornerShape(20.dp))
+                        .background(OrtziColors.Sunk)
+                        .padding(horizontal = 14.dp, vertical = 10.dp)
+                        .then(if (isTranscribing) Modifier.alpha(0.55f) else Modifier)
+                        .testTag("pending_voice_bubble_${note.id}"),
+                ) {
+                    VoiceBubbleContent(
+                        itemId = note.id,
+                        seconds = note.seconds,
+                        transcript = if (isTranscribing) "Transcribing…" else "",
+                        transcriptColor = if (isTranscribing) OrtziColors.Ink2 else OrtziColors.Ink,
+                    )
+                }
+            }
+        }
+
+        if (failed != null) {
+            Text(
+                text = failed.reason,
+                fontSize = 13.sp,
+                lineHeight = 18.sp,
+                color = OrtziColors.Ink3,
+                textAlign = TextAlign.End,
+                modifier = Modifier
+                    .padding(top = 6.dp, end = 6.dp)
+                    .testTag("pending_voice_error_${note.id}"),
+            )
+            Row(
+                modifier = Modifier.padding(top = 2.dp),
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                QuietButton(
+                    label = "Try again",
+                    onClick = onRetry,
+                    horizontalPadding = 12.dp,
+                    modifier = Modifier.testTag("pending_voice_retry_${note.id}"),
+                )
+                QuietButton(
+                    label = "Discard",
+                    onClick = onDiscard,
+                    horizontalPadding = 12.dp,
+                    modifier = Modifier.testTag("pending_voice_discard_${note.id}"),
+                )
+            }
+        }
+    }
+}
+
+@Composable
 private fun VoiceBubbleContent(
     itemId: String,
     seconds: Int,
     transcript: String,
+    transcriptColor: Color = OrtziColors.Ink,
 ) {
     val durationLabel = VoiceRecordingMath.formatDuration(seconds)
     val bars = remember { VoiceRecordingMath.bubbleBarHeightsDp(22) }
@@ -1151,7 +1256,7 @@ private fun VoiceBubbleContent(
                 text = formatInlineMarkdown(transcript, OrtziColors.BubbleInlineCodeBg),
                 fontSize = 16.sp,
                 lineHeight = 24.sp,
-                color = OrtziColors.Ink,
+                color = transcriptColor,
             )
         }
     }
@@ -1343,11 +1448,9 @@ private fun VoiceRecordingBar(
     onSend: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val isSending = recording.isSending
     val statusText = when (recording.phase) {
         VoiceRecordingPhase.RECORDING -> "Recording"
         VoiceRecordingPhase.STOPPED -> "Recorded"
-        VoiceRecordingPhase.SENDING -> "Sending"
     }
     val dotColor = if (recording.phase == VoiceRecordingPhase.RECORDING) {
         OrtziColors.Ink
@@ -1376,8 +1479,7 @@ private fun VoiceRecordingBar(
                     contentDescription = "Discard the voice note",
                     onClick = onDiscard,
                     iconSize = 18.dp,
-                    tint = if (isSending) OrtziColors.Ink4 else OrtziColors.Ink,
-                    enabled = !isSending,
+                    tint = OrtziColors.Ink,
                     modifier = Modifier.testTag("voice_discard"),
                 )
 
@@ -1418,7 +1520,7 @@ private fun VoiceRecordingBar(
                     modifier = Modifier
                         .size(48.dp)
                         .clip(CircleShape)
-                        .clickable(enabled = !isSending, role = Role.Button, onClick = onSend)
+                        .clickable(role = Role.Button, onClick = onSend)
                         .semantics { contentDescription = "Send the voice note" }
                         .testTag("voice_send"),
                 ) {
@@ -1429,21 +1531,12 @@ private fun VoiceRecordingBar(
                             .clip(CircleShape)
                             .background(OrtziColors.Ink),
                     ) {
-                        if (isSending) {
-                            WorkingSpinner(
-                                size = 14.dp,
-                                trackColor = OrtziColors.Bg.copy(alpha = 0.28f),
-                                indicatorColor = OrtziColors.Bg,
-                                modifier = Modifier.testTag("voice_send_progress"),
-                            )
-                        } else {
-                            OrtziIcon(
-                                resId = R.drawable.ic_arrow_up,
-                                contentDescription = null,
-                                size = 16.dp,
-                                tint = OrtziColors.Bg,
-                            )
-                        }
+                        OrtziIcon(
+                            resId = R.drawable.ic_arrow_up,
+                            contentDescription = null,
+                            size = 16.dp,
+                            tint = OrtziColors.Bg,
+                        )
                     }
                 }
             }

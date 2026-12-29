@@ -157,19 +157,21 @@ class VoiceRecordingTest {
         assertTrue(controller.hasRecordedFile())
 
         // Sending after auto-stop uses the already-stopped recording without calling stop() again
-        val prepared = controller.prepareForSend() as VoicePrepareSendResult.Ready
+        val taken = controller.takeForSend() as VoiceTakeForSendResult.Ready
         assertEquals(1, session.stopCount)
-        assertEquals(300u, prepared.voiceNote.seconds)
-        assertEquals(VoiceNoteDefaults.MIME_TYPE, prepared.voiceNote.mimeType)
+        assertEquals(300u, taken.voiceNote.seconds)
+        assertEquals(300, taken.seconds)
+        assertEquals(VoiceNoteDefaults.MIME_TYPE, taken.voiceNote.mimeType)
         assertEquals(
             Base64.getEncoder().encodeToString("five-min-audio".toByteArray()),
-            prepared.voiceNote.audioBase64,
+            taken.voiceNote.audioBase64,
         )
-        assertEquals(VoiceRecordingPhase.SENDING, controller.state?.phase)
+        assertNull(controller.state)
+        assertFalse(controller.hasRecordedFile())
     }
 
     @Test
-    fun sendSuccessDeletesFileAndClearsState() {
+    fun takeForSendReturnsComposerImmediatelyAndTransfersFileOwnership() {
         var nowMs = 5_000L
         val payload = "hello-voice".toByteArray()
         val session = FakeSession(payload = payload, createTempFile = true)
@@ -182,59 +184,65 @@ class VoiceRecordingTest {
         nowMs += 3_400L
         assertTrue(controller.tick())
 
-        val ready = controller.prepareForSend() as VoicePrepareSendResult.Ready
+        val ready = controller.takeForSend() as VoiceTakeForSendResult.Ready
         assertEquals(VoiceTarget.Draft("draft:orbit:p_meridian"), ready.target)
         assertEquals(3u, ready.voiceNote.seconds)
+        assertEquals(3, ready.seconds)
         assertEquals(VoiceNoteDefaults.MIME_TYPE, ready.voiceNote.mimeType)
         assertEquals(Base64.getEncoder().encodeToString(payload), ready.voiceNote.audioBase64)
-        assertEquals(VoiceRecordingPhase.SENDING, controller.state?.phase)
+        // Composer recording state is cleared immediately so a new recording or text can start
+        assertNull(controller.state)
+        assertFalse(controller.hasRecordedFile())
 
         val file = session.lastFile
         assertNotNull(file)
         assertTrue(file!!.exists())
-
-        controller.onSendSucceeded()
-        assertNull(controller.state)
-        assertFalse(controller.hasRecordedFile())
+        ready.recordedFile.delete()
         assertFalse(file.exists())
     }
 
     @Test
-    fun refusalKeepsRecordingFileAndAllowsRetryOrDiscard() {
-        var nowMs = 0L
-        val payload = "retryable-audio".toByteArray()
-        val session = FakeSession(payload = payload, createTempFile = true)
-        val controller = VoiceRecordingController(
-            recorderFactory = { session },
-            clockMs = { nowMs },
+    fun pendingVoiceListTracksFailRetrySettleAndDiscardWithoutDoubles() {
+        val f1 = File.createTempFile("ortzi_pv1_", ".m4a").apply { writeBytes("a".toByteArray()) }
+        val f2 = File.createTempFile("ortzi_pv2_", ".m4a").apply { writeBytes("b".toByteArray()) }
+        val n1 = PendingVoiceNote(
+            id = "pv_1",
+            target = VoiceTarget.Conversation("c_civic"),
+            seconds = 2,
+            voiceNote = uniffi.ortzi_core.VoiceNote("YQ==", VoiceNoteDefaults.MIME_TYPE, 2u),
+            recordedFile = RecordedVoiceFile(file = f1),
+            status = PendingVoiceStatus.Transcribing,
+        )
+        val n2 = PendingVoiceNote(
+            id = "pv_2",
+            target = VoiceTarget.Conversation("c_civic"),
+            seconds = 5,
+            voiceNote = uniffi.ortzi_core.VoiceNote("Yg==", VoiceNoteDefaults.MIME_TYPE, 5u),
+            recordedFile = RecordedVoiceFile(file = f2),
+            status = PendingVoiceStatus.Transcribing,
         )
 
-        controller.start(VoiceTarget.Conversation("s_archived"))
-        nowMs += 2_200L
-        controller.tick()
+        var list = listOf(n1, n2)
+        list = PendingVoiceList.markFailed(list, "pv_1", "Restore it first")
+        assertEquals(PendingVoiceStatus.Failed("Restore it first"), list[0].status)
+        assertEquals(PendingVoiceStatus.Transcribing, list[1].status)
 
-        val first = controller.prepareForSend() as VoicePrepareSendResult.Ready
-        assertEquals(VoiceRecordingPhase.SENDING, controller.state?.phase)
-        val file = session.lastFile!!
-        assertTrue(file.exists())
+        // Settling a 5s voice item removes only the transcribing 5s note, leaving the failed 2s note
+        val (afterSettle, settled) = PendingVoiceList.settleMatching(list, "c_civic", 5)
+        assertEquals("pv_2", settled?.id)
+        assertEquals(1, afterSettle.size)
+        assertEquals("pv_1", afterSettle[0].id)
 
-        // Core refuses: recording stays in STOPPED with file intact
-        controller.onSendFailed()
-        assertEquals(VoiceRecordingPhase.STOPPED, controller.state?.phase)
-        assertEquals(2, controller.state?.elapsedSeconds)
-        assertTrue(controller.hasRecordedFile())
-        assertTrue(file.exists())
+        // Retrying moves failed note back to transcribing
+        val retried = PendingVoiceList.markTranscribing(afterSettle, "pv_1")
+        assertEquals(PendingVoiceStatus.Transcribing, retried[0].status)
 
-        // Retry send reuses the exact same recording
-        val retry = controller.prepareForSend() as VoicePrepareSendResult.Ready
-        assertEquals(first.voiceNote, retry.voiceNote)
-        assertEquals(1, session.stopCount)
-
-        // Refused again, then discarded deletes the file
-        controller.onSendFailed()
-        controller.discard()
-        assertNull(controller.state)
-        assertFalse(file.exists())
+        // Discarding removes the note so caller can delete its file
+        val (afterDiscard, discarded) = PendingVoiceList.removeById(retried, "pv_1")
+        assertTrue(afterDiscard.isEmpty())
+        assertEquals("pv_1", discarded?.id)
+        f1.delete()
+        f2.delete()
     }
 
     @Test
@@ -246,9 +254,8 @@ class VoiceRecordingTest {
         )
 
         controller.start(VoiceTarget.Conversation("c_civic"))
-        val result = controller.prepareForSend() as VoicePrepareSendResult.Failed
+        val result = controller.takeForSend() as VoiceTakeForSendResult.Failed
         assertEquals("Recording was too short.", result.message)
-        assertFalse(result.keepRecording)
         assertNull(controller.state)
         assertEquals(1, session.cancelCount)
     }

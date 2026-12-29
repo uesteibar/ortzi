@@ -11,6 +11,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import uniffi.ortzi_core.ApprovalDecision
+import uniffi.ortzi_core.Change
 import uniffi.ortzi_core.ConnectionState
 import uniffi.ortzi_core.Conversation
 import uniffi.ortzi_core.ConversationKind
@@ -18,6 +19,7 @@ import uniffi.ortzi_core.ConversationPatch
 import uniffi.ortzi_core.CoreListener
 import uniffi.ortzi_core.Draft
 import uniffi.ortzi_core.Effort
+import uniffi.ortzi_core.ItemBody
 import uniffi.ortzi_core.ModelList
 import uniffi.ortzi_core.ModelOption
 import uniffi.ortzi_core.OrtziCore
@@ -162,6 +164,9 @@ class OrtziState(
     var voiceRecording: VoiceRecordingUiState? by mutableStateOf(null)
         private set
 
+    var pendingVoiceNotes: List<PendingVoiceNote> by mutableStateOf(emptyList())
+        private set
+
     var scrollToBottomNonce: Long by mutableStateOf(0L)
         private set
 
@@ -169,7 +174,10 @@ class OrtziState(
         recorderFactory = voiceRecorderFactory,
         clockMs = voiceClockMs,
     )
-    private var voiceSendGeneration = 0L
+    private var pendingVoiceSeq = 0L
+    private val settledPendingVoiceFiles = mutableMapOf<String, RecordedVoiceFile>()
+    @Volatile
+    internal var voiceSendGateForTest: (() -> Unit)? = null
     private val voiceTickRunnable = object : Runnable {
         override fun run() {
             val running = voiceController.tick()
@@ -320,6 +328,7 @@ class OrtziState(
 
     fun shutdown() {
         discardVoiceRecording()
+        clearPendingVoiceNotes()
         closeActiveCores()
     }
 
@@ -334,6 +343,7 @@ class OrtziState(
 
     private fun resetSessionUi() {
         discardVoiceRecording()
+        clearPendingVoiceNotes()
         roster = null
         openConversationId = null
         conversation = null
@@ -385,6 +395,19 @@ class OrtziState(
                 if (generation != coreGeneration) return@postMain
                 when (val result = PatchApplier.apply(conversation, patch)) {
                     is PatchResult.Applied -> {
+                        val addedUser = (patch.change as? Change.ItemAdded)?.item?.body as? ItemBody.User
+                        val voiceSec = addedUser?.voiceSeconds
+                        if (voiceSec != null) {
+                            val (nextPending, matched) = PendingVoiceList.settleMatching(
+                                notes = pendingVoiceNotes,
+                                conversationId = patch.conversationId,
+                                voiceSeconds = voiceSec.toInt(),
+                            )
+                            if (matched != null) {
+                                pendingVoiceNotes = nextPending
+                                settledPendingVoiceFiles[matched.id] = matched.recordedFile
+                            }
+                        }
                         conversation = result.conversation
                         if (editingQueuedId != null &&
                             result.conversation.queue.messages.none { it.id == editingQueuedId }
@@ -937,7 +960,6 @@ class OrtziState(
 
     private fun startVoiceRecording(target: VoiceTarget) {
         mainHandler.removeCallbacks(voiceTickRunnable)
-        voiceSendGeneration += 1L
         when (val result = voiceController.start(target)) {
             VoiceStartResult.Started -> {
                 voiceRecording = voiceController.state
@@ -959,41 +981,118 @@ class OrtziState(
 
     fun discardVoiceRecording() {
         mainHandler.removeCallbacks(voiceTickRunnable)
-        voiceSendGeneration += 1L
         voiceController.discard()
         voiceRecording = null
     }
 
+    fun pendingVoicesForConversation(conversationId: String): List<PendingVoiceNote> =
+        pendingVoiceNotes.filter { it.target == VoiceTarget.Conversation(conversationId) }
+
+    fun pendingVoicesForDraft(placeKey: String): List<PendingVoiceNote> =
+        pendingVoiceNotes.filter { it.target == VoiceTarget.Draft(placeKey) }
+
     fun sendVoiceRecording() {
         val active = core ?: return
         mainHandler.removeCallbacks(voiceTickRunnable)
-        val prepared = when (val result = voiceController.prepareForSend()) {
-            is VoicePrepareSendResult.Ready -> {
-                voiceRecording = voiceController.state
+        val taken = when (val result = voiceController.takeForSend()) {
+            is VoiceTakeForSendResult.Ready -> {
+                voiceRecording = null
                 result
             }
 
-            is VoicePrepareSendResult.Failed -> {
+            is VoiceTakeForSendResult.Failed -> {
                 voiceRecording = voiceController.state
                 showRefused(result.message)
                 return
             }
         }
 
-        val gen = coreGeneration
-        val sendGen = ++voiceSendGeneration
+        val id = "pv_${++pendingVoiceSeq}"
+        when (val target = taken.target) {
+            is VoiceTarget.Conversation -> {
+                drafts = drafts - target.conversationId
+                val note = PendingVoiceNote(
+                    id = id,
+                    target = target,
+                    seconds = taken.seconds,
+                    voiceNote = taken.voiceNote,
+                    recordedFile = taken.recordedFile,
+                    status = PendingVoiceStatus.Transcribing,
+                )
+                pendingVoiceNotes = pendingVoiceNotes + note
+                scrollToBottomNonce += 1L
+                dispatchPendingVoice(active, note)
+            }
 
-        when (val target = prepared.target) {
+            is VoiceTarget.Draft -> {
+                val current = activeDraft
+                if (current == null) {
+                    taken.recordedFile.delete()
+                    return
+                }
+                val place = current.draft.place
+                val placeRef = PlaceRef(botId = place.botId, projectId = place.projectId)
+                drafts = drafts - target.placeKey
+                val note = PendingVoiceNote(
+                    id = id,
+                    target = target,
+                    seconds = taken.seconds,
+                    voiceNote = taken.voiceNote,
+                    recordedFile = taken.recordedFile,
+                    status = PendingVoiceStatus.Transcribing,
+                    draftPlace = placeRef,
+                    draftModelId = current.modelId.takeIf { it.isNotBlank() },
+                    draftEffort = current.effort,
+                )
+                pendingVoiceNotes = pendingVoiceNotes + note
+                dispatchPendingVoice(active, note)
+            }
+        }
+    }
+
+    fun retryPendingVoice(pendingId: String) {
+        val active = core ?: return
+        val existing = pendingVoiceNotes.firstOrNull { it.id == pendingId } ?: return
+        if (existing.status !is PendingVoiceStatus.Failed) return
+        val updated = existing.copy(status = PendingVoiceStatus.Transcribing)
+        pendingVoiceNotes = PendingVoiceList.markTranscribing(pendingVoiceNotes, pendingId)
+        dispatchPendingVoice(active, updated)
+    }
+
+    fun discardPendingVoice(pendingId: String) {
+        val (next, removed) = PendingVoiceList.removeById(pendingVoiceNotes, pendingId)
+        pendingVoiceNotes = next
+        removed?.recordedFile?.delete()
+        settledPendingVoiceFiles.remove(pendingId)?.delete()
+    }
+
+    private fun clearPendingVoiceNotes() {
+        for (note in pendingVoiceNotes) {
+            note.recordedFile.delete()
+        }
+        for (file in settledPendingVoiceFiles.values) {
+            file.delete()
+        }
+        settledPendingVoiceFiles.clear()
+        pendingVoiceNotes = emptyList()
+    }
+
+    private fun dispatchPendingVoice(active: OrtziCore, note: PendingVoiceNote) {
+        val gen = coreGeneration
+        val gate = voiceSendGateForTest
+
+        when (val target = note.target) {
             is VoiceTarget.Conversation -> {
                 val convId = target.conversationId
                 Thread(
                     {
+                        gate?.invoke()
                         var refusedReason: String? = null
                         val ok = try {
                             active.send(
                                 conversationId = convId,
                                 text = "",
-                                voice = prepared.voiceNote,
+                                voice = note.voiceNote,
                             )
                             true
                         } catch (e: OrtziException) {
@@ -1001,21 +1100,29 @@ class OrtziState(
                             false
                         }
                         postMain {
-                            if (gen != coreGeneration || sendGen != voiceSendGeneration) return@postMain
+                            if (gen != coreGeneration) {
+                                note.recordedFile.delete()
+                                return@postMain
+                            }
+                            val preSettled = settledPendingVoiceFiles.remove(note.id)
                             if (ok) {
-                                voiceController.onSendSucceeded()
-                                voiceRecording = null
-                                scrollToBottomNonce += 1L
+                                val (next, removed) = PendingVoiceList.removeById(pendingVoiceNotes, note.id)
+                                pendingVoiceNotes = next
+                                (removed?.recordedFile ?: preSettled ?: note.recordedFile).delete()
                             } else {
-                                voiceController.onSendFailed()
-                                voiceRecording = voiceController.state
-                                if (refusedReason != null) {
-                                    showRefused(refusedReason)
+                                if (pendingVoiceNotes.any { it.id == note.id }) {
+                                    pendingVoiceNotes = PendingVoiceList.markFailed(
+                                        pendingVoiceNotes,
+                                        note.id,
+                                        refusedReason ?: "Could not transcribe voice note.",
+                                    )
+                                } else {
+                                    (preSettled ?: note.recordedFile).delete()
                                 }
                             }
                         }
                     },
-                    "ortzi-send-voice",
+                    "ortzi-send-voice-${note.id}",
                 ).apply {
                     isDaemon = true
                     start()
@@ -1023,64 +1130,66 @@ class OrtziState(
             }
 
             is VoiceTarget.Draft -> {
-                val current = activeDraft
-                if (current == null) {
-                    voiceController.onSendFailed()
-                    voiceRecording = voiceController.state
-                    return
-                }
-                val place = current.draft.place
-                val placeKey = Formatting.draftPlaceKey(place.botId, place.projectId)
-                val placeRef = PlaceRef(botId = place.botId, projectId = place.projectId)
-                val modelId = current.modelId.takeIf { it.isNotBlank() }
-                val effort = current.effort
+                val placeRef = note.draftPlace ?: return
                 creatingSession = true
                 Thread(
                     {
+                        gate?.invoke()
                         var refusedReason: String? = null
                         val newId = try {
                             active.createSession(
                                 place = placeRef,
                                 text = "",
-                                modelId = modelId,
-                                effort = effort,
-                                voice = prepared.voiceNote,
+                                modelId = note.draftModelId,
+                                effort = note.draftEffort,
+                                voice = note.voiceNote,
                             )
                         } catch (e: OrtziException) {
                             refusedReason = exceptionMessage(e)
                             null
                         }
                         postMain {
-                            if (gen != coreGeneration || sendGen != voiceSendGeneration) {
+                            if (gen != coreGeneration) {
                                 creatingSession = false
+                                note.recordedFile.delete()
                                 return@postMain
                             }
                             creatingSession = false
                             if (newId != null) {
-                                voiceController.onSendSucceeded()
-                                voiceRecording = null
-                                drafts = drafts - placeKey
-                                activeDraft = null
-                                searchOpen = false
-                                closedForBackground = false
-                                editingQueuedId = null
-                                openConversationId = newId
-                                if (conversation?.id != newId) {
-                                    safeCore {
-                                        conversation = active.conversation(newId)
+                                val (next, removed) = PendingVoiceList.removeById(pendingVoiceNotes, note.id)
+                                pendingVoiceNotes = next
+                                (removed?.recordedFile ?: note.recordedFile).delete()
+                                drafts = drafts - target.placeKey
+                                val stillOnDraft = activeDraft?.let {
+                                    Formatting.draftPlaceKey(it.draft.place.botId, it.draft.place.projectId) == target.placeKey
+                                } == true
+                                if (stillOnDraft) {
+                                    activeDraft = null
+                                    searchOpen = false
+                                    closedForBackground = false
+                                    editingQueuedId = null
+                                    openConversationId = newId
+                                    if (conversation?.id != newId) {
+                                        safeCore {
+                                            conversation = active.conversation(newId)
+                                        }
                                     }
+                                    ensureProjectVisible(placeRef.botId, placeRef.projectId)
                                 }
-                                ensureProjectVisible(place.botId, place.projectId)
                             } else {
-                                voiceController.onSendFailed()
-                                voiceRecording = voiceController.state
-                                if (refusedReason != null) {
-                                    showRefused(refusedReason)
+                                if (pendingVoiceNotes.any { it.id == note.id }) {
+                                    pendingVoiceNotes = PendingVoiceList.markFailed(
+                                        pendingVoiceNotes,
+                                        note.id,
+                                        refusedReason ?: "Could not transcribe voice note.",
+                                    )
+                                } else {
+                                    note.recordedFile.delete()
                                 }
                             }
                         }
                     },
-                    "ortzi-send-voice-draft",
+                    "ortzi-send-voice-draft-${note.id}",
                 ).apply {
                     isDaemon = true
                     start()
@@ -1116,6 +1225,11 @@ class OrtziState(
             }
         }
         conversation = current
+    }
+
+    internal fun restoreForTest(conversationId: String) {
+        val active = core ?: return
+        safeCore { active.restore(conversationId) }
     }
 
     private fun ensureProjectVisible(botId: String, projectId: String?) {
