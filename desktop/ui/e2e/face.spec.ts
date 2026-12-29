@@ -21,7 +21,9 @@ const picture = (face: Locator) =>
     loaded: el.naturalWidth > 0,
     size: [el.clientWidth, el.clientHeight],
     fit: getComputedStyle(el).objectFit,
-    cut: getComputedStyle(el).maskImage.startsWith('url("data:image/svg+xml,'),
+    at: getComputedStyle(el).objectPosition,
+    corners: getComputedStyle(el).borderRadius,
+    cut: getComputedStyle(el).maskImage,
   }));
 
 test('a face that comes as a picture is that picture, also when paths come with it', async ({
@@ -41,7 +43,15 @@ test('a face that comes as a picture is that picture, also when paths come with 
 
   const inRail = botRow(app, 'Vesta').locator('.face');
   await expect(inRail).toHaveAttribute('src', /^data:image\/png;base64,/);
-  const shown = { tag: 'IMG', loaded: true, fit: 'cover', cut: true };
+  // The whole picture in a rounded square: the bot's shape, a triangle, is for its drawn face.
+  const shown = {
+    tag: 'IMG',
+    loaded: true,
+    fit: 'cover',
+    at: '50% 50%',
+    corners: '27.5%',
+    cut: 'none',
+  };
   await expect.poll(() => picture(inRail)).toEqual({ ...shown, size: [44, 44] });
 
   await botRow(app, 'Vesta').click();

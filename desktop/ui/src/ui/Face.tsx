@@ -1,27 +1,23 @@
 // The bot faces: the picture or the paths the core gives, or else one body shape and two eyes in
 // the bot's colour, as docs/design.md draws them.
-import { memo } from 'react';
+import { memo, type ReactElement } from 'react';
 import type { Face as FaceData } from '../core/types';
 
-/** Each body in a box of 40. `round` is the width of the stroke that rounds its corners. */
-const BODY: Record<FaceData['shape'], { d: string; round?: number }> = {
-  circle: { d: 'M2.5 20a17.5 17.5 0 1 0 35 0a17.5 17.5 0 1 0-35 0Z' },
-  squircle: {
-    d: 'M14 3h12a11 11 0 0 1 11 11v12a11 11 0 0 1-11 11H14A11 11 0 0 1 3 26V14A11 11 0 0 1 14 3Z',
-  },
-  pill: { d: 'M15 7h10a13 13 0 0 1 0 26H15a13 13 0 0 1 0-26Z' },
-  triangle: { d: 'M20 7 L34.5 32 L5.5 32 Z', round: 5 },
-  hexagon: { d: 'M20 5 L33 12.5 L33 27.5 L20 35 L7 27.5 L7 12.5 Z', round: 4 },
-  cloud: { d: 'M11 32 a7.5 7.5 0 0 1 -1 -14.9 A9.5 9.5 0 0 1 29 12.5 A7 7 0 0 1 30 32 Z' },
-  drop: { d: 'M20 3 C20 3 6 20 6 27 a14 13.5 0 0 0 28 0 C34 20 20 3 20 3 Z' },
+const BODY: Record<FaceData['shape'], ReactElement> = {
+  circle: <circle cx="20" cy="20" r="17.5" />,
+  squircle: <rect x="3" y="3" width="34" height="34" rx="11" />,
+  pill: <rect x="2" y="7" width="36" height="26" rx="13" />,
+  triangle: <path d="M20 7 L34.5 32 L5.5 32 Z" strokeWidth="5" strokeLinejoin="round" />,
+  hexagon: (
+    <path
+      d="M20 5 L33 12.5 L33 27.5 L20 35 L7 27.5 L7 12.5 Z"
+      strokeWidth="4"
+      strokeLinejoin="round"
+    />
+  ),
+  cloud: <path d="M11 32 a7.5 7.5 0 0 1 -1 -14.9 A9.5 9.5 0 0 1 29 12.5 A7 7 0 0 1 30 32 Z" />,
+  drop: <path d="M20 3 C20 3 6 20 6 27 a14 13.5 0 0 0 28 0 C34 20 20 3 20 3 Z" />,
 };
-
-/** The outline of a body as a CSS mask, to cut a picture to. */
-function maskOf(shape: FaceData['shape']) {
-  const { d, round = 0 } = BODY[shape];
-  const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 40 40"><path d="${d}" stroke="#000" stroke-width="${round}" stroke-linejoin="round"/></svg>`;
-  return `url("data:image/svg+xml,${encodeURIComponent(svg)}")`;
-}
 
 const EYE_Y: Record<FaceData['shape'], number> = {
   circle: 17.2,
@@ -44,8 +40,7 @@ function isDark(color: string) {
 }
 
 export const Face = memo(function Face({ face, size }: { face: FaceData; size: number }) {
-  if (face.image) {
-    const mask = maskOf(face.shape);
+  if (face.image)
     return (
       <img
         className="face"
@@ -55,10 +50,8 @@ export const Face = memo(function Face({ face, size }: { face: FaceData; size: n
         width={size}
         height={size}
         draggable={false}
-        style={{ maskImage: mask, WebkitMaskImage: mask }}
       />
     );
-  }
   if (face.paths.length)
     return (
       <svg className="face" width={size} height={size} viewBox="0 0 100 100" aria-hidden="true">
@@ -71,7 +64,6 @@ export const Face = memo(function Face({ face, size }: { face: FaceData; size: n
   const dark = isDark(face.color);
   const eye = dark ? 'rgba(236,228,210,.96)' : 'rgba(0,0,0,.85)';
   const light = dark ? 'rgba(0,0,0,.55)' : 'rgba(255,255,255,.88)';
-  const body = BODY[face.shape];
   return (
     <svg
       className="face"
@@ -81,13 +73,9 @@ export const Face = memo(function Face({ face, size }: { face: FaceData; size: n
       viewBox="0 0 40 40"
       aria-hidden="true"
     >
-      <path
-        d={body.d}
-        fill={face.color}
-        stroke={face.color}
-        strokeWidth={body.round ?? 0}
-        strokeLinejoin="round"
-      />
+      <g fill={face.color} stroke={face.color} strokeWidth="0">
+        {BODY[face.shape]}
+      </g>
       <ellipse cx="15.4" cy={y} rx="2.2" ry="2.35" fill={eye} />
       <ellipse cx="24.6" cy={y} rx="2.2" ry="2.35" fill={eye} />
       <circle cx="14.8" cy={y - 0.7} r=".65" fill={light} />

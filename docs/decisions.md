@@ -226,5 +226,5 @@ Choices made while building, where the documents did not decide. One line of rea
 ## I2 · desktop 9
 
 - **The composer keeps its height while its field is measured.** Otherwise the conversation grows for that instant, and the browser scrolls it back.
-- **A bot's picture is cut to the outline of its shape.** The face keeps the outline it has without one.
+- **A bot's picture is drawn in a rounded square with the squircle's corners, whatever its shape.** The shape belongs to the drawn face; its outline would mangle an avatar.
 - **In his words, an address in backticks stays code, and the sentence's punctuation is not part of an address.** His words are not markdown, so the desktop finds the addresses itself.
