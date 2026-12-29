@@ -82,3 +82,9 @@ Choices made while building, where the documents did not decide. One line of rea
 - **A change that the gateway refuses goes back without a message.** The seam has no place for one, and the composer shows what is true.
 - **A session that names no effort shows High.** The gateway does not say what the effort of the bot is.
 - **A bot that has no Bot Chat yet takes no message.** Making the first chat is not an intent of this brief.
+- **A steer stays a steer on the device that sent it, also when the gateway stores it as a plain message.** His bubble does not change under him; another device shows what is stored.
+- **A receipt shows only on the device that answered.** The gateway stores none.
+- **While offline, an open turn still shows as running.** The conversation keeps what it shows; the reconnect tells what became of it.
+- **A caller that waits for the gateway, like the CLI, fails as soon as it is said to be offline.** A wrong token must not take the whole wait.
+- **The live test cuts the connection with a TCP relay of its own.** It needs no test-only hook in the core.
+- **The live test drives the CLI's `serve`, not one-shot commands.** A command that ends cannot watch its own steer.
