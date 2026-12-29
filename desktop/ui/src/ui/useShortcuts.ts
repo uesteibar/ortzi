@@ -1,4 +1,4 @@
-// The desktop keys of docs/design.md. Ctrl works wherever ⌘ does.
+// The desktop keys of docs/design.md, in one table. Ctrl works wherever ⌘ does.
 import { useEffect } from 'react';
 import type { CoreStore } from '../core/store';
 import { setColumnClosed } from './column/useColumn';
@@ -6,21 +6,56 @@ import { useCoreStore } from './core';
 import { listKey } from './listKeys';
 import { getPrefs } from './prefs';
 import { toggleBots } from './rail/BotColumn';
-import { botOf, hasSessions } from './roster';
+import { hasSessions, shownBot } from './roster';
+import { finder } from './screen';
 import { escapeTop } from './useEscape';
-
-const BOT_DIGIT = /^Digit([1-8])$/;
 
 /** A bot without sessions has no column to close. */
 function toggleSessions(store: CoreStore) {
-  const { roster, openId } = store.getState();
-  const bot = botOf(roster, openId);
+  const bot = shownBot(store.getState());
   if (bot && hasSessions(bot)) setColumnClosed(bot.id, !getPrefs().closed[bot.id]);
 }
 
 function openBotChat(store: CoreStore, index: number) {
   const bot = store.getState().roster?.bots[index];
   if (bot) store.open(bot.chat.conversationId);
+}
+
+interface Binding {
+  /** The letter, as `event.key` gives it in lower case, or a `event.code`. */
+  key: string;
+  mod?: boolean;
+  alt?: boolean;
+  shift?: boolean;
+  /** Also while the finder is open. */
+  overFinder?: boolean;
+  run(store: CoreStore): void;
+}
+
+const toggleFinder = () => finder.set(finder.get() ? null : { mode: 'search' });
+
+// A Tauri shell can bind the same actions to the keys that the browser keeps for itself.
+const KEYS: Binding[] = [
+  { key: 'k', mod: true, overFinder: true, run: toggleFinder },
+  { key: 'b', mod: true, run: toggleBots },
+  { key: 'Backslash', mod: true, run: toggleSessions },
+  ...Array.from({ length: 8 }, (_, index): Binding => ({
+    key: `Digit${index + 1}`,
+    mod: true,
+    run: (store) => openBotChat(store, index),
+  })),
+];
+
+function matches(binding: Binding, event: KeyboardEvent) {
+  // AltGr arrives as Ctrl and Alt on some systems. It types characters.
+  const mod = (event.metaKey || event.ctrlKey) && !event.altKey;
+  const alt = event.altKey && !event.metaKey && !event.ctrlKey;
+  if (mod !== !!binding.mod || alt !== !!binding.alt || event.shiftKey !== !!binding.shift) {
+    return false;
+  }
+  // With Option the character changes, so there the place of the key counts.
+  if (binding.alt) return event.code === `Key${binding.key.toUpperCase()}`;
+  return event.key.toLowerCase() === binding.key || event.code === binding.key;
 }
 
 /** With nothing focused, what he types goes to the composer. */
@@ -41,19 +76,12 @@ export function useShortcuts() {
         else if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
         return;
       }
-      // AltGr arrives as Ctrl and Alt on some systems. It types characters.
-      const mod = (event.metaKey || event.ctrlKey) && !event.altKey;
-      const digit = mod ? BOT_DIGIT.exec(event.code) : null;
-      if (digit) {
+      const covered = finder.get() !== null;
+      const binding = KEYS.find((b) => (!covered || b.overFinder) && matches(b, event));
+      if (binding) {
         event.preventDefault();
-        openBotChat(store, Number(digit[1]) - 1);
-      } else if (mod && !event.shiftKey && event.key.toLowerCase() === 'b') {
-        event.preventDefault();
-        toggleBots();
-      } else if (mod && (event.key === '\\' || event.code === 'Backslash')) {
-        event.preventDefault();
-        toggleSessions(store);
-      } else {
+        binding.run(store);
+      } else if (!covered) {
         listKey(event);
         typeAnywhere(event);
       }

@@ -253,3 +253,27 @@ button:disabled.gplus { cursor: default; }
 .send[disabled] { cursor: default; }
 .send[disabled] .send-c { background: var(--sunk2); color: var(--ink3); }
 .send.stop svg { fill: currentColor; }
+
+/* ------------------------------------------------------------ the finder and the place picker */
+.finder { position: fixed; inset: 0; z-index: 60; }
+.finder-bg { position: absolute; inset: 0; background: rgba(20, 20, 20, .14); }
+.finder-p { position: relative; width: min(640px, calc(100% - 32px)); max-height: min(560px, 70vh); margin: 15vh auto 0; display: flex; flex-direction: column; border-radius: var(--r3); background: var(--bg); box-shadow: var(--sh-pop), 0 0 0 1px var(--sel); overflow: hidden; }
+.f-in { flex: none; display: flex; align-items: center; gap: 10px; height: 52px; padding: 0 16px; border-bottom: 1px solid var(--line2); color: var(--ink3); }
+.f-in input { flex: 1 1 auto; min-width: 0; height: 100%; border: 0; outline: 0; background: none; color: var(--ink); font-size: 16px; }
+.f-in input::placeholder { color: var(--ink3); }
+.f-list { flex: 1 1 auto; min-height: 0; overflow-y: auto; padding: 4px 6px 8px; scrollbar-width: thin; scrollbar-color: transparent transparent; }
+.f-list:hover { scrollbar-color: var(--ink4) transparent; }
+.f-h { padding: 10px 10px 4px; color: var(--ink3); font-size: 11.5px; font-weight: 560; }
+.f-row { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 36px; padding: 0 10px; border-radius: var(--r2); font-size: 13.5px; }
+.f-row.sel { background: var(--sel2); }
+.f-t { flex: 0 1 auto; }
+.f-p { flex: 1 1 0; color: var(--ink3); font-size: 12.5px; }
+.f-at { flex: none; color: var(--ink3); font-size: 12px; }
+.f-plus { flex: none; width: 10px; display: grid; place-items: center; color: var(--ink3); }
+.f-more { cursor: default; }
+.f-more .f-t { color: var(--ink3); }
+.f-more .face { opacity: .4; }
+.f-more .f-p, .f-more .f-at { color: var(--ink4); }
+.f-why { flex: none; color: var(--ink3); font-size: 11.5px; font-weight: 560; }
+.f-foot { flex: none; display: flex; align-items: center; gap: 18px; height: 36px; padding: 0 16px; border-top: 1px solid var(--line2); color: var(--ink3); font-size: 11.5px; }
+.f-foot kbd { margin-right: 3px; }

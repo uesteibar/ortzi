@@ -3,6 +3,7 @@ import { ChatPane } from './chat/ChatPane';
 import { SessionsColumn } from './column/SessionsColumn';
 import { useColumn } from './column/useColumn';
 import { useCore, useCoreStore } from './core';
+import { Finder } from './finder/Finder';
 import { getPrefs, setPrefs, usePrefs } from './prefs';
 import { BotColumn } from './rail/BotColumn';
 import { botOf } from './roster';
@@ -13,8 +14,9 @@ function useOpenConversation() {
   const store = useCoreStore();
   const roster = useCore((s) => s.roster);
   const openId = useCore((s) => s.openId);
+  const drafting = useCore((s) => s.draft !== null);
   useEffect(() => {
-    if (!roster) return;
+    if (!roster || drafting) return;
     if (openId !== null) {
       setPrefs(() => ({ lastId: openId }));
       return;
@@ -22,7 +24,7 @@ function useOpenConversation() {
     const last = getPrefs().lastId;
     const first = botOf(roster, last) ? last : roster.bots[0]?.chat.conversationId;
     if (first) store.open(first);
-  }, [store, roster, openId]);
+  }, [store, roster, openId, drafting]);
 }
 
 function Columns() {
@@ -41,6 +43,12 @@ export function App() {
   useOpenConversation();
   useShortcuts();
   // Drawn when there is something to draw, so that no column slides in at the start.
-  const ready = useCore((s) => s.openId !== null);
-  return ready ? <Columns /> : <div className="app" />;
+  const ready = useCore((s) => s.openId !== null || s.draft !== null);
+  if (!ready) return <div className="app" />;
+  return (
+    <>
+      <Columns />
+      <Finder />
+    </>
+  );
 }

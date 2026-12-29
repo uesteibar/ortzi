@@ -2,7 +2,7 @@ import { useLayoutEffect, useRef } from 'react';
 import { useCore } from '../core';
 import { when } from '../format';
 import { Mark, MARK_LABEL } from '../Mark';
-import { botOf, sessionsLine } from '../roster';
+import { sessionsLine, shownBot } from '../roster';
 import { useNow } from '../useNow';
 import type { Card } from './useRailCard';
 
@@ -10,7 +10,7 @@ import type { Card } from './useRailCard';
 export function RailCard({ card }: { card: Card }) {
   const bot = useCore((s) => s.roster?.bots.find((b) => b.id === card.botId));
   // The selected bot is already named in the column next to it.
-  const selected = useCore((s) => botOf(s.roster, s.openId)?.id === card.botId);
+  const selected = useCore((s) => shownBot(s)?.id === card.botId);
   const time = useNow((now) => (bot ? when(bot.chat.timeMs, now) : ''));
   const element = useRef<HTMLDivElement>(null);
   const { anchor } = card;
