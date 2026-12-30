@@ -155,6 +155,11 @@ impl Change {
         }
     }
 
+    /// Whether it carries his yes to a guard.
+    fn is_yes(&self) -> bool {
+        self.payload.get(Self::CONFIRM).is_some()
+    }
+
     /// The level that a change of the level asks for.
     fn level(&self) -> Option<Effort> {
         serde_json::from_value(self.payload["effort"].clone()).ok()
@@ -251,6 +256,8 @@ struct Thread {
     heard_archived: Option<bool>,
     /// The changes of settings that the gateway has not answered.
     changing: usize,
+    /// His yes to a guard is on its way. An ask that passes it is the one that it answers.
+    saying_yes: bool,
     /// When the gateway answered the last choice of a model or a level. What was asked before
     /// that says nothing about them.
     answered: Option<Instant>,
@@ -1601,14 +1608,21 @@ impl Sessions {
             let change = Change::confirmed(guarded.payload);
             // Not on a pick that he has replaced since.
             let chosen = thread.chose.get(Change::MODEL);
-            if chosen.is_none_or(|chosen| *chosen == change.choice()) {
-                let waits = thread
+            if !thread.saying_yes && chosen.is_none_or(|chosen| *chosen == change.choice()) {
+                // The gateway has judged a pick that was held for the turn's end. Sent again it
+                // would only be asked about again.
+                thread.held.retain(|held| held.operation != Change::MODEL);
+                let level_waits = thread
                     .held
                     .iter()
-                    .any(|held| held.operation == Change::MODEL);
+                    .any(|held| held.operation == Change::EFFORT);
                 let conv = world.convs.iter_mut().find(|c| c.id == id);
-                if let Some(conv) = conv.filter(|_| thread.changing == 0 && !waits) {
-                    thread.show_runs(&world.models, conv, true);
+                if let Some(conv) = conv.filter(|_| thread.changing == 0) {
+                    if level_waits {
+                        thread.show_model(&world.models, conv);
+                    } else {
+                        thread.show_runs(&world.models, conv, true);
+                    }
                 }
                 ask(world, id, &change.payload, &guarded.guard);
             }
@@ -1748,6 +1762,7 @@ impl Sessions {
     pub fn choose(&mut self, id: &str, change: &Change) {
         let thread = self.threads.entry(id.to_string()).or_default();
         thread.changing += 1;
+        thread.saying_yes |= change.is_yes();
         thread.chose.insert(change.operation, change.choice());
         if let Some(archived) = change.payload["archived"].as_bool() {
             // A listing that still says what it was is from before this.
@@ -1784,6 +1799,7 @@ impl Sessions {
             return Vec::new();
         };
         thread.changing += thread.held.len();
+        thread.saying_yes |= thread.held.iter().any(Change::is_yes);
         std::mem::take(&mut thread.held)
     }
 
@@ -1819,6 +1835,7 @@ impl Sessions {
             return;
         };
         thread.changing = thread.changing.saturating_sub(1);
+        thread.saying_yes &= !change.is_yes();
         let done = matches!(outcome, Ok(None));
         if !done {
             // A choice that waits for the turn to end is not given up by the refusal of another.

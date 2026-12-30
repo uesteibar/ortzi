@@ -24,6 +24,7 @@ One handle, `OrtziCore`, and one listener, `CoreListener`.
 | `answerApproval(id, requestId, decision)` | `deny`, `allowSession`, `allowOnce` |
 | `answerQuestion(id, requestId, answer)` | |
 | `setModel(id, modelId)` / `setEffort(id, effort)` | |
+| `confirmModel(id)` | his yes to `composer.confirm`. Without a question it does nothing |
 | `renameSession(id, title)` | a new name for a session. See "A rename" for when it is refused |
 | `archive(id)` / `restore(id)` | only an idle session can be archived |
 | `markUnread(id)` / `markRead(id)` | closing a conversation also marks it read |
@@ -112,6 +113,19 @@ running turn is a steer.
   that he sends there. When two choices fail in a row it keeps the first.
 - **A message does not overtake a pick.** `send`, `queue`, `editQueued` and `removeQueued` that
   follow a change of the model or effort wait until the gateway has answered the change.
+- **A guarded change is asked, not taken:** `composer.confirm` is `{ text, modelId, effort }`, the
+  gateway's own sentence on a price or terms, and null without a question. The conversation keeps
+  running what it ran. `confirmModel` sends the change again with the gateway's token, which stays
+  in the core; then the rules of any change hold, and the gateway may ask again. The question goes
+  with his yes, his next pick, or a message that he sends without one. Ortzi never says yes itself.
+  For a pick made during a turn the gateway asks when the turn is over; the core then does not send
+  the pick again. A yes given while a turn runs is asked again after it, in the same words.
+- **A turn that ran on another model than the session holds** is said in `composer.fallback`, and
+  `composer.modelId` is the model that ran. Live, from the gateway's notice: `<held> could not
+  respond (<reason>). <ran> answered.` (`is answering` while the turn runs). Later, from the
+  listing, which has no reason: `<ran> answered in place of <held>.` It goes when a turn runs on the
+  held model, and with `setModel` or `confirmModel`. Picking the held model sends nothing while the
+  line is there.
 
 ## The models that he keeps
 

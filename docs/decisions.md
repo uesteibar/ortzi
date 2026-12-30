@@ -533,3 +533,5 @@ Choices:
 - **A question that he left does not come back by itself,** when the gateway asks again about the same model. A change from another device does not remove it.
 - **The fallback is the grey line of the composer,** as there is no notice in the history. It gives the reason only from the live notice. Later, as after a restart of the app, it says "… answered in place of …", and claims no failure.
 - **The selector shows the model that ran.** To pick the held model then sends nothing, and the line stays.
+- **A pick that the gateway asked about is not sent again after its turn,** and an ask that passes his yes is dropped. A yes that the gateway finds stale is asked again: the core never repeats it for him.
+- **While a question is open the shells show no fallback line,** and a long sentence of the gateway scrolls in its own room, so that the composer stays usable and all of it can be read before "Use it".

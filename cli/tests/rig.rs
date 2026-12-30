@@ -826,6 +826,49 @@ async fn a_guarded_model_of_a_rig_gateway_is_taken_only_with_his_yes() {
 
 #[tokio::test(flavor = "multi_thread")]
 #[ignore = "needs a rig: just core-rig-test"]
+async fn a_guarded_pick_during_a_turn_of_a_rig_gateway_is_asked_too() {
+    let rig = models_rig();
+    let mut shell = Shell::start(&rig.url, &rig.token).await;
+    let (id, guarded) = session_and_model(&mut shell, GUARDED_MODEL).await;
+    let before = shell.conversation(&id).composer.model_id.clone();
+    // The tool keeps the turn running while he picks.
+    shell
+        .intent("send", &id, json!({"text": "[[tool 5]] [[say Done.]]"}))
+        .await;
+    shell
+        .until("the turn", |s| s.conversation(&id).composer.turn_running)
+        .await;
+
+    shell
+        .intent("setModel", &id, json!({"modelId": guarded}))
+        .await;
+    // The question comes when the turn is over, and the selector goes back to what runs.
+    shell
+        .until("the question", |s| {
+            let conversation = s.conversation(&id);
+            let composer = &conversation.composer;
+            over(conversation) && composer.confirm.is_some() && composer.model_id == before
+        })
+        .await;
+
+    // A yes that the gateway finds stale (the session moved under it) is asked again in the same
+    // words: he says it again.
+    for _ in 0..3 {
+        shell.intent("confirmModel", &id, json!({})).await;
+        shell.listen(Duration::from_secs(5)).await;
+        let composer = &shell.conversation(&id).composer;
+        if composer.confirm.is_none() {
+            break;
+        }
+        assert_eq!(composer.model_id, before);
+    }
+    let composer = &shell.conversation(&id).composer;
+    assert_eq!(composer.model_id, guarded);
+    assert_eq!(composer.confirm, None);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "needs a rig: just core-rig-test"]
 async fn a_turn_that_fell_back_on_a_rig_gateway_says_so_also_later() {
     let rig = models_rig();
     let mut shell = Shell::start(&rig.url, &rig.token).await;

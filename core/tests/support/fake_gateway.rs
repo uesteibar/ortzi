@@ -85,6 +85,8 @@ pub struct State {
     pub picked: HashMap<String, Value>,
     /// Model → what guards a change to it. Without its token nothing is changed.
     pub guards: HashMap<String, Guard>,
+    /// A turn runs: a change of a session is stored for its end, neither guarded nor taken yet.
+    pub deferring: bool,
 }
 
 /// A selection guard of the gateway: on a price, on terms, or on a long context.
@@ -676,6 +678,7 @@ async fn socket(
                 if refusal.is_none() && !moved && frame["method"] == "session.mutate" {
                     let mut state = state.lock().unwrap();
                     match guarded(&state, &frame["params"]) {
+                        _ if state.deferring => result = json!({"status": "deferred"}),
                         Some(question) => result = question,
                         None => pick(&mut state, &frame["params"]),
                     }

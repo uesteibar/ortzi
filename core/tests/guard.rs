@@ -185,6 +185,50 @@ fn an_answer_about_a_pick_that_he_has_replaced_asks_nothing() {
     assert_eq!(model(&harness), "custom/fake-model");
 }
 
+/// The gateway asks each viewer that joins, and reading what runs joins one again.
+#[test]
+fn an_ask_that_was_on_its_way_when_he_said_yes_does_not_come_back() {
+    let (gateway, harness) = guarded();
+    ask_later(&gateway, "yes-1");
+    wait_for_question(&harness);
+    gateway.state.lock().unwrap().holding = vec!["session.mutate".into()];
+    harness.core.confirm_model(SESSION.into()).unwrap();
+    gateway.called("session.mutate");
+
+    ask_later(&gateway, "yes-1");
+    settle();
+    assert_eq!(question(&harness), None);
+    gateway.release();
+
+    settle();
+    assert_eq!(question(&harness), None);
+    assert_eq!(model(&harness), DEAR);
+}
+
+#[test]
+fn the_asking_about_a_pick_of_a_turn_takes_it_back_and_is_not_sent_again() {
+    let (gateway, harness) = guarded();
+    let info = |payload| gateway.event(Some(SESSION), "session.info", payload);
+    info(json!({"running": true}));
+    wait_for("the turn", || {
+        harness.conversation(SESSION).composer.turn_running
+    });
+    gateway.state.lock().unwrap().deferring = true;
+    pick(&harness, DEAR);
+    gateway.called("session.mutate");
+    settle();
+
+    ask_later(&gateway, "yes-1");
+
+    wait_for_question(&harness);
+    assert_eq!(model(&harness), "custom/fake-model");
+    gateway.state.lock().unwrap().deferring = false;
+    info(json!({"running": false}));
+    settle();
+    assert_eq!(gateway.calls("session.mutate"), 0);
+    assert!(question(&harness).is_some());
+}
+
 #[test]
 fn the_guard_that_comes_after_a_turn_asks_too() {
     let (gateway, harness) = guarded();
