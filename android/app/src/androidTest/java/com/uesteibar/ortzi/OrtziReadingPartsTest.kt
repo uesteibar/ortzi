@@ -1,16 +1,31 @@
 package com.uesteibar.ortzi
 
 import androidx.compose.material3.Text
+import android.content.res.Configuration
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.onNodeWithText
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.uesteibar.ortzi.ui.CodeBlockView
+import com.uesteibar.ortzi.ui.MarkdownReply
 import com.uesteibar.ortzi.ui.rememberDayClock
 import java.time.LocalDateTime
 import java.time.ZoneId
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -34,6 +49,40 @@ class OrtziReadingPartsTest {
         assertEquals("make it", asked)
         rule.onNodeWithContentDescription("Copy code").assertExists()
         rule.onNodeWithContentDescription("Copied").assertDoesNotExist()
+    }
+
+    @Test
+    fun aLongCellWrapsTheSameAtALargeSystemFont() {
+        val words = "A preview for each branch, logs for seven days and a price list for every region"
+        var fontScale by mutableFloatStateOf(1f)
+        rule.setContent {
+            val context = LocalContext.current
+            // The system's own density: from Android 14 it scales large text less than small.
+            val density = remember(fontScale) {
+                val config = Configuration(context.resources.configuration).apply { this.fontScale = fontScale }
+                Density(context.createConfigurationContext(config))
+            }
+            CompositionLocalProvider(LocalDensity provides density) {
+                // Wider than a phone, so the long column wraps at its own limit.
+                MarkdownReply(
+                    "| Offer | Builds | Traffic | Included |\n|---|---|---|---|\n" +
+                        "| Lighthouse | on every push | unlimited traffic | $words |",
+                )
+            }
+        }
+        fun lines(): Int {
+            val layouts = mutableListOf<TextLayoutResult>()
+            rule.onNodeWithText(words).performSemanticsAction(SemanticsActions.GetTextLayoutResult) {
+                it(layouts)
+            }
+            return layouts.single().lineCount
+        }
+        val usual = lines()
+
+        fontScale = 2f
+        rule.waitForIdle()
+
+        assertTrue("$usual lines became ${lines()}", lines() <= usual + 1)
     }
 
     @Test

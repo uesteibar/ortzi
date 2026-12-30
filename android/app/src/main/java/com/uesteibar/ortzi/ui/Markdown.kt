@@ -17,12 +17,14 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.DisableSelection
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material3.Text
+import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -175,16 +177,16 @@ private fun HeadingText(heading: MdBlock.Heading, color: Color) {
 
 @Composable
 private fun ListItems(list: MdBlock.Items, surface: Color, color: Color) {
-    // The marks stand on the first line, however large the system draws the text.
-    val line = with(LocalDensity.current) { bodyLineHeight.toDp() }
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
         list.items.forEachIndexed { index, blocks ->
             Row(modifier = Modifier.fillMaxWidth()) {
                 if (list.start == null) {
+                    // As tall as a line of text, however large the system draws it.
                     Box(
                         contentAlignment = Alignment.Center,
-                        modifier = Modifier.padding(start = 7.dp, end = 9.dp).height(line),
+                        modifier = Modifier.padding(start = 7.dp, end = 9.dp),
                     ) {
+                        BodyText(AnnotatedString(" "), color, Modifier.width(0.dp))
                         Canvas(modifier = Modifier.size(4.dp)) {
                             drawCircle(color = OrtziColors.Ink3)
                         }
@@ -274,22 +276,23 @@ internal fun CodeBlockView(
                 modifier = Modifier
                     .align(Alignment.TopEnd)
                     .size(48.dp)
-                    .clickable(role = Role.Button) {
+                    .background(background)
+                    // A round press mark: the 48 dp target is square and stays unseen.
+                    .clickable(
+                        interactionSource = null,
+                        indication = ripple(bounded = false, radius = 20.dp),
+                        role = Role.Button,
+                    ) {
                         copied = copy?.invoke(code) ?: copyToClipboard(context, code)
                     }
                     .semantics { contentDescription = if (copied) COPIED_LABEL else COPY_CODE_LABEL },
             ) {
-                Box(
-                    contentAlignment = Alignment.Center,
-                    modifier = Modifier.size(34.dp).clip(RoundedCornerShape(8.dp)).background(background),
-                ) {
-                    OrtziIcon(
-                        resId = if (copied) R.drawable.ic_check else R.drawable.ic_copy,
-                        contentDescription = null,
-                        size = 18.dp,
-                        tint = if (copied) OrtziColors.Ink else OrtziColors.Ink3,
-                    )
-                }
+                OrtziIcon(
+                    resId = if (copied) R.drawable.ic_check else R.drawable.ic_copy,
+                    contentDescription = null,
+                    size = 18.dp,
+                    tint = if (copied) OrtziColors.Ink else OrtziColors.Ink3,
+                )
             }
         }
     }
@@ -336,7 +339,8 @@ private fun TableView(table: MdBlock.Table, surface: Color, color: Color) {
 private fun TableGrid(table: MdBlock.Table, color: Color, available: Int) {
     val columns = table.header.size
     val rows = listOf(table.header) + table.rows
-    val wrapAt = with(LocalDensity.current) { (tableSize * COLUMN_WRAP_EMS).toPx() }.toInt()
+    // Ems of the text as it is drawn: the system scales a large sp value less than a small one.
+    val wrapAt = with(LocalDensity.current) { tableSize.toPx() * COLUMN_WRAP_EMS }.toInt()
     Layout(
         content = {
             rows.forEachIndexed { row, cells ->
