@@ -79,14 +79,19 @@ class OrtziAndroid15Test {
     }
 
     @Test
-    fun emptyProject_showsUnderOpenBotAndPlaceSheet_andStartsDraftForThatPlace() {
+    fun emptyProject_showsInSeeAllAndPlaceSheet_andStartsDraftForThatPlace() {
         val density = rule.activity.resources.displayMetrics.density
 
-        // Expand Orbit: empty project "Atlas" (p_atlas) shows with its 48 dp "+" button
+        // An open Orbit leaves the empty project "Atlas" (p_atlas) out. "See all" shows it last, with
+        // its 48 dp "+" button
         rule.onNodeWithTag("bot_toggle_orbit").performClick()
+        rule.onNodeWithTag("home_list").performScrollToNode(hasTestTag("see_all_orbit"))
+        rule.onAllNodes(hasTestTag("project_row_orbit:p_atlas")).assertCountEquals(0)
+        rule.onNodeWithTag("see_all_orbit").performClick()
         rule.waitUntil(5_000) {
-            rule.onAllNodes(hasTestTag("project_row_orbit:p_atlas")).fetchSemanticsNodes().isNotEmpty()
+            rule.onAllNodes(hasTestTag("all_list")).fetchSemanticsNodes().isNotEmpty()
         }
+        rule.onNodeWithTag("all_list").performScrollToNode(hasTestTag("project_row_orbit:p_atlas"))
         rule.onNodeWithTag("project_row_orbit:p_atlas").assertIsDisplayed()
         rule.onNodeWithText("Atlas").assertIsDisplayed()
         val plusNode = rule.onNodeWithTag("project_plus_orbit:p_atlas")
@@ -104,8 +109,12 @@ class OrtziAndroid15Test {
         rule.onNodeWithContentDescription("Bot: Orbit. Change").assertIsDisplayed()
         rule.onNodeWithContentDescription("Project: Atlas. Change").assertIsDisplayed()
 
-        // Back to home, tap top-bar "+", open Projects sheet -> Atlas is also pickable there
+        // Back to "See all" and home, tap top-bar "+", open Projects sheet -> Atlas is also pickable there
         rule.onNodeWithTag("draft_up").performClick()
+        rule.waitUntil(5_000) {
+            rule.onAllNodes(hasTestTag("all_up")).fetchSemanticsNodes().isNotEmpty()
+        }
+        rule.onNodeWithTag("all_up").performClick()
         rule.waitUntil(5_000) {
             rule.onAllNodes(hasTestTag("home_list")).fetchSemanticsNodes().isNotEmpty()
         }

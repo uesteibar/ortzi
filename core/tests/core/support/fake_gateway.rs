@@ -25,6 +25,8 @@ pub const USERNAME: &str = "test-user";
 pub const PASSWORD: &str = "test-password";
 const SIGN_IN_COOKIE: &str = "hermes_session_pkce=pending";
 const CODE: &str = "one-code";
+/// The name under which `called` gives the answers of the client to the gateway's own requests.
+pub const ANSWER: &str = "(answer)";
 /// The id of the session that the gateway creates.
 pub const NEW_SESSION: &str = "new-1";
 
@@ -38,6 +40,8 @@ pub struct State {
     /// Profile → rows of `session.active_list`.
     pub active: HashMap<String, Vec<Value>>,
     pub prompts: Vec<Value>,
+    /// The requests of the gateway's own that wait for an answer: `{id, method, params}`.
+    pub open_requests: Vec<Value>,
     /// Session id → transcript rows.
     pub rows: HashMap<String, Value>,
     /// How many connections are refused with "still starting".
@@ -55,6 +59,17 @@ pub struct State {
     pub revision: Option<u64>,
     /// While set, a new connection is closed at once, as with a gateway that is not there.
     pub down: bool,
+    /// While set, the network passes nothing and says nothing: what meets it, a new connection or
+    /// a socket that is open, stays dead also when this is over.
+    pub hole: bool,
+    /// How many connections met the hole.
+    pub swallowed: u32,
+    /// How many connections were tried.
+    pub dials: u32,
+    /// How long a new socket takes to be greeted: a slow line.
+    pub slow: Duration,
+    /// How many greeted sockets are open.
+    pub open: u32,
     /// The gateway is not reached by a host name that it accepts.
     pub refuses_host: bool,
     /// Method → the answer to give in place of the usual one.
@@ -125,6 +140,14 @@ fn config(state: &State, params: &Value) -> Value {
             json!({"value": if on { "1" } else { "0" }})
         }
         _ => json!({}),
+    }
+}
+
+impl State {
+    /// The session is listed as one that waits for him.
+    pub fn wait(&mut self, session: &str) {
+        let row = json!({"id": session, "session_key": session, "status": "waiting"});
+        self.active.insert("alpha".into(), vec![row]);
     }
 }
 
@@ -278,6 +301,50 @@ impl FakeGateway {
         }));
     }
 
+    /// Asks the clients something, as the real gateway does: a frame with an id of its own, which
+    /// a client that comes later finds in `session.resume`.
+    pub fn ask(&self, session_id: &str, id: &str, method: &str, mut params: Value) {
+        params["session_id"] = json!(session_id);
+        let mut frame = json!({"id": id, "method": method, "params": params});
+        {
+            let mut state = self.state.lock().unwrap();
+            state.open_requests.push(frame.clone());
+            state.wait(session_id);
+        }
+        frame["jsonrpc"] = json!("2.0");
+        self.emit(&frame);
+    }
+
+    /// Asks with a prompt, which an event brings and `session.resume` repeats.
+    pub fn prompt(&self, session_id: &str, prompt: Value) {
+        let kind = format!("{}.request", prompt["kind"].as_str().unwrap());
+        {
+            let mut state = self.state.lock().unwrap();
+            state.prompts.push(prompt.clone());
+            state.wait(session_id);
+        }
+        self.event(Some(session_id), &kind, prompt);
+    }
+
+    /// Another client answered the prompt.
+    pub fn settle(&self, session_id: &str, id: &str) {
+        let mut state = self.state.lock().unwrap();
+        let at = state.prompts.iter().position(|p| p["prompt_id"] == id);
+        let prompt = state.prompts.remove(at.unwrap());
+        drop(state);
+        let kind = format!("{}.settled", prompt["kind"].as_str().unwrap());
+        self.event(Some(session_id), &kind, json!({"prompt_id": id}));
+    }
+
+    /// The gateway stops waiting for the answer to a request of its own.
+    pub fn withdraw(&self, session_id: &str, id: &str, method: &str) {
+        let mut state = self.state.lock().unwrap();
+        state.open_requests.retain(|open| open["id"] != id);
+        drop(state);
+        let payload = json!({"id": id, "method": method, "reason": "timeout"});
+        self.event(Some(session_id), "request.cancel", payload);
+    }
+
     /// Sends the answers that were held, and holds no more.
     pub fn release(&self) {
         let held = {
@@ -307,9 +374,14 @@ impl FakeGateway {
         self.events.send(None).unwrap();
     }
 
+    /// The calls that arrived since the last look, in order.
+    pub fn arrived(&self) -> Vec<(String, Value)> {
+        self.requests.try_iter().collect()
+    }
+
     /// How many calls of a method arrived since the last look. Forgets all the calls.
     pub fn calls(&self, method: &str) -> usize {
-        let arrived = self.requests.try_iter();
+        let arrived = self.arrived().into_iter();
         arrived.filter(|(name, _)| name == method).count()
     }
 
@@ -345,15 +417,45 @@ impl FakeGateway {
     }
 }
 
+/// Never comes back while the network passes nothing.
+async fn hole(state: &Mutex<State>) {
+    let hole = {
+        let mut state = state.lock().unwrap();
+        state.swallowed += u32::from(state.hole);
+        state.hole
+    };
+    if hole {
+        std::future::pending::<()>().await;
+    }
+}
+
+/// Counts a greeted socket for as long as it is open.
+struct Open(Arc<Mutex<State>>);
+
+impl Open {
+    fn new(state: Arc<Mutex<State>>) -> Self {
+        state.lock().unwrap().open += 1;
+        Self(state)
+    }
+}
+
+impl Drop for Open {
+    fn drop(&mut self) {
+        self.0.lock().unwrap().open -= 1;
+    }
+}
+
 async fn serve(
     stream: TcpStream,
     state: Arc<Mutex<State>>,
     seen: mpsc::Sender<(String, Value)>,
     events: broadcast::Receiver<Option<String>>,
 ) {
+    state.lock().unwrap().dials += 1;
     if state.lock().unwrap().down {
         return;
     }
+    hole(&state).await;
     let mut start = [0; 20];
     while stream.peek(&mut start).await.is_ok_and(|n| n < start.len()) {
         tokio::task::yield_now().await;
@@ -630,6 +732,7 @@ fn answer(state: &State, method: &str, params: &Value) -> Value {
         "session.resume" => json!({
             "session_id": session,
             "prompts": state.prompts,
+            "open_requests": state.open_requests,
             "revision": 1,
             "execution_generation": 1,
             "info": runs(state, session),
@@ -658,6 +761,8 @@ async fn socket(
     seen: mpsc::Sender<(String, Value)>,
     mut events: broadcast::Receiver<Option<String>>,
 ) {
+    let slow = state.lock().unwrap().slow;
+    tokio::time::sleep(slow).await;
     let path = Arc::new(Mutex::new(String::new()));
     let asked = path.clone();
     let (refuses_host, gated, ticket) = {
@@ -714,12 +819,20 @@ async fn socket(
         while socket.next().await.is_some() {}
         return;
     }
+    let _open = Open::new(state.clone());
     loop {
         tokio::select! {
             message = socket.next() => {
+                hole(&state).await;
                 let Some(Ok(message)) = message else { return };
                 let Message::Text(text) = message else { continue };
                 let frame: Value = serde_json::from_str(&text).unwrap();
+                if frame.get("method").is_none() {
+                    let id = &frame["id"];
+                    state.lock().unwrap().open_requests.retain(|open| open["id"] != *id);
+                    let _ = seen.send((ANSWER.to_string(), frame));
+                    continue;
+                }
                 let method = frame["method"].as_str().unwrap_or_default().to_string();
                 let result = answer(&state.lock().unwrap(), &method, &frame["params"]);
                 let unanswered = state.lock().unwrap().unanswered.contains(&method);
@@ -771,6 +884,7 @@ async fn socket(
                 }
             }
             event = events.recv() => {
+                hole(&state).await;
                 let Ok(Some(event)) = event else { return };
                 if socket.send(Message::text(event)).await.is_err() {
                     return;

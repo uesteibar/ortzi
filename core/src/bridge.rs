@@ -7,6 +7,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use ts_rs::TS;
 
+use crate::backend::Secret;
 use crate::handle::Rest;
 use crate::{
     Approval, ApprovalDecision, Attachment, Effort, ModelPrefs, OrtziCore, OrtziError, PlaceRef,
@@ -68,6 +69,7 @@ pub enum Call {
     LoadOlder {
         conversation_id: String,
     },
+    Wake {},
     Send {
         conversation_id: String,
         text: String,
@@ -104,6 +106,26 @@ pub enum Call {
         conversation_id: String,
         request_id: String,
         answer: String,
+    },
+    AnswerChoices {
+        conversation_id: String,
+        request_id: String,
+        choices: Vec<String>,
+    },
+    AnswerSecret {
+        conversation_id: String,
+        request_id: String,
+        value: Secret,
+    },
+    AnswerLogin {
+        conversation_id: String,
+        request_id: String,
+        identifier: Secret,
+        password: Secret,
+    },
+    SkipRequest {
+        conversation_id: String,
+        request_id: String,
     },
     SetModel {
         conversation_id: String,
@@ -284,6 +306,10 @@ impl Call {
                 done(core.close_conversation(conversation_id))
             }
             Call::LoadOlder { conversation_id } => done(core.load_older(conversation_id)),
+            Call::Wake {} => {
+                core.wake();
+                Ok(Value::Null)
+            }
             Call::Send {
                 conversation_id,
                 text,
@@ -318,6 +344,31 @@ impl Call {
                 request_id,
                 answer,
             } => done(core.answer_question(conversation_id, request_id, answer)),
+            Call::AnswerChoices {
+                conversation_id,
+                request_id,
+                choices,
+            } => done(core.answer_choices(conversation_id, request_id, choices)),
+            Call::AnswerSecret {
+                conversation_id,
+                request_id,
+                value,
+            } => done(core.answer_secret(conversation_id, request_id, value.into_inner())),
+            Call::AnswerLogin {
+                conversation_id,
+                request_id,
+                identifier,
+                password,
+            } => done(core.answer_login(
+                conversation_id,
+                request_id,
+                identifier.into_inner(),
+                password.into_inner(),
+            )),
+            Call::SkipRequest {
+                conversation_id,
+                request_id,
+            } => done(core.skip_request(conversation_id, request_id)),
             Call::SetModel {
                 conversation_id,
                 model_id,

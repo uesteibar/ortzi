@@ -1,10 +1,13 @@
 //! A backend without a gateway: the sample content of the approved mock, and scripted turns.
 
+mod asks;
 mod data;
+
+use std::collections::HashMap;
 
 use crate::backend::{Attached, Backend, Command, Event, Stager, Stopper, Transcriber};
 use crate::state::{Conv, World};
-use crate::view::{ApprovalDecision, Attachment, Item, Task, VoiceNote};
+use crate::view::{ApprovalDecision, Attachment, Item, Request, Task, VoiceNote};
 use crate::{OrtziError, files};
 
 /// What the fixture "hears" in every voice note.
@@ -43,6 +46,8 @@ pub(crate) struct FixtureBackend {
     schedule: Vec<Scheduled>,
     /// The items of the long conversation that do not show yet, oldest first.
     older: Vec<Item>,
+    /// The questions that come after the one on screen, by conversation, the next one last.
+    asks: HashMap<String, Vec<Request>>,
 }
 
 impl FixtureBackend {
@@ -117,6 +122,17 @@ impl FixtureBackend {
         );
     }
 
+    /// Puts the next request on screen. `false` when there is none.
+    fn ask_next(&mut self, world: &mut World, conversation_id: &str) -> bool {
+        let next = self.asks.get_mut(conversation_id).and_then(Vec::pop);
+        let (Some(request), Some(conv)) = (next, world.conv_mut(conversation_id)) else {
+            return false;
+        };
+        conv.status = None;
+        conv.request = Some(request);
+        true
+    }
+
     fn after_answer(
         &mut self,
         conversation_id: String,
@@ -172,9 +188,21 @@ impl Backend for FixtureBackend {
     fn command(&mut self, world: &mut World, command: Command, now_ms: i64) -> Vec<Event> {
         match command {
             Command::Prompt {
-                conversation_id, ..
+                conversation_id,
+                item_id,
+                text,
+                ..
+            } => {
+                let bot = world.bot_name(&conversation_id);
+                let mut asks = asks::asked_for(&text, &item_id, &bot, now_ms);
+                asks.reverse();
+                self.asks.insert(conversation_id.clone(), asks);
+                if !self.ask_next(world, &conversation_id) {
+                    self.reply(&conversation_id, now_ms + THINKING_MS, PROMPT_REPLY);
+                }
+                Vec::new()
             }
-            | Command::CreateSession {
+            Command::CreateSession {
                 conversation_id, ..
             } => {
                 self.reply(&conversation_id, now_ms + THINKING_MS, PROMPT_REPLY);
@@ -233,12 +261,22 @@ impl Backend for FixtureBackend {
             ),
             Command::AnswerQuestion {
                 conversation_id, ..
+            }
+            | Command::AnswerSecret {
+                conversation_id, ..
+            } if self.ask_next(world, &conversation_id) => Vec::new(),
+            Command::AnswerQuestion {
+                conversation_id, ..
+            }
+            | Command::AnswerSecret {
+                conversation_id, ..
             } => self.after_answer(conversation_id, now_ms, "Continuing", ANSWERED_REPLY),
             // The core keeps the queue of the fixture, and runs it.
             Command::ResumeQueue { conversation_id } => {
                 vec![Event::QueueResumed { conversation_id }]
             }
-            Command::Queue { .. }
+            Command::Wake
+            | Command::Queue { .. }
             | Command::EditQueued { .. }
             | Command::RemoveQueued { .. }
             | Command::SetModel { .. }

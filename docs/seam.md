@@ -13,16 +13,21 @@ One handle, `OrtziCore`, and one listener, `CoreListener`.
 | `fixture(listener)` | the core on the fixture backend, in real time |
 | `gateway(listener, url, token)` | the core on a Hermes gateway (`http` or `https`, session token). It returns at once |
 | `gatewayWithPassword(listener, url, username, password)` | the same, on a gateway that asks for a username and a password |
+| `wake()` | makes sure of the connection, now. Call it when he comes back to the app and when the network changes. See "On a gateway" |
 | `roster()` | `Roster` |
 | `conversation(id)` | `Conversation`, without opening it |
 | `openConversation(id)` / `closeConversation(id)` | starts or stops the snapshot and patches |
 | `loadOlder(id)` | adds the messages before the first one that shows. See "A long conversation" |
-| `send(id, text, voice?, attachments?)` | message when idle, steer while a turn runs, answer to an open question, queued while an approval waits. With files, see "Attached files" |
+| `send(id, text, voice?, attachments?)` | message when idle, steer while a turn runs, answer to an open question, queued while any other request waits. With files, see "Attached files" |
 | `queue(id, text)` | a message for after this turn |
 | `editQueued(id, messageId, text)` / `removeQueued(id, messageId)` | |
 | `stop(id)` / `resumeQueue(id)` | stop holds the queue |
 | `answerApproval(id, requestId, decision)` | `deny`, `allowSession`, `allowOnce` |
-| `answerQuestion(id, requestId, answer)` | |
+| `answerQuestion(id, requestId, answer)` | one choice, or his own words |
+| `answerChoices(id, requestId, choices)` | the choices that he picked, for a question with `multiSelect` |
+| `answerSecret(id, requestId, value)` | what he typed into the masked field of a `secret`. Never empty |
+| `answerLogin(id, requestId, identifier, password)` | for a `login` |
+| `skipRequest(id, requestId)` | goes on without what a `secret` or a `login` asks for |
 | `setModel(id, modelId)` / `setEffort(id, effort)` | |
 | `confirmModel(id)` | his yes to `composer.confirm`. Without a question it does nothing |
 | `setApproval(id, approval)` | a row of `composer.approvals`. See "Approvals" |
@@ -210,11 +215,33 @@ The roster's `bots` come in the order to draw: the pinned ones (`BotRow.pinned`)
 sessions), newest first. A bot that needs him does not move up: `needsYou` shows it. `projects`
 holds every project of the bot, also one with no session (`count` 0).
 
+`shortList` is what an open bot shows on the phone's home, as groups ready to draw (`projectId`,
+`name`, `sessions`): every session that needs him, works or is unread, and the latest five of the
+others with activity in the last 24 hours. The group with the strongest session is first (started
+here, needs him, working, unread, then the latest activity), and the rows of a group have the same
+order. A project with nothing to show has no group. `sessions.total` counts every session of the
+bot that is not archived. An idle session that becomes a day old leaves with the next roster: no
+timer runs for it.
+
 `Conversation::apply` in `core/src/patch.rs` is this in Rust.
 
 While a request waits, `status` is null and `composer.turnRunning` stays true: the turn does run.
 A shell looks at `request` before `turnRunning`, and shows neither "Steer" nor Stop next to the
 card. The status line returns when the request is answered or settled.
+
+`request` has one of five types:
+
+| `type` | What it is | Answered with |
+| --- | --- | --- |
+| `approval` | `command` is what he allows, in lines. `choices` are the decisions that the gateway takes, in the order to draw | `answerApproval` |
+| `question` | `choices` may be empty. With `multiSelect` he can pick several. `step` is its place among questions that belong together | `answerQuestion`, `answerChoices` or `send` |
+| `secret` | `kind` is `key`, `sudo`, `unlock` or `code`. `detail` is what it is for, as code. `detail` and `prompt` may be empty | `answerSecret` or `skipRequest` |
+| `login` | a name and a password to save for `site` | `answerLogin` or `skipRequest` |
+| `unsupported` | something that Ortzi cannot show. Another client can answer it | nothing |
+
+**A value that he types** for a `secret` or a `login` goes into the call and nowhere else. A shell keeps
+it in the field, not in a draft or in saved state, and does not log the call. The bridge does not
+repeat it in an error. When the gateway did not take an answer, the same request comes back.
 
 A bot's `name` is the one the official apps show: the title of the bot, else the display name of its
 profile, else `Hermes` for the `default` profile and the profile's name with capitals for another.
@@ -320,14 +347,34 @@ held back. A message that names the marker inside a sentence shows as it is.
 - A conversation that was opened before shows at once with all it holds, and only its end is read.
 - The fixture's long conversation opens with its newest 40 items, and `loadOlder` brings 100 more.
 - The fixture's `s_mer378` has two tasks; one ends a few seconds after it opens. Its bot `orbit`
-  has a project with no session.
+  has a project with no session. The bot `juno` has two of them, and six idle sessions of the last
+  day.
 
 ## On a gateway
 
-- `Roster.connection` is `connecting`, `online` or `offline`, with a short message that can be
-  shown. The fixture is always `online`. The roster is empty until the first `online`. The core
-  always sends the field; its type is optional so that a roster built by a shell, in a test, needs
-  none. None means `online`.
+- `Roster.connection` is `connecting`, `online`, `returning` or `offline`, with a short message
+  that can be shown. The fixture is always `online`. The roster is empty until the first `online`.
+  The core always sends the field; its type is optional so that a roster built by a shell, in a
+  test, needs none. None means `online`.
+  - `online`: the gateway answers. The first one comes with the listing. After a loss it comes
+    before the next listing: the roster that was there stays, and is brought up to date.
+  - `returning`: the first 3 seconds after a loss, or after a `wake` that finds the core without a
+    connection. It has no message. **It is not offline**: what shows stays, the status line and the
+    tasks of a running turn too, and every intent is taken. What he does waits in the core, in his
+    order, and goes out once when the gateway is back.
+  - `offline`: no connection by the end of that time, with the reason. What waited fails then, as
+    it does while offline. `connecting` is said instead while no try has failed yet.
+  - A refused credential is said at once, also in those 3 seconds.
+  - What went out before the loss is not sent again: it fails when the loss is known.
+- `wake()` makes sure of the connection. Call it when he comes back to the app and when the network
+  has changed. It returns at once and may be called often. Without a connection the core tries at
+  once and starts its waiting times over. With one it asks the gateway for a sign of life, and
+  connects again when none comes within 2 seconds. After a refused credential it does nothing.
+- Without a `wake` the core finds out too: when the clock of the system says that the device slept,
+  and when nothing at all came for 10 seconds while an answer was due. An upload that the gateway
+  still takes in, and a slow call on a connection that still talks, are no silence.
+- A try to connect that hangs does not hold up the next one: in the first 3 seconds one starts
+  every 0.8 seconds beside it. The first to get in is the connection and the others are given up.
 - A conversation id is the Hermes session id. A bot whose profile has no bot chat yet has one
   with the id `chat:<profile>`; it is empty and a message to it is refused.
 - A conversation whose rows are not read yet comes with no items. Its newest messages follow
@@ -370,7 +417,7 @@ held back. A message that names the marker inside a sentence shows as it is.
 - A project that the gateway made from a folder shows only with a session in it.
 - The gateway announces no end of a process. The core reads the tasks of a chat when it opens,
   when a tool, a turn or a sub-agent ends, and every 5 seconds while an open chat has one. The
-  list of a closed chat is brought up to date when it opens. A lost connection empties it.
+  list of a closed chat is brought up to date when it opens. `offline` empties it.
 - A reply keeps one id from its first patch until the stored rows replace the live ones.
 - A steer splits the reply at once, on the device that sends it. Another device sees one reply
   until the turn ends. The gateway names no steer while the turn runs.
@@ -385,8 +432,8 @@ held back. A message that names the marker inside a sentence shows as it is.
 - `Face.image`, when set, is the whole face: a `data:` URL of a png, jpeg or webp. Else
   `Face.paths`, when not empty: draw exactly these, in order, in a square of 0 to 100. Else `shape`
   in `color`. A picture arrives after the first roster, as a new roster.
-- While the connection is down, the roster says `offline` with the reason, and a conversation keeps
-  what it shows. The core connects again by itself.
+- While the connection is down a conversation keeps what it shows. The core connects again by
+  itself.
 - A refused token, username or password is the exception: the core does not try again. A shell
   that wants another try makes a new core. The message is `The gateway refused the username or the
   password` or `The gateway refused the token`.

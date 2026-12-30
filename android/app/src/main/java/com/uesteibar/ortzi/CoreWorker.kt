@@ -49,6 +49,7 @@ internal class CoreCommandWorker(
  * production core logic.
  */
 internal interface CoreClient {
+    fun wake()
     fun roster(): Roster
     fun conversation(conversationId: String): Conversation
     fun search(query: String): SearchResults
@@ -79,6 +80,10 @@ internal interface CoreClient {
     fun resumeQueue(conversationId: String)
     fun answerApproval(conversationId: String, requestId: String, decision: ApprovalDecision)
     fun answerQuestion(conversationId: String, requestId: String, answer: String)
+    fun answerChoices(conversationId: String, requestId: String, choices: List<String>)
+    fun answerSecret(conversationId: String, requestId: String, value: String)
+    fun answerLogin(conversationId: String, requestId: String, identifier: String, password: String)
+    fun skipRequest(conversationId: String, requestId: String)
     fun setModel(conversationId: String, modelId: String)
     fun setEffort(conversationId: String, effort: Effort)
     fun confirmModel(conversationId: String)
@@ -107,6 +112,7 @@ internal interface CoreClient {
 internal class RealCoreClient(
     private val raw: OrtziCore,
 ) : CoreClient {
+    override fun wake() = raw.wake()
     override fun roster(): Roster = raw.roster()
     override fun conversation(conversationId: String): Conversation = raw.conversation(conversationId)
     override fun search(query: String): SearchResults = raw.search(query)
@@ -146,6 +152,22 @@ internal class RealCoreClient(
 
     override fun answerQuestion(conversationId: String, requestId: String, answer: String) =
         raw.answerQuestion(conversationId, requestId, answer)
+
+    override fun answerChoices(conversationId: String, requestId: String, choices: List<String>) =
+        raw.answerChoices(conversationId, requestId, choices)
+
+    override fun answerSecret(conversationId: String, requestId: String, value: String) =
+        raw.answerSecret(conversationId, requestId, value)
+
+    override fun answerLogin(
+        conversationId: String,
+        requestId: String,
+        identifier: String,
+        password: String,
+    ) = raw.answerLogin(conversationId, requestId, identifier, password)
+
+    override fun skipRequest(conversationId: String, requestId: String) =
+        raw.skipRequest(conversationId, requestId)
 
     override fun setModel(conversationId: String, modelId: String) = raw.setModel(conversationId, modelId)
     override fun setEffort(conversationId: String, effort: Effort) = raw.setEffort(conversationId, effort)

@@ -88,6 +88,7 @@ export async function expectCalm(page: Page, placeholder: string) {
   await expect(inChat(page, 'Queue')).toHaveCount(0);
   await expect(page.getByRole('main').locator('.status')).toHaveCount(0);
   // With text typed, the button does not steer and no key is named.
+  await field.click();
   await field.fill('typed');
   await expect(inChat(page, 'Steer')).toHaveCount(0);
   await expect(page.getByRole('main').locator('.khint')).toHaveText('');

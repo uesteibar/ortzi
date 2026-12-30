@@ -13,15 +13,19 @@ use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
 use tokio::net::TcpStream;
 use tokio::sync::{mpsc, oneshot};
+use tokio::task::AbortHandle;
 use tokio::time::timeout;
 use tokio_tungstenite::tungstenite::client::IntoClientRequest;
+use tokio_tungstenite::tungstenite::handshake::client::Request;
 use tokio_tungstenite::tungstenite::http::HeaderValue;
 use tokio_tungstenite::tungstenite::http::header::SEC_WEBSOCKET_PROTOCOL;
 use tokio_tungstenite::tungstenite::protocol::CloseFrame;
-use tokio_tungstenite::tungstenite::{Error as SocketError, Message};
-use tokio_tungstenite::{MaybeTlsStream, WebSocketStream, connect_async};
+use tokio_tungstenite::tungstenite::{Bytes, Error as SocketError, Message};
+use tokio_tungstenite::{MaybeTlsStream, WebSocketStream, client_async_tls};
 
+use super::asked;
 use super::auth::{self, SignIn};
+use super::pulse::{Heard, Pulse};
 use super::wire::{EVENT, Event, Frame, Method, RpcError};
 
 const SOCKET_PATH: &str = "api/ws";
@@ -31,6 +35,8 @@ const TICKET_PATH: &str = "api/auth/ws-ticket";
 const PROTOCOL: &str = "hermes-gateway-v1";
 /// Followed by the ticket.
 const TICKET_PROTOCOL: &str = "hermes-gateway-ticket.";
+/// The JSON-RPC code with which a client says that it does not know a method.
+const METHOD_NOT_FOUND: i32 = -32601;
 pub(crate) const TIMEOUT: Duration = Duration::from_secs(30);
 const CLOSE_STARTING: u16 = 4513;
 const CLOSE_UNAUTHORIZED: u16 = 4401;
@@ -39,7 +45,7 @@ const CLOSE_ADDRESS: u16 = 4403;
 /// A small REST call, to learn why the socket was refused.
 const PROBE_PATH: &str = "api/profiles/sessions?limit=1";
 
-type Socket = WebSocketStream<MaybeTlsStream<TcpStream>>;
+type Socket = WebSocketStream<MaybeTlsStream<Heard<TcpStream>>>;
 type Waiting = Arc<Mutex<Option<HashMap<u64, oneshot::Sender<Answer>>>>>;
 
 /// What came back for a call, and what it took to read, for the log.
@@ -265,12 +271,45 @@ impl Rest {
 /// Calls methods of a connected gateway. Cheap to clone.
 #[derive(Clone)]
 pub(crate) struct Rpc {
-    frames: mpsc::UnboundedSender<String>,
+    frames: mpsc::UnboundedSender<Message>,
     waiting: Waiting,
+    pulse: Pulse,
+    /// The tasks that hold the socket.
+    tasks: Arc<[AbortHandle; 2]>,
     next_id: Arc<AtomicU64>,
 }
 
 impl Rpc {
+    /// Asks for a sign of life, unless one is due already. The other end of the socket gives it
+    /// whatever the gateway is at.
+    pub fn check(&self) {
+        if self.pulse.check() {
+            let _ = self.frames.send(Message::Ping(Bytes::new()));
+        }
+    }
+
+    /// Whether nothing at all has come for this long while something is due: `check` after a
+    /// check, `silence` otherwise.
+    pub fn is_dead(&self, silence: Duration, check: Duration) -> bool {
+        self.pulse.is_silent(silence, check)
+    }
+
+    /// Ends the connection without waiting for the other side. Every call that waits fails, and
+    /// `Incoming::Closed` does not come.
+    pub fn close(&self) {
+        for task in self.tasks.iter() {
+            task.abort();
+        }
+        self.waiting.lock().expect("the waiting calls").take();
+    }
+
+    /// Answers a request of the gateway's own. The gateway does not say whether it took it.
+    pub fn answer(&self, id: &str, result: Value) -> Result<(), LinkError> {
+        self.frames
+            .send(Message::text(response(id, result)))
+            .map_err(|_| LinkError::Unreachable)
+    }
+
     pub async fn call<T: DeserializeOwned>(
         &self,
         method: Method,
@@ -294,14 +333,19 @@ impl Rpc {
             .as_mut()
             .ok_or(LinkError::Unreachable)?
             .insert(id, answer);
+        self.pulse.expect();
         let asked = Instant::now();
         self.frames
-            .send(request(id, method, params))
+            .send(Message::text(request(id, method, params)))
             .map_err(|_| LinkError::Unreachable)?;
-        let answer = timeout(patience, response)
-            .await
-            .map_err(|_| LinkError::Failed)?
-            .map_err(|_| LinkError::Unreachable)?;
+        let Ok(answer) = timeout(patience, response).await else {
+            // Nobody waits for it now: it is due no more.
+            if let Some(waiting) = &mut *self.waiting.lock().expect("the waiting calls") {
+                waiting.remove(&id);
+            }
+            return Err(LinkError::Failed);
+        };
+        let answer = answer.map_err(|_| LinkError::Unreachable)?;
         let waited = asked.elapsed().saturating_sub(answer.parsed_in);
         let read = Instant::now();
         let value = answer.result?;
@@ -315,6 +359,17 @@ impl Rpc {
         );
         decoded
     }
+}
+
+/// The answer to a request of the gateway's own.
+fn response(id: &str, result: Value) -> String {
+    json!({"jsonrpc": "2.0", "id": id, "result": result}).to_string()
+}
+
+/// Says that this client has no such thing. The gateway then goes on waiting for the others.
+fn decline(id: &str) -> String {
+    let error = json!({"code": METHOD_NOT_FOUND, "message": "Method not found"});
+    json!({"jsonrpc": "2.0", "id": id, "error": error}).to_string()
 }
 
 fn request(id: u64, method: Method, params: Value) -> String {
@@ -362,7 +417,17 @@ async fn greet(
     }
 }
 
-async fn open(address: &Address) -> Result<Socket, LinkError> {
+/// As the library connects, over a stream that notes what passes.
+async fn dial(url: &Url, request: Request, pulse: &Pulse) -> Result<Socket, SocketError> {
+    let host = url.host_str().unwrap_or_default();
+    let host = host.trim_start_matches('[').trim_end_matches(']');
+    let port = url.port_or_known_default().unwrap_or_default();
+    let stream = TcpStream::connect((host, port)).await?;
+    let (socket, _) = client_async_tls(request, Heard::new(stream, pulse.clone())).await?;
+    Ok(socket)
+}
+
+async fn open(address: &Address, pulse: &Pulse) -> Result<Socket, LinkError> {
     let mut url = address.socket_url();
     let mut protocols = None;
     match &address.credential {
@@ -386,8 +451,8 @@ async fn open(address: &Address) -> Result<Socket, LinkError> {
             .headers_mut()
             .insert(SEC_WEBSOCKET_PROTOCOL, protocols);
     }
-    let mut socket = match connect_async(request).await {
-        Ok((socket, _)) => socket,
+    let mut socket = match dial(&url, request, pulse).await {
+        Ok(socket) => socket,
         Err(SocketError::Http(response))
             if matches!(response.status().as_u16(), 400 | 401 | 403) =>
         {
@@ -395,8 +460,7 @@ async fn open(address: &Address) -> Result<Socket, LinkError> {
         }
         Err(_) => return Err(LinkError::Unreachable),
     };
-    // The gateway may ask the client things, such as a password for sudo. Declaring it keeps
-    // those questions from failing; a later increment answers them.
+    // The gateway may ask the client things, such as a password for sudo.
     let capabilities = json!({"server_requests": true});
     greet(
         &mut socket,
@@ -429,23 +493,36 @@ pub(crate) async fn connect(
     address: &Address,
     incoming: impl Fn(Incoming) -> bool + Send + 'static,
 ) -> Result<Rpc, LinkError> {
-    let socket = timeout(TIMEOUT, open(address))
+    let pulse = Pulse::default();
+    let socket = timeout(TIMEOUT, open(address, &pulse))
         .await
         .map_err(|_| LinkError::Unreachable)??;
     let (mut sink, mut stream) = socket.split();
-    let (frames, mut outgoing) = mpsc::unbounded_channel::<String>();
+    let (frames, mut outgoing) = mpsc::unbounded_channel::<Message>();
     let waiting: Waiting = Arc::new(Mutex::new(Some(HashMap::new())));
 
-    tokio::spawn(async move {
+    let writer = tokio::spawn(async move {
         while let Some(frame) = outgoing.recv().await {
-            if sink.send(Message::text(frame)).await.is_err() {
+            if sink.send(frame).await.is_err() {
                 break;
             }
         }
     });
     let answers = waiting.clone();
-    tokio::spawn(async move {
-        while let Some(Ok(message)) = stream.next().await {
+    let declining = frames.downgrade();
+    let heard = pulse.clone();
+    let reader = tokio::spawn(async move {
+        loop {
+            let answered = {
+                let calls = answers.lock().expect("the waiting calls");
+                calls.as_ref().is_none_or(HashMap::is_empty)
+            };
+            if answered {
+                heard.nothing_due();
+            }
+            let Some(Ok(message)) = stream.next().await else {
+                break;
+            };
             let Message::Text(text) = message else {
                 continue;
             };
@@ -480,7 +557,22 @@ pub(crate) async fn connect(
                         });
                     }
                 }
-                // A request of the gateway. It stays unanswered until Ortzi can ask him.
+                (Some(method), Some(id)) => {
+                    let Some(id) = id.as_str() else {
+                        continue;
+                    };
+                    if asked::is_for_the_desktop_app(&method) {
+                        if let Some(frames) = declining.upgrade() {
+                            let _ = frames.send(Message::text(decline(id)));
+                        }
+                        continue;
+                    }
+                    let params = frame.params.unwrap_or_default();
+                    let event = Event::of_request(id.to_string(), method, params);
+                    if !incoming(Incoming::Event(event)) {
+                        break;
+                    }
+                }
                 _ => {}
             }
         }
@@ -492,6 +584,8 @@ pub(crate) async fn connect(
     Ok(Rpc {
         frames,
         waiting,
+        pulse,
+        tasks: Arc::new([writer.abort_handle(), reader.abort_handle()]),
         next_id: Arc::new(AtomicU64::new(3)),
     })
 }

@@ -4,6 +4,7 @@ import { useCore } from '../core';
 import { Face } from '../Face';
 import { dragStrip } from '../frame';
 import { usePrefs } from '../prefs';
+import { HeadSign } from '../ReturnSign';
 import { hasColumn } from '../roster';
 import { Toggle } from './ChatHead';
 import { Composer } from './Composer';
@@ -36,6 +37,7 @@ export function DraftPane() {
         </span>
         <div className="ctitle">
           <h1 className="ct">New session</h1>
+          <HeadSign />
         </div>
       </header>
       <div className="scroll">

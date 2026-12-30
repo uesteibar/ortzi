@@ -160,7 +160,7 @@ class OrtziAndroid2Test {
         rule.waitUntil(5_000) {
             rule.onAllNodes(hasTestTag("project_plus_orbit:p_meridian")).fetchSemanticsNodes().isNotEmpty()
         }
-        rule.onNodeWithText("41").assertIsDisplayed()
+        assertEquals(48u, orbitTotal())
 
         rule.onNodeWithTag("project_plus_orbit:p_meridian").performClick()
         assertDraftPlace("Orbit", "Meridian")
@@ -181,8 +181,8 @@ class OrtziAndroid2Test {
         waitForHome()
         rule.onAllNodes(hasTestTag("draft_screen")).assertCountEquals(0)
 
-        // Count is now 42, new session is first in Meridian (above MER-377/MER-378) and working
-        rule.onNodeWithText("42").assertIsDisplayed()
+        // One session more, and it is first in Meridian (above MER-377/MER-378) and working
+        assertEquals(49u, orbitTotal())
         val newRowNode = rule.onNodeWithText(prompt).fetchSemanticsNode()
         val mer377Node = rule.onNodeWithTag("session_s_mer377").fetchSemanticsNode()
         assertTrue(
@@ -284,7 +284,7 @@ class OrtziAndroid2Test {
         rule.waitUntil(5_000) {
             rule.onAllNodes(hasTestTag("session_s_mer366")).fetchSemanticsNodes().isNotEmpty()
         }
-        rule.onNodeWithText("41").assertIsDisplayed()
+        assertEquals(48u, orbitTotal())
 
         // Short slow swipe (< 40% width, starting safely inside 24 dp edge guard) does not archive
         rule.onNodeWithTag("session_s_mer366").performTouchInput {
@@ -296,7 +296,7 @@ class OrtziAndroid2Test {
         }
         rule.waitForIdle()
         rule.onNodeWithTag("session_s_mer366").assertIsDisplayed()
-        rule.onNodeWithText("41").assertIsDisplayed()
+        assertEquals(48u, orbitTotal())
         rule.onAllNodes(hasTestTag("home_snackbar")).assertCountEquals(0)
 
         // Full swipe (> 40% width) archives the idle session
@@ -311,15 +311,15 @@ class OrtziAndroid2Test {
             rule.onAllNodes(hasTestTag("home_snackbar")).fetchSemanticsNodes().isNotEmpty()
         }
         rule.onAllNodes(hasTestTag("session_s_mer366")).assertCountEquals(0)
-        rule.onNodeWithText("40").assertIsDisplayed()
+        assertEquals(47u, orbitTotal())
         rule.onNodeWithText("Archived").assertIsDisplayed()
         rule.onNodeWithTag("snackbar_undo").assertIsDisplayed().performClick()
 
-        // Undo restores the session and count returns to 41
+        // Undo restores the session and the number of "See all" returns to 48
         rule.waitUntil(5_000) {
             rule.onAllNodes(hasTestTag("session_s_mer366")).fetchSemanticsNodes().isNotEmpty()
         }
-        rule.onNodeWithText("41").assertIsDisplayed()
+        assertSeeAllOfOrbitShows("48")
     }
 
     @Test
@@ -418,9 +418,9 @@ class OrtziAndroid2Test {
             rule.onAllNodes(hasTestTag("home_snackbar")).fetchSemanticsNodes().isNotEmpty()
         }
         rule.onAllNodes(hasTestTag("session_s_mer366")).assertCountEquals(0)
-        rule.onNodeWithText("40").assertIsDisplayed()
         rule.onNodeWithText("Archived").assertIsDisplayed()
         rule.onNodeWithTag("snackbar_undo").assertIsDisplayed()
+        assertSeeAllOfOrbitShows("47")
     }
 
     private fun openSession(botId: String, sessionId: String) {
@@ -448,5 +448,15 @@ class OrtziAndroid2Test {
         rule.waitUntil(5_000) {
             rule.onAllNodes(hasTestTag("home_list")).fetchSemanticsNodes().isNotEmpty()
         }
+    }
+
+    private fun assertSeeAllOfOrbitShows(count: String) {
+        rule.onNodeWithTag("home_list").performScrollToNode(hasTestTag("see_all_orbit"))
+        rule.onNode(hasTestTag("see_all_orbit") and hasText(count)).assertIsDisplayed()
+    }
+
+    private fun orbitTotal(): UInt {
+        val state = (rule.activity.application as OrtziApp).ortziState
+        return state.roster!!.bots.first { it.id == "orbit" }.sessions.total
     }
 }

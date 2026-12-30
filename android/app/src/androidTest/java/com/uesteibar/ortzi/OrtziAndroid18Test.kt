@@ -128,9 +128,14 @@ class OrtziAndroid18Test {
 
     @Test
     fun silentReply_showsQuietReceiptWithNoBubbleFaceOrUnreadMark() {
-        // Expand Orbit and verify s_cron ("Quick question about cron") has no unread mark on Home
+        // Expand Orbit and verify s_cron ("Quick question about cron") has no unread mark in "See all"
         rule.onNodeWithTag("bot_toggle_orbit").performClick()
-        rule.onNodeWithTag("home_list").performScrollToNode(hasTestTag("session_s_cron"))
+        rule.onNodeWithTag("home_list").performScrollToNode(hasTestTag("see_all_orbit"))
+        rule.onNodeWithTag("see_all_orbit").performClick()
+        rule.waitUntil(5_000) {
+            rule.onAllNodes(hasTestTag("all_list")).fetchSemanticsNodes().isNotEmpty()
+        }
+        rule.onNodeWithTag("all_list").performScrollToNode(hasTestTag("session_s_cron"))
         rule.onNodeWithTag("session_s_cron").assertIsDisplayed()
         rule.onAllNodes(hasTestTag("session_mark_s_cron"), useUnmergedTree = true).assertCountEquals(0)
 

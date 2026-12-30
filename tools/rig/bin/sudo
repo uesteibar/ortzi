@@ -1,0 +1,12 @@
+#!/bin/sh
+# The `sudo` of a rig. It runs nothing: it reads the line that Hermes pipes in and says only whether
+# there was a password. `rig.py` puts it first on the gateway's PATH and starts the gateway so that
+# the real `sudo` cannot work there. Refusing -n makes Hermes ask, refusing -V makes it pipe.
+case " $* " in
+    *" -n "* | *" -V "*)
+        echo "sudo: a password is required" >&2
+        exit 1
+        ;;
+esac
+IFS= read -r password
+if [ -n "$password" ]; then echo "rig-sudo: a password came"; else echo "rig-sudo: no password came"; fi

@@ -2,12 +2,50 @@
 //! either with the events it hands back or, later, through `OrtziCore::update`.
 //! The core owns every rule: what a send means, where a steer splits, what the queue does.
 
+use serde::de::Error;
+use serde::{Deserialize, Deserializer, Serialize};
+use ts_rs::TS;
+
 use crate::OrtziError;
 use crate::handle::{NOT_BUILT, refused};
 use crate::state::{Conv, World};
 use crate::view::{
     Approval, ApprovalDecision, Attachment, Effort, FileRef, PlaceRef, Task, VoiceNote,
 };
+
+/// What he typed into a masked field. It goes to the gateway and nowhere else: it has no text form
+/// for a log, and no view model takes it.
+#[derive(Clone, PartialEq, Eq, Serialize, TS)]
+#[ts(as = "String")]
+pub struct Secret(String);
+
+impl Secret {
+    pub(crate) fn new(value: String) -> Self {
+        Self(value)
+    }
+
+    pub(crate) fn reveal(&self) -> &str {
+        &self.0
+    }
+
+    pub(crate) fn into_inner(self) -> String {
+        self.0
+    }
+}
+
+impl<'de> Deserialize<'de> for Secret {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        // The error of the library would say what stood in its place.
+        let value = String::deserialize(deserializer);
+        value.map(Self).map_err(|_| D::Error::custom("not a text"))
+    }
+}
+
+impl std::fmt::Debug for Secret {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("Secret")
+    }
+}
 
 /// The files of one message, ready to go with it.
 #[derive(Debug, Clone, Default)]
@@ -29,6 +67,8 @@ pub(crate) struct Carried {
 /// What the user did, for the gateway to carry out. A backend reads only some of the fields.
 #[allow(dead_code)]
 pub(crate) enum Command {
+    /// He is back, or the network is: make sure of the connection.
+    Wake,
     CreateSession {
         conversation_id: String,
         place: PlaceRef,
@@ -85,6 +125,12 @@ pub(crate) enum Command {
         conversation_id: String,
         request_id: String,
         answer: String,
+    },
+    /// The value that a request of the gateway asked for. Empty: he skipped it.
+    AnswerSecret {
+        conversation_id: String,
+        request_id: String,
+        value: Secret,
     },
     /// A message was added to the queue.
     Queue {

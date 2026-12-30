@@ -2,6 +2,9 @@
 
 [hidden] { display: none !important; }
 
+/* The text of a chat. ⌘+ and ⌘− set another size over it. */
+:root { --chat-text: 15px; }
+
 /* What a selection takes is what was said: not the controls, nor the times that show on hover. */
 button, .at, .smark { -webkit-user-select: none; user-select: none; }
 html, body, #root { height: 100%; overflow: hidden; background: var(--bg); }
@@ -181,7 +184,7 @@ button:disabled.gplus { cursor: default; }
 .hface { flex: none; margin: 0 4px 0 4px; }
 .hface.lone { margin-left: 10px; }
 .newbtn { height: 30px; padding: 0 12px 0 9px; gap: 6px; color: var(--ink); }
-.ctitle { flex: 1 1 auto; min-width: 0; display: flex; align-items: center; gap: 6px; }
+.ctitle { position: relative; flex: 1 1 auto; min-width: 0; min-height: 26px; display: flex; align-items: center; gap: 6px; }
 .crumbs { flex: none; display: inline-flex; align-items: center; gap: 2px; color: var(--ink4); }
 .crumb { height: 26px; padding: 0 6px; border-radius: var(--r1); color: var(--ink3); font-size: 13.5px; transition: background-color var(--t1), color var(--t1); }
 @media (hover: hover) { .crumb:hover { background: var(--sel); color: var(--ink); } }
@@ -189,7 +192,7 @@ button:disabled.gplus { cursor: default; }
 .csub { flex: none; color: var(--ink3); font-size: 13px; }
 
 /* ------------------------------------------------------------ the transcript */
-.scroll { flex: 1 1 auto; min-height: 0; overflow-y: auto; scrollbar-gutter: stable both-edges; }
+.scroll { flex: 1 1 0; min-height: 0; overflow-y: auto; scrollbar-gutter: stable both-edges; }
 .tr { position: relative; max-width: 808px; min-height: 100%; margin: 0 auto; padding: 28px 24px 20px; display: flex; flex-direction: column; justify-content: flex-end; }
 /* In the space above the first row, so that it moves nothing when it comes or goes. */
 .older { position: absolute; top: 6px; left: 0; right: 0; margin: 0; text-align: center; color: var(--ink3); font-size: 12.5px; }
@@ -200,12 +203,14 @@ button:disabled.gplus { cursor: default; }
 .down button { position: absolute; right: 0; bottom: 0; width: 32px; height: 32px; display: grid; place-items: center; border-radius: 50%; background: #fff; border: 1px solid var(--line); color: var(--ink2); }
 .down-dot { position: absolute; top: 1px; right: 1px; width: 7px; height: 7px; border-radius: 50%; background: var(--ink); }
 @media (hover: hover) { .down button:hover { background: var(--sunk); color: var(--ink); } }
-.slot { position: absolute; top: 0; left: 0; width: 100%; display: flex; flex-direction: column; gap: 18px; }
+.slot, .dayslot { position: absolute; top: 0; left: 0; width: 100%; display: flex; flex-direction: column; gap: 18px; }
+/* The day above its first message: quiet words with no line, unlike "New". */
+.day { margin: 0; padding-top: 6px; text-align: center; color: var(--ink3); font-size: calc(var(--chat-text) * .833); font-weight: 560; }
 .row { position: relative; display: flex; min-width: 0; }
 .row.me { justify-content: flex-end; align-items: center; gap: 10px; }
-.bubble { max-width: min(78%, 560px); padding: 9px 14px; border-radius: 18px; background: var(--sunk); font-size: 15px; line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; }
+.bubble { max-width: min(78%, 560px); padding: 9px 14px; border-radius: 18px; background: var(--sunk); font-size: var(--chat-text); line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; }
 .row.bot { align-items: flex-start; gap: 14px; }
-.body { flex: 0 1 680px; min-width: 0; font-size: 15px; line-height: 1.62; overflow-wrap: anywhere; }
+.body { flex: 0 1 680px; min-width: 0; font-size: var(--chat-text); line-height: 1.62; overflow-wrap: anywhere; }
 /* What is read at length is rounder: his bubbles, and the replies and opened messages. */
 .bubble, .body { font-variation-settings: "ROND" var(--rond-chat); }
 .body > * + * { margin-top: 10px; }
@@ -216,17 +221,41 @@ button:disabled.gplus { cursor: default; }
 .body a, .bubble a { text-decoration: underline; text-underline-offset: 2px; }
 .body img { max-width: 100%; }
 .body blockquote { padding-left: 12px; border-left: 2px solid var(--line); color: var(--ink2); }
-.body table { display: block; overflow-x: auto; border-collapse: collapse; }
-.body th, .body td { padding: 4px 10px; border: 1px solid var(--line); text-align: left; }
+.body hr { border: 0; border-top: 1px solid var(--line); }
+/* Hairlines between rows and no box around. A table that does not fit scrolls, and cuts no word. */
+.body .tablex { overflow-x: auto; }
+.body table { border-collapse: collapse; line-height: 1.5; overflow-wrap: normal; word-break: normal; }
+.body .tablex > table { min-width: 100%; }
+/* A table written as HTML in a reply has no box of its own. */
+.body > table { display: block; overflow-x: auto; }
+.body th, .body td { padding: 8px 18px 8px 0; border-bottom: 1px solid var(--line); vertical-align: top; }
+.body th:not([align]) { text-align: left; }
+.body :is(th, td):last-child { padding-right: 0; }
+.body th { padding-top: 2px; color: var(--ink2); font-weight: 600; white-space: nowrap; }
+.body tbody tr:last-child td { border-bottom: 0; }
+.body td > .short { white-space: nowrap; }
+.body td > .wide { min-width: 9em; }
+.body td > .wider { min-width: 13em; }
 .body code, .bubble code { padding: 1px 5px; border-radius: 5px; background: var(--sunk); font-family: var(--mono); font-size: .87em; }
 .bubble code { background: var(--sunk2); }
-.body pre { padding: 12px 14px; border-radius: var(--r2); background: var(--sunk); overflow-x: auto; font-size: 12.5px; line-height: 1.6; }
+.body pre { padding: 12px 14px; border-radius: var(--r2); background: var(--sunk); overflow-x: auto; font-size: calc(var(--chat-text) * .833); line-height: 1.6; }
+/* The copy of a code block: at its top right, on hover and on keyboard focus. The room beside the
+   code lets the end of a long line be scrolled clear of it. */
+.body .code { position: relative; --code-bg: var(--sunk); --code-press: var(--sunk2); }
+.peer-body .body .code { --code-bg: var(--sunk2); --code-press: var(--line); }
+.body .code > pre { padding-right: 44px; }
+.codecopy { position: absolute; top: 6px; right: 6px; width: 30px; height: 30px; display: grid; place-items: center; border-radius: 8px; background: var(--code-bg); color: var(--ink3); opacity: 0; box-shadow: 6px 0 var(--code-bg); }
+.code:hover > .codecopy, .codecopy:focus-visible, .codecopy.done { opacity: 1; }
+.codecopy.done { color: var(--ink); }
+@media (hover: hover) { .codecopy:hover { background: var(--code-press); color: var(--ink); } }
+.codecopy .done-icon, .codecopy.done .copy-icon { display: none; }
+.codecopy.done .done-icon { display: block; }
 .body pre code { padding: 0; background: none; font-size: inherit; }
 .at { flex: none; padding-top: 4px; color: var(--ink3); font-size: 11.5px; white-space: nowrap; opacity: 0; transition: opacity var(--t1); }
 .row.me .at { padding-top: 0; }
 .row:hover .at { opacity: 1; }
 .smark { flex: none; display: inline-flex; align-items: center; gap: 4px; color: var(--ink3); font-size: 11.5px; font-weight: 560; }
-.newline { display: flex; align-items: center; gap: 12px; color: var(--ink3); font-size: 11.5px; font-weight: 560; }
+.newline { display: flex; align-items: center; gap: 12px; color: var(--ink3); font-size: calc(var(--chat-text) * .767); font-weight: 560; }
 .newline::before, .newline::after { content: ""; flex: 1; height: 1px; background: var(--line); }
 .row.receipt { align-items: center; gap: 8px; color: var(--ink3); font-size: 13px; }
 /* A message from another bot: one line, which a press opens. And the reply that answers one. */
@@ -268,20 +297,40 @@ button:disabled.gplus { cursor: default; }
 .pop-h { padding: 6px 10px 4px; color: var(--ink3); font-size: 11.5px; font-weight: 560; }
 
 /* ------------------------------------------------------------ foot: request card, queue tray, composer */
-.foot { flex: none; padding: 0 24px 16px; overflow-y: auto; scrollbar-gutter: stable both-edges; scrollbar-width: thin; scrollbar-color: transparent transparent; }
-.foot-in { max-width: 760px; margin: 0 auto; display: flex; flex-direction: column; gap: 8px; }
+.foot { flex: 0 1 auto; display: flex; flex-direction: column; padding: 0 24px 16px; overflow-y: auto; scrollbar-gutter: stable both-edges; scrollbar-width: thin; scrollbar-color: transparent transparent; }
+.foot-in { width: 100%; max-width: 760px; min-height: 0; margin: 0 auto; display: flex; flex-direction: column; gap: 8px; }
+/* When the window is low, the card gives way and scrolls. The rest keeps its size. */
+.foot-in > :not(.req) { flex: none; }
 .shelved { display: flex; align-items: center; justify-content: center; gap: 12px; min-height: 44px; color: var(--ink3); font-size: 13px; }
 .coreerr { padding: 0 6px; color: var(--bad); font-size: 12.5px; }
 
-.req { padding: 13px 14px 12px 16px; border-radius: var(--r3); border: 1px solid var(--att-line); background: var(--bg); }
-.req-h { display: flex; align-items: center; gap: 9px; }
-.req-h h2 { flex: 1 1 auto; min-width: 0; font-size: 14px; font-weight: 560; line-height: 1.4; }
-.req-w { flex: none; color: var(--ink3); font-size: 12px; }
+.req { min-height: 120px; max-height: 60vh; padding: 13px 14px 12px 16px; display: flex; flex-direction: column; border-radius: var(--r3); border: 1px solid var(--att-line); background: var(--bg); }
+/* What it says scrolls inside the card. The room at its edges is for a focus ring. */
+.req-b { min-height: 0; margin: -4px; padding: 4px; overflow-y: auto; scrollbar-width: thin; }
+.req-b ~ * { flex: none; }
+.req-h { display: flex; align-items: flex-start; gap: 9px; }
+.req-h .mk { margin-top: 5px; }
+.req-h h2 { flex: 1 1 auto; min-width: 0; font-size: 14px; font-weight: 560; line-height: 20px; overflow-wrap: anywhere; }
+.req-w { flex: none; color: var(--ink3); font-size: 12px; line-height: 20px; }
 .req-cmd { margin-top: 10px; padding: 9px 12px; border-radius: var(--r2); background: var(--sunk); font-family: var(--mono); font-size: 12.5px; line-height: 1.55; white-space: pre-wrap; overflow-wrap: anywhere; }
 .req-why { margin-top: 8px; color: var(--ink2); font-size: 13.5px; }
 .req-act { display: flex; align-items: center; gap: 8px; margin-top: 12px; }
 .req-ch { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
-.req-ch .btn { height: 34px; }
+.req-ch .btn { max-width: 100%; height: auto; min-height: 34px; padding-block: 7px; line-height: 20px; white-space: normal; overflow-wrap: anywhere; }
+.req-many .btn { width: 100%; align-items: flex-start; justify-content: flex-start; gap: 10px; }
+.req-many .btn[aria-checked="true"] { box-shadow: inset 0 0 0 1px var(--ink); }
+.req-box { flex: none; width: 16px; height: 16px; margin-top: 2px; display: grid; place-items: center; border-radius: 5px; box-shadow: inset 0 0 0 1.5px var(--ink4); color: transparent; }
+[aria-checked="true"] > .req-box { background: var(--ink); box-shadow: none; color: #fff; }
+.req-f { display: flex; align-items: center; height: 40px; margin-top: 10px; padding: 0 3px 0 12px; border: 1px solid var(--line); border-radius: var(--r2); transition: border-color var(--t1); }
+.req-f:has(input:focus) { border-color: var(--ink); box-shadow: 0 0 0 1px var(--ink); }
+.req-f input { flex: 1 1 auto; min-width: 0; height: 100%; border: 0; outline: 0; background: none; font-size: 14px; }
+.req-f input::placeholder { color: var(--ink3); }
+.req-go { width: 100%; height: 36px; margin-top: 10px; }
+.req-go:disabled { background: var(--sunk2); color: var(--ink3); cursor: default; }
+.req-foot { display: flex; align-items: center; gap: 10px; margin-top: 8px; }
+.req-foot small { flex: 1 1 auto; color: var(--ink3); font-size: 12.5px; }
+.req-foot .btn { margin-right: -4px; }
+@media (hover: hover) { .req-foot .btn:hover { color: var(--ink); } }
 
 .tasksbtn { flex: none; display: inline-flex; align-items: center; gap: 7px; height: 30px; padding: 0 8px; border-radius: var(--r1); color: var(--ink3); font-size: 12.5px; white-space: nowrap; }
 .tasksbtn svg { transition: transform var(--t1); }
@@ -317,7 +366,7 @@ button:disabled.gplus { cursor: default; }
 .composer { padding: 6px; border-radius: var(--r4); border: 1px solid var(--line); background: var(--bg); transition: border-color var(--t1); }
 .composer:focus-within { border-color: var(--ink4); }
 .composer:has(textarea:focus) { border-color: var(--ink); }
-.composer textarea { display: block; width: 100%; max-height: 180px; padding: 8px 10px 6px; border: 0; outline: 0; resize: none; background: none; font-size: 15px; line-height: 1.5; }
+.composer textarea { display: block; width: 100%; max-height: 180px; padding: 8px 10px 6px; border: 0; outline: 0; resize: none; background: none; font-size: var(--chat-text); line-height: 1.5; }
 .composer textarea::placeholder { color: var(--ink3); }
 .crow { container-type: inline-size; display: flex; align-items: center; gap: 2px; }
 /* The files of the message before the send, in one row that scrolls sideways. */
@@ -468,8 +517,16 @@ button.updateline:not(.ib) { height: 26px; padding: 0 8px; border-radius: var(--
 .sheet-f { flex: none; display: flex; align-items: center; justify-content: flex-end; gap: 8px; padding: 16px 20px; color: var(--ink2); font-size: 13px; }
 .sheet-f progress { flex: 1 1 auto; height: 4px; accent-color: var(--ink); }
 .sheet-f .btn:disabled { opacity: .5; cursor: default; }
-.ortzibtn { flex: none; align-self: center; margin-top: auto; height: 26px; padding: 0 8px; border-radius: var(--r1); color: var(--ink3); font-size: 11.5px; font-weight: 560; }
-.bots-list .ortzibtn { align-self: flex-start; }
+.ortzimark { position: relative; flex: none; align-self: center; margin-top: auto; }
+.bots-list .ortzimark { align-self: flex-start; }
+.ortzibtn { display: block; height: 26px; padding: 0 8px; border-radius: var(--r1); color: var(--ink3); font-size: 11.5px; font-weight: 560; }
+/* The sign of a connection that was lost moments ago. It takes no room anywhere. */
+.retsign { position: absolute; top: 0; bottom: 0; display: flex; align-items: center; gap: 7px; color: var(--ink3); font-size: 12.5px; white-space: nowrap; pointer-events: none; visibility: hidden; opacity: 0; transition: opacity 180ms var(--out), visibility 180ms; }
+.retsign.on { visibility: visible; opacity: 1; }
+.ortzimark .retsign { left: calc(100% - 2px); }
+.ctitle .retsign { right: 0; padding-left: 28px; background: linear-gradient(to right, transparent, var(--bg) 20px); }
+.ring { flex: none; width: 11px; height: 11px; border: 1.6px solid var(--line); border-top-color: var(--ink2); border-radius: 50%; animation: turn .9s linear infinite paused; }
+.retsign.on .ring { animation-play-state: running; }
 .leavepop { transform-origin: bottom left; }
 .leavepop .pop-h + .leave-at { padding: 0 10px 6px; font-size: 13px; overflow-wrap: anywhere; }
 .leavepop .coreerr { padding: 0 10px 6px; }

@@ -1,6 +1,7 @@
 // The quiet mark at the foot of the rail. It says what the app is connected to, and leaves it.
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { Leaving } from '../leaving';
+import { markInSight, ReturnSign } from '../ReturnSign';
 import { useEscape } from '../useEscape';
 
 export function OrtziMark({ leaving }: { leaving: Leaving }) {
@@ -34,8 +35,20 @@ export function OrtziMark({ leaving }: { leaving: Leaving }) {
     };
   }, [open, close]);
 
+  // The column scrolls, and the mark with it.
+  useEffect(() => {
+    const seen = new IntersectionObserver(([entry]) => markInSight.set(entry!.isIntersecting), {
+      threshold: 1,
+    });
+    seen.observe(button.current!);
+    return () => {
+      seen.disconnect();
+      markInSight.set(false);
+    };
+  }, []);
+
   return (
-    <>
+    <div className="ortzimark">
       <button
         type="button"
         className="ortzibtn"
@@ -46,6 +59,7 @@ export function OrtziMark({ leaving }: { leaving: Leaving }) {
       >
         Ortzi
       </button>
+      <ReturnSign />
       {open && (
         <div className="pop leavepop" ref={panel} role="dialog" aria-label="Ortzi">
           <div className="pop-h">{leaving.demo ? 'Demo' : 'Gateway'}</div>
@@ -64,6 +78,6 @@ export function OrtziMark({ leaving }: { leaving: Leaving }) {
           </button>
         </div>
       )}
-    </>
+    </div>
   );
 }

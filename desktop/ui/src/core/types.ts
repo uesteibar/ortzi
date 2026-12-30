@@ -21,6 +21,7 @@ export type { ProjectRow } from '@bindings/ProjectRow';
 export type { Push } from '@bindings/Push';
 export type { Queue } from '@bindings/Queue';
 export type { Request } from '@bindings/Request';
+export type { SecretKind } from '@bindings/SecretKind';
 export type { Roster } from '@bindings/Roster';
 export type { SessionCounts } from '@bindings/SessionCounts';
 export type { SessionRow } from '@bindings/SessionRow';

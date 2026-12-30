@@ -6,6 +6,7 @@ use std::time::Instant;
 
 use serde_json::{Value, json};
 
+use super::asked::{Asked, Way};
 use super::attach;
 use super::catalog;
 use super::face::{self, face};
@@ -18,9 +19,8 @@ use super::silent;
 use super::tasks::Commands;
 use super::turn::Turn;
 use super::wire::{
-    Capability, Complete, Guard, Info, ModelOptions, Notice, PendingInput, PendingPrompt, Profile,
-    ProviderModels, ReadState, Row, Signal, StoredSession, TextPlace, Transcript, TreeProject,
-    UsedModel,
+    Capability, Complete, Guard, Info, ModelOptions, Notice, PendingInput, Profile, ProviderModels,
+    ReadState, Row, Signal, StoredSession, TextPlace, Transcript, TreeProject, UsedModel,
 };
 use super::words::words;
 use crate::backend::Attached;
@@ -56,7 +56,7 @@ pub(crate) struct Listing {
     pub trees: HashMap<String, Vec<TreeProject>>,
     pub statuses: Statuses,
     /// What the waiting sessions ask, by conversation id.
-    pub prompts: HashMap<String, Vec<PendingPrompt>>,
+    pub asked: HashMap<String, Vec<Asked>>,
     /// The conversations that are listed as starting only because their queue is held.
     pub held: HashSet<String>,
     /// The newest rows of the bot chats that changed, by conversation id.
@@ -227,6 +227,8 @@ struct Thread {
     turn_id: Option<String>,
     /// The requests that are answered or over: news that is older must not show them again.
     settled: HashSet<String>,
+    /// What the card on screen comes from.
+    open: Option<Asked>,
     /// When a request was last asked or settled: a listing that is older knows nothing of it.
     asked: Option<Instant>,
     /// When the running turn, or the last one, began, and when the last one ended: an answer
@@ -750,38 +752,6 @@ fn listed_line(text: Option<&str>) -> String {
     }
 }
 
-fn request(
-    bot_name: &str,
-    id: &str,
-    prompt: Option<&PendingPrompt>,
-    before: Option<&Request>,
-    now_ms: i64,
-) -> Request {
-    let id = prompt
-        .map(|p| p.prompt_id.clone())
-        .unwrap_or_else(|| format!("request:{id}"));
-    let since_ms = before
-        .filter(|r| r.id() == id)
-        .map_or(now_ms, Request::since_ms);
-    match prompt {
-        Some(prompt) if prompt.kind == "clarify" => Request::Question {
-            id,
-            title: prompt.question.clone().unwrap_or_default(),
-            choices: prompt.choices.clone().unwrap_or_default(),
-            since_ms,
-        },
-        _ => Request::Approval {
-            id,
-            title: format!("{bot_name} wants to run a command"),
-            command: prompt.and_then(|p| p.command.clone()).unwrap_or_default(),
-            reason: prompt
-                .and_then(|p| p.description.clone())
-                .unwrap_or_default(),
-            since_ms,
-        },
-    }
-}
-
 impl Sessions {
     pub fn profile(&self, conversation_id: &str) -> Option<&str> {
         self.threads
@@ -1167,7 +1137,11 @@ impl Sessions {
             conv.status = None;
             conv.tasks.clear();
         }
-        // A reason heard live may be of an older turn when the connection is back.
+    }
+
+    /// There is a new connection. A reason that was heard on the one before may be of an older
+    /// turn by now.
+    pub fn connected(&mut self) {
         for thread in self.threads.values_mut() {
             thread.fell = None;
         }
@@ -1481,11 +1455,7 @@ impl Sessions {
             }
             _ => {}
         }
-        let bot_name = world
-            .conv(id)
-            .and_then(|c| world.bots.iter().find(|b| b.id == c.bot_id))
-            .map(|b| b.name.clone())
-            .unwrap_or_default();
+        let bot_name = world.bot_name(id);
         let Some(conv) = world.conv_mut(id) else {
             return false;
         };
@@ -1552,19 +1522,25 @@ impl Sessions {
                 call.into_iter()
                     .for_each(|call| thread.commands.learn(call));
             }
-            Signal::Asked(prompt) => {
-                if !thread.settled.contains(&prompt.prompt_id) {
-                    let asked =
-                        request(&bot_name, id, Some(&prompt), conv.request.as_ref(), now_ms);
-                    conv.request = Some(asked);
-                    thread.asked = Some(Instant::now());
+            Signal::Asked(asked) => {
+                // The card that is there stays: he may be typing into it. The listing that this
+                // signal asks for brings the next one when it goes.
+                let other = |open: &Asked| open.id != asked.id;
+                if conv.request.is_none() || !thread.open.as_ref().is_some_and(other) {
+                    let before = conv.request.as_ref();
+                    if let Some(card) = asked.card(&bot_name, &thread.settled, before, now_ms) {
+                        conv.request = Some(card);
+                        thread.open = Some(*asked);
+                        thread.asked = Some(Instant::now());
+                    }
                 }
             }
-            Signal::Settled(prompt_id) => {
-                if conv.request.as_ref().is_some_and(|r| r.id() == prompt_id) {
+            Signal::Settled(asked_id) => {
+                if thread.open.as_ref().is_some_and(|open| open.id == asked_id) {
                     conv.request = None;
+                    thread.open = None;
                 }
-                thread.settled.insert(prompt_id);
+                thread.settled.insert(asked_id);
                 thread.asked = Some(Instant::now());
             }
             Signal::Complete(Complete {
@@ -1671,27 +1647,41 @@ impl Sessions {
     }
 
     /// He answered what the turn waited for: the receipt stands where the reply is now, and the
-    /// turn goes on. Returns the run that waits.
+    /// turn goes on, or asks its next question. Returns the run that waits and the way back.
     pub fn answered(
         &mut self,
         world: &mut World,
         id: &str,
         request_id: &str,
         receipt: Item,
-    ) -> Option<u64> {
-        let thread = self.threads.get_mut(id)?;
+    ) -> (Option<u64>, Way) {
+        let thread = self.threads.entry(id.to_string()).or_default();
         thread.settled.insert(request_id.to_string());
         thread.asked = Some(Instant::now());
         let now_ms = receipt.time_ms;
-        if let Some(turn) = thread.receiving() {
-            turn.cut(receipt);
-            if let Some(conv) = world.conv_mut(id) {
+        let open = thread.open.take();
+        let way = open
+            .as_ref()
+            .map_or(Way::Prompt { jobs: Vec::new() }, |o| o.way(request_id));
+        let bot_name = world.bot_name(id);
+        let next = open
+            .as_ref()
+            .and_then(|open| open.card(&bot_name, &thread.settled, None, now_ms));
+        if next.is_some() {
+            thread.open = open;
+        }
+        let receives = thread.receiving().map(|turn| turn.cut(receipt)).is_some();
+        if let Some(conv) = world.conv_mut(id) {
+            if next.is_some() {
+                conv.status = None;
+                conv.request = next;
+            } else if receives {
                 conv.set_status(now_ms, WORKING);
             }
         }
         let generation = thread.generation;
         self.compose(world, id);
-        generation
+        (generation, way)
     }
 
     /// The answer did not reach the gateway. The next listing says whether it still asks.
@@ -2130,29 +2120,32 @@ impl Sessions {
             }
 
             let busy = BUSY.contains(&status) && !listing.held.contains(&id);
-            // A listing can be older than his answer: what is settled does not come back.
-            let listed = listing.prompts.get(&id).map_or(&[][..], Vec::as_slice);
-            let open = listed
-                .iter()
-                .find(|p| !thread.settled.contains(&p.prompt_id));
-            let answered = open.is_none() && !listed.is_empty();
-            // Nor does what was asked while it was read go away.
+            // What was asked while the listing was read does not go away.
             if thread.asked.is_none_or(|asked| asked < listing.started) {
                 let before = conv.request.take();
-                conv.request = (status == WAITING && !answered).then(|| match (open, before) {
-                    // It came by an event and the listing does not say what it is.
-                    (None, Some(before)) => before,
-                    (open, before) => {
-                        let bot = world.bots.iter().find(|b| b.id == conv.bot_id);
-                        request(
-                            bot.map_or("", |b| &b.name),
-                            &id,
-                            open,
-                            before.as_ref(),
-                            now_ms,
-                        )
+                let shown = thread.open.take();
+                let bot = world.bots.iter().find(|b| b.id == conv.bot_id);
+                let mut asked = match listing.asked.get(&id) {
+                    _ if status != WAITING => Vec::new(),
+                    Some(asked) => asked.clone(),
+                    // It waits, and the gateway could not say for what.
+                    None => {
+                        let unknown = || Asked::unknown(format!("request:{id}"));
+                        vec![shown.clone().unwrap_or_else(unknown)]
                     }
-                });
+                };
+                // The card that is there stays for as long as its request does.
+                asked.sort_by_key(|one| shown.as_ref().is_none_or(|shown| shown.id != one.id));
+                for one in asked {
+                    // A listing can be older than his answer: what is settled does not come back.
+                    let name = bot.map_or("", |b| &b.name);
+                    let card = one.card(name, &thread.settled, before.as_ref(), now_ms);
+                    if card.is_some() {
+                        conv.request = card;
+                        thread.open = Some(one);
+                        break;
+                    }
+                }
             }
             // Nor does a turn that began or ended while it was read change the status line.
             let passed = thread.began.max(thread.ended);

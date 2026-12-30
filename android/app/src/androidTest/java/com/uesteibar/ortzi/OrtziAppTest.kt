@@ -76,12 +76,9 @@ class OrtziAppTest {
     }
 
     @Test
-    fun openOrbit_collapseMeridianKeepsCountAndOneMarkAndSurvivesRestart() {
-        // Open Orbit in place
+    fun seeAll_collapseMeridianKeepsCountAndOneMarkAndSurvivesRestart() {
         rule.onNodeWithTag("bot_toggle_orbit").performClick()
-        rule.waitUntil(5_000) {
-            rule.onAllNodes(hasTestTag("project_row_orbit:p_meridian")).fetchSemanticsNodes().isNotEmpty()
-        }
+        openAllSessions("orbit")
         rule.onNodeWithTag("session_s_mer378").assertIsDisplayed()
         rule.onNodeWithTag("session_s_mer377").assertIsDisplayed()
 
@@ -108,7 +105,8 @@ class OrtziAppTest {
         rule.activityRule.scenario.recreate()
         rule.waitForIdle()
 
-        // Orbit is still open and Meridian is still collapsed with count and mark
+        // Orbit is still open, and Meridian is still collapsed in "See all" with count and mark
+        openAllSessions("orbit")
         rule.onNodeWithTag("project_row_orbit:p_meridian").assertIsDisplayed()
         rule.onNodeWithText("41").assertIsDisplayed()
         rule.onNodeWithTag("project_mark_orbit:p_meridian", useUnmergedTree = true).assertIsDisplayed()
@@ -298,6 +296,16 @@ class OrtziAppTest {
         rule.waitForIdle()
         assertAllClickTargetsAtLeast48Dp("home", density)
 
+        openAllSessions("orbit")
+        assertAllClickTargetsAtLeast48Dp("see_all", density)
+        rule.onNodeWithTag("all_up").performClick()
+        rule.waitUntil(5_000) {
+            rule.onAllNodes(hasTestTag("home_list")).fetchSemanticsNodes().isNotEmpty() &&
+                rule.onAllNodes(hasTestTag("all_sessions")).fetchSemanticsNodes().isEmpty()
+        }
+        // Home is where he left it, at "See all".
+        rule.onNodeWithTag("home_list").performScrollToNode(hasTestTag("session_s_mer378"))
+
         // Chat screen: running turn with steer, status line, queue tray, composer
         rule.onNodeWithTag("session_s_mer378").performClick()
         rule.waitUntil(5_000) {
@@ -308,8 +316,9 @@ class OrtziAppTest {
         // Approval card screen
         rule.onNodeWithTag("chat_up").performClick()
         rule.waitUntil(5_000) {
-            rule.onAllNodes(hasTestTag("need_s_mer377")).fetchSemanticsNodes().isNotEmpty()
+            rule.onAllNodes(hasTestTag("home_list")).fetchSemanticsNodes().isNotEmpty()
         }
+        rule.onNodeWithTag("home_list").performScrollToNode(hasTestTag("need_s_mer377"))
         rule.onNodeWithTag("need_s_mer377").performClick()
         rule.waitUntil(5_000) {
             rule.onAllNodes(hasTestTag("request_card")).fetchSemanticsNodes().isNotEmpty()
@@ -319,8 +328,9 @@ class OrtziAppTest {
         // Question card screen
         rule.onNodeWithTag("chat_up").performClick()
         rule.waitUntil(5_000) {
-            rule.onAllNodes(hasTestTag("need_c_juno")).fetchSemanticsNodes().isNotEmpty()
+            rule.onAllNodes(hasTestTag("home_list")).fetchSemanticsNodes().isNotEmpty()
         }
+        rule.onNodeWithTag("home_list").performScrollToNode(hasTestTag("need_c_juno"))
         rule.onNodeWithTag("need_c_juno").performClick()
         rule.waitUntil(5_000) {
             rule.onAllNodes(hasTestTag("request_card")).fetchSemanticsNodes().isNotEmpty()
@@ -376,6 +386,15 @@ class OrtziAppTest {
         assertEquals(24f, headerImg.layoutInfo.width / density, 1f)
         assertEquals(24f, headerImg.layoutInfo.height / density, 1f)
         rule.onAllNodes(hasTestTag("face_paths")).assertCountEquals(0)
+    }
+
+    private fun openAllSessions(botId: String) {
+        rule.onNodeWithTag("home_list").performScrollToNode(hasTestTag("see_all_$botId"))
+        rule.onNodeWithTag("see_all_$botId").performClick()
+        rule.waitUntil(5_000) {
+            rule.onAllNodes(hasTestTag("all_list")).fetchSemanticsNodes().isNotEmpty() &&
+                rule.onAllNodes(hasTestTag("home_list")).fetchSemanticsNodes().isEmpty()
+        }
     }
 
     private fun openSession(botId: String, sessionId: String) {

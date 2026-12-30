@@ -7,16 +7,20 @@ use std::sync::{Arc, Mutex, Weak};
 use std::time::{Duration, Instant};
 
 use futures_util::future::join_all;
+use futures_util::stream::{FuturesUnordered, StreamExt};
 use serde::Deserialize;
 use serde_json::{Value, json};
-use tokio::sync::mpsc;
+use tokio::sync::{Notify, mpsc};
 use tokio::task::JoinHandle;
-use tokio::time::{interval, sleep};
+use tokio::time::{interval, sleep_until};
 use uuid::Uuid;
 
+use super::DENY;
+use super::asked::Way;
 use super::attach::{self, Upload};
 use super::link::{self, Address, Incoming, LinkError, Rest, Rpc};
 use super::map;
+use super::pulse::SLOWEST_UPLOAD;
 use super::queue::Replacement;
 use super::session::{
     ABOUT_TO_START, Change, Listing, Outcome, Reported, Sessions, Statuses, WAITING,
@@ -28,11 +32,9 @@ use super::wire::{
     Transcript, UsedModel,
 };
 use crate::OrtziCore;
-use crate::backend::{Attached, Carried};
+use crate::backend::{Attached, Carried, Secret};
 use crate::view::{Approval, Connection, ConnectionState, FileKind, TaskKind, VoiceNote};
 
-/// An upload is given this long on top of a call, by its size: a slow phone line.
-const SLOWEST_UPLOAD: u64 = 256 * 1024;
 /// Followed by the name of the file.
 const NOT_TAKEN: &str = "The gateway could not take";
 
@@ -54,6 +56,13 @@ pub(super) const REFRESH_GAP: Duration = Duration::from_millis(500);
 pub(super) const POLL: Duration = Duration::from_secs(2);
 pub(super) const FIRST_RETRY: Duration = Duration::from_millis(200);
 pub(super) const LONGEST_RETRY: Duration = Duration::from_secs(3);
+/// Short enough that a fourth try begins, and gets in, before `GAP` is over: the network may pass
+/// nothing for two seconds after a return.
+pub(super) const BESIDE: Duration = Duration::from_millis(800);
+pub(super) const GAP: Duration = Duration::from_secs(3);
+pub(super) const SILENCE: Duration = Duration::from_secs(10);
+pub(super) const CHECK: Duration = Duration::from_secs(2);
+pub(super) const SLEEP: Duration = Duration::from_secs(2);
 
 const STARTING: &str = "The gateway is starting";
 const UNREACHABLE: &str = "The gateway cannot be reached";
@@ -73,6 +82,8 @@ pub(super) use approvals::Changing;
 
 /// What the core asks for.
 pub(crate) enum Order {
+    /// Make sure of the connection.
+    Wake,
     Load {
         conversation_id: String,
     },
@@ -176,6 +187,7 @@ pub(crate) enum Order {
         /// The item that says what he answered.
         receipt_id: String,
         answer: Answer,
+        way: Way,
         generation: Option<u64>,
     },
 }
@@ -184,6 +196,17 @@ pub(crate) enum Order {
 pub(crate) enum Answer {
     Approval(&'static str),
     Question(String),
+    Value(Secret),
+}
+
+impl Answer {
+    fn text(&self) -> &str {
+        match self {
+            Answer::Approval(choice) => choice,
+            Answer::Question(text) => text,
+            Answer::Value(value) => value.reveal(),
+        }
+    }
 }
 
 /// The reason with which the gateway refuses to steer a turn that is over.
@@ -201,7 +224,8 @@ enum Note {
     Approvals(approvals::Told),
     /// A try to connect failed.
     Unconnected(LinkError),
-    Link(Incoming),
+    /// What the connection of this number hears.
+    Link(u64, Incoming),
     /// The events of this session are now heard under its live id.
     Joining {
         conversation_id: String,
@@ -573,6 +597,7 @@ impl Gateway {
             ref_text: String,
         }
         let size = upload.data_url.len() as u64;
+        // An upload is given longer than a call, by its size.
         let patience = link::TIMEOUT + Duration::from_secs(size / SLOWEST_UPLOAD);
         let name = &upload.shown.name;
         if upload.shown.kind == FileKind::Image {
@@ -793,21 +818,49 @@ impl Gateway {
         id: &str,
         request_id: &str,
         answer: &Answer,
+        way: &Way,
         generation: Option<u64>,
     ) -> bool {
         let _turn = self.turnstile.lock().await;
         let sent = async {
             let resumed = self.attach(profile, id).await?;
-            let mut params = json!({
-                "profile": profile, "session_id": resumed.session_id,
-                "execution_generation": resumed.state.execution_generation.or(generation),
-                "prompt_id": request_id,
-            });
-            let (method, key, value) = match answer {
-                Answer::Approval(choice) => (Method::ApprovalRespond, "choice", *choice),
-                Answer::Question(text) => (Method::ClarifyRespond, "answer", text.as_str()),
+            let mut params = json!({"profile": profile, "session_id": resumed.session_id});
+            let jobs = match way {
+                Way::Prompt { jobs } => jobs,
+                Way::Lock {
+                    request_id,
+                    question_id,
+                } => {
+                    // It takes no session: the request says which one it is.
+                    let params = json!({
+                        "profile": profile, "request_id": request_id,
+                        "question_id": question_id, "answer": answer.text(),
+                    });
+                    return self.rpc.call::<Value>(Method::ClarifyLock, params).await;
+                }
+                Way::Response => {
+                    let result = json!({"value": answer.text()});
+                    self.rpc.answer(request_id, result)?;
+                    // Nothing comes back for it: the gateway took it when it asks no longer.
+                    let after = self.resume(profile, id).await?;
+                    let mut open = after.open_requests.iter();
+                    return match open.any(|open| open.id == request_id) {
+                        true => Err(LinkError::Failed),
+                        false => Ok(Value::Null),
+                    };
+                }
             };
-            params[key] = value.into();
+            params["execution_generation"] =
+                json!(resumed.state.execution_generation.or(generation));
+            params["prompt_id"] = json!(request_id);
+            let (method, key) = match answer {
+                Answer::Approval(_) => (Method::ApprovalRespond, "choice"),
+                _ => (Method::ClarifyRespond, "answer"),
+            };
+            params[key] = json!(answer.text());
+            if !jobs.is_empty() && !matches!(answer, Answer::Approval(DENY)) {
+                params["include"] = json!(jobs);
+            }
             self.rpc.call::<Value>(method, params).await
         };
         sent.await.is_ok()
@@ -919,17 +972,17 @@ impl Gateway {
         .collect();
         let statuses = self.statuses(&names).await?;
 
-        let mut prompts = HashMap::new();
+        let mut asked = HashMap::new();
         let mut held = HashSet::new();
         for (key, status) in &statuses {
             if status != WAITING && status != ABOUT_TO_START {
                 continue;
             }
             if let Some((profile, id)) = owner(key, &profiles, &sessions)
-                && let Ok(resumed) = self.attach(&profile, &id).await
+                && let Ok(mut resumed) = self.attach(&profile, &id).await
             {
                 if status == WAITING {
-                    prompts.insert(id, resumed.prompts);
+                    asked.insert(id, resumed.asked());
                 } else if resumed.state.queue_held == Some(true) {
                     held.insert(id);
                 }
@@ -952,7 +1005,7 @@ impl Gateway {
             sessions: sessions.sessions,
             trees,
             statuses,
-            prompts,
+            asked,
             held,
             pages,
             started,
@@ -1025,31 +1078,68 @@ struct Mark {
 }
 
 /// Connects, trying again with longer waits until it does. A refused credential stays refused.
+/// A try that hangs is left to go on, for a slow line needs its time, and others begin beside it.
+/// The first to get in is the connection, and the others end with it.
 async fn dial(
     address: Address,
+    link: u64,
     notes: mpsc::UnboundedSender<Note>,
-    first_retry: Duration,
-    longest_retry: Duration,
+    wakes: Arc<Notify>,
+    timing: super::GatewayTiming,
 ) {
-    let mut wait = first_retry;
+    let mut tries = FuturesUnordered::new();
+    let mut wait = timing.first_retry;
+    let mut began = Instant::now();
+    let mut last = began;
+    let mut next = began;
     loop {
-        let heard = notes.clone();
-        let incoming = move |incoming| heard.send(Note::Link(incoming)).is_ok();
-        let error = match link::connect(&address, incoming).await {
-            // Sent with no wait in between, so that it arrives before what the gateway says.
-            Ok(rpc) => {
-                let _ = notes.send(Note::Connected(rpc));
-                return;
+        tokio::select! {
+            () = sleep_until(next.into()) => {
+                let heard = notes.clone();
+                let incoming = move |incoming| heard.send(Note::Link(link, incoming)).is_ok();
+                tries.push(link::connect(&address, incoming));
+                last = Instant::now();
+                // He waits for it now. Later the hanging ones need not pile up.
+                let hurried = began.elapsed() < timing.gap;
+                next = last + if hurried { timing.beside } else { timing.longest_retry };
             }
-            Err(error) => error,
-        };
-        let refused = error == LinkError::Unauthorized;
-        if notes.send(Note::Unconnected(error)).is_err() || refused {
-            return;
+            Some(tried) = tries.next() => match tried {
+                // Sent with no wait in between, so that it arrives before what the gateway says.
+                Ok(rpc) => {
+                    let _ = notes.send(Note::Connected(rpc));
+                    return;
+                }
+                Err(error) => {
+                    let refused = error == LinkError::Unauthorized;
+                    if notes.send(Note::Unconnected(error)).is_err() || refused {
+                        return;
+                    }
+                    next = Instant::now() + wait;
+                    wait = (wait * 2).min(timing.longest_retry);
+                }
+            },
+            () = wakes.notified() => {
+                began = Instant::now();
+                wait = timing.first_retry;
+                // One that has only just begun does not hang. Wakes can come in a row.
+                next = began.max(last + timing.tick);
+                if next == began {
+                    tries.clear();
+                }
+            }
         }
-        sleep(wait).await;
-        wait = (wait * 2).min(longest_retry);
     }
+}
+
+/// The first moments after a loss, or after he came back to a lost connection.
+struct Gap {
+    until: Instant,
+    /// A wake started it, or started it over. The next ones do not, or it might never end.
+    woken: bool,
+    /// What he asked for meanwhile, in his order.
+    held: Vec<Order>,
+    /// Why the last try to connect failed.
+    failure: Option<LinkError>,
 }
 
 pub(crate) struct Engine {
@@ -1058,6 +1148,17 @@ pub(crate) struct Engine {
     address: Address,
     timing: super::GatewayTiming,
     online: bool,
+    /// The gateway has given a roster, which stays over a loss.
+    listed: bool,
+    /// The gateway does not take the credential: nothing is tried any more.
+    refused: bool,
+    gap: Option<Gap>,
+    /// The number of the connection, or of the one that is being made.
+    link: u64,
+    /// Tells the one that connects to try now.
+    wakes: Arc<Notify>,
+    /// The time of the system at the last tick.
+    ticked_ms: Option<i64>,
     /// Live session id → conversation id.
     attached: HashMap<String, String>,
     /// The conversations that were opened or acted on: a new connection takes them up again.
@@ -1101,6 +1202,12 @@ impl Engine {
             address,
             timing,
             online: false,
+            listed: false,
+            refused: false,
+            gap: None,
+            link: 0,
+            wakes: Arc::default(),
+            ticked_ms: None,
             attached: HashMap::new(),
             followed: HashSet::new(),
             joining: HashMap::new(),
@@ -1123,12 +1230,7 @@ impl Engine {
     /// Runs until the core is gone.
     pub async fn run(mut self, mut orders: mpsc::UnboundedReceiver<Order>) {
         let (notes, mut inbox) = mpsc::unbounded_channel();
-        tokio::spawn(dial(
-            self.address.clone(),
-            notes.clone(),
-            self.timing.first_retry,
-            self.timing.longest_retry,
-        ));
+        self.dial(&notes);
         // It stays after a loss, so that what was under way can still say that it failed.
         let mut gateway: Option<Gateway> = None;
         let mut tick = interval(self.timing.tick);
@@ -1139,7 +1241,11 @@ impl Engine {
                         return;
                     };
                     let reached = gateway.as_ref().filter(|_| self.online);
-                    self.order(&core, reached, order);
+                    match &order {
+                        Order::Wake => self.wake(&core, reached),
+                        _ if self.gap.is_some() => self.hold(&core, order),
+                        _ => self.order(&core, reached, order),
+                    }
                 }
                 note = inbox.recv() => {
                     let (Some(note), Some(core)) = (note, self.core.upgrade()) else {
@@ -1154,21 +1260,15 @@ impl Engine {
                                 sessions: self.sessions.clone(),
                                 turnstile: Arc::default(),
                             };
-                            self.back(&connected);
+                            self.back(&core, &connected);
                             gateway = Some(connected);
                         }
-                        Note::Unconnected(error) => {
-                            let (state, message) = self.refusal(&error);
-                            self.connection(&core, state, Some(&message));
-                        }
-                        Note::Link(Incoming::Closed) => {
+                        Note::Unconnected(error) => self.failed(&core, error),
+                        // Of a connection that was given up.
+                        Note::Link(link, _) if link != self.link => {}
+                        Note::Link(_, Incoming::Closed) => {
                             self.lost(&core);
-                            tokio::spawn(dial(
-                                self.address.clone(),
-                                notes.clone(),
-                                self.timing.first_retry,
-                                self.timing.longest_retry,
-                            ));
+                            self.dial(&notes);
                         }
                         note => {
                             if let Some(gateway) = &gateway {
@@ -1178,18 +1278,138 @@ impl Engine {
                     }
                 }
                 _ = tick.tick() => {
-                    if self.core.strong_count() == 0 {
+                    let Some(core) = self.core.upgrade() else {
                         return;
+                    };
+                    let reached = gateway.as_ref().filter(|_| self.online);
+                    if self.slept(core.now_ms()) {
+                        self.wake(&core, reached);
                     }
-                    if let Some(gateway) = gateway.as_ref().filter(|_| self.online) {
-                        if let Some(core) = self.core.upgrade() {
-                            self.read_tasks(&core, gateway);
+                    let (silence, check) = (self.timing.silence, self.timing.check);
+                    match reached {
+                        Some(gateway) if gateway.rpc.is_dead(silence, check) => {
+                            gateway.rpc.close();
+                            self.lost(&core);
+                            self.dial(&notes);
                         }
-                        self.tick(gateway);
+                        Some(gateway) => {
+                            self.read_tasks(&core, gateway);
+                            self.tick(gateway);
+                        }
+                        None if self.gap.as_ref().is_some_and(|gap| gap.until <= Instant::now()) => {
+                            self.end_gap(&core);
+                        }
+                        None => {}
                     }
                 }
             }
         }
+    }
+
+    fn dial(&mut self, notes: &mpsc::UnboundedSender<Note>) {
+        self.link += 1;
+        tokio::spawn(dial(
+            self.address.clone(),
+            self.link,
+            notes.clone(),
+            self.wakes.clone(),
+            self.timing,
+        ));
+    }
+
+    /// Whether this device slept since the last tick. `Instant` stands still while a Mac sleeps:
+    /// the time of the system does not.
+    fn slept(&mut self, now_ms: i64) -> bool {
+        let last_ms = self.ticked_ms.replace(now_ms).unwrap_or(now_ms);
+        let slept =
+            u128::try_from(now_ms - last_ms).is_ok_and(|ms| ms > self.timing.sleep.as_millis());
+        if let Some(gap) = self.gap.as_mut().filter(|_| slept) {
+            // It went on while he was away.
+            gap.woken = false;
+        }
+        slept
+    }
+
+    /// He is back, or the network is: tries now, or makes sure that the connection lives.
+    fn wake(&mut self, core: &OrtziCore, gateway: Option<&Gateway>) {
+        if self.refused {
+            return;
+        }
+        if let Some(gateway) = gateway {
+            gateway.rpc.check();
+            return;
+        }
+        self.wakes.notify_one();
+        if !self.listed || self.gap.as_ref().is_some_and(|gap| gap.woken) {
+            return;
+        }
+        self.begin_gap(core, true);
+    }
+
+    /// Says nothing of a loss for a while. A gap that goes on keeps what it holds.
+    fn begin_gap(&mut self, core: &OrtziCore, woken: bool) {
+        let until = Instant::now() + self.timing.gap;
+        let (held, failure) = match self.gap.take() {
+            Some(gap) => (gap.held, gap.failure),
+            None => (Vec::new(), None),
+        };
+        self.gap = Some(Gap {
+            until,
+            woken,
+            held,
+            failure,
+        });
+        self.connection(core, ConnectionState::Returning, None);
+    }
+
+    /// No connection came of it: says so, and what he asked for meanwhile fails.
+    fn end_gap(&mut self, core: &OrtziCore) {
+        let Some(gap) = self.gap.take() else {
+            return;
+        };
+        let said = gap.failure.map(|error| self.refusal(&error));
+        let (state, message) = said.unzip();
+        core.update(|world, _, _| self.sessions().connection_lost(world));
+        let state = state.unwrap_or(ConnectionState::Connecting);
+        self.connection(core, state, message.as_deref());
+        for order in gap.held {
+            self.order(core, None, order);
+        }
+    }
+
+    /// Keeps what he asks for until the gap is over.
+    fn hold(&mut self, core: &OrtziCore, order: Order) {
+        if let Order::Mark {
+            conversation_id,
+            unread: false,
+        } = &order
+        {
+            // Later it would mark as read what the turn says in between.
+            let runs = core.update(|world, _, _| {
+                let conv = world.conv(conversation_id);
+                conv.is_some_and(|conv| conv.status.is_some())
+            });
+            if runs {
+                return;
+            }
+        }
+        if let Some(gap) = &mut self.gap {
+            gap.held.push(order);
+        }
+    }
+
+    /// A try to connect failed.
+    fn failed(&mut self, core: &OrtziCore, error: LinkError) {
+        self.refused |= error == LinkError::Unauthorized;
+        if let Some(gap) = &mut self.gap {
+            gap.failure = Some(error);
+            if self.refused {
+                self.end_gap(core);
+            }
+            return;
+        }
+        let (state, message) = self.refusal(&error);
+        self.connection(core, state, Some(&message));
     }
 
     /// What the connection says when a try to connect failed.
@@ -1218,15 +1438,23 @@ impl Engine {
         (state, message)
     }
 
-    /// A new connection: all that it holds of the gateway may be old.
-    fn back(&mut self, gateway: &Gateway) {
+    /// A new connection: all that it holds of the gateway may be old. What he asked for in the
+    /// gap goes out.
+    fn back(&mut self, core: &OrtziCore, gateway: &Gateway) {
         self.online = true;
         self.dirty = true;
         self.models_read = false;
         self.mark_asks.clear();
         self.sessions().pictures.retry();
+        self.sessions().connected();
+        if self.listed {
+            self.connection(core, ConnectionState::Online, None);
+        }
         for id in self.followed.clone() {
             self.catch_up(gateway, id);
+        }
+        for order in self.gap.take().into_iter().flat_map(|gap| gap.held) {
+            self.order(core, Some(gateway), order);
         }
     }
 
@@ -1377,13 +1605,19 @@ impl Engine {
         self.tasks.reset();
         self.refreshing = false;
         self.polling = false;
-        core.update(|world, _, _| self.sessions().connection_lost(world));
+        // Also in a gap that says nothing: another client may change a mode meanwhile.
         self.forget_approvals(core);
-        self.connection(core, ConnectionState::Offline, Some(LOST));
+        if self.listed {
+            self.begin_gap(core, false);
+        } else {
+            self.connection(core, ConnectionState::Offline, Some(LOST));
+        }
     }
 
     fn order(&mut self, core: &OrtziCore, gateway: Option<&Gateway>, order: Order) {
         match order {
+            // Handled by the loop.
+            Order::Wake => {}
             Order::Approve {
                 conversation_id,
                 mode,
@@ -1598,11 +1832,23 @@ impl Engine {
                 reply,
             } => {
                 let live_id = self.tasks.live_id(&conversation_id).map(str::to_string);
-                match (self.reach(gateway, &conversation_id), live_id) {
-                    ((Some(gateway), Some(profile)), Some(live_id)) => {
+                match self.reach(gateway, &conversation_id) {
+                    (Some(gateway), Some(profile)) => {
                         tokio::spawn(async move {
-                            let stopped =
-                                gateway.stop_task(&profile, &live_id, &task_id, kind).await;
+                            // A new connection does not know it before the session is taken up.
+                            let live_id = match live_id {
+                                Some(live_id) => Ok(live_id),
+                                None => gateway
+                                    .attach(&profile, &conversation_id)
+                                    .await
+                                    .map(|resumed| resumed.session_id),
+                            };
+                            let stopped = match live_id {
+                                Ok(live_id) => {
+                                    gateway.stop_task(&profile, &live_id, &task_id, kind).await
+                                }
+                                Err(_) => Stopped::Failed,
+                            };
                             gateway.note(Note::TaskStopped(
                                 conversation_id,
                                 task_id,
@@ -1692,12 +1938,20 @@ impl Engine {
                 request_id,
                 receipt_id,
                 answer,
+                way,
                 generation,
             } => match self.reach(gateway, &conversation_id) {
                 (Some(gateway), Some(profile)) => {
                     tokio::spawn(async move {
                         let sent = gateway
-                            .respond(&profile, &conversation_id, &request_id, &answer, generation)
+                            .respond(
+                                &profile,
+                                &conversation_id,
+                                &request_id,
+                                &answer,
+                                &way,
+                                generation,
+                            )
                             .await;
                         if !sent {
                             gateway.note(Note::AnswerFailed {
@@ -1804,7 +2058,7 @@ impl Engine {
     fn note(&mut self, core: &OrtziCore, gateway: &Gateway, note: Note) {
         match note {
             // Handled by the loop.
-            Note::Connected(_) | Note::Unconnected(_) | Note::Link(Incoming::Closed) => {}
+            Note::Connected(_) | Note::Unconnected(_) | Note::Link(_, Incoming::Closed) => {}
             // What an old connection asked for says nothing about this one.
             Note::Listed(_) | Note::Polled(_) | Note::Marked(..) if !self.online => {}
             Note::Marked(conversation_id, number, read) => {
@@ -1870,7 +2124,7 @@ impl Engine {
                     None => self.read(gateway, conversation_id),
                 }
             }
-            Note::Link(Incoming::Event(event)) => {
+            Note::Link(_, Incoming::Event(event)) => {
                 let signal = event.signal();
                 if matches!(signal, Signal::RosterChanged) {
                     self.dirty = true;
@@ -1893,6 +2147,7 @@ impl Engine {
             Note::Approvals(told) => self.told_approvals(core, told),
             Note::Listed(Ok(listing)) => {
                 self.refreshing = false;
+                self.listed = true;
                 self.profiles = listing.profiles.iter().map(|p| p.name.clone()).collect();
                 self.statuses = listing.statuses.clone();
                 let pictured = self.sessions().pictures.wanted(&listing.profiles);
@@ -1937,12 +2192,12 @@ impl Engine {
                     });
                 }
             }
-            // The password stopped working while connected. The socket may stay open: nothing
-            // more is asked over it.
+            // The password stopped working while connected, and the socket may stay open.
             Note::Listed(Err(LinkError::Unauthorized)) => {
+                gateway.rpc.close();
+                self.link += 1;
                 self.lost(core);
-                let (state, message) = self.refusal(&LinkError::Unauthorized);
-                self.connection(core, state, Some(&message));
+                self.failed(core, LinkError::Unauthorized);
             }
             Note::Listed(Err(_)) => {
                 self.refreshing = false;

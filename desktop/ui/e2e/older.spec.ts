@@ -72,11 +72,11 @@ const loading = (page: Page) => main(page).getByText(LOADING);
 const sessions = (page: Page) => page.getByRole('complementary', { name: 'Sessions' });
 const below = (page: Page) =>
   view(page).evaluate((n) => Math.round(n.scrollHeight - n.scrollTop - n.clientHeight));
-/** The place in the list of the last row: one less than how many rows it has. */
+/** The place of the last message among all of them: one less than how many there are. */
 const lastIndex = (page: Page) =>
   main(page)
     .locator('.slot')
-    .evaluateAll((slots) => Math.max(...slots.map((s) => Number((s as HTMLElement).dataset.index))));
+    .evaluateAll((slots) => Math.max(...slots.map((s) => Number((s as HTMLElement).dataset.item ?? 0))));
 
 async function openLong(page: Page) {
   await botRow(page, 'Sentinel').click();
@@ -162,10 +162,10 @@ test('it stops at the top of the conversation', async ({ page, wire }) => {
     await expect.poll(() => view(page).evaluate((n) => n.scrollTop)).toBeGreaterThan(0);
   }
   await view(page).evaluate((n) => void (n.scrollTop = 0));
-  await expect(main(page).locator('.slot[data-index="0"]')).toContainText(
+  await expect(main(page).locator('.slot[data-item="0"]')).toContainText(
     'What is next on the list?',
   );
-  await expect(main(page).locator('.slot[data-index="0"]')).toBeInViewport();
+  await expect(main(page).locator('.slot[data-item="0"]')).toBeInViewport();
   await expect(loading(page)).toHaveCount(0);
   await page.waitForTimeout(100);
   expect(wire.asked).toBe(calls);

@@ -23,7 +23,7 @@ Screens by hash (add to `a/index.html` or `b/index.html`):
 - Light theme only. White backgrounds and neutral greys. Never beige, cream, warm grey or pastel.
 - Monochrome with a grey accent. One colour, magenta, with one meaning: needs you.
 - Minimal and app-like. Hairlines, type and space. No boxes around rows, no cards, no shadow except on popovers and sheets.
-- Calm, sparse motion: 120 to 320 ms, ease-out, only for a real state change. No bounce. The working mark is the only loop, small and slow. With reduced motion, no animation.
+- Calm, sparse motion: 120 to 320 ms, ease-out, only for a real state change. No bounce. The working mark is the only loop that stays, small and slow; the sign of a lost connection turns for three seconds at most. With reduced motion, no animation.
 - No number or label that does not help a decision.
 - Copy: concrete, calm, sentence case, English, no emoji, no filler.
 - His references: the Grok bot Mac app (`mocks/r3/refs/grokbot-mac.png`, but light) and `https://openbot.run/`.
@@ -75,16 +75,24 @@ Take every value from `mocks/r3/shared/tokens.css`. The main ones:
 
 - Home is one list: Needs you, Pinned, then the bots.
 - A tap on a bot row opens its bot chat. A 48 px target at the right opens the bot in place.
-- Inside an open bot: a grey "New session" row first, then the project headers, then the sessions under each header. A bot without sessions shows only the "New session" row.
+- **Inside an open bot** stands only what matters now: a grey "New session" row, then its recent sessions by project, then "See all". Their text starts under the bot's name (76 dp).
+  - The sessions: every one that needs him, works or is unread, and of the others the latest five of the last 24 hours, for the whole bot. A pinned session gets no place for its pin.
+  - The groups: the project of the strongest session first (started here, needs you, working, unread, then the latest activity), and the same order inside a group. Sessions with no project are the group "No project". A project with nothing to show has no group.
+  - A group header is the project's name and a 48 dp "+" ("No project" has none). It does not collapse, and has no count and no chevron.
+  - "See all" shows the number of sessions in grey and a chevron at the right. With only empty projects it has no number. A bot with no project and no session has no "See all".
 - The row of the open bot sticks to the top while its sessions scroll.
-- A project shows its active sessions (needs you, working, unread), filled up to three rows with the most recent, then "All 41", which opens the rest in place and turns into "Show less".
-- A session row shows the title and its mark. It shows no time.
+- A session row on the home shows the title and its mark. It shows no time.
+- **"See all"** is a screen with every project of the bot and all its sessions:
+  - The top bar is that of a chat: the Up arrow, the face, the bot's name over "All sessions", and "+". Under it stands a sunk field, "Filter sessions", which does not take the focus by itself.
+  - The projects with sessions come first, in the core's order, then the empty ones. A header has the chevron, the name, the count, the mark when it is collapsed, and the 48 dp "+". It sticks while its sessions scroll, and the phone remembers what is collapsed.
+  - A row is that of the home, with the time at the right when it has no mark.
+  - The filter matches titles and project names, as on the Mac, also in a collapsed project. With no match: "No session matches “x”."
 - A collapsed bot with work in its sessions shows one quiet line for it, only when there is something to say.
 - Every row and target is at least 48 px high.
-- A conversation takes the whole screen: a top bar with the Up arrow, the face, the title and "+". The Up arrow and system Back return to the chat he came from, else to home.
+- A conversation takes the whole screen: a top bar with the Up arrow, the face, the title and "+". The Up arrow and system Back return to the chat he came from, else to the list he opened it from: "See all" as he left it, with its place and its filter, or home at its place.
 - It must read as Android: no bottom tab bar, no "‹ Back" text button.
 - **Rename a session:** a long press on a session row offers "Rename" alongside "Archive" in the row sheet, opening a plain monochrome dialog with the title selected, "Cancel" and "Rename" (never offered on a bot chat; a refused rename shows the reason in the snackbar and keeps the old title).
-- **Empty projects:** every project header under an open bot—and in the new-session place picker—shows even when it has zero sessions, with a 48 dp "+" button at the right end that opens a draft for that place.
+- **Empty projects** show in "See all" and in the new-session place picker, not under an open bot.
 - **Pinned bots:** bots draw in the order given by the core (pinned first, then latest activity); a long press on a bot row offers "Pin to top" / "Unpin" in the row sheet (kept on the device in pinned order and sent via `setPinnedBots`), and pinned bots show a small grey pin glyph next to their name.
 
 ## Desktop: the rail, then the sessions
@@ -109,7 +117,12 @@ Take every value from `mocks/r3/shared/tokens.css`. The main ones:
 
 - His messages: a sunk rounded bubble at the right. The bot's replies: plain text on white at the left, in a column of about 760 px at most.
 - A steer looks like his message with a small steer mark.
-- Times are hidden until hover (desktop) or a drag to the left (phone). On the phone, dragging the transcript left (capped at 64 dp with resistance) uncovers each visible message's time at the right edge and slides back in 200 ms on release; tapping a message no longer shows a time, and TalkBack exposes each message's time without dragging.
+- Times are hidden until hover (desktop) or a drag to the left (phone). On the phone, a drag to the left moves only the message under the finger (capped at 64 dp with resistance), uncovers its own time at the right edge and slides back in 200 ms on release; tapping a message shows no time, and TalkBack exposes each message's time without dragging.
+- **Days:** above the first message of each day stands the day, centred in quiet grey, with no pill and no lines: "Today", "Yesterday", the weekday (2 to 6 days ago), else "14 December", with the year when it is not this year. Days are calendar days in the local time zone, and the words change as midnight passes. The first loaded message always has its day; when older messages of that day arrive, it moves up to them and what he reads stays where it is. Where the "New" separator falls on the same message, the day comes first. There is no floating date.
+- **Links** show their words, underlined. Only `http` and `https` addresses open; for any other address the words stay.
+- **Tables:** hairlines between rows, no outer box, columns aligned as written. No word is cut, long text keeps a readable width, and a table that does not fit scrolls sideways inside itself. On the phone a soft fade stands at its right edge while there is more.
+- **Code blocks:** a "Copy code" control at the top right copies the code alone, without the fence or a last line break, and shows a check for 1.5 s once the clipboard has taken it. Desktop: it shows on hover and on keyboard focus. Phone: it is always there, with a 48 dp target. The end of a long line can be scrolled clear of it.
+- **Size of the text.** Desktop: ⌘+ (or ⌘=), ⌘− and ⌘0 step the messages, code, tables, days, the "New" separator and the composer's field through 13, 14, 15, 16, 17, 19, 21 and 24 px; 15 is the usual size. The lists, bars and menus keep their size. The size is kept on the device, and he keeps his place: at the end he stays at the end, else the same message stays in view. Phone: the text follows the font size of Android; there is no setting of its own.
 - **Messages between bots:** what another bot says to this one is one quiet grey line, centred, "Message from <bot>" with a small chevron, closed until a press opens the message as markdown in a sunk block under it; it is never a bubble of his. A reply to another bot has a quiet grey line above it, "Replied to <bot>", and shows whole.
 - **The status line** sits at the tail while a turn runs: the working mark, what the bot does now in plain words, and the elapsed time. It replaces itself and never stacks. The line is plain: it is not a button and it opens nothing (decided by the owner on 2026-12-29).
 - **Steer:** a message sent while the turn runs closes the current reply where it is and shows after it. All later text goes into a new reply below.
@@ -134,10 +147,16 @@ Take every value from `mocks/r3/shared/tokens.css`. The main ones:
 
 ## Requests
 
-- **Approval:** a card docked directly above the composer, so it cannot scroll away. It shows the title, the full command in mono and the one-line reason. Actions in this order: Deny (quiet), Always in this session (secondary), Allow once (primary). On desktop ⌘↵ allows once.
-- **Question:** the same dock, with the question, the choices as buttons and a text field for another answer.
+- **Approval:** a card docked directly above the composer, so it cannot scroll away. It shows the title, the full command in mono and the one-line reason. Actions in this order: Deny (quiet), Always in this session (secondary), Allow once (primary). On desktop ⌘↵ allows once. Only what the gateway takes is offered. The title says what it is for: a command, the edit of a file (its path and the changed lines), or a scheduled job.
+- **Question:** the same dock, with the question, the choices as buttons and a text field for another answer. On desktop that field is the composer below. The text of a choice wraps and is never cut. Short choices stand side by side.
+- **More than one answer:** each choice is a row with a checkbox, and Send (primary) answers with those that are picked.
+- **Questions that belong together** come one at a time, with their place before the time ("1 of 3").
+- **A key, the sudo password, a master password, a one-time code:** what it is for in mono, one masked field with a round send button, and Skip (quiet). A key also says "Saved on the gateway. The bot does not see it."
+- **A login to save:** the site in mono, a field for the name, a masked field for the password, Save login (primary) and Skip.
+- **Anything else:** "<bot> is waiting for you" and "Ortzi cannot show this request. Answer it in the official app." It has no actions.
+- A tall card scrolls inside itself and leaves the composer in sight.
 - Magenta marks the card with an edge or a mark. It never fills the card.
-- After an answer, the card becomes a one-line receipt in the transcript, such as "Allowed once · 23:41".
+- After an answer, the card becomes a one-line receipt in the transcript, such as "Allowed once · 23:41". What he typed into a masked field is never in it: "Key sent", "Password sent", "Code sent", "Login sent" or "Skipped".
 
 ## New session
 
@@ -154,7 +173,8 @@ A new session is a **draft**: an empty chat for one place, with the cursor in th
 
 Entry points on the phone:
 - The "New session" row inside an open bot: that bot, no project.
-- "+" at the right of a project header: that project.
+- "+" at the right of a project header, on the home and in "See all": that project.
+- "+" in the top bar of "See all": that bot, no project.
 - "+" in the top bar of a conversation: the same bot and project.
 - "+" in the top bar of home: opens the draft directly on the most recent place.
 - A long press on a bot row: "New session" in the sheet.
@@ -244,6 +264,18 @@ Whether a chat asks before a risky action, chosen in the composer (decided by th
 - A swipe is never the only way: a long press opens a sheet with Open, Mark unread and Archive.
 - **Desktop:** on hover or keyboard focus of an idle session row, the time gives its place to an Archive button. `E` archives the focused row. A toast shows "Archived", the title and Undo for 5 seconds. ⌘Z also undoes it.
 
+## The connection
+
+Decided by the owner on 2026-12-30: a small sign at once, and the strip after three seconds only if there is still no connection.
+
+- **The sign** shows from the moment of a loss, and from the moment that he comes back to an app without a connection. It is gone when the gateway answers or when the strip comes. A grey ring of 11 px that turns in 0.9 s, with a fade of 180 ms. Nothing on the screen moves for it. Read aloud it is "Connecting".
+- **It must not read as a bot at work.** So it never stands beside a bot's name or face: it stands beside the app's own name, and where that name is not in sight it says its word, "Connecting…", in small grey type.
+  - Phone, Home: beside the title "Ortzi". A chat: at the right end of the second line of the header, over the end of a long path and never over the title. "See all": the same place, on the line "All sessions". A new session, a chat that loads and the search: at the right of the header.
+  - Mac: beside the Ortzi mark at the foot of the bots column. While that mark is scrolled out of sight, and in a browser, which has none: with the word at the right end of the title in the chat header, over the end of a long title.
+- **Meanwhile everything stays**: the status line and the tasks of a running turn, the composer, every button. What he does waits and goes out when the gateway is back.
+- **The strip** comes over the chat, and on the phone over Home too, when there is no connection after three seconds: "Offline" with the reason, or "Connecting…" while the first try goes on. A refused token or password is said at once.
+- Each time that he comes back to an app that is offline, the sign has its three seconds again before the strip.
+
 ## Updates on the Mac
 
 Only a release build looks for updates: at start, every six hours, and from "Check for updates…" in the app menu. White and grey only: an update is not "needs you".
@@ -295,6 +327,8 @@ The browser owns ⌘N, so Alt+N and Alt+Shift+N also start a new session, in pla
 
 **Tab in the finder** is ↓ and Shift+Tab is ↑, in every mode. Tab never takes the focus out of the finder.
 
+**Size of the text.** ⌘+ (or ⌘=), ⌘− and ⌘0 work everywhere, also in a field. The help sheet lists them and the finder offers them.
+
 **Phone.** Back walks the same history, without forward. Home is the root: going there ends the history, so a chat opened from Home or from search goes back to Home.
 
 ## Accepted as built
@@ -312,10 +346,9 @@ The owner approved round 3 as a whole. He did not comment on these points one by
 The mocks do not cover these. When the build reaches one, propose the smallest design that follows this file, and show it to the owner:
 
 - First run: the gateway address and sign-in. The app icon.
-- Connection states: offline, reconnecting, the gateway is down, a send failed, a quota error with its reset time.
+- A send that failed, and a quota error with its reset time.
 - Empty states: no bots, a bot chat with no messages.
-- Content in messages: code blocks, tables, images, files, long output. What the attach button offers.
-- Sudo and secret prompts from the gateway, which are a different kind of request.
+- Content in messages: images, long output. What the attach button offers.
 - A line `::preview{file=…}` in a reply. The gateway may send it, and Ortzi does not render HTML UI.
 - How unread state and the recent lists stay equal on two devices.
 - A narrow desktop window.

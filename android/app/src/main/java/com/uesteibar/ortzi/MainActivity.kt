@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -45,6 +46,7 @@ import androidx.compose.ui.unit.sp
 import com.uesteibar.ortzi.theme.OrtziColors
 import com.uesteibar.ortzi.theme.OrtziTheme
 import com.uesteibar.ortzi.theme.OrtziWeights
+import com.uesteibar.ortzi.ui.AllSessionsScreen
 import com.uesteibar.ortzi.ui.ChatScreen
 import com.uesteibar.ortzi.ui.ConnectScreen
 import com.uesteibar.ortzi.ui.ConnectionBanner
@@ -54,6 +56,7 @@ import com.uesteibar.ortzi.ui.EffortSheet
 import com.uesteibar.ortzi.ui.HomeScreen
 import com.uesteibar.ortzi.ui.ModelSheet
 import com.uesteibar.ortzi.ui.OrtziIconButton
+import com.uesteibar.ortzi.ui.ReturnSign
 import com.uesteibar.ortzi.ui.SearchScreen
 import com.uesteibar.ortzi.ui.UpdateSheet
 import com.uesteibar.ortzi.ui.WhatsNewSheet
@@ -167,6 +170,7 @@ private sealed interface RootScreen {
     data object Connect : RootScreen
     data object Home : RootScreen
     data object Search : RootScreen
+    data class All(val sessions: AllSessions) : RootScreen
     data object Draft : RootScreen
     data class Chat(val conversationId: String) : RootScreen
 }
@@ -175,11 +179,13 @@ private sealed interface RootScreen {
 fun OrtziRoot(state: OrtziState) {
     val openId = state.openConversationId
     val draft = state.activeDraft
+    val allSessions = state.allSessions
     val currentScreen: RootScreen = when {
         state.sessionMode == SessionMode.Disconnected -> RootScreen.Connect
         openId != null -> RootScreen.Chat(openId)
         draft != null -> RootScreen.Draft
         state.searchOpen -> RootScreen.Search
+        allSessions != null -> RootScreen.All(allSessions)
         else -> RootScreen.Home
     }
 
@@ -216,6 +222,7 @@ fun OrtziRoot(state: OrtziState) {
             is RootScreen.Chat -> state.back()
             RootScreen.Draft -> state.closeDraft()
             RootScreen.Search -> state.closeSearch()
+            is RootScreen.All -> state.closeAllSessions()
             RootScreen.Home, RootScreen.Connect -> Unit
         }
     }
@@ -283,6 +290,16 @@ fun OrtziRoot(state: OrtziState) {
                     )
                 }
 
+                is RootScreen.All -> {
+                    AllSessionsScreen(
+                        sessions = screen.sessions,
+                        state = state,
+                        onBack = { state.closeAllSessions() },
+                        onOpenConversation = { id -> state.openConversation(id) },
+                        onOpenDraft = { place -> state.openDraft(place) },
+                    )
+                }
+
                 RootScreen.Home -> {
                     HomeScreen(
                         state = state,
@@ -290,6 +307,7 @@ fun OrtziRoot(state: OrtziState) {
                         onOpenSearch = { state.openSearch() },
                         onOpenDraft = { place -> state.openDraft(place) },
                         onOpenNewDraft = { state.openDefaultDraft() },
+                        onOpenAllSessions = { botId -> state.openAllSessions(botId) },
                     )
                 }
             }
@@ -404,6 +422,8 @@ private fun ChatLoadingScaffold(
                 tint = OrtziColors.Ink,
                 modifier = Modifier.testTag("chat_up"),
             )
+            Spacer(modifier = Modifier.weight(1f))
+            ReturnSign(state.roster?.connection, Modifier.padding(end = 12.dp))
         }
         HorizontalDivider(thickness = 1.dp, color = OrtziColors.Line2)
         ConnectionBanner(connection = state.roster?.connection)

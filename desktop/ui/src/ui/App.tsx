@@ -12,6 +12,7 @@ import { BotColumn } from './rail/BotColumn';
 import { botOf } from './roster';
 import { Toast } from './Toast';
 import { useShortcuts } from './useShortcuts';
+import { useWake } from './useWake';
 
 /** Puts a conversation on screen at the start, and remembers which one it is. */
 function useOpenConversation() {
@@ -47,6 +48,7 @@ export function App() {
   useOpenConversation();
   useShortcuts();
   useNoStrayDrops();
+  useWake();
   // Drawn when there is something to draw, so that no column slides in at the start. A core that
   // is away from its gateway may have no bot yet, and that has to be said.
   const ready = useCore((s) => s.openId !== null || s.draft !== null || !!s.roster?.connection);

@@ -120,7 +120,7 @@ test('text and files come along to the chosen place, where the session starts', 
   await expect(attached).toContainText('notes.txt');
 
   await projectWord(app).click();
-  await expect(names(app)).toHaveText(['Home', 'Paperwork', 'No project']);
+  await expect(names(app)).toHaveText(['Home', 'Paperwork', 'Garden', 'Recipes', 'No project']);
   await row(app, 'Paperwork').click();
   await says(app, 'Juno', 'Paperwork');
   await expect(field(app)).toHaveValue('Sort the receipts');

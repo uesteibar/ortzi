@@ -159,10 +159,20 @@ pub struct Roster {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS, uniffi::Enum)]
 #[serde(rename_all = "camelCase")]
 pub enum ConnectionState {
-    /// No roster from the gateway yet.
+    /// No roster from the gateway yet, or a first try to come back that still goes on.
     Connecting,
     Online,
+    /// The connection was lost moments ago, or he has just come back to the app. Not offline: what
+    /// shows stays, what he does waits and goes out when the gateway answers.
+    Returning,
     Offline,
+}
+
+impl ConnectionState {
+    /// Whether what he does now goes to the gateway, at once or in a moment.
+    pub(crate) fn takes(self) -> bool {
+        matches!(self, Self::Online | Self::Returning)
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS, uniffi::Record)]
@@ -179,7 +189,7 @@ pub struct Connection {
 pub struct PinnedRow {
     pub bot_id: String,
     pub face: Face,
-    /// The row that the session has in its project. `in_short_list` means nothing here.
+    /// The row that the session has in its project.
     pub session: SessionRow,
 }
 
@@ -210,6 +220,10 @@ pub struct BotRow {
     /// Every project of the bot, also one with no session. The group without a project is last,
     /// and is there only when it has sessions. Empty: no project and no session.
     pub projects: Vec<ProjectRow>,
+    /// What an open bot shows on the phone's home, ready to draw: its active sessions and the
+    /// latest of the last day. A project with none of them is not here.
+    #[uniffi(default = [])]
+    pub short_list: Vec<SessionGroup>,
     /// He pinned it: see [`crate::OrtziCore::set_pinned_bots`].
     pub pinned: bool,
 }
@@ -233,6 +247,19 @@ pub struct SessionCounts {
     pub needs_you: u32,
     pub working: u32,
     pub unread: u32,
+    /// Every session that is not archived.
+    #[uniffi(default = 0)]
+    pub total: u32,
+}
+
+/// The sessions of one project in the short list of a bot.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS, uniffi::Record)]
+#[serde(rename_all = "camelCase")]
+pub struct SessionGroup {
+    /// Null for the group without a project.
+    pub project_id: Option<String>,
+    pub name: String,
+    pub sessions: Vec<SessionRow>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS, uniffi::Record)]
@@ -255,8 +282,6 @@ pub struct SessionRow {
     pub time_ms: i64,
     pub mark: Mark,
     pub unread: bool,
-    /// Part of the phone's short list of a project: the active sessions, filled up to three.
-    pub in_short_list: bool,
     pub archive: Archive,
     pub pin: Pin,
 }
@@ -412,8 +437,11 @@ pub enum Request {
     Approval {
         id: String,
         title: String,
+        /// What he allows: a command, the change of a file, or another act in words.
         command: String,
         reason: String,
+        /// What the gateway takes as an answer, in the order in which a card offers it.
+        choices: Vec<ApprovalDecision>,
         since_ms: i64,
     },
     /// A free text answer is always allowed besides the choices.
@@ -421,26 +449,91 @@ pub enum Request {
         id: String,
         title: String,
         choices: Vec<String>,
+        /// He can pick more than one choice. `answerChoices` takes them.
+        multi_select: bool,
+        /// Its place, when the bot asked several at once. They come one after another.
+        step: Option<QuestionStep>,
         since_ms: i64,
     },
+    /// Something that is typed into a masked field and that no view model ever holds.
+    /// `answerSecret` takes it, and `skipRequest` goes on without it.
+    Secret {
+        id: String,
+        title: String,
+        kind: SecretKind,
+        /// What it is for, to show as code: the name of the key, the command or the site.
+        /// Empty when the title says it all.
+        detail: String,
+        /// What the gateway says about it. May be empty.
+        prompt: String,
+        since_ms: i64,
+    },
+    /// The name and the password for a site, which `answerLogin` takes. `skipRequest` goes on
+    /// without them.
+    Login {
+        id: String,
+        title: String,
+        site: String,
+        since_ms: i64,
+    },
+    /// Ortzi cannot show what the gateway asks. It takes no answer here: another client can give
+    /// it.
+    Unsupported {
+        id: String,
+        title: String,
+        since_ms: i64,
+    },
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS, uniffi::Record)]
+#[serde(rename_all = "camelCase")]
+pub struct QuestionStep {
+    /// From 1.
+    pub number: u32,
+    pub count: u32,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS, uniffi::Enum)]
+#[serde(rename_all = "camelCase")]
+pub enum SecretKind {
+    /// An API key, which the gateway stores.
+    Key,
+    /// The password for `sudo` on the gateway's machine.
+    Sudo,
+    /// The master password of a password manager.
+    Unlock,
+    /// A one-time code.
+    Code,
 }
 
 impl Request {
     pub fn id(&self) -> &str {
         match self {
-            Request::Approval { id, .. } | Request::Question { id, .. } => id,
+            Request::Approval { id, .. }
+            | Request::Question { id, .. }
+            | Request::Secret { id, .. }
+            | Request::Login { id, .. }
+            | Request::Unsupported { id, .. } => id,
         }
     }
 
     pub fn title(&self) -> &str {
         match self {
-            Request::Approval { title, .. } | Request::Question { title, .. } => title,
+            Request::Approval { title, .. }
+            | Request::Question { title, .. }
+            | Request::Secret { title, .. }
+            | Request::Login { title, .. }
+            | Request::Unsupported { title, .. } => title,
         }
     }
 
     pub fn since_ms(&self) -> i64 {
         match self {
-            Request::Approval { since_ms, .. } | Request::Question { since_ms, .. } => *since_ms,
+            Request::Approval { since_ms, .. }
+            | Request::Question { since_ms, .. }
+            | Request::Secret { since_ms, .. }
+            | Request::Login { since_ms, .. }
+            | Request::Unsupported { since_ms, .. } => *since_ms,
         }
     }
 }

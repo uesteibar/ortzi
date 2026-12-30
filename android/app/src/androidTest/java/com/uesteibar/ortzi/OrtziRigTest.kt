@@ -5,6 +5,7 @@ import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasTestTag
@@ -15,6 +16,9 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performImeAction
+import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.performTouchInput
@@ -35,6 +39,9 @@ import org.junit.runner.RunWith
 import uniffi.ortzi_core.ItemBody
 import uniffi.ortzi_core.PlaceRef
 import uniffi.ortzi_core.Request
+
+/** It stands for a key, a password and a code. */
+private const val MADE_UP = "made-up-7f3a"
 
 @RunWith(AndroidJUnit4::class)
 class OrtziRigTest {
@@ -161,21 +168,23 @@ class OrtziRigTest {
         rule.onNodeWithTag("bot_row_default").assertIsDisplayed()
         rule.onAllNodes(hasTestTag("connection_bar")).assertCountEquals(0)
 
-        // 2. alpha opens with projects Atlas (2 sessions) and Borealis (1)
+        // 2. alpha opens with its sessions of today, and "See all" has the projects Atlas (2 sessions)
+        // and Borealis (1)
         rule.onNodeWithTag("bot_toggle_alpha").performClick()
         waitUntilOrExplain(10_000, "alpha projects Atlas and Borealis to appear") {
             rule.onAllNodes(hasText("Atlas")).fetchSemanticsNodes().isNotEmpty() &&
                 rule.onAllNodes(hasText("Borealis")).fetchSemanticsNodes().isNotEmpty()
         }
+        openAllOfAlpha()
         rule.onNode(projectHeaderMatcher("Atlas", "2")).assertIsDisplayed()
         rule.onNode(projectHeaderMatcher("Borealis", "1")).assertIsDisplayed()
+        rule.onNodeWithTag("all_up").performClick()
+        waitForHome()
 
-        // Empty state: beta has no sessions and shows one quiet grey line
+        // beta has no project and no session: "New session" is all that it shows
         rule.onNodeWithTag("bot_toggle_beta").performClick()
-        waitUntilOrExplain(5_000, "beta 'No sessions yet' line") {
-            rule.onAllNodes(hasTestTag("no_sessions_beta")).fetchSemanticsNodes().isNotEmpty()
-        }
-        rule.onNodeWithTag("no_sessions_beta").assertIsDisplayed()
+        waitForTag("new_session_beta")
+        rule.onAllNodes(hasTestTag("see_all_beta")).assertCountEquals(0)
         rule.onNodeWithTag("bot_toggle_beta").performClick()
 
         // Empty bot chat + refused intent keeps typed text and shows snackbar
@@ -340,6 +349,7 @@ class OrtziRigTest {
                 atlasCount(appState) == countBefore + 1
         }
         rule.onNodeWithTag("session_$newId").assertIsDisplayed()
+        openAllOfAlpha()
         rule.onNode(projectHeaderMatcher("Atlas", (countBefore + 1).toString())).assertIsDisplayed()
     }
 
@@ -767,6 +777,103 @@ class OrtziRigTest {
                     .fetchSemanticsNodes().isNotEmpty()
         }
         rule.onNodeWithText("Answered: green ·", substring = true).assertIsDisplayed()
+    }
+
+    /** A session on the rig, and what he can do there with a request that waits for him. */
+    private inner class Asked(ready: String) {
+        val state: OrtziState
+        private val seen = mutableListOf<String>()
+
+        init {
+            val (url, token) = rigArgs()
+            skipInStopPhase()
+            connectToRig(url, token)
+            state = appState()
+            createAtlasSession(state, "[[say $ready]]", expectedReply = ready)
+        }
+
+        fun ask(prompt: String, title: String) {
+            sendInOpenChat(prompt)
+            waitUntilOrExplain(60_000, "the card '$title'") {
+                state.conversation?.request != null &&
+                    rule.onAllNodes(hasText(title, substring = true)).fetchSemanticsNodes().isNotEmpty() &&
+                    rule.onAllNodes(hasTestTag("request_card")).fetchSemanticsNodes().isNotEmpty()
+            }
+            Espresso.closeSoftKeyboard()
+        }
+
+        /** Types a value that is made up to where the cursor is, and sends it. */
+        fun give() {
+            rule.onNodeWithTag("secret_input").assertIsFocused()
+            InstrumentationRegistry.getInstrumentation().sendStringSync(MADE_UP)
+            rule.onNodeWithTag("secret_input").performImeAction()
+        }
+
+        /** The turn went on with his answer, and nothing that the app holds has the value. */
+        fun wentOn(receipt: String, result: String) {
+            waitTurnEnded(state, expectedReplySubstring = result, timeoutMs = 60_000)
+            seen += receipt
+            val receipts = state.conversation!!.items.mapNotNull { (it.body as? ItemBody.Receipt)?.text }
+            assertEquals(seen, receipts)
+            rule.onAllNodes(hasTestTag("request_card")).assertCountEquals(0)
+            assertFalse(state.conversation.toString().contains(MADE_UP))
+        }
+    }
+
+    // `just android-rig-test` looks on the rig whether the first key came and the second did not.
+    @Test
+    fun request_aKeyGoesToTheGatewayOrIsSkipped() = with(Asked("Ready for a key.")) {
+        ask("[[key 1]]", "needs an API key")
+        rule.onNodeWithText("RIG_EXAMPLE_API_KEY_1").assertIsDisplayed()
+        give()
+        wentOn("Key sent", "\"success\": true")
+
+        ask("[[key 2]]", "needs an API key")
+        rule.onNodeWithText("Skip").performClick()
+        wentOn("Skipped", "rig-key-2")
+    }
+
+    @Test
+    fun request_passwordsReachSudoAndTheVault() = with(Asked("Ready for a password.")) {
+        // The stand-in is the one that runs, before the first command with it.
+        sendInOpenChat("[[sudo]]")
+        waitTurnEnded(state, expectedReplySubstring = "tools/rig/bin/sudo")
+
+        ask("[[sudo phone]]", "needs the sudo password")
+        rule.onNodeWithText("sudo cat /etc/rig-phone.conf").assertIsDisplayed()
+        give()
+        wentOn("Password sent", "rig-sudo: a password came")
+
+        ask("[[vault unlock]]", "Unlock Bitwarden")
+        give()
+        wentOn("Password sent", "bitwarden")
+    }
+
+    @Test
+    fun request_aLoginAndACodeGoToTheirPage() = with(Asked("Ready for a page.")) {
+        ask("[[page login]] [[vault save_login]]", "wants to save a login")
+        rule.onNodeWithTag("login_name").assertIsFocused().performTextInput("someone@example.com")
+        rule.onNodeWithTag("login_password").performTextInput(MADE_UP)
+        rule.onNodeWithTag("login_password").performImeAction()
+        wentOn("Login sent", "someone@example.com")
+
+        ask("[[page code]] [[vault enter_code]]", "needs a one-time code")
+        give()
+        wentOn("Code sent", "filled_fields")
+    }
+
+    @Test
+    fun request_severalChoicesGoTogetherAndAGuardedFileIsAnEdit() = with(Asked("Ready to pick.")) {
+        ask("[[pick Which ones? | Android | macOS | Linux]]", "Which ones?")
+        rule.onNodeWithText("Linux").performClick()
+        rule.onNodeWithText("macOS").performClick()
+        rule.onNodeWithText("Send").performScrollTo().performClick()
+        wentOn("Answered: macOS, Linux", "\"macOS\", \"Linux\"")
+
+        ask("[[write AGENTS.md | A rule.]]", "wants to edit a file")
+        rule.onAllNodes(hasText("Always in this session")).assertCountEquals(0)
+        rule.onNodeWithText("Deny").performClick()
+        wentOn("Denied", "denied by the user")
     }
 
     @Test
@@ -1283,6 +1390,12 @@ class OrtziRigTest {
                 .orEmpty()
             name in texts && count in texts
         }
+
+    private fun openAllOfAlpha() {
+        rule.onNodeWithTag("home_list").performScrollToNode(hasTestTag("see_all_alpha"))
+        rule.onNodeWithTag("see_all_alpha").performClick()
+        waitForTag("all_list")
+    }
 
     private fun connectToRig(url: String, token: String) {
         rule.onNodeWithTag("connect_screen").assertIsDisplayed()

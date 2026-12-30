@@ -3,8 +3,4 @@ import type { Archive } from "./Archive";
 import type { Mark } from "./Mark";
 import type { Pin } from "./Pin";
 
-export type SessionRow = { conversationId: string, title: string, timeMs: number, mark: Mark, unread: boolean, 
-/**
- * Part of the phone's short list of a project: the active sessions, filled up to three.
- */
-inShortList: boolean, archive: Archive, pin: Pin, };
+export type SessionRow = { conversationId: string, title: string, timeMs: number, mark: Mark, unread: boolean, archive: Archive, pin: Pin, };

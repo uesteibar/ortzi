@@ -54,7 +54,7 @@ fn drawn(bot: &str) -> Vec<FacePath> {
         .collect()
 }
 
-const PROJECTS: [(&str, &str, &str); 9] = [
+const PROJECTS: [(&str, &str, &str); 11] = [
     ("p_meridian", "orbit", "Meridian"),
     // No session is in it: a project shows also when it is empty.
     ("p_atlas", "orbit", "Atlas"),
@@ -62,6 +62,8 @@ const PROJECTS: [(&str, &str, &str); 9] = [
     ("p_harbor", "orbit", "Harbor"),
     ("p_home", "juno", "Home"),
     ("p_paperwork", "juno", "Paperwork"),
+    ("p_garden", "juno", "Garden"),
+    ("p_recipes", "juno", "Recipes"),
     ("p_devbox", "sentinel", "Devbox"),
     ("p_homeserver", "sentinel", "Home server"),
     ("p_2026", "ledger", "2026"),
@@ -85,7 +87,7 @@ const PINNED_SESSIONS: [&str; 3] = ["s_ortzi_shape", "s_trip", ARCHIVED_ID];
 const ARCHIVED_ID: &str = "s_mer90";
 
 /// Id, bot, project (empty for none), title, age.
-const SESSIONS: [(&str, &str, &str, &str, i64); 22] = [
+const SESSIONS: [(&str, &str, &str, &str, i64); 27] = [
     (
         "s_mer378",
         "orbit",
@@ -135,13 +137,38 @@ const SESSIONS: [(&str, &str, &str, &str, i64); 22] = [
         "orbit",
         "p_harbor",
         "Publish the site",
-        6 * DAY,
+        35 * MINUTE,
     ),
     ("s_harbor_bug", "orbit", "p_harbor", "Bug bash", 7 * DAY),
     ("s_cron", "orbit", "", "Quick question about cron", 3 * DAY),
     ("s_talk", "orbit", "", "Talk outline", 9 * DAY),
     ("s_gift", "juno", "p_home", "Gift ideas", 10 * MINUTE),
     ("s_trip", "juno", "p_home", "Weekend in Lisbon", 2 * DAY),
+    // With the gift ideas these are six idle sessions of the last day: one more than an open bot
+    // shows on the phone.
+    (
+        "s_paint",
+        "juno",
+        "p_home",
+        "Paint for the hallway",
+        3 * HOUR,
+    ),
+    ("s_keys", "juno", "p_home", "Spare keys", 14 * HOUR),
+    ("s_trains", "juno", "", "Train times on Sunday", 2 * HOUR),
+    (
+        "s_insurance",
+        "juno",
+        "p_paperwork",
+        "Insurance renewal",
+        5 * HOUR,
+    ),
+    (
+        "s_parking",
+        "juno",
+        "p_paperwork",
+        "Parking permit",
+        20 * HOUR,
+    ),
     (
         "s_forms",
         "juno",
@@ -190,7 +217,7 @@ const SESSIONS: [(&str, &str, &str, &str, i64); 22] = [
     ("", "orbit", "p_harbor", "Harbor redesign", 13 * DAY),
 ];
 
-/// Titles of the older Meridian sessions, so that "All 41" is real.
+/// Titles of the older Meridian sessions, so that one project has many.
 const OLDER: [&str; 18] = [
     "Board: one column per swipe",
     "Inbox: read all",
@@ -530,6 +557,48 @@ fn answer(to: &str, markdown: &str) -> ItemBody {
     }
 }
 
+/// A session that runs over several days, with what a reply can hold: a wide table, lists, a
+/// quote, links and a code line that does not fit.
+const HARBOR_OFFERS: &str = "## Three offers
+
+All three take a static site. Prices are per month.
+
+| Offer | Builds | Traffic | What is included | Price |
+|---|:--:|--:|---|--:|
+| **Quay** | on push | 100 GB | A preview for each branch, logs for seven days and a [**price list**](https://example.com/quay/prices) | 0 € |
+| Lighthouse | on push | 1 TB | A preview for each branch, form handling and a password on previews | 19 € |
+| Breakwater | by hand | unlimited | Only files: you bring your own build and `certificates` | ~~9 €~~ 7 € |
+
+I would take **Quay**. The long version is in [the comparison](https://example.com/compare_(static)).";
+
+const HARBOR_STEPS: &str = "### Publishing
+
+1. Merge to `main`.
+2. Wait for the preview:
+   - the build turns green,
+   - the preview opens.
+3. Promote it.
+
+> A promote can be taken back for thirty days.
+
+---
+
+The full guide is **[here](https://example.org/guide)**.";
+
+const HARBOR_COMMAND: &str = "Published. To run it again:
+
+```sh
+harbor publish --site harbor-web --from main --to production --cache-control 'public, max-age=31536000' --wait --timeout 10m
+```
+
+It waits until the new version answers.";
+
+const HARBOR_DOMAIN: &str = "The domain renews in January. This is the check that I run:
+
+```sh
+dig +short example.org
+```";
+
 /// Conversation, minutes before the start, item.
 fn transcripts() -> Vec<(&'static str, i64, ItemBody)> {
     vec![
@@ -562,6 +631,15 @@ fn transcripts() -> Vec<(&'static str, i64, ItemBody)> {
         // The turn that another model took.
         ("s_disk", 2_881, user("What fills the data disk?")),
         ("s_disk", 2_880, reply("Old container images, mostly. The photo library comes next.")),
+        ("s_harbor_pub", 20_190, user("Where does the Harbor site build?")),
+        ("s_harbor_pub", 20_180, reply("On every push to `main`. The preview takes about two minutes.")),
+        ("s_harbor_pub", 5_780, user("Compare three hosting offers for the site.")),
+        ("s_harbor_pub", 5_770, reply(HARBOR_OFFERS)),
+        ("s_harbor_pub", 1_460, user("Write down how to publish, step by step.")),
+        ("s_harbor_pub", 1_450, reply(HARBOR_STEPS)),
+        ("s_harbor_pub", 45, peer("Juno", HARBOR_DOMAIN)),
+        ("s_harbor_pub", 40, user("Publish it, and give me the command so that I can run it again.")),
+        ("s_harbor_pub", 35, reply(HARBOR_COMMAND)),
         ("s_ortzi_audit", 4, user("Audit the gateway protocol against the wishlist. Sources only, no changes.")),
         ("s_ortzi_stack", 50, user_with_files("Which UI stack fits a Rust core on desktop and Android?", sample_files())),
         ("s_ortzi_stack", 25, reply("Pure-Rust UI is not ready on Android for a text-heavy chat. Use native Compose there.\n\nOn desktop the report ranks two options: a native Rust UI, or a web UI in a Tauri shell. The second is the one you already ship.")),
@@ -843,6 +921,11 @@ pub(super) fn world(now_ms: i64) -> World {
         title: "Orbit wants to run a command".to_string(),
         command: "git push --force-with-lease origin mer-377".to_string(),
         reason: "The branch is rebased. The remote still has the old commits.".to_string(),
+        choices: vec![
+            ApprovalDecision::Deny,
+            ApprovalDecision::AllowSession,
+            ApprovalDecision::AllowOnce,
+        ],
         since_ms: now_ms - 4 * MINUTE,
     });
     world
@@ -855,6 +938,8 @@ pub(super) fn world(now_ms: i64) -> World {
             "Thu 31 Dec, 10:30".to_string(),
             "Fri 8 Jan, 12:00".to_string(),
         ],
+        multi_select: false,
+        step: None,
         since_ms: now_ms - 6 * MINUTE,
     });
 

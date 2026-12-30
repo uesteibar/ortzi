@@ -725,6 +725,13 @@ async fn the_cli_reads_and_talks_to_a_rig_gateway() {
     support::intents::every_intent(&rig).await;
 }
 
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "needs a rig: just core-rig-test"]
+async fn every_request_of_a_rig_gateway_is_shown_and_answered() {
+    let rig = Rig::up();
+    support::requests::every_request(&rig).await;
+}
+
 /// What the two tests of a model add to a profile's config stays in a rig of its own.
 const MODELS_RIG: &str = "-models";
 /// A gateway guards this name: it says that what is sent may train a model.

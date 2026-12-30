@@ -145,6 +145,8 @@ fun DraftScreen(
                     color = OrtziColors.Ink,
                     maxLines = 1,
                 )
+                Spacer(modifier = Modifier.weight(1f))
+                ReturnSign(state.roster?.connection)
             }
             HorizontalDivider(thickness = 1.dp, color = OrtziColors.Line2)
         }
