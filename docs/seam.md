@@ -186,6 +186,14 @@ The roster's `bots` come in the order to draw: the pinned ones (`BotRow.pinned`)
 sessions), newest first. A bot that needs him does not move up: `needsYou` shows it. `projects`
 holds every project of the bot, also one with no session (`count` 0).
 
+`shortList` is what an open bot shows on the phone's home, as groups ready to draw (`projectId`,
+`name`, `sessions`): every session that needs him, works or is unread, and the latest five of the
+others with activity in the last 24 hours. The group with the strongest session is first (started
+here, needs him, working, unread, then the latest activity), and the rows of a group have the same
+order. A project with nothing to show has no group. `sessions.total` counts every session of the
+bot that is not archived. An idle session that becomes a day old leaves with the next roster: no
+timer runs for it.
+
 `Conversation::apply` in `core/src/patch.rs` is this in Rust.
 
 While a request waits, `status` is null and `composer.turnRunning` stays true: the turn does run.
@@ -296,7 +304,8 @@ held back. A message that names the marker inside a sentence shows as it is.
 - A conversation that was opened before shows at once with all it holds, and only its end is read.
 - The fixture's long conversation opens with its newest 40 items, and `loadOlder` brings 100 more.
 - The fixture's `s_mer378` has two tasks; one ends a few seconds after it opens. Its bot `orbit`
-  has a project with no session.
+  has a project with no session. The bot `juno` has two of them, and six idle sessions of the last
+  day.
 
 ## On a gateway
 

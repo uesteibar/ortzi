@@ -7,7 +7,9 @@ use crate::finder::{Kind, Query};
 use crate::state::{Bot, Conv, Model, World};
 use crate::view::*;
 
-const SHORT_LIST: usize = 3;
+/// How many idle sessions an open bot shows, and how long one counts as recent.
+const RECENT_IN_BOT: usize = 5;
+const RECENT_MS: i64 = 24 * 60 * 60 * 1000;
 const RECENT_IN_FINDER: usize = 5;
 const PLACES_IN_SEARCH: usize = 3;
 const NO_PROJECT: &str = "No project";
@@ -92,48 +94,69 @@ fn rank(mark: Mark) -> u8 {
     }
 }
 
+/// The strongest first: sessions created here, needs you, working, unread, the rest by recency.
+fn strength(conv: &Conv) -> impl Ord + use<> {
+    let group = if conv.created > 0 {
+        0
+    } else {
+        rank(conv.mark())
+    };
+    (group, Reverse(conv.created), Reverse(conv.updated_ms))
+}
+
 fn project_row(id: Option<&str>, name: &str, mut convs: Vec<&Conv>) -> ProjectRow {
-    // New sessions first, then needs you, working, unread, and the rest by recency.
-    convs.sort_by_key(|c| {
-        let group = if c.created > 0 { 0 } else { rank(c.mark()) };
-        (group, Reverse(c.created), Reverse(c.updated_ms))
-    });
-
-    let mut short: Vec<bool> = convs
-        .iter()
-        .map(|c| c.created > 0 || c.mark() != Mark::None)
-        .collect();
-    let mut rest: Vec<usize> = (0..convs.len()).filter(|i| !short[*i]).collect();
-    rest.sort_by_key(|i| Reverse(convs[*i].updated_ms));
-    let room = SHORT_LIST.saturating_sub(convs.len() - rest.len());
-    for i in rest.into_iter().take(room) {
-        short[i] = true;
-    }
-
+    convs.sort_by_key(|c| strength(c));
     ProjectRow {
         id: id.map(str::to_string),
         name: name.to_string(),
         count: convs.len() as u32,
         mark: strongest(convs.iter().map(|c| c.mark())),
-        sessions: convs
-            .iter()
-            .zip(short)
-            .map(|(c, in_short_list)| session_row(c, in_short_list))
-            .collect(),
+        sessions: convs.into_iter().map(session_row).collect(),
     }
 }
 
-fn session_row(conv: &Conv, in_short_list: bool) -> SessionRow {
+fn session_row(conv: &Conv) -> SessionRow {
     SessionRow {
         conversation_id: conv.id.clone(),
         title: conv.title.clone(),
         time_ms: conv.updated_ms,
         mark: conv.mark(),
         unread: conv.unread,
-        in_short_list,
         archive: conv.archive_state(),
         pin: conv.pin_state(),
     }
+}
+
+/// What an open bot shows on the phone's home: every active session, and the latest idle ones of
+/// the last day. The groups come in the order of their strongest session.
+fn short_list(world: &World, bot: &Bot, now_ms: i64) -> Vec<SessionGroup> {
+    let (mut shown, mut recent): (Vec<&Conv>, Vec<&Conv>) =
+        sessions(world, &bot.id).partition(|c| c.mark() != Mark::None);
+    recent.retain(|c| now_ms - c.updated_ms < RECENT_MS);
+    recent.sort_by_key(|c| Reverse(c.updated_ms));
+    shown.extend(recent.into_iter().take(RECENT_IN_BOT));
+    shown.sort_by_key(|c| strength(c));
+
+    let mut groups: Vec<SessionGroup> = Vec::new();
+    for conv in shown {
+        // A project that is not there any more counts as none, as in `path`.
+        let project = conv
+            .project_id
+            .as_deref()
+            .and_then(|id| world.project(&bot.id, id));
+        let id = project.map(|p| p.id.as_str());
+        let at = groups.iter().position(|g| g.project_id.as_deref() == id);
+        let at = at.unwrap_or_else(|| {
+            groups.push(SessionGroup {
+                project_id: id.map(str::to_string),
+                name: project.map_or(NO_PROJECT, |p| p.name.as_str()).to_string(),
+                sessions: Vec::new(),
+            });
+            groups.len() - 1
+        });
+        groups[at].sessions.push(session_row(conv));
+    }
+    groups
 }
 
 /// The Pinned section. A session in it has the row that its project gives it.
@@ -154,7 +177,7 @@ fn pinned_rows(bots: &[BotRow]) -> Vec<PinnedRow> {
     pinned
 }
 
-fn bot_row(world: &World, bot: &Bot) -> BotRow {
+fn bot_row(world: &World, bot: &Bot, now_ms: i64) -> BotRow {
     let chat = world.conv(&bot.chat_id).expect("a bot has a bot chat");
 
     let mut counts = SessionCounts::default();
@@ -162,6 +185,7 @@ fn bot_row(world: &World, bot: &Bot) -> BotRow {
         counts.needs_you += u32::from(c.request.is_some());
         counts.working += u32::from(c.mark() == Mark::Working);
         counts.unread += u32::from(c.unread);
+        counts.total += 1;
     }
 
     let groups = world
@@ -193,6 +217,7 @@ fn bot_row(world: &World, bot: &Bot) -> BotRow {
         },
         sessions: counts,
         projects,
+        short_list: short_list(world, bot, now_ms),
         pinned: world.pinned.contains(&bot.id),
     }
 }
@@ -216,7 +241,7 @@ fn ordered(world: &World) -> Vec<&Bot> {
 }
 
 /// The roster with revision 0. The core numbers it when it publishes.
-pub(crate) fn roster(world: &World) -> Roster {
+pub(crate) fn roster(world: &World, now_ms: i64) -> Roster {
     let mut needs_you: Vec<NeedsYouRow> = world
         .convs
         .iter()
@@ -238,7 +263,7 @@ pub(crate) fn roster(world: &World) -> Roster {
     needs_you.sort_by_key(|n| n.since_ms);
     let bots: Vec<BotRow> = ordered(world)
         .into_iter()
-        .map(|b| bot_row(world, b))
+        .map(|b| bot_row(world, b, now_ms))
         .collect();
 
     Roster {

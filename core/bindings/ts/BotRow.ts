@@ -3,6 +3,7 @@ import type { BotChatRow } from "./BotChatRow";
 import type { Face } from "./Face";
 import type { ProjectRow } from "./ProjectRow";
 import type { SessionCounts } from "./SessionCounts";
+import type { SessionGroup } from "./SessionGroup";
 
 export type BotRow = { id: string, name: string, face: Face, 
 /**
@@ -18,6 +19,11 @@ sessions: SessionCounts,
  * and is there only when it has sessions. Empty: no project and no session.
  */
 projects: Array<ProjectRow>, 
+/**
+ * What an open bot shows on the phone's home, ready to draw: its active sessions and the
+ * latest of the last day. A project with none of them is not here.
+ */
+shortList: Array<SessionGroup>, 
 /**
  * He pinned it: see [`crate::OrtziCore::set_pinned_bots`].
  */

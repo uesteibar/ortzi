@@ -50,7 +50,7 @@ fn drawn(bot: &str) -> Vec<FacePath> {
         .collect()
 }
 
-const PROJECTS: [(&str, &str, &str); 9] = [
+const PROJECTS: [(&str, &str, &str); 11] = [
     ("p_meridian", "orbit", "Meridian"),
     // No session is in it: a project shows also when it is empty.
     ("p_atlas", "orbit", "Atlas"),
@@ -58,6 +58,8 @@ const PROJECTS: [(&str, &str, &str); 9] = [
     ("p_harbor", "orbit", "Harbor"),
     ("p_home", "juno", "Home"),
     ("p_paperwork", "juno", "Paperwork"),
+    ("p_garden", "juno", "Garden"),
+    ("p_recipes", "juno", "Recipes"),
     ("p_devbox", "sentinel", "Devbox"),
     ("p_homeserver", "sentinel", "Home server"),
     ("p_2026", "ledger", "2026"),
@@ -81,7 +83,7 @@ const PINNED_SESSIONS: [&str; 3] = ["s_ortzi_shape", "s_trip", ARCHIVED_ID];
 const ARCHIVED_ID: &str = "s_mer90";
 
 /// Id, bot, project (empty for none), title, age.
-const SESSIONS: [(&str, &str, &str, &str, i64); 22] = [
+const SESSIONS: [(&str, &str, &str, &str, i64); 27] = [
     (
         "s_mer378",
         "orbit",
@@ -138,6 +140,31 @@ const SESSIONS: [(&str, &str, &str, &str, i64); 22] = [
     ("s_talk", "orbit", "", "Talk outline", 9 * DAY),
     ("s_gift", "juno", "p_home", "Gift ideas", 10 * MINUTE),
     ("s_trip", "juno", "p_home", "Weekend in Lisbon", 2 * DAY),
+    // With the gift ideas these are six idle sessions of the last day: one more than an open bot
+    // shows on the phone.
+    (
+        "s_paint",
+        "juno",
+        "p_home",
+        "Paint for the hallway",
+        3 * HOUR,
+    ),
+    ("s_keys", "juno", "p_home", "Spare keys", 14 * HOUR),
+    ("s_trains", "juno", "", "Train times on Sunday", 2 * HOUR),
+    (
+        "s_insurance",
+        "juno",
+        "p_paperwork",
+        "Insurance renewal",
+        5 * HOUR,
+    ),
+    (
+        "s_parking",
+        "juno",
+        "p_paperwork",
+        "Parking permit",
+        20 * HOUR,
+    ),
     (
         "s_forms",
         "juno",

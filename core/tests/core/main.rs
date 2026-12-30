@@ -19,6 +19,7 @@ mod pictures;
 mod pin;
 mod rename;
 mod roster;
+mod short_list;
 mod silent;
 mod support;
 mod unread;
