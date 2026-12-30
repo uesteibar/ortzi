@@ -316,11 +316,11 @@ const rigHome = (path: string) => `${ROOT}.rig/homes/${fromRecipe('ORTZI_RIG')}/
 const waiting = (page: Page) => main(page).getByRole('group', { name: /waiting for you$/ });
 const lastReceipt = (page: Page) => main(page).locator('.row.receipt').last();
 
-/** Types into a masked field of the card and presses Enter. */
+/** Types to where the cursor is, which is the masked field of the card, and presses Enter. */
 async function giveSecret(page: Page, label: string) {
   const masked = waiting(page).getByLabel(label, { exact: true });
   await expect(masked).toHaveAttribute('type', 'password', TURN);
-  await masked.click();
+  await expect(masked).toBeFocused();
   await page.keyboard.type(VALUE);
   await picture(page, label.toLowerCase().replaceAll(' ', '-'));
   await page.keyboard.press('Enter');

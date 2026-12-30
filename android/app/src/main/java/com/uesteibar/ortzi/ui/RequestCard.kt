@@ -110,6 +110,7 @@ internal fun RequestCard(
     state: OrtziState,
     conversationId: String,
     request: Request,
+    cursor: Cursor,
     modifier: Modifier = Modifier,
 ) = key(request.id) {
     val maxHeight = (LocalConfiguration.current.screenHeightDp * MAX_SHARE).dp
@@ -117,6 +118,7 @@ internal fun RequestCard(
         modifier = modifier
             .fillMaxWidth()
             .heightIn(max = maxHeight)
+            .holds(cursor)
             .testTag("request_card"),
         shape = RoundedCornerShape(14.dp),
         color = OrtziColors.Bg,
@@ -136,8 +138,8 @@ internal fun RequestCard(
                         Why(request.reason)
                     }
                     is Request.Question -> Question(state, conversationId, request)
-                    is Request.Secret -> SecretFields(state, conversationId, request)
-                    is Request.Login -> LoginFields(state, conversationId, request)
+                    is Request.Secret -> SecretFields(state, conversationId, request, cursor)
+                    is Request.Login -> LoginFields(state, conversationId, request, cursor)
                     is Request.Unsupported ->
                         Why("Ortzi cannot show this request. Answer it in the official app.")
                 }
@@ -361,7 +363,7 @@ private fun CheckBox(on: Boolean) {
 
 /** A key, a password or a code. What he types is in this field and nowhere else: it is not saved. */
 @Composable
-private fun SecretFields(state: OrtziState, conversationId: String, request: Request.Secret) {
+private fun SecretFields(state: OrtziState, conversationId: String, request: Request.Secret, cursor: Cursor) {
     var value by remember { mutableStateOf("") }
     Well(request.detail)
     Why(request.prompt)
@@ -376,6 +378,7 @@ private fun SecretFields(state: OrtziState, conversationId: String, request: Req
         },
         tag = "secret_input",
         masked = true,
+        cursor = cursor,
         onSend = { if (value.isNotEmpty()) state.answerSecret(conversationId, request.id, value) },
     )
     Skip(if (request.kind == SecretKind.KEY) KEY_NOTE else "") {
@@ -384,7 +387,7 @@ private fun SecretFields(state: OrtziState, conversationId: String, request: Req
 }
 
 @Composable
-private fun LoginFields(state: OrtziState, conversationId: String, request: Request.Login) {
+private fun LoginFields(state: OrtziState, conversationId: String, request: Request.Login, cursor: Cursor) {
     var name by remember { mutableStateOf("") }
     var password by remember { mutableStateOf("") }
     val ready = name.isNotBlank() && password.isNotEmpty()
@@ -396,6 +399,7 @@ private fun LoginFields(state: OrtziState, conversationId: String, request: Requ
         label = "Email or user name",
         tag = "login_name",
         plain = true,
+        cursor = cursor,
     )
     CardField(
         value = password,
@@ -446,6 +450,7 @@ private fun CardField(
     plain: Boolean = false,
     onSend: (() -> Unit)? = null,
     onDone: (() -> Unit)? = onSend,
+    cursor: Cursor? = null,
 ) {
     var focused by remember { mutableStateOf(false) }
     Row(
@@ -494,6 +499,7 @@ private fun CardField(
             },
             modifier = Modifier
                 .weight(1f)
+                .then(if (cursor != null) Modifier.takes(cursor) else Modifier)
                 .onFocusChanged { focused = it.isFocused }
                 .semantics {
                     contentDescription = label

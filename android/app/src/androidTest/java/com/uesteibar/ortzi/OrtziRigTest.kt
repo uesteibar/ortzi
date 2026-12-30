@@ -5,6 +5,7 @@ import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasTestTag
@@ -797,10 +798,11 @@ class OrtziRigTest {
             Espresso.closeSoftKeyboard()
         }
 
-        /** Types a value that is made up, and sends it with the key of the keyboard. */
-        fun give(tag: String = "secret_input") {
-            rule.onNodeWithTag(tag).performTextInput(MADE_UP)
-            rule.onNodeWithTag(tag).performImeAction()
+        /** Types a value that is made up to where the cursor is, and sends it. */
+        fun give() {
+            rule.onNodeWithTag("secret_input").assertIsFocused()
+            InstrumentationRegistry.getInstrumentation().sendStringSync(MADE_UP)
+            rule.onNodeWithTag("secret_input").performImeAction()
         }
 
         /** The turn went on with his answer, and nothing that the app holds has the value. */
@@ -846,8 +848,9 @@ class OrtziRigTest {
     @Test
     fun request_aLoginAndACodeGoToTheirPage() = with(Asked("Ready for a page.")) {
         ask("[[page login]] [[vault save_login]]", "wants to save a login")
-        rule.onNodeWithTag("login_name").performTextInput("someone@example.com")
-        give("login_password")
+        rule.onNodeWithTag("login_name").assertIsFocused().performTextInput("someone@example.com")
+        rule.onNodeWithTag("login_password").performTextInput(MADE_UP)
+        rule.onNodeWithTag("login_password").performImeAction()
         wentOn("Login sent", "someone@example.com")
 
         ask("[[page code]] [[vault enter_code]]", "needs a one-time code")

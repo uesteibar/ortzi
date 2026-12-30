@@ -19,6 +19,7 @@ Every request that a stock gateway can put to a viewer has a card of its own.
 
 - **A value has a type of its own** (`Secret`). It has no text form for a log, and an error about it does not repeat it. It goes from the masked field through the core to the gateway, and is in no view model, draft or stored file.
 - **The composer never answers a card that asks for a value.** Its text is queued, as under an approval.
+- **A card that asks for a value has the cursor while the composer is empty**, and the composer gets it back when the card goes. Otherwise a key that he types or pastes as the card comes would go to the bot. Nothing but his own press or Tab puts the cursor into the empty composer meanwhile. The phone does the same without opening a closed keyboard.
 - **An empty value is refused.** For the gateway it means "skipped", so only Skip sends it.
 - **Android opts the masked fields out of autofill**, so no password manager offers to save a sudo password.
 - **The recorded fixtures hold `<value>`** in place of what was typed on the rig.

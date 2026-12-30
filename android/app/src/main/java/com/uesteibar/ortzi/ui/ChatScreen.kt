@@ -692,17 +692,31 @@ fun ChatScreen(
                 .padding(start = 12.dp, end = 12.dp, bottom = 6.dp),
         ) {
             val request = conversation.request
+            val chatVoiceRecording = state.voiceRecording?.takeIf {
+                it.target == VoiceTarget.Conversation(conversation.id)
+            }
+            val cursors = rememberChatCursors(
+                conversationId = conversation.id,
+                request = request,
+                composerHolds = chatVoiceRecording != null ||
+                    state.draftFor(conversation.id).isNotBlank() ||
+                    state.attachedFilesFor(conversation.id).isNotEmpty(),
+                composerShown = chatVoiceRecording == null,
+            )
             val hasQueue = conversation.queue.messages.isNotEmpty()
             // Measured after what is below it, so neither a tall card nor a tall list pushes the
             // composer out. The list takes its height first, and the card has the rest.
             Column(modifier = Modifier.weight(1f, fill = false)) {
                 if (request != null) {
-                    RequestCard(
-                        state = state,
-                        conversationId = conversation.id,
-                        request = request,
-                        modifier = Modifier.weight(1f, fill = false),
-                    )
+                    OpensNoKeyboard(cursors.card) {
+                        RequestCard(
+                            state = state,
+                            conversationId = conversation.id,
+                            request = request,
+                            cursor = cursors.card,
+                            modifier = Modifier.weight(1f, fill = false),
+                        )
+                    }
                     Spacer(modifier = Modifier.height(10.dp))
                 }
 
@@ -729,9 +743,6 @@ fun ChatScreen(
                 )
             }
 
-            val chatVoiceRecording = state.voiceRecording?.takeIf {
-                it.target == VoiceTarget.Conversation(conversation.id)
-            }
             val startVoiceRecording = rememberVoiceMicStarter(state = state) {
                 state.startVoiceRecordingForConversation(conversation.id)
             }
@@ -739,35 +750,38 @@ fun ChatScreen(
                 state.attachUrisForConversation(conversation.id, uris)
             }
 
-            ComposerBox(
-                botName = conversation.botName,
-                composer = conversation.composer,
-                modelOption = rememberModelOption(
-                    state,
-                    conversation.composer.modelId,
-                    conversationId = conversation.id,
-                ),
-                modelRefusal = state.modelRefusal,
-                onUseModel = state::confirmModel,
-                request = conversation.request,
-                draft = state.draftFor(conversation.id),
-                isEditingQueued = state.editingQueuedId != null,
-                onDraftChange = { state.updateDraft(conversation.id, it) },
-                onSubmit = { state.submitComposer(conversation.id) },
-                onQueue = { state.queueComposer(conversation.id) },
-                onCancelEdit = { state.cancelEditQueued(conversation.id) },
-                onOpenModelSheet = onOpenModelSheet,
-                onOpenEffortSheet = { state.openEffortSheet() },
-                voiceRecording = chatVoiceRecording,
-                onMicClick = startVoiceRecording,
-                onVoiceDiscard = { state.discardVoiceRecording() },
-                onVoiceSend = { state.sendVoiceRecording() },
-                attachments = state.attachedFilesFor(conversation.id),
-                attachmentError = state.attachmentErrorFor(conversation.id),
-                onAttachClick = pickFiles,
-                onRemoveAttachment = { id -> state.removeAttachedFile(conversation.id, id) },
-                modifier = Modifier.zIndex(1f),
-            )
+            OpensNoKeyboard(cursors.composer) {
+                ComposerBox(
+                    botName = conversation.botName,
+                    composer = conversation.composer,
+                    modelOption = rememberModelOption(
+                        state,
+                        conversation.composer.modelId,
+                        conversationId = conversation.id,
+                    ),
+                    modelRefusal = state.modelRefusal,
+                    onUseModel = state::confirmModel,
+                    request = conversation.request,
+                    draft = state.draftFor(conversation.id),
+                    isEditingQueued = state.editingQueuedId != null,
+                    onDraftChange = { state.updateDraft(conversation.id, it) },
+                    onSubmit = { state.submitComposer(conversation.id) },
+                    onQueue = { state.queueComposer(conversation.id) },
+                    onCancelEdit = { state.cancelEditQueued(conversation.id) },
+                    onOpenModelSheet = onOpenModelSheet,
+                    onOpenEffortSheet = { state.openEffortSheet() },
+                    voiceRecording = chatVoiceRecording,
+                    onMicClick = startVoiceRecording,
+                    onVoiceDiscard = { state.discardVoiceRecording() },
+                    onVoiceSend = { state.sendVoiceRecording() },
+                    attachments = state.attachedFilesFor(conversation.id),
+                    attachmentError = state.attachmentErrorFor(conversation.id),
+                    onAttachClick = pickFiles,
+                    onRemoveAttachment = { id -> state.removeAttachedFile(conversation.id, id) },
+                    cursor = cursors.composer,
+                    modifier = Modifier.zIndex(1f),
+                )
+            }
         }
     }
 }
@@ -2153,6 +2167,7 @@ internal fun ComposerBox(
     modelOption: ModelOption? = null,
     modelRefusal: String? = null,
     onUseModel: () -> Unit = {},
+    cursor: Cursor? = null,
     modifier: Modifier = Modifier,
 ) {
     if (voiceRecording != null) {
@@ -2263,6 +2278,7 @@ internal fun ComposerBox(
                     .fillMaxWidth()
                     .heightIn(min = 48.dp, max = 168.dp)
                     .then(if (focusRequester != null) Modifier.focusRequester(focusRequester) else Modifier)
+                    .then(if (cursor != null) Modifier.takes(cursor).holds(cursor) else Modifier)
                     .onFocusChanged { focused = it.isFocused }
                     .testTag("composer_input"),
             )
