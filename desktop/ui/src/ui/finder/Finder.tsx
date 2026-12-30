@@ -65,6 +65,7 @@ const toPlace = (store: CoreStore, { botId, projectId }: Place) =>
 
 function searchGroups(store: CoreStore, results: SearchResults, now: number): Group[] {
   return [
+    { label: 'Recent', rows: results.recent.map((row) => found(store, row, now)) },
     { label: 'Bot chats', rows: results.botChats.map((row) => found(store, row, now)) },
     { label: 'Sessions', rows: results.sessions.map((row) => found(store, row, now)) },
     {
