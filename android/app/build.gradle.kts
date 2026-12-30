@@ -16,6 +16,11 @@ fun git(vararg args: String): String = runCatching {
 val commitCount = git("rev-list", "--count", "HEAD").toIntOrNull() ?: 1
 val commitName = git("rev-parse", "--short", "HEAD")
 
+// A release is named by its tag (`-PortziVersion=1.2.3`). Its keystore is the owner's and only the
+// release workflow has it: without it `assembleRelease` makes an unsigned APK.
+val releaseVersion = providers.gradleProperty("ortziVersion").orNull
+val keystorePath = providers.environmentVariable("ANDROID_KEYSTORE_PATH").orNull
+
 android {
     namespace = "com.uesteibar.ortzi"
     compileSdk = 37
@@ -25,14 +30,29 @@ android {
         minSdk = 28
         targetSdk = 37
         versionCode = commitCount
-        versionName = if (commitName.isEmpty()) "0.1.0" else "0.1.0 ($commitName)"
+        versionName = releaseVersion
+            ?: if (commitName.isEmpty()) "0.1.0" else "0.1.0 ($commitName)"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         testInstrumentationRunnerArguments["clearPackageData"] = "true"
+    }
+
+    signingConfigs {
+        if (keystorePath != null) {
+            create("release") {
+                storeFile = file(keystorePath)
+                storePassword = providers.environmentVariable("ANDROID_KEYSTORE_PASSWORD").orNull
+                keyAlias = providers.environmentVariable("ANDROID_KEY_ALIAS").orNull
+                keyPassword = providers.environmentVariable("ANDROID_KEY_PASSWORD").orNull
+            }
+        }
     }
 
     buildTypes {
         debug {
             applicationIdSuffix = ".debug"
+        }
+        release {
+            signingConfig = signingConfigs.findByName("release")
         }
     }
 
@@ -67,6 +87,27 @@ android {
         warningsAsErrors = false
         abortOnError = true
     }
+}
+
+// The changelog of the repository is in the APK, as the asset `changelog.json`.
+abstract class CopyChangelog : DefaultTask() {
+    @get:InputFile
+    abstract val changelog: RegularFileProperty
+
+    @get:OutputDirectory
+    abstract val assets: DirectoryProperty
+
+    @TaskAction
+    fun copy() {
+        changelog.get().asFile.copyTo(assets.file("changelog.json").get().asFile, overwrite = true)
+    }
+}
+
+androidComponents.onVariants { variant ->
+    val task = tasks.register<CopyChangelog>("${variant.name}Changelog") {
+        changelog.set(rootProject.file("../changelog.json"))
+    }
+    variant.sources.assets?.addGeneratedSourceDirectory(task, CopyChangelog::assets)
 }
 
 dependencies {

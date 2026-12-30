@@ -5,6 +5,7 @@
 
 pub mod links;
 pub mod session;
+pub mod updates;
 pub mod vault;
 
 use std::sync::Arc;
@@ -118,7 +119,12 @@ fn commands<R: Runtime>(builder: Builder<R>) -> Builder<R> {
         session_connect_password,
         session_demo,
         session_leave,
-        links::open_link
+        links::open_link,
+        updates::app_about,
+        #[cfg(feature = "updater")]
+        updates::release::update_check,
+        #[cfg(feature = "updater")]
+        updates::release::update_install
     ]);
     builder.invoke_handler(move |invoke| {
         if invoke.message.command() != CALL_COMMAND {
@@ -130,7 +136,10 @@ fn commands<R: Runtime>(builder: Builder<R>) -> Builder<R> {
 }
 
 pub fn run() -> tauri::Result<()> {
-    commands(Builder::default())
+    let builder = commands(Builder::default());
+    #[cfg(feature = "updater")]
+    let builder = updates::add(builder);
+    builder
         .plugin(links::stay_in_the_app())
         .manage(Browser::system())
         .setup(|app| {

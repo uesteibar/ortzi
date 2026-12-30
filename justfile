@@ -12,6 +12,11 @@ verify:
     cargo test --workspace --locked
     just kotlin
     just desktop-check
+    just release-test
+
+# The release script, on made-up tags and versions.
+release-test:
+    desktop/release/test.sh
 
 # Rewrite the generated TypeScript types in core/bindings/ts.
 bindings:
@@ -64,6 +69,7 @@ desktop-e2e: desktop-deps
 desktop-app-check: desktop-deps
     cd desktop/ui && npm run build -- --logLevel error
     cd desktop/app && cargo fmt --check && cargo clippy --all-targets --locked -- -D warnings && cargo test --locked
+    cd desktop/app && cargo clippy --all-targets --features updater --locked -- -D warnings
 
 # The desktop app in its window, the UI served by Vite. It needs a display.
 desktop-app-dev: desktop-deps
@@ -72,6 +78,11 @@ desktop-app-dev: desktop-deps
 # A release bundle under desktop/app/target/release/bundle: a .app on macOS, a .deb on Linux.
 desktop-app-build: desktop-deps
     cd desktop/app && ../ui/node_modules/.bin/tauri build --bundles {{ if os() == "macos" { "app" } else { "deb" } }}
+
+# The Mac release build with its updater, compiled and not bundled: no secret is needed up to here.
+desktop-release-compile version: desktop-deps
+    cd desktop/app && ../ui/node_modules/.bin/tauri build --no-bundle --features updater \
+        --config tauri.release.conf.json --config '{"version":"{{version}}"}' -- --locked
 
 # The live proof of the app and the UI against a rig of its own, stopped also when a step fails.
 # Not part of verify.

@@ -71,6 +71,8 @@ export function createSentList() {
     },
     /** What `key` holds, in the order of sending. */
     list,
+    /** Is there something that the core does not have? */
+    any: () => lists.size > 0,
 
     add(key: string, what: SentVoice | SentFiles, seen: ReadonlySet<string>, give: Give) {
       return deliver(key, { ...what, id: ++lastId, reason: null, seen }, give);

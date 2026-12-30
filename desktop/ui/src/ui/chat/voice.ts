@@ -93,6 +93,8 @@ export function createVoiceNotes(open: () => Promise<Recorder>, list = createSen
       return () => void listeners.delete(listener);
     },
     get: (key: string): Take | undefined => entries.get(key)?.take,
+    /** Is a note being recorded, or waiting to be sent? */
+    any: () => entries.size > 0,
     discard,
 
     /** Records. Gives the sentence to show when there is no microphone to record with. */

@@ -1,0 +1,42 @@
+{
+  "releases": [
+    {
+      "version": "0.2.0",
+      "date": "2026-12-30",
+      "changes": [
+        {
+          "title": "Voice notes and files",
+          "text": "Record a voice note, or attach a file to a message."
+        },
+        {
+          "title": "Sign in with a password",
+          "text": "A gateway with a username and password now works."
+        },
+        {
+          "title": "Bot faces",
+          "text": "Each bot shows its own face or picture."
+        },
+        {
+          "title": "Long conversations",
+          "text": "They open fast, at the first unread message, and older ones load on scroll."
+        },
+        {
+          "title": "Messages between bots",
+          "text": "You can see what one bot says to another."
+        },
+        {
+          "title": "Your own order",
+          "text": "Rename sessions and pin the bots that you use most."
+        },
+        {
+          "title": "Projects and tasks",
+          "text": "Empty projects are listed, and running tasks show while they run."
+        },
+        {
+          "title": "Easier to read and write",
+          "text": "Chat text is rounder and can be selected, links open, and typing stays steady."
+        }
+      ]
+    }
+  ]
+}

@@ -12,6 +12,8 @@ function changed() {
  */
 export const drafts = {
   get: (key: string) => texts.get(key),
+  /** Is there text in any field? */
+  any: () => [...texts.values()].some((text) => text.trim() !== ''),
   set(key: string, text: string) {
     texts.set(key, text);
     changed();

@@ -102,6 +102,8 @@ export function createAttached(read: Read) {
     },
     list,
     note: (key: string) => notes.get(key),
+    /** Does any composer hold a file? */
+    any: () => lists.size > 0,
 
     add(key: string, files: readonly File[]) {
       const large = files.filter((f) => f.size > LIMIT_BYTES).map((f) => f.name);

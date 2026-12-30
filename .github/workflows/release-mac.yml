@@ -1,0 +1,131 @@
+# A signed, notarised Mac app on a GitHub Release, with the files that its updater reads. The tag is
+# the version: desktop-v1.2.3 makes 1.2.3. For the owner: docs/release.md.
+#
+# The release is published as "Latest": the app reads latest.json from releases/latest, so "Latest"
+# must always be a Mac release.
+name: release mac
+
+on:
+  push:
+    tags: ["desktop-*"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-mac
+  cancel-in-progress: false
+
+jobs:
+  release:
+    runs-on: macos-latest
+    # Notarisation can wait a long time for Apple.
+    timeout-minutes: 90
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          # The build runs third-party code; it gets no token that can write.
+          persist-credentials: false
+      # A tag that is not a version, or has no changelog, stops here.
+      - name: Read the version from the tag
+        run: desktop/release/release.sh plan desktop "$GITHUB_REF_NAME" >> "$GITHUB_ENV"
+      - name: Check that every secret is set
+        # Only whether each one is there: this step never holds a value.
+        env:
+          APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE != '' && 'set' || '' }}
+          APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD != '' && 'set' || '' }}
+          APPLE_API_ISSUER: ${{ secrets.APPLE_API_ISSUER != '' && 'set' || '' }}
+          APPLE_API_KEY: ${{ secrets.APPLE_API_KEY != '' && 'set' || '' }}
+          APPLE_API_KEY_B64: ${{ secrets.APPLE_API_KEY_B64 != '' && 'set' || '' }}
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY != '' && 'set' || '' }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD != '' && 'set' || '' }}
+        run: |
+          desktop/release/release.sh require APPLE_CERTIFICATE APPLE_CERTIFICATE_PASSWORD \
+            APPLE_API_ISSUER APPLE_API_KEY APPLE_API_KEY_B64 \
+            TAURI_SIGNING_PRIVATE_KEY TAURI_SIGNING_PRIVATE_KEY_PASSWORD
+          desktop/release/release.sh require-key desktop/app/tauri.release.conf.json
+      - name: Install the Rust of rust-toolchain.toml
+        run: rustup toolchain install
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: desktop/app
+      - uses: extractions/setup-just@v3
+      # No secrets here: this is the step that compiles the dependencies and runs their build scripts.
+      - name: Compile
+        run: just desktop-release-compile "$VERSION"
+      # The normal CI tests this crate on Linux only.
+      - name: Test the app on a Mac
+        working-directory: desktop/app
+        run: cargo test --locked
+      - name: Import the Developer ID certificate
+        env:
+          APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
+          APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+        run: desktop/release/keychain.sh
+      - name: Write the notarisation key
+        env:
+          APPLE_API_KEY_B64: ${{ secrets.APPLE_API_KEY_B64 }}
+        run: printf '%s' "$APPLE_API_KEY_B64" | base64 --decode > "$RUNNER_TEMP/notary.p8"
+      # Signs, notarises and staples the app, then archives that app for the updater and signs the
+      # archive.
+      - name: Sign, notarise and archive the app
+        working-directory: desktop/app
+        env:
+          APPLE_API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
+          APPLE_API_KEY: ${{ secrets.APPLE_API_KEY }}
+          APPLE_API_KEY_PATH: ${{ runner.temp }}/notary.p8
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        run: |
+          ../ui/node_modules/.bin/tauri bundle --bundles app --features updater \
+            --config tauri.release.conf.json --config "{\"version\":\"$VERSION\"}"
+      # hdiutil, not Tauri's dmg: that one scripts Finder to lay out the window, which is flaky here.
+      # Tauri notarises the app only, so the disk image gets its own ticket.
+      - name: Make, notarise and staple the disk image
+        env:
+          APPLE_API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
+          APPLE_API_KEY: ${{ secrets.APPLE_API_KEY }}
+        run: |
+          mkdir "$RUNNER_TEMP/dmg" "$RUNNER_TEMP/assets"
+          ditto desktop/app/target/release/bundle/macos/Ortzi.app "$RUNNER_TEMP/dmg/Ortzi.app"
+          ln -s /Applications "$RUNNER_TEMP/dmg/Applications"
+          hdiutil create -volname Ortzi -srcfolder "$RUNNER_TEMP/dmg" -fs HFS+ -format UDZO "$RUNNER_TEMP/assets/$DMG"
+          codesign --sign "$APPLE_SIGNING_IDENTITY" --timestamp "$RUNNER_TEMP/assets/$DMG"
+          xcrun notarytool submit "$RUNNER_TEMP/assets/$DMG" --wait \
+            --key "$RUNNER_TEMP/notary.p8" --key-id "$APPLE_API_KEY" --issuer "$APPLE_API_ISSUER"
+          xcrun stapler staple "$RUNNER_TEMP/assets/$DMG"
+      - name: Gather the updater files
+        run: |
+          cp desktop/app/target/release/bundle/macos/Ortzi.app.tar.gz "$RUNNER_TEMP/assets/$ARCHIVE"
+          cp desktop/app/target/release/bundle/macos/Ortzi.app.tar.gz.sig "$RUNNER_TEMP/assets/$ARCHIVE.sig"
+          cp changelog.json "$RUNNER_TEMP/assets/changelog.json"
+          desktop/release/release.sh latest-json "$VERSION" "$RUNNER_TEMP/assets/$ARCHIVE.sig" > "$RUNNER_TEMP/assets/latest.json"
+          desktop/release/release.sh notes desktop "$VERSION" > "$RUNNER_TEMP/notes.md"
+      - name: Verify what will be published
+        env:
+          HOMEBREW_NO_AUTO_UPDATE: 1
+        run: |
+          desktop/release/check-app.sh desktop/app/target/release/bundle/macos/Ortzi.app "$VERSION"
+          xcrun stapler validate "$RUNNER_TEMP/assets/$DMG"
+          mkdir "$RUNNER_TEMP/unpacked"
+          tar -xzf "$RUNNER_TEMP/assets/$ARCHIVE" -C "$RUNNER_TEMP/unpacked"
+          desktop/release/check-app.sh "$RUNNER_TEMP/unpacked/Ortzi.app" "$VERSION"
+          desktop/release/release.sh check-latest "$VERSION" "$RUNNER_TEMP/assets/latest.json"
+          brew install minisign
+          desktop/release/release.sh check-signature desktop/app/tauri.release.conf.json \
+            "$RUNNER_TEMP/assets/$ARCHIVE" "$RUNNER_TEMP/assets/$ARCHIVE.sig" "$VERSION"
+      # gh uploads into a draft and publishes it only when every file is there.
+      - name: Publish the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" \
+            "$RUNNER_TEMP/assets/$DMG" \
+            "$RUNNER_TEMP/assets/$ARCHIVE" \
+            "$RUNNER_TEMP/assets/$ARCHIVE.sig" \
+            "$RUNNER_TEMP/assets/latest.json" \
+            "$RUNNER_TEMP/assets/changelog.json" \
+            --verify-tag --latest --title "Ortzi for Mac $VERSION" \
+            --notes-file "$RUNNER_TEMP/notes.md"
