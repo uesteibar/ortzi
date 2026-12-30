@@ -157,3 +157,71 @@ test('the day moves up to older rows of the same day, and what he reads stays', 
   expect((await outline(page)).slice(0, 2)).toEqual([expect.any(String), 'Message 0.']);
   await expect(days(page)).toHaveCount(1);
 });
+
+/** The words of the cells that stand on more than one line. */
+const cutWords = (page: Page) =>
+  main(page)
+    .locator('th, td')
+    .evaluateAll((cells) =>
+      cells.flatMap((cell) => {
+        const texts = document.createTreeWalker(cell, NodeFilter.SHOW_TEXT);
+        const cut: string[] = [];
+        for (let text = texts.nextNode(); text; text = texts.nextNode()) {
+          for (const word of text.textContent!.matchAll(/[\p{L}\p{N}]+/gu)) {
+            const range = document.createRange();
+            range.setStart(text, word.index);
+            range.setEnd(text, word.index + word[0].length);
+            if (range.getClientRects().length > 1) cut.push(word[0]);
+          }
+        }
+        return cut;
+      }),
+    );
+
+/** How far what is in a box reaches past its right edge. */
+const past = (box: Element) => box.scrollWidth - box.clientWidth;
+
+const table = (...rows: string[][]) =>
+  [rows[0]!, rows[0]!.map(() => '---'), ...rows.slice(1)]
+    .map((cells) => `| ${cells.join(' | ')} |`)
+    .join('\n');
+
+test('a table that does not fit scrolls sideways inside itself, with its words whole', async ({
+  page,
+  wire,
+}) => {
+  const columns = Array.from({ length: 9 }, (_, i) => i);
+  const sentence = 'The worker still calls the retired endpoint twice a day until the new one ships.';
+  await wire.open([
+    reply(
+      't',
+      table(
+        [...columns.map((i) => `Measurement${i}`), 'What I found'],
+        [...columns.map(() => 'internationalisation'), sentence],
+      ),
+    ),
+  ]);
+  const box = main(page).locator('.body .tablex');
+
+  await expect(box).toBeVisible();
+  expect(await box.evaluate(past)).toBeGreaterThan(0);
+  expect(await main(page).locator('.scroll').evaluate(past)).toBe(0);
+  expect(await cutWords(page)).toEqual([]);
+  // The column of text is as wide as text, not as wide as its longest word.
+  const cell = main(page).getByRole('cell', { name: sentence });
+  expect((await cell.boundingBox())!.width).toBeGreaterThan(180);
+});
+
+test('a column stands to the side that its author gave it', async ({ page, wire }) => {
+  await wire.open([reply('t', '| Item | Cost |\n| --- | ---: |\n| Disk | 40 |')]);
+
+  await expect(main(page).getByRole('cell', { name: '40' })).toHaveCSS('text-align', /right$/);
+  await expect(main(page).getByRole('columnheader', { name: 'Cost' })).toHaveCSS(
+    'text-align',
+    /right$/,
+  );
+  await expect(main(page).getByRole('columnheader', { name: 'Item' })).toHaveCSS(
+    'text-align',
+    'left',
+  );
+});

@@ -218,8 +218,19 @@ button:disabled.gplus { cursor: default; }
 .body a, .bubble a { text-decoration: underline; text-underline-offset: 2px; }
 .body img { max-width: 100%; }
 .body blockquote { padding-left: 12px; border-left: 2px solid var(--line); color: var(--ink2); }
-.body table { display: block; overflow-x: auto; border-collapse: collapse; }
-.body th, .body td { padding: 4px 10px; border: 1px solid var(--line); text-align: left; }
+/* Hairlines between rows and no box around. A table that does not fit scrolls, and cuts no word. */
+.body .tablex { overflow-x: auto; }
+.body table { border-collapse: collapse; line-height: 1.5; overflow-wrap: normal; word-break: normal; }
+.body .tablex > table { min-width: 100%; }
+/* A table written as HTML in a reply has no box of its own. */
+.body > table { display: block; overflow-x: auto; }
+.body th, .body td { padding: 8px 18px 8px 0; border-bottom: 1px solid var(--line); vertical-align: top; }
+.body th:not([align]) { text-align: left; }
+.body :is(th, td):last-child { padding-right: 0; }
+.body th { padding-top: 2px; color: var(--ink2); font-weight: 600; white-space: nowrap; }
+.body tbody tr:last-child td { border-bottom: 0; }
+.body td > .wide { min-width: 9em; }
+.body td > .wider { min-width: 13em; }
 .body code, .bubble code { padding: 1px 5px; border-radius: 5px; background: var(--sunk); font-family: var(--mono); font-size: .87em; }
 .bubble code { background: var(--sunk2); }
 .body pre { padding: 12px 14px; border-radius: var(--r2); background: var(--sunk); overflow-x: auto; font-size: 12.5px; line-height: 1.6; }
