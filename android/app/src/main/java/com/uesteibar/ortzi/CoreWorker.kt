@@ -1,6 +1,7 @@
 package com.uesteibar.ortzi
 
 import uniffi.ortzi_core.ApprovalDecision
+import uniffi.ortzi_core.Attachment
 import uniffi.ortzi_core.Conversation
 import uniffi.ortzi_core.Draft
 import uniffi.ortzi_core.Effort
@@ -55,7 +56,12 @@ internal interface CoreClient {
     fun openConversation(conversationId: String)
     fun loadOlder(conversationId: String)
     fun closeConversation(conversationId: String)
-    fun send(conversationId: String, text: String, voice: VoiceNote? = null)
+    fun send(
+        conversationId: String,
+        text: String,
+        voice: VoiceNote? = null,
+        attachments: List<Attachment> = emptyList(),
+    )
     fun queue(conversationId: String, text: String)
     fun editQueued(conversationId: String, messageId: String, text: String)
     fun removeQueued(conversationId: String, messageId: String)
@@ -77,6 +83,7 @@ internal interface CoreClient {
         modelId: String?,
         effort: Effort?,
         voice: VoiceNote? = null,
+        attachments: List<Attachment> = emptyList(),
     ): String
 
     fun close()
@@ -94,8 +101,12 @@ internal class RealCoreClient(
     override fun openConversation(conversationId: String) = raw.openConversation(conversationId)
     override fun loadOlder(conversationId: String) = raw.loadOlder(conversationId)
     override fun closeConversation(conversationId: String) = raw.closeConversation(conversationId)
-    override fun send(conversationId: String, text: String, voice: VoiceNote?) =
-        raw.send(conversationId, text, voice)
+    override fun send(
+        conversationId: String,
+        text: String,
+        voice: VoiceNote?,
+        attachments: List<Attachment>,
+    ) = raw.send(conversationId, text, voice, attachments)
 
     override fun queue(conversationId: String, text: String) = raw.queue(conversationId, text)
     override fun editQueued(conversationId: String, messageId: String, text: String) =
@@ -128,7 +139,8 @@ internal class RealCoreClient(
         modelId: String?,
         effort: Effort?,
         voice: VoiceNote?,
-    ): String = raw.createSession(place, text, modelId, effort, voice)
+        attachments: List<Attachment>,
+    ): String = raw.createSession(place, text, modelId, effort, voice, attachments)
 
     override fun close() = raw.close()
 }

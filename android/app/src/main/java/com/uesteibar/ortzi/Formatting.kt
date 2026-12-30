@@ -34,10 +34,19 @@ object Formatting {
         path.split(" › ").filter { it.isNotEmpty() }
 
     fun effortLabel(effort: Effort): String = when (effort) {
+        Effort.NONE -> "Off"
+        Effort.MINIMAL -> "Minimal"
         Effort.LOW -> "Low"
         Effort.MEDIUM -> "Medium"
         Effort.HIGH -> "High"
+        Effort.XHIGH -> "Extra high"
+        Effort.MAX -> "Max"
+        Effort.ULTRA -> "Ultra"
+        Effort.PERSISTENT -> "Persistent"
     }
+
+    fun isStandardEffort(effort: Effort): Boolean =
+        effort == Effort.LOW || effort == Effort.MEDIUM || effort == Effort.HIGH
 
     fun formatClock(timeMs: Long, zoneId: ZoneId = ZoneId.systemDefault()): String =
         Instant.ofEpochMilli(timeMs).atZone(zoneId).format(clockFormatter)
@@ -262,12 +271,14 @@ object ComposerPolicy {
         request: Request?,
         isEditingQueued: Boolean,
         hasText: Boolean,
+        hasAttachments: Boolean = false,
         submitting: Boolean = false,
     ): ComposerUiState {
+        val hasContent = hasText || hasAttachments
         val steering = !isEditingQueued && request == null && turnRunning
         val mode = when {
             isEditingQueued -> ComposerActionMode.SAVE
-            steering && hasText -> ComposerActionMode.STEER
+            steering && hasContent -> ComposerActionMode.STEER
             steering -> ComposerActionMode.STOP
             else -> ComposerActionMode.SEND
         }
@@ -276,12 +287,12 @@ object ComposerPolicy {
             steering -> "Steer $botName"
             else -> "Message $botName"
         }
-        val showActionButton = submitting || mode != ComposerActionMode.SEND || hasText
-        val showMicButton = !submitting && !isEditingQueued && !hasText
+        val showActionButton = submitting || mode != ComposerActionMode.SEND || hasContent
+        val showMicButton = !submitting && !isEditingQueued && !hasText && !hasAttachments
         return ComposerUiState(
             mode = mode,
             placeholder = placeholder,
-            showQueueButton = steering && hasText,
+            showQueueButton = steering && hasText && !hasAttachments,
             showMicButton = showMicButton,
             showActionButton = showActionButton,
             actionEnabled = !submitting && showActionButton,

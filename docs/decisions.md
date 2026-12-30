@@ -385,3 +385,11 @@ Choices made while building, where the documents did not decide. One line of rea
 - **A queued message counts as not sent.** The core keeps the queue in memory, and a restart loses it.
 - **"What's new" at the first start compares with the last version that ran; a first install shows nothing.** It has nothing to be new against.
 - **The phone's release APK is not minified.** The debug build is not either, and UniFFI and JNA would need keep rules.
+
+## I3 · Android 16
+
+- **Voice notes and attached-file sends share one `PendingSend` list, off-main-thread worker (`voiceWorker`), and settlement path in `OrtziState` (`PendingSendPayload.Voice` / `PendingSendPayload.Files`).** Avoids a second pending-send mechanism and keeps pending/refused/retry/discard behaviour identical across chats and drafts.
+- **Attachments use `ActivityResultContracts.OpenMultipleDocuments` (`*/*`) and `ACTION_SEND` / `ACTION_SEND_MULTIPLE` on `MainActivity` (`singleTop`, without overwriting `activity.intent`), checking size via `OpenableColumns.SIZE` / `AssetFileDescriptor.length` off the main thread before opening any stream.** Requires no extra storage permission, refuses `> 64 MiB` files without reading bytes, and prevents stale share intents on rotation.
+- **Composer thumbnails (`56 dp` inside a `68 dp` box with a `48 dp` remove target) and file chips (`56 dp` sunk rounded chips) align along their bottom edge above the text field; transcript pictures cap at `240 dp` wide (`320 dp` tall, `120 dp` min width for tiny graphics) preserving real proportions with `20 dp` corners.** Matches monochrome design tokens and touch targets without distorting small or portrait pictures.
+- **Keyboard image paste is left out for now because `ComposerBox` uses value-based `BasicTextField`, whereas Compose's `Modifier.contentReceiver` requires migrating the field to `TextFieldState`.** Avoids an invasive composer text-input rewrite for this round.
+- **Wider `Effort` levels (`Off`, `Minimal`, `Extra high`, `Max`, `Ultra`, `Persistent`) render by name in `Formatting.effortLabel` and in a quiet `"Current: <name>"` line above the existing three-segment control in `ModelSheet`.** Keeps the existing control untouched until the new effort selector task.
