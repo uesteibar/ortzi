@@ -60,7 +60,7 @@ export interface Command {
   run?(store: CoreStore, event?: KeyboardEvent): void | boolean;
 }
 
-const MOD = MAC ? '⌘' : 'Ctrl';
+export const MOD = MAC ? '⌘' : 'Ctrl';
 const always = () => true;
 
 /** The control that does it, if it is on screen: a key does what a click would do. */

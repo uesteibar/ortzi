@@ -1,6 +1,6 @@
 // The help sheet of `?` and ⌘/: every key, the group of where he is first.
 import { useEffect, useRef } from 'react';
-import { type Command, COMMANDS, type GroupId, GROUPS } from './keymap';
+import { type Command, COMMANDS, type GroupId, GROUPS, MOD } from './keymap';
 import { help } from './screen';
 import { useEscape } from './useEscape';
 
@@ -50,7 +50,9 @@ function Sheet({ here }: { here: GroupId }) {
       >
         <header>
           <h2>Keyboard shortcuts</h2>
-          <span>? to open · esc to close · also in ⌘K as “shortcuts”</span>
+          <span>
+            ? to open · esc to close · also in {MOD} K as “shortcuts”
+          </span>
         </header>
         <div className="help-cols">
           {groups.map((group) => (

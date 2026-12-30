@@ -277,8 +277,8 @@ button:disabled.gplus { cursor: default; }
 .req-ch .btn { height: 34px; }
 
 .tasks { display: flex; flex-direction: column; gap: 2px; margin-bottom: -6px; }
-.task-list { list-style: none; max-height: 168px; overflow-y: auto; padding: 0 8px; }
-.task { display: flex; align-items: center; gap: 8px; min-height: 28px; color: var(--ink2); font-size: 13px; }
+.task-list { list-style: none; max-height: 168px; overflow-y: auto; }
+.task { display: flex; align-items: center; gap: 8px; min-height: 28px; padding: 0 8px; border-radius: var(--r1); color: var(--ink2); font-size: 13px; }
 .task-k { flex: none; display: inline-grid; place-items: center; color: var(--ink3); }
 .task-el { flex: none; margin-left: auto; color: var(--ink3); font-size: 12px; font-variant-numeric: tabular-nums; }
 .task-why { max-width: 45%; margin-left: auto; font-size: 12px; }
@@ -463,6 +463,7 @@ button.updateline:not(.ib) { height: 26px; padding: 0 8px; border-radius: var(--
 .f-row { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 36px; padding: 0 10px; border-radius: var(--r2); font-size: 13.5px; }
 .f-row.sel { background: var(--sel2); }
 .f-row .caps { margin-left: auto; }
+.f-row .cap { background: var(--bg); }
 .f-t { flex: 0 1 auto; }
 .f-p { flex: 1 1 0; color: var(--ink3); font-size: 12.5px; }
 .f-at { flex: none; color: var(--ink3); font-size: 12px; }
