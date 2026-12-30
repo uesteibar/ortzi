@@ -103,6 +103,37 @@ fn a_session_of_a_bot_that_is_off_is_off_and_cannot_be_told_to_ask() {
     assert_eq!(draft_shows(&harness), Some(approvals));
 }
 
+/// The row is in use already. Taken as a choice of the chat, it would outlast the bot's Off unseen.
+#[test]
+fn off_under_a_bot_that_is_off_sets_nothing_of_the_chat_itself() {
+    let gateway = set_to("off", &[]);
+    let harness = opened(&gateway, SESSION);
+    waits_for(&harness, SESSION, Approval::Off);
+
+    harness
+        .core
+        .set_approval(SESSION.into(), Approval::Off)
+        .unwrap();
+    harness
+        .core
+        .create_session_with_files(
+            alpha(),
+            "Go.".into(),
+            None,
+            Some(Effort::High),
+            None,
+            Vec::new(),
+            Some(Approval::Off),
+        )
+        .unwrap();
+
+    let before = gateway.called_until("prompt.submit");
+    assert!(before.iter().all(|(method, _)| method != "config.set"));
+    let info = json!({"approval_mode": "manual", "yolo": false});
+    gateway.event(Some(SESSION), "session.info", info);
+    waits_for(&harness, SESSION, Approval::Ask);
+}
+
 #[test]
 fn the_bot_chat_sets_the_mode_that_its_chats_ask_by() {
     let gateway = set_to("manual", &[]);

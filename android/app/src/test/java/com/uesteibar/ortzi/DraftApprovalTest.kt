@@ -14,9 +14,9 @@ import uniffi.ortzi_core.Place
 
 class DraftApprovalTest {
 
-    private fun draft(approvals: Approvals?) = Draft(
+    private fun draft(approvals: Approvals?, botId: String = "orbit") = Draft(
         place = Place(
-            botId = "orbit",
+            botId = botId,
             botName = "Orbit",
             face = Face(FaceShape.CIRCLE, "#7a5af5", emptyList(), null),
             projectId = null,
@@ -45,6 +45,15 @@ class DraftApprovalTest {
 
         assertEquals(Approval.OFF, refreshed.approvals?.current)
         assertEquals(Approval.OFF, refreshed.approval)
+    }
+
+    @Test
+    fun anOffChoiceDoesNotGoAlongToAnotherBot() {
+        val picked = opened(offered(Approval.ASK)).approve(Approval.OFF)
+        val moved = DraftRefreshPolicy.merge(picked, draft(offered(Approval.ASK), botId = "juno"))
+
+        assertNull(moved.approval)
+        assertEquals(Approval.ASK, moved.approvals?.current)
     }
 
     @Test

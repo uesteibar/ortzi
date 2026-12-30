@@ -168,7 +168,8 @@ no rule of its own.
 - It is null until the gateway said how the bot and the chat are set. A shell then shows no value.
 - In a bot chat the rows are `manual`, `smart` and `off`, and set the mode of the bot, which every
   chat of the bot follows. In a session and its draft they are `ask` and `off`, and set the switch
-  of that chat. A bot set to `off` disables `ask`, with the reason in `detail`.
+  of that chat. A bot set to `off` disables `ask`, with the reason in `detail`; `off` is in use then,
+  and picking it sets no switch, so the chat asks again when the bot does.
 - In a bot chat whose own switch is on, `current` is `off`, and any pick turns the switch off.
 - `createSession` with `approval: "off"` turns the switch of the new session on before its first
   message. When that fails, the message still goes and `composer.refused` says so.

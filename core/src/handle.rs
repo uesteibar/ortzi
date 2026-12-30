@@ -1183,7 +1183,6 @@ impl OrtziCore {
         })
     }
 
-    /// The empty screen of a new session in a place.
     /// How approvals are set in one chat: by the row of its selector that he picked. In a bot
     /// chat that is the mode of the bot.
     pub fn set_approval(
@@ -1211,6 +1210,8 @@ impl OrtziCore {
             }
             let unasked = world.unasked.get(&conversation_id) == Some(&true);
             let (mode, switch) = match kind {
+                // Under a bot that is off the only row that can be picked is in use already.
+                ConversationKind::Session if world.bot_is_off(&bot_id) => (None, None),
                 ConversationKind::Session => {
                     let on = approval == Approval::Off;
                     (None, (on != unasked).then_some(on))
@@ -1243,6 +1244,7 @@ impl OrtziCore {
         })
     }
 
+    /// The empty screen of a new session in a place.
     pub fn draft(&self, place: PlaceRef) -> Result<Draft, OrtziError> {
         self.run(|inner, now_ms| {
             // Another device may have changed the bot's mode: a roster tells of a new one.
@@ -1999,6 +2001,7 @@ impl OrtziCore {
                 inner.world.prefs.efforts.insert(model_id.clone(), effort);
             }
             // What the gateway is told before the first message.
+            let unasked = unasked && !inner.world.bot_is_off(&place.bot_id);
             inner.world.unasked.insert(id.clone(), unasked);
             inner.begin_turn(&id, Some(&said), None, now_ms);
             inner.open(&id)?;

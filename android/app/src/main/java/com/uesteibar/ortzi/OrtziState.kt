@@ -84,6 +84,8 @@ object DraftRefreshPolicy {
             modelId = nextModelId,
             modelName = nextModelName,
             effort = nextEffort,
+            // Chosen for the one bot, not for the next.
+            approval = current.approval.takeIf { fetched.place.botId == current.draft.place.botId },
         )
     }
 

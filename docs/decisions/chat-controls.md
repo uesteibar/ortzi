@@ -13,6 +13,10 @@ Decided on 2026-12-30 while building the three, within what the owner asked.
   a bot whose mode no change is in flight for.
 - **A change that fails reads the value back** instead of restoring the old one, so what shows is
   what the gateway holds, also when the answer was lost after the change took.
+- **Off, picked in a session of a bot that is Off, changes nothing.** That row is in use already. As a
+  choice of the chat it would keep the chat from asking after the bot asks again, and nothing would
+  have said so.
+- **An Off chosen for a draft does not go along to another bot.** He chose it for the first one.
 - **Desktop key: `⇧⌘A`.** It was free. The effort chip's popover moved into `ChipMenu`, which both
   use, so they take the same keys.
 - **`just rig-restart <name>`** restarts a rig's gateway on its home, for the test of the switch

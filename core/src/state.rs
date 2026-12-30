@@ -267,6 +267,11 @@ impl World {
         format!("{prefix}{}", self.next_id)
     }
 
+    /// None of the bot's chats asks before a risky action.
+    pub fn bot_is_off(&self, bot_id: &str) -> bool {
+        self.approval_modes.get(bot_id) == Some(&Approval::Off)
+    }
+
     pub fn conv(&self, id: &str) -> Option<&Conv> {
         self.convs.iter().find(|c| c.id == id)
     }
