@@ -105,10 +105,11 @@ fun HomeScreen(
             }
 
             val listState = state.homeList
+            val hasNeedsYou = roster?.needsYou?.isNotEmpty() == true
             val hasPinned = roster?.pinned?.isNotEmpty() == true
-            // A list at its top holds on to its first row: "Pinned" would appear above it, out of sight.
-            // An effect, to run before this change is measured.
-            DisposableEffect(hasPinned) {
+            // A list at its top holds on to its first row: "Needs you" or "Pinned" would appear above it,
+            // out of sight. An effect, to run before this change is measured.
+            DisposableEffect(hasNeedsYou, hasPinned) {
                 if (listState.firstVisibleItemIndex == 0 && listState.firstVisibleItemScrollOffset == 0) {
                     listState.requestScrollToItem(0)
                 }

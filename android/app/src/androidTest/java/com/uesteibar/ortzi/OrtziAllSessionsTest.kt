@@ -259,4 +259,29 @@ class OrtziAllSessionsTest {
         await("home_list")
         awaitGone("all_sessions")
     }
+
+    @Test
+    fun theFirstRequest_atTheTopOfHome_showsWhereItCanBeSeen() {
+        await("home_list")
+        val start = checkNotNull(appState().roster)
+        val quiet = start.copy(needsYou = emptyList(), pinned = emptyList())
+        appState().deliverRosterAsCoreForTest(quiet)
+        awaitGone("need_c_juno")
+        rule.onNodeWithText("Bots").assertIsDisplayed()
+
+        appState().deliverRosterAsCoreForTest(quiet.copy(needsYou = start.needsYou))
+        await("need_c_juno")
+        rule.onNodeWithText("Needs you").assertIsDisplayed()
+
+        // The same when it comes while he is in a chat that he opened from there.
+        appState().deliverRosterAsCoreForTest(quiet)
+        awaitGone("need_c_juno")
+        rule.onNodeWithTag("bot_hit_orbit").performClick()
+        await("chat_screen")
+        awaitGone("home_list")
+        appState().deliverRosterAsCoreForTest(quiet.copy(needsYou = start.needsYou))
+        Espresso.pressBack()
+        await("need_c_juno")
+        rule.onNodeWithText("Needs you").assertIsDisplayed()
+    }
 }
