@@ -733,6 +733,18 @@ const DEAD_MODEL: &str = "fake-model-dead";
 /// Nothing listens here.
 const DEAD_ADDRESS: &str = "http://127.0.0.1:1/v1";
 
+/// What `just core-rig-test` adds to its rig's name for the rig whose bot modes change and whose
+/// gateway is restarted.
+const APPROVALS_RIG: &str = "-approvals";
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "needs a rig: just core-rig-test"]
+async fn the_approval_selector_of_a_rig_gateway_holds_also_after_its_restart() {
+    let rig = Rig::start(APPROVALS_RIG, "");
+    let name = std::env::var("ORTZI_RIG").expect("run this with: just core-rig-test");
+    support::approvals::the_selector(&rig, &format!("{name}{APPROVALS_RIG}")).await;
+}
+
 /// A rig whose bot `alpha` also offers a guarded model and one that does not answer, with the
 /// fake model to fall back on.
 fn models_rig() -> Rig {

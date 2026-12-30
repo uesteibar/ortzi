@@ -424,38 +424,69 @@ def up(name, ref, sign_in=""):
         return summary(state)
 
 
+def start_model(state, env, model_port):
+    home = Path(state["home"])
+    logs = home / "rig-logs"
+    fake = spawn(state, "fake-model",
+                 [state["python"], str(TOOLS / "fake_model.py"), str(model_port), str(logs / "model-requests.jsonl")],
+                 env, home, logs)
+    wait_listening(model_port, fake, 20)
+
+
+def start_gateway(state, env, web_port):
+    home = Path(state["home"])
+    logs = home / "rig-logs"
+    host = GATED_LOOPBACK if state["auth"]["type"] == PASSWORD_AUTH else "127.0.0.1"
+    cli = [state["python"], "-m", "hermes_cli.main"]
+    log("starting the gateway")
+    spawn(state, "gateway", [*cli, "gateway", "run", "--force"], env, home, logs)
+    serve = spawn(state, "serve", [*cli, "serve", "--isolated", "--skip-build", "--host", host,
+                                   "--port", str(web_port)], env, home, logs)
+    wait_listening(web_port, serve, 180)
+
+
 def start(state, tree, python, model_port, web_port):
     home, env = Path(state["home"]), gateway_env(state, tree, python)
     logs = home / "rig-logs"
     logs.mkdir()
-    config, host = config_yaml(model_port, state["workspace"]), "127.0.0.1"
+    config = config_yaml(model_port, state["workspace"])
     if state["auth"]["type"] == PASSWORD_AUTH:
         config += basic_auth_yaml(state["auth"]["username"], state["auth"]["password"])
-        host = GATED_LOOPBACK
     (home / "config.yaml").write_text(config)
     # The default profile is the rig's home. It has a name of its own, as after `profile rename`.
     (home / "profile.yaml").write_text(f"display_name: {DEFAULT_BOT_NAME}\n")
     cli = [str(python), "-m", "hermes_cli.main"]
-    fake = spawn(state, "fake-model",
-                 [str(python), str(TOOLS / "fake_model.py"), str(model_port), str(logs / "model-requests.jsonl")],
-                 env, home, logs)
-    wait_listening(model_port, fake, 20)
+    start_model(state, env, model_port)
     log("creating the bots")
     for bot, stt in (("alpha", STT_AS_TEXT), ("beta", STT_OFF)):
         run([*cli, "profile", "create", bot, "--no-alias", "--no-skills"], cwd=home, env=env, timeout=120)
         (home / "profiles" / bot / "config.yaml").write_text(config_yaml(model_port, state["workspace"], stt))
         # The official apps mark their bots so; the gateway then lets a bot chat message another bot.
         (home / "profiles" / bot / "profile.yaml").write_text("ui_meta:\n  hermes-bots: {}\n")
-    log("starting the gateway")
-    spawn(state, "gateway", [*cli, "gateway", "run", "--force"], env, home, logs)
-    serve = spawn(state, "serve", [*cli, "serve", "--isolated", "--skip-build", "--host", host,
-                                   "--port", str(web_port)], env, home, logs)
-    wait_listening(web_port, serve, 180)
+    start_gateway(state, env, web_port)
     log("seeding")
     run([python, TOOLS / "seed.py", state["name"]], env=env, cwd=home, timeout=300)
     state["version"] = gateway_version(state)
     state["ready"] = True
     save(state)
+
+
+def restart(name):
+    """Stop a rig's processes and start them again on the same home, as an operator's restart does."""
+    with locked(f"rig-{name}"):
+        state = load(name)
+        if not alive(state):
+            raise SystemExit(f"rig: {name} is not up")
+        stop(state)
+        state["procs"], state["ready"] = [], False
+        save(state)
+        model_port, web_port = state["ports"]
+        env = gateway_env(state, Path(state["tree"]), Path(state["python"]))
+        start_model(state, env, model_port)
+        start_gateway(state, env, web_port)
+        state["ready"] = True
+        save(state)
+        return summary(state)
 
 
 def states():
@@ -499,6 +530,7 @@ def main():
     up_parser.add_argument("name")
     up_parser.add_argument("ref", nargs="?", default="")
     up_parser.add_argument("sign_in", nargs="?", default="", choices=["", PASSWORD_AUTH])
+    sub.add_parser("restart").add_argument("name")
     sub.add_parser("down").add_argument("name")
     sub.add_parser("status")
     long_parser = sub.add_parser("long")
@@ -510,6 +542,8 @@ def main():
         if args.ref == PASSWORD_AUTH:
             args.ref, args.sign_in = "", PASSWORD_AUTH
         print(json.dumps(up(args.name, args.ref, args.sign_in)))
+    elif args.command == "restart":
+        print(json.dumps(restart(args.name)))
     elif args.command == "down":
         print(json.dumps(down(args.name)))
     elif args.command == "long":
