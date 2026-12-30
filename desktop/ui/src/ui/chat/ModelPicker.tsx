@@ -34,7 +34,7 @@ function groupsOf(list: ModelList | undefined, query: string) {
   return [
     { label: 'Recent', rows: rows(list.recent, true) },
     ...list.groups.map((group) => ({ label: group.provider, rows: rows(group.models, false) })),
-  ];
+  ].filter((group) => group.rows.length > 0);
 }
 
 export function ModelPicker(props: Props) {

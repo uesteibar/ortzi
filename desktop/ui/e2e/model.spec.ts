@@ -13,11 +13,11 @@ async function orbit(app: Page) {
   await expect(title(app)).toHaveText('Orbit');
 }
 
-test('the picker lists recent models and picks a match with Enter', async ({ app }) => {
+test('the picker lists models by provider and picks a match with Enter', async ({ app }) => {
   await orbit(app);
   await chip(app).click();
   await expect(search(app)).toBeFocused();
-  await expect(picker(app).locator('.pm-h').first()).toHaveText('Recent');
+  await expect(picker(app).locator('.pm-h').first()).toHaveText('Anthropic');
   await expect(picker(app).locator('.pm.sel')).toHaveCount(0);
   await expect(picker(app).getByRole('option', { selected: true }).first()).toBeVisible();
   await expect(picker(app).getByRole('group', { name: 'Effort' })).toBeInViewport();
@@ -42,7 +42,7 @@ test('a query without a match says so, and Esc clears it before it closes', asyn
 
   await app.keyboard.press('Escape');
   await expect(search(app)).toHaveValue('');
-  await expect(picker(app).locator('.pm-h').first()).toHaveText('Recent');
+  await expect(picker(app).locator('.pm-h').first()).toHaveText('Anthropic');
 
   await app.keyboard.press('Escape');
   await expect(picker(app)).toBeHidden();
