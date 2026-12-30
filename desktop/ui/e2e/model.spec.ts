@@ -1,4 +1,5 @@
 import type { Page } from '@playwright/test';
+import type { ModelList } from '../src/core/types';
 import { botRow, expect, test } from './harness';
 
 const chip = (app: Page) => app.getByTitle('Model and effort');
@@ -72,4 +73,57 @@ test('a draft keeps its model and effort for the first message', async ({ app })
   await field(app).press('Enter');
   await expect(title(app)).toHaveText('Count the open issues');
   await expect(chip(app)).toHaveText('Sonnet 5.6 · Medium');
+});
+
+const BORROWED = 'Only of Juno';
+
+interface ListCall {
+  id: number;
+  method: string;
+  params?: { botId?: string; conversationId?: string };
+}
+
+test('the picker of one bot does not list what only another bot has', async ({ app, core }) => {
+  // The fixture offers every model to every bot. This stands in for a gateway where Juno has one of
+  // its own: the list of Juno, and the list of every bot, have it.
+  await app.routeWebSocket(core, (socket) => {
+    const server = socket.connectToServer();
+    const withIt = new Set<number>();
+    socket.onMessage((message) => {
+      const { id, method, params } = JSON.parse(String(message)) as ListCall;
+      const { botId, conversationId } = params ?? {};
+      const juno = botId === 'juno' || conversationId === 'c_juno';
+      if (method === 'models' && (juno || (!botId && !conversationId))) withIt.add(id);
+      server.send(message);
+    });
+    server.onMessage((message) => {
+      const answer = JSON.parse(String(message)) as { id: number; result: ModelList };
+      if (withIt.has(answer.id)) {
+        const [group] = answer.result.groups;
+        group!.models.push({ ...group!.models[0]!, id: 'own-of-juno', name: BORROWED });
+      }
+      socket.send(JSON.stringify(answer));
+    });
+  });
+  await app.reload();
+  const options = picker(app).getByRole('option');
+  const borrowed = options.filter({ hasText: BORROWED });
+
+  await botRow(app, 'Juno').click();
+  await chip(app).click();
+  await expect(borrowed).toHaveCount(1);
+  await app.keyboard.press('Escape');
+
+  await orbit(app);
+  await chip(app).click();
+  await expect(options.first()).toBeVisible();
+  await expect(borrowed).toHaveCount(0);
+  await app.keyboard.press('Escape');
+
+  // A draft has no conversation yet: its bot says whose list it is.
+  await app.keyboard.press('Alt+n');
+  await expect(app.getByRole('main').locator('.say')).toContainText('Orbit');
+  await chip(app).click();
+  await expect(options.first()).toBeVisible();
+  await expect(borrowed).toHaveCount(0);
 });

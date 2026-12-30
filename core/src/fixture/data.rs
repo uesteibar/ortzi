@@ -129,7 +129,7 @@ const SESSIONS: [(&str, &str, &str, &str, i64); 22] = [
     ("s_harbor_bug", "orbit", "p_harbor", "Bug bash", 7 * DAY),
     ("s_cron", "orbit", "", "Quick question about cron", 3 * DAY),
     ("s_talk", "orbit", "", "Talk outline", 9 * DAY),
-    ("s_gift", "juno", "p_home", "Gift ideas", 3 * HOUR),
+    ("s_gift", "juno", "p_home", "Gift ideas", 10 * MINUTE),
     ("s_trip", "juno", "p_home", "Weekend in Lisbon", 2 * DAY),
     (
         "s_forms",

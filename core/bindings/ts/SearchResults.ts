@@ -4,9 +4,19 @@ import type { FoundMore } from "./FoundMore";
 import type { Place } from "./Place";
 
 /**
- * The finder's groups, in the order they show.
+ * The finder's groups, in the order they show. With a query, a session, a bot chat or an archived
+ * row that was active later comes before one that matches as well: see `Kind` in `finder.rs`.
  */
-export type SearchResults = { botChats: Array<FoundConversation>, sessions: Array<FoundConversation>, 
+export type SearchResults = { 
+/**
+ * The five sessions that were active last, over all bots, the latest first. Only without a
+ * query.
+ */
+recent: Array<FoundConversation>, botChats: Array<FoundConversation>, 
+/**
+ * The sessions that match. Empty without a query.
+ */
+sessions: Array<FoundConversation>, 
 /**
  * "New session in …" for places that match, at most three.
  */

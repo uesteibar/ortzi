@@ -1,5 +1,4 @@
 // What waits for him, docked above the composer so that it cannot scroll away.
-import { useEffect } from 'react';
 import type { ApprovalDecision, Request } from '../../core/types';
 import { useCore, useCoreStore } from '../core';
 import { since } from '../format';
@@ -19,23 +18,6 @@ function Card({ conversationId, request }: { conversationId: string; request: Re
       params: { conversationId, requestId, decision },
     });
 
-  // ⌘↵ and Ctrl ↵ allow once from anywhere, also from the composer with text in it.
-  useEffect(() => {
-    if (!approval) return;
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key !== 'Enter' || !(e.metaKey || e.ctrlKey)) return;
-      e.preventDefault();
-      e.stopPropagation();
-      if (e.repeat) return;
-      void store.send({
-        method: 'answerApproval',
-        params: { conversationId, requestId, decision: 'allowOnce' },
-      });
-    };
-    window.addEventListener('keydown', onKey, true);
-    return () => window.removeEventListener('keydown', onKey, true);
-  }, [approval, conversationId, requestId, store]);
-
   return (
     <div
       className="req"
@@ -52,14 +34,14 @@ function Card({ conversationId, request }: { conversationId: string; request: Re
           <pre className="req-cmd">{request.command}</pre>
           <p className="req-why">{request.reason}</p>
           <div className="req-act">
-            <button type="button" className="btn btn-q" onClick={() => decide('deny')}>
+            <button type="button" className="btn btn-q" data-act="deny" onClick={() => decide('deny')}>
               Deny
             </button>
             <span className="grow" />
-            <button type="button" className="btn btn-s" onClick={() => decide('allowSession')}>
+            <button type="button" className="btn btn-s" data-act="allow-session" onClick={() => decide('allowSession')}>
               Always in this session
             </button>
-            <button type="button" className="btn btn-p" onClick={() => decide('allowOnce')}>
+            <button type="button" className="btn btn-p" data-act="allow-once" onClick={() => decide('allowOnce')}>
               Allow once
               <kbd>{chord('↵')}</kbd>
             </button>
@@ -67,11 +49,12 @@ function Card({ conversationId, request }: { conversationId: string; request: Re
         </>
       ) : (
         <div className="req-ch">
-          {request.choices.map((choice) => (
+          {request.choices.map((choice, index) => (
             <button
               type="button"
               className="btn btn-s"
               key={choice}
+              data-act={`choice-${index + 1}`}
               onClick={() =>
                 void store.send({
                   method: 'answerQuestion',

@@ -267,20 +267,20 @@ export function Transcript() {
             );
           })}
         </div>
-        {far && (
-          <div className="down">
-            <button
-              type="button"
-              onClick={toEnd}
-              aria-label={
-                seen.current === tail ? 'Go to bottom' : 'Go to bottom, new messages below'
-              }
-            >
-              <ChevronDown size={16} />
-              {seen.current !== tail && <span className="down-dot" />}
-            </button>
-          </div>
-        )}
+        {/* Also there when he is near: ⌘↓ clicks it. */}
+        <div className="down" hidden={!far}>
+          <button
+            type="button"
+            data-act="newest"
+            onClick={toEnd}
+            aria-label={
+              seen.current === tail ? 'Go to bottom' : 'Go to bottom, new messages below'
+            }
+          >
+            <ChevronDown size={16} />
+            {seen.current !== tail && <span className="down-dot" />}
+          </button>
+        </div>
       </div>
     </div>
   );

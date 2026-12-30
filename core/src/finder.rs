@@ -23,6 +23,17 @@ const FAR: usize = 20;
 /// A chain is looked for in this many words of a text; a substring anywhere in it.
 const CHAIN_WORDS: usize = 64;
 
+/// Where every term of a query matches a row. The greater is the better match.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub(crate) enum Kind {
+    /// At least one term is not in the title, only in the place or the preview.
+    Elsewhere,
+    /// Every term is in the title, at least one in the middle of a word.
+    InTitle,
+    /// Every term is in the title at the start of a word: a chain, or a piece that starts a word.
+    AtWordStarts,
+}
+
 /// A query as its terms.
 pub(crate) struct Query(Vec<Vec<char>>);
 
@@ -38,15 +49,24 @@ impl Query {
 
     /// How well the texts of one row match, the most telling text first. `None`: they do not.
     pub fn score(&self, texts: &[&str]) -> Option<i64> {
+        self.rank(texts).map(|(_, score)| score)
+    }
+
+    /// As `score`, and where the row matches: the first of the texts is its title.
+    pub fn rank(&self, texts: &[&str]) -> Option<(Kind, i64)> {
         let texts: Vec<Text> = texts.iter().map(|text| Text::new(text)).collect();
-        let terms = self.0.iter().map(|term| {
+        let mut kind = Kind::AtWordStarts;
+        let mut total = 0;
+        for term in &self.0 {
             let found = texts.iter().zip(0..).filter_map(|(text, nth)| {
                 let score = text.substring(term).max(text.chain(term))?;
                 Some(score - nth * LATER_TEXT)
             });
-            found.max()
-        });
-        terms.sum()
+            total += found.max()?;
+            let in_title = texts.first().map(|title| title.kind(term));
+            kind = kind.min(in_title.unwrap_or(Kind::Elsewhere));
+        }
+        Some((kind, total))
     }
 }
 
@@ -79,6 +99,18 @@ impl Text {
         Text {
             letters: letters.into_iter().map(lower).collect(),
             words,
+        }
+    }
+
+    /// How the term matches this text as a title.
+    fn kind(&self, term: &[char]) -> Kind {
+        let mut starts = self.words.iter().map(|&(start, _)| &self.letters[start..]);
+        if starts.any(|rest| rest.starts_with(term)) || self.chain(term).is_some() {
+            Kind::AtWordStarts
+        } else if self.substring(term).is_some() {
+            Kind::InTitle
+        } else {
+            Kind::Elsewhere
         }
     }
 
