@@ -3,6 +3,7 @@ package com.uesteibar.ortzi
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.longClick
@@ -260,13 +261,14 @@ class OrtziAndroid2Test {
         }
         rule.onNodeWithText("Sonnet 5.6").performClick()
 
-        // Sheet closes and chip says "Sonnet 5.6 · High"
+        // Sheet closes and the chips say the model and its level
         rule.waitUntil(5_000) {
             rule.onAllNodes(hasTestTag("model_sheet")).fetchSemanticsNodes().isEmpty()
         }
-        rule.onNodeWithText("Sonnet 5.6 · High").assertIsDisplayed()
+        rule.onNodeWithTag("model_chip").assertTextContains("Sonnet 5.6")
+        rule.onNodeWithTag("effort_chip").assertTextContains("High")
 
-        // Re-open model sheet: query with no match shows the empty line, and effort is still visible
+        // Re-open model sheet: query with no match shows the empty line
         rule.onNodeWithTag("model_chip").performClick()
         rule.waitUntil(5_000) {
             rule.onAllNodes(hasTestTag("model_sheet")).fetchSemanticsNodes().isNotEmpty()
@@ -277,14 +279,21 @@ class OrtziAndroid2Test {
         }
         rule.onNodeWithText("No model matches “nonexistentmodel”").assertIsDisplayed()
 
-        // Effort control sits below and updates the chip
-        rule.onNodeWithTag("effort_medium").assertIsDisplayed().performClick()
         Espresso.closeSoftKeyboard()
         Espresso.pressBack()
         rule.waitUntil(5_000) {
             rule.onAllNodes(hasTestTag("model_sheet")).fetchSemanticsNodes().isEmpty()
         }
-        rule.onNodeWithText("Sonnet 5.6 · Medium").assertIsDisplayed()
+
+        // The effort has its own chip and sheet
+        rule.onNodeWithTag("effort_chip").performClick()
+        rule.waitUntil(5_000) {
+            rule.onAllNodes(hasTestTag("effort_medium")).fetchSemanticsNodes().isNotEmpty()
+        }
+        rule.onNodeWithTag("effort_medium").performClick()
+        rule.waitUntil(5_000) {
+            rule.onAllNodes(hasTestTag("effort_chip") and hasText("Medium")).fetchSemanticsNodes().isNotEmpty()
+        }
     }
 
     @Test

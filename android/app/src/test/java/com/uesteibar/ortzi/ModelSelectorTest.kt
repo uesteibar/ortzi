@@ -1,6 +1,7 @@
 package com.uesteibar.ortzi
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Test
 import uniffi.ortzi_core.Composer
 import uniffi.ortzi_core.Draft
@@ -35,14 +36,29 @@ class ModelSelectorTest {
     )
 
     @Test
-    fun theChipNamesAnEffortOnlyForAModelThatHasOne() {
+    fun thereIsAnEffortChipOnlyForAModelThatHasLevels() {
         val large = option("maker/large", listOf(Effort.XHIGH), Effort.XHIGH)
         val plain = option("maker/plain", emptyList(), null)
 
-        assertEquals("Large · X-high", ModelSelector.chipLabel("Large", Effort.XHIGH, large))
-        assertEquals("Plain", ModelSelector.chipLabel("Plain", Effort.HIGH, plain))
+        assertEquals("X-high", ModelSelector.effortChipLabel(Effort.XHIGH, large))
+        assertNull(ModelSelector.effortChipLabel(Effort.HIGH, plain))
         // Before the models are listed nothing says that it has none.
-        assertEquals("Large · High", ModelSelector.chipLabel("Large", Effort.HIGH, null))
+        assertEquals("High", ModelSelector.effortChipLabel(Effort.HIGH, null))
+    }
+
+    @Test
+    fun aDraftsRowOfTheModelInUseShowsTheLevelThatTheDraftHolds() {
+        val held = option("maker/large", listOf(Effort.HIGH, Effort.MAX), Effort.HIGH).copy(lastEffort = Effort.HIGH)
+        val other = option("maker/other", listOf(Effort.LOW), Effort.LOW).copy(lastEffort = Effort.LOW)
+        val unused = option("maker/unused", listOf(Effort.LOW), Effort.LOW)
+        val plain = option("maker/plain", emptyList(), null)
+
+        assertEquals(Effort.MAX, ModelSelector.rowEffort(held, held.id, Effort.MAX))
+        assertEquals(Effort.LOW, ModelSelector.rowEffort(other, held.id, Effort.MAX))
+        assertNull(ModelSelector.rowEffort(unused, held.id, Effort.MAX))
+        assertNull(ModelSelector.rowEffort(plain, plain.id, Effort.MAX))
+        // A conversation holds nothing of its own: the row says what the model remembers.
+        assertEquals(Effort.HIGH, ModelSelector.rowEffort(held, held.id, null))
     }
 
     @Test
