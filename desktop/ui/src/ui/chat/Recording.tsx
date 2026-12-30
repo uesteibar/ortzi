@@ -54,6 +54,7 @@ export function Recording({ take, held, onDiscard, onSend }: Props) {
           type="button"
           className="send"
           aria-label="Send the voice note"
+          data-act="voice-send"
           title="Send the voice note"
           disabled={held}
           onClick={onSend}

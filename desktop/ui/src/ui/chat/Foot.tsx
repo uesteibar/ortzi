@@ -30,6 +30,7 @@ function Tray({ conversationId, onEdit }: { conversationId: string; onEdit(id: s
               className="ib"
               title="Edit"
               aria-label="Edit the queued message"
+              data-act="edit-queued"
               onClick={() => onEdit(message.id)}
             >
               <Pencil size={15} />

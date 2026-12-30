@@ -12,6 +12,7 @@ import { newSessionTip } from '../newSession';
 import { usePrefs } from '../prefs';
 import { RenameField } from '../RenameField';
 import { hasColumn } from '../roster';
+import { renamingChat, useForgetRename } from '../screen';
 
 export const Toggle = memo(function Toggle({ botId, name, off }: { botId: string; name: string; off: boolean }) {
   return (
@@ -45,13 +46,14 @@ interface TitleProps {
 function Title({ conversationId, title, renamable }: TitleProps) {
   const [menu, setMenu] = useState<At | null>(null);
   const closeMenu = useCallback(() => setMenu(null), []);
-  const [renaming, setRenaming] = useState(false);
+  const renaming = renamingChat.useIs(conversationId);
+  useForgetRename(renamingChat, conversationId);
   if (renaming) {
     return (
       <RenameField
         conversationId={conversationId}
         title={title}
-        onDone={() => setRenaming(false)}
+        onDone={() => renamingChat.set(null)}
       />
     );
   }
@@ -71,7 +73,7 @@ function Title({ conversationId, title, renamable }: TitleProps) {
         <Menu
           at={menu}
           onClose={closeMenu}
-          items={[{ label: 'Rename', run: () => setRenaming(true) }]}
+          items={[{ label: 'Rename', run: () => renamingChat.set(conversationId) }]}
         />
       )}
     </>

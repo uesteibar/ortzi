@@ -9,6 +9,7 @@ import { type At, Menu } from '../Menu';
 import { PinGlyph } from '../PinGlyph';
 import { setPinned } from '../prefs';
 import { sessionsLine, shownBot } from '../roster';
+import { RowKeys } from '../RowKeys';
 import { useNow } from '../useNow';
 import type { CardHandlers } from './useRailCard';
 
@@ -51,7 +52,7 @@ export const BotRow = memo(function BotRow({ bot, index, rail, card }: Props) {
     <button
       type="button"
       className={`navrow brow${selected ? ' on' : ''}`}
-      data-row=""
+      data-row="bot"
       data-bot={bot.id}
       data-mark={MARK_CLASS[chat.mark]}
       aria-current={selected ? 'page' : undefined}
@@ -83,6 +84,7 @@ export const BotRow = memo(function BotRow({ bot, index, rail, card }: Props) {
           <b className="bn cut">{bot.name}</b>
           {bot.pinned && <PinGlyph />}
           <span className="bat">{time}</span>
+          <RowKeys kind="bot" />
         </span>
         <span className="b2">
           <span className="bp cut">{chat.preview}</span>

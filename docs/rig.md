@@ -60,6 +60,25 @@ message the other.
 words of a voice note are its bytes and may carry a marker of the fake model. `beta` and `default`
 have speech-to-text turned off. No model and no network are needed.
 
+## Sound on the emulator
+
+The normal emulator starts with `-no-audio`, so its recorder hears nothing. For voice notes there
+is a second one, on a Linux host with PipeWire or PulseAudio (`pactl`, `paplay`):
+
+- `just android-emu-audio` starts it on port 5592 until Ctrl+C. It loads a null sink,
+  `ortzi_test_mic`, plays a speech-like sound into it in a loop, and gives the sink's monitor to
+  the emulator as its microphone. The host's default sink and source do not change. On Ctrl+C the
+  emulator, the loop and the sink go away.
+- `just android-audio-test` starts it, runs `OrtziRealMicTest` with the real recorder, and stops
+  it. It clears the debug app's data on that emulator. The test says when the sound must be on or
+  off, and the recipe mutes the monitor to match.
+  In every other run that test is skipped.
+
+For silence by hand: `pactl set-source-mute ortzi_test_mic.monitor 1` (`0` for sound again).
+
+Stop `emulator-5590` first. The AVD may hold a newer debug build than yours
+(`INSTALL_FAILED_VERSION_DOWNGRADE`): install with `adb install -r -d`.
+
 ## The fake model
 
 `tools/rig/fake_model.py` does what the prompt says. A marker in the prompt text is one model call;

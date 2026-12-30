@@ -408,6 +408,11 @@ Choices made while building, where the documents did not decide. One line of rea
 - **Transcript time reveal listens on `PointerEventPass.Main` with a 24 dp left-edge guard, yielding to vertical scrolling and any horizontally-scrollable child (e.g. code blocks), translating rows via `graphicsLayer` with exponential resistance (`M * (1 - exp(-pull / M))`, `M = 64 dp`) and sliding back in `200 ms`; TalkBack reads each message's time via `stateDescription`.** Avoids fighting system back, vertical scrolling, code blocks, links, or text selection while avoiding per-frame recomposition.
 - **Voice level polling runs off the main thread on `ortzi-voice-level-worker` every `125 ms` (priming `MediaRecorder.maxAmplitude` right after `start()`, locking against `stop()`/`cancel()`, widening the dB floor to `-58 dB`, and drawing 30 dp calm grey bars with `3 dp` silence bars).** Fixes main-thread polling, unprimed first-call zero reads, and overly clipped low speech levels.
 
+## I3 · Android 19
+
+- **A recording bar's height is the square root of the recorder's peak.** The decibel scale drew speech from soft to loud between half and full height; a root needs no guess about a phone's microphone gain. The recorder and the file are unchanged.
+- **The sound tests use the windowed emulator, drawing off screen.** The `-no-window` binary could not open the host's PulseAudio on PipeWire.
+
 ## I1 · core 14: stopping a task, the finder, silent replies
 
 - **`stopTask` of a task that is gone succeeds.** What he wanted is true.
@@ -417,6 +422,24 @@ Choices made while building, where the documents did not decide. One line of rea
 - **A reply with words and a closing marker line is silent, as the brief says.** The gateway's own chats show the words.
 - **The bracketed-prefix and damaged-marker forms of scheduled jobs are not taken.** Ortzi lists no scheduled sessions.
 - **The gateway's unread mark is dropped when only markers are newer than the read time.** For that the unread sessions are read at the first listing.
+
+## I2 desktop 18: keyboard first, the finder, stop a task
+
+- **Typing with nothing focused writes in the composer only in a new session.** Everywhere else a letter is a command.
+- **A filter with text in it clears on Esc before it is left.** The text is the layer of that field.
+- **In the composer Esc leaves the field before it cancels the edit of a queued message.** A field is left first.
+- **Alt+N and Alt+Shift+N stay.** The browser owns ⌘N.
+- **⌘1 to ⌘9 open bots.** The map has nine; before it was eight.
+- **A command from the finder runs where he was before the finder, with the focus back there.** The row's commands then act on the open chat or the shown bot.
+- **The finder's commands are those that can be done when it opens.** A command that would do nothing is not offered.
+- **"Stopping…" stays until the task leaves or the gateway refuses.** An answer alone does not say that it ended.
+- **A focused task that ends passes its focus to the row beside it.** The focus must show.
+- **The test of the picker's scope gives one bot a model of its own at the wire.** The fixture offers every model to every bot.
+
+## I2 desktop 19: the finder puts the latest active first
+
+- **Every row under "More" follows the new order,** also one that is not an archived session: it is one list with one rule.
+- **In the fixture "Gift ideas" is ten minutes old instead of three hours.** So "Recent" shows more than one bot.
 
 ## I1 · core 15: the models that he keeps
 

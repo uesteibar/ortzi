@@ -106,12 +106,13 @@ Take every value from `mocks/r3/shared/tokens.css`. The main ones:
 - **The status line** sits at the tail while a turn runs: the working mark, what the bot does now in plain words, and the elapsed time. It replaces itself and never stacks. The line is plain: it is not a button and it opens nothing (decided by the owner on 2026-12-29).
 - **Steer:** a message sent while the turn runs closes the current reply where it is and shows after it. All later text goes into a new reply below.
 - **Queue:** a queued message sits in a tray directly above the composer, with edit and remove. It enters the transcript when its turn starts.
-- **Running tasks** (desktop): while processes or subagents run behind a conversation, one quiet grey line sits on the top edge of the composer: the working mark, "1 task running" or "N tasks running", and a chevron. A press opens one row per task above the line (a terminal or agent glyph, the title on one line, the time since it started), and a second press closes it. It is closed by default, takes its own room so that the transcript ends above it, offers no actions, and goes with the last task.
+- **Running tasks** (desktop): while processes or subagents run behind a conversation, one quiet grey line sits on the top edge of the composer: the working mark, "1 task running" or "N tasks running", and a chevron. A press opens one row per task above the line (a terminal or agent glyph, the title on one line, the time since it started), and a second press closes it. It is closed by default, takes its own room so that the transcript ends above it, and goes with the last task.
+  - A task that the gateway can stop has a quiet grey "Stop" on its row, "Stopping…" and off while the order is out; a refusal shows its reason on the row. In the open list ↑ ↓ move, `X` stops the focused row, Esc closes.
 - **Selecting text** (desktop): the text of every message, code block, receipt and opened "Message from" block can be selected and copied, also across messages. Controls and the times that show on hover are not selectable.
 - **Composer:** text field, attach, microphone, a model chip such as "Opus 5.6 · High", send. On the phone the microphone and send share one place (the microphone when the composer is empty, send when it has text), decided by the owner on 2026-12-29.
   - While a turn runs, Enter sends a steer. Queue is a visible second choice. With an empty composer, the send button is Stop.
   - Stop ends the turn, removes the status line and holds the queue ("Queue held", with Resume).
-- **Voice note:** a recording state with a timer, a live waveform, discard and send. Monochrome. On send the composer is free at once, and until the message is there the note stands at the end of the transcript as its bubble, dimmed, with "Transcribing…" (or, when it is refused, with the reason, "Try again" and "Discard").
+- **Voice note:** a recording state with a timer, a live waveform, discard and send. The waveform follows the sound: soft and loud speech differ in height, and silence is a row of low, still dots. Monochrome. On send the composer is free at once, and until the message is there the note stands at the end of the transcript as its bubble, dimmed, with "Transcribing…" (or, when it is refused, with the reason, "Try again" and "Discard").
 - **Attached files** (desktop):
   - Added by the paperclip (several at once), by a drop on the chat pane, which shows one quiet line across it, "Drop to attach", and by a paste into the composer (a pasted picture is "Pasted image" with the time; pasted text stays text).
   - They stand inside the composer above the text field, in one row that scrolls sideways: a picture as a small thumbnail, another file as an icon with its name and size. Each has a remove control, and Backspace in an empty field removes the last one. They belong to the conversation or draft, as the typed text does.
@@ -212,8 +213,10 @@ Only a release build checks for updates (at start, every six hours while open, a
 ## Finder
 
 - Desktop: ⌘K opens a centred panel of about 640 px. Phone: the search icon in the top bar opens a full-screen search.
-- Empty query: "Bot chats", then recent "Sessions". With a query: matches, then "New session" for a matching place (at most three rows), then a dimmed "More" group with archived sessions and the reason on each row.
-- Each row: mark, title, path, time. ↑ ↓ move, ↵ opens, Esc closes.
+- Empty query: "Recent", the five sessions that were active last over all bots, then "Bot chats". With a query: matches, then "New session" for a matching place (at most three rows), then a dimmed "More" group with archived sessions and the reason on each row.
+- Matches: title matches at the start of a word, then mid-word ones, then those in the place or preview; within each, the latest active first.
+- Each row: mark, title, path, time. ↑ ↓ and ⌃N ⌃P move, ↵ opens, Esc closes.
+- **Commands** (desktop): what the app can do now is a group "Commands" above the other groups, each with its keys at the right; ↵ runs it where he was when he opened the finder. The core decides what matches and in what order. With an empty query the group stands at the end and holds only "Keyboard shortcuts" and "What's new".
 
 ## Push on the phone
 
@@ -221,11 +224,17 @@ Only a release build checks for updates (at start, every six hours while open, a
 - A reply in a bot chat: a notification with the bot and the start of the reply. A tap opens the bot chat.
 - The mock (`#push`) also shows the actions Deny and Allow once on the approval, and Reply on the bot chat. These actions are a stretch goal (`plan.md`, increment 7). Push is built after the review of the proof of concept.
 
-## Desktop keys
+## Keyboard
 
-⌘K finder · ⌘N new session here · ⇧⌘N new session in a place · ⌘B rail or list · ⌘\ sessions column · `E` archive · ⌘Z undo archive · ⌘↵ allow once · ⌘1 to ⌘8 bot chats · arrows and Enter in lists · ← → between the columns · Esc closes.
+Desktop. Everything can be done without the mouse. The owner approved the map; it lives in one list in the code (`desktop/ui/src/ui/keymap.ts`), and the help sheet, the key caps and the finder's commands come from that list.
 
-The mock binds Ctrl for ⌘, and Alt+N and Alt+Shift+N for the two new-session keys, because the browser owns ⌘N.
+- **Two kinds of keys.** A single letter acts on what has the focus, and never fires in a text field, a menu search or anything else that is written in. A key with ⌘ (or Ctrl) works everywhere.
+- **Esc** leaves a field first, and closes a layer second. A filter with text in it clears first.
+- **One thing has the focus at a time, and it always shows:** a dark 2 px ink ring.
+- **A focused row shows at most three key caps**, at its right end, in place of its time where it has one. They are the most used for that kind of row: a session ↵ E R (no E where it cannot be archived), a project header ↵ C, a bot ↵ P, the bot chat ↵ U. Every other key of the row still works and is in the help sheet. The rail has no room for caps.
+- **The help sheet** opens with `?` or ⌘/. It shows the group of where he is first. There is no hint bar.
+
+The browser owns ⌘N, so Alt+N and Alt+Shift+N also start a new session, in place and by choosing.
 
 ## Accepted as built
 
