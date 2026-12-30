@@ -77,6 +77,7 @@ test('an archived session is skipped', async ({ app }) => {
 test('the keys work from the composer, and a written draft is a place', async ({ app }) => {
   await visit(app, 4);
   await app.keyboard.press('Alt+n');
+  await expect(heading(app)).toHaveText('New session');
   await field(app).fill('later');
   await visit(app, 2);
   await field(app).focus();

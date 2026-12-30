@@ -68,7 +68,7 @@ export const MOD = MAC ? '⌘' : 'Ctrl';
 const always = () => true;
 
 /** The control that does it, if it is on screen: a key does what a click would do. */
-const control = (act: string) =>
+export const control = (act: string) =>
   [...document.querySelectorAll<HTMLButtonElement>(`[data-act="${act}"]`)].at(-1);
 const has = (act: string) => () => !!control(act);
 export function press(act: string): boolean {
@@ -146,6 +146,17 @@ function whereHeIs(store: CoreStore): GroupId {
   if (control('allow-once') || control('choice-1')) return 'needsYou';
   const { conversation, draft } = store.getState();
   return conversation || draft ? 'chat' : 'everywhere';
+}
+
+export const turnRuns = (store: CoreStore) =>
+  !!store.getState().conversation?.composer.turnRunning;
+
+/** `false` when no turn runs. */
+export function stopTurn(store: CoreStore) {
+  const { conversation } = store.getState();
+  if (!conversation?.composer.turnRunning) return false;
+  void store.send({ method: 'stop', params: { conversationId: conversation.id } });
+  return true;
 }
 
 const DIGITS = [1, 2, 3, 4, 5, 6, 7, 8, 9];
@@ -232,8 +243,8 @@ export const COMMANDS: readonly Command[] = [
     id: 'sessions',
     group: 'everywhere',
     label: 'Show or hide the sessions',
-    keys: [[MOD, '\\']],
-    combos: [{ key: 'Backslash', mod: true }],
+    keys: [[MOD, '.']],
+    combos: [{ key: '.', mod: true }],
     offered: (store) => {
       const bot = shownBot(store.getState());
       return !!bot && hasColumn(bot);
@@ -265,14 +276,10 @@ export const COMMANDS: readonly Command[] = [
     id: 'stop',
     group: 'chat',
     label: 'Stop the turn',
-    keys: [[MOD, '.']],
-    combos: [{ key: '.', mod: true }],
-    offered: (store) => !!store.getState().conversation?.composer.turnRunning,
-    run(store) {
-      const { conversation } = store.getState();
-      if (!conversation?.composer.turnRunning) return false;
-      void store.send({ method: 'stop', params: { conversationId: conversation.id } });
-    },
+    // Heard by the Esc handler, after everything else that takes Esc.
+    keys: [['Esc']],
+    offered: turnRuns,
+    run: stopTurn,
   },
   {
     id: 'model',
@@ -496,7 +503,13 @@ export const COMMANDS: readonly Command[] = [
     keys: [['↑']],
     note: 'in an empty field',
   },
-  { id: 'leave', group: 'composer', label: 'Leave the field', keys: [['Esc']] },
+  {
+    id: 'leave',
+    group: 'composer',
+    label: 'Leave the field',
+    keys: [['Esc']],
+    note: 'when no turn runs',
+  },
 
   {
     id: 'news',
@@ -514,7 +527,7 @@ const ANY_SHIFT = new Set(['?', '/', '.']);
  * What a physical bracket key may type and still be another shortcut's: the text sizes, the help
  * sheet and the rest.
  */
-const NOT_A_BRACKET = new Set(['+', '=', '-', '_', '0', '?', '/', '.', '\\', '[', ']']);
+const NOT_A_BRACKET = new Set(['+', '=', '-', '_', '0', '?', '/', '.', '[', ']']);
 
 /**
  * On many layouts a bracket needs Option, and the bracket keys type other things. So the character

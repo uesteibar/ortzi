@@ -367,3 +367,14 @@ test('a refused microphone is said, and the composer stays', async ({ app }) => 
   await expect(field(app)).toHaveValue(TYPED);
   await expect(field(app)).toBeFocused();
 });
+
+test('Esc during a recording stops no turn, and keeps the recording', async ({ app }) => {
+  await app.locator('.srow[data-session]', { hasText: 'MER-378' }).click();
+  await mic(app).click();
+  await expect(recording(app)).toBeVisible();
+  await app.keyboard.press('Escape');
+  await app.waitForTimeout(300);
+  await expect(recording(app)).toBeVisible();
+  await discard(app).click();
+  await expect(field(app)).toHaveAttribute('placeholder', 'Steer Orbit while it works');
+});

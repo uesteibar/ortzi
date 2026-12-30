@@ -165,12 +165,12 @@ test.describe('in a chat', () => {
     await expect(field(app)).toBeFocused();
   });
 
-  test('⌘. stops the turn, also while he types', async ({ app }) => {
+  test('Esc stops the turn, also while he types', async ({ app }) => {
     await openSession(app, WORKING);
     const stop = main(app).getByRole('button', { name: 'Stop', exact: true });
     await expect(stop).toBeVisible();
     await field(app).fill('half a thought');
-    await app.keyboard.press('Control+.');
+    await app.keyboard.press('Escape');
     await expect(field(app)).toHaveAttribute('placeholder', 'Message Orbit');
     await expect(field(app)).toHaveValue('half a thought');
   });
