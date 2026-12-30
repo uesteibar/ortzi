@@ -408,6 +408,11 @@ Choices made while building, where the documents did not decide. One line of rea
 - **Transcript time reveal listens on `PointerEventPass.Main` with a 24 dp left-edge guard, yielding to vertical scrolling and any horizontally-scrollable child (e.g. code blocks), translating rows via `graphicsLayer` with exponential resistance (`M * (1 - exp(-pull / M))`, `M = 64 dp`) and sliding back in `200 ms`; TalkBack reads each message's time via `stateDescription`.** Avoids fighting system back, vertical scrolling, code blocks, links, or text selection while avoiding per-frame recomposition.
 - **Voice level polling runs off the main thread on `ortzi-voice-level-worker` every `125 ms` (priming `MediaRecorder.maxAmplitude` right after `start()`, locking against `stop()`/`cancel()`, widening the dB floor to `-58 dB`, and drawing 30 dp calm grey bars with `3 dp` silence bars).** Fixes main-thread polling, unprimed first-call zero reads, and overly clipped low speech levels.
 
+## I3 · Android 19
+
+- **A recording bar's height is the square root of the recorder's peak.** The decibel scale drew speech from soft to loud between half and full height; a root needs no guess about a phone's microphone gain. The recorder and the file are unchanged.
+- **The sound tests use the windowed emulator, drawing off screen.** The `-no-window` binary could not open the host's PulseAudio on PipeWire.
+
 ## I1 · core 14: stopping a task, the finder, silent replies
 
 - **`stopTask` of a task that is gone succeeds.** What he wanted is true.
