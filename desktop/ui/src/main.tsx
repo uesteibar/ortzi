@@ -8,6 +8,7 @@ import './styles/tokens.css';
 import './styles/app.css';
 import { App } from './ui/App';
 import { CoreContext } from './ui/core';
+import { draftHolds } from './ui/newSession';
 import { modelStore, pinnedBots } from './ui/prefs';
 
 // The address of the core is configuration, never code.
@@ -21,7 +22,7 @@ const root = createRoot(document.getElementById('root')!);
 if (isTauri()) {
   void startDesktop(root);
 } else if (bridge) {
-  const store = createCoreStore(webSocketTransport(bridge), pinnedBots, modelStore);
+  const store = createCoreStore(webSocketTransport(bridge), pinnedBots, modelStore, draftHolds);
   root.render(
     <StrictMode>
       <CoreContext.Provider value={store}>

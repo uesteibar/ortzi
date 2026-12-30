@@ -36,13 +36,20 @@ export function changePlace(store: CoreStore, from: PlaceRef, to: PlaceRef) {
   void store.startDraft(to);
 }
 
+/** Whether the draft of that key holds text, a file or a voice note. */
+export const draftHolds = (key: string) =>
+  !!(
+    drafts.get(key)?.trim() ||
+    attached.list(key).length ||
+    voiceNotes.get(key) ||
+    voiceNotes.sent(key).length
+  );
+
 /** Esc leaves a draft that holds no text, no file and no voice note. */
 export function leaveEmptyDraft(store: CoreStore): boolean {
   const { draft } = store.getState();
   if (!draft) return false;
-  const key = draftKey(draft.place);
-  const holds = drafts.get(key)?.trim() || attached.list(key).length;
-  if (holds || voiceNotes.get(key) || voiceNotes.sent(key).length) return false;
+  if (draftHolds(draftKey(draft.place))) return false;
   store.leaveDraft();
   return true;
 }

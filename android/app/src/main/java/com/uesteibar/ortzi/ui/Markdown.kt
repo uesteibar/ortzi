@@ -68,6 +68,7 @@ private fun cachedParsedMarkdownBlocks(markdown: String): List<ParsedMarkdownBlo
     return parsed
 }
 
+/** His own words in a bubble; replies go through [cachedParsedMarkdownBlocks]. */
 internal fun cachedInlineMarkdown(
     text: String,
     inlineCodeBg: Color = OrtziColors.Sunk,
@@ -77,7 +78,7 @@ internal fun cachedInlineMarkdown(
     synchronized(inlineMarkdownCache) {
         inlineMarkdownCache[key]?.let { return it }
     }
-    val formatted = formatInlineMarkdown(text, inlineCodeBg)
+    val formatted = formatInlineMarkdown(text, inlineCodeBg, markdownLinks = false)
     synchronized(inlineMarkdownCache) {
         inlineMarkdownCache[key] = formatted
     }
@@ -186,10 +187,52 @@ private fun countChar(text: String, start: Int, end: Int, target: Char): Int {
     return count
 }
 
+private val webPage = Regex("^https?://", RegexOption.IGNORE_CASE)
+
+private class MarkdownLink(val labelStart: Int, val labelEnd: Int, val address: String, val end: Int)
+
+/** The index of the bracket that closes the one at [open], or -1. */
+private fun closingIndex(text: String, open: Int, opening: Char, closing: Char): Int {
+    var depth = 0
+    for (idx in open until text.length) {
+        if (text[idx] == opening) depth++
+        if (text[idx] == closing && --depth == 0) return idx
+    }
+    return -1
+}
+
+/** `[words](address)`, with an optional `<address>` and `"title"`, whose `[` is at [start]. */
+private fun matchMarkdownLink(text: String, start: Int): MarkdownLink? {
+    val labelEnd = closingIndex(text, start, '[', ']')
+    if (labelEnd < 0 || labelEnd + 1 >= text.length || text[labelEnd + 1] != '(') return null
+    val close = closingIndex(text, labelEnd + 1, '(', ')')
+    if (close < 0) return null
+    var address = text.substring(labelEnd + 2, close).trim()
+    val title = address.indexOf(" \"")
+    if (title > 0 && address.endsWith('"')) address = address.substring(0, title).trim()
+    address = address.removeSurrounding("<", ">")
+    if (address.isEmpty() || address.any { it.isWhitespace() }) return null
+    return MarkdownLink(start + 1, labelEnd, address, close + 1)
+}
+
+/**
+ * [markdownLinks] draws `[words](address)` as the words that open the address. His own words are
+ * not markdown, so they keep it as typed, with the plain address linked.
+ */
 fun formatInlineMarkdown(
     text: String,
     inlineCodeBg: Color = OrtziColors.Sunk,
+    markdownLinks: Boolean = true,
 ): AnnotatedString = buildAnnotatedString {
+    appendInline(text, inlineCodeBg, markdownLinks, inLink = false)
+}
+
+private fun AnnotatedString.Builder.appendInline(
+    text: String,
+    inlineCodeBg: Color,
+    markdownLinks: Boolean,
+    inLink: Boolean,
+) {
     val len = text.length
     var i = 0
     var plainStart = 0
@@ -203,8 +246,33 @@ fun formatInlineMarkdown(
     while (i < len) {
         val c = text[i]
         when (c) {
+            '[', '!' -> {
+                val open = if (c == '!') i + 1 else i
+                val link = if (markdownLinks && !inLink && open < len && text[open] == '[') {
+                    matchMarkdownLink(text, open)
+                } else {
+                    null
+                }
+                if (link != null) {
+                    flushPlain(i)
+                    val label = text.substring(link.labelStart, link.labelEnd).ifBlank { link.address }
+                    // An address that is no web page is dropped, and its words stay.
+                    if (webPage.containsMatchIn(link.address)) {
+                        withLink(LinkAnnotation.Url(url = link.address, styles = ortziLinkStyles)) {
+                            appendInline(label, inlineCodeBg, markdownLinks, inLink = true)
+                        }
+                    } else {
+                        appendInline(label, inlineCodeBg, markdownLinks, inLink)
+                    }
+                    i = link.end
+                    plainStart = i
+                } else {
+                    i++
+                }
+            }
+
             'h' -> {
-                val urlEnd = matchPlainHttpUrlEnd(text, i)
+                val urlEnd = if (inLink) null else matchPlainHttpUrlEnd(text, i)
                 if (urlEnd != null) {
                     flushPlain(i)
                     val url = text.substring(i, urlEnd)
@@ -246,7 +314,7 @@ fun formatInlineMarkdown(
                     if (end > i + 2) {
                         flushPlain(i)
                         withStyle(SpanStyle(fontWeight = OrtziWeights.SemiBold)) {
-                            append(text, i + 2, end)
+                            appendInline(text.substring(i + 2, end), inlineCodeBg, markdownLinks, inLink)
                         }
                         i = end + 2
                         plainStart = i
@@ -258,7 +326,7 @@ fun formatInlineMarkdown(
                     if (end > i + 1) {
                         flushPlain(i)
                         withStyle(SpanStyle(fontStyle = FontStyle.Italic)) {
-                            append(text, i + 1, end)
+                            appendInline(text.substring(i + 1, end), inlineCodeBg, markdownLinks, inLink)
                         }
                         i = end + 1
                         plainStart = i

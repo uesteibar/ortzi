@@ -40,10 +40,10 @@ test('collapsing the projects does not shift the column sideways', async ({ app 
   await expect.poll(() => app.locator('.col2').evaluate((node) => node.scrollLeft)).toBe(0);
 });
 
-test('⌘\\ closes the column for one bot only, and the header carries the way back', async ({ app }) => {
+test('⌘. closes the column for one bot only, and the header carries the way back', async ({ app }) => {
   await botRow(app, 'Orbit').click();
   await expect.poll(() => columnWidth(app)).toBe(280);
-  await app.keyboard.press('Meta+\\');
+  await app.keyboard.press('Meta+.');
   await expect.poll(() => columnWidth(app)).toBe(0);
   const crumbs = app.getByRole('navigation', { name: 'Breadcrumb' });
   await expect(crumbs).toContainText('Orbit');

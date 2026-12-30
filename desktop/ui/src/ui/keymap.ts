@@ -30,6 +30,8 @@ interface Combo {
   mod?: true;
   alt?: true;
   shift?: true;
+  /** `key` is a bracket, and this is the `event.code` of its key on a US keyboard. */
+  bracket?: 'BracketLeft' | 'BracketRight';
 }
 
 export interface Command {
@@ -66,7 +68,7 @@ export const MOD = MAC ? '⌘' : 'Ctrl';
 const always = () => true;
 
 /** The control that does it, if it is on screen: a key does what a click would do. */
-const control = (act: string) =>
+export const control = (act: string) =>
   [...document.querySelectorAll<HTMLButtonElement>(`[data-act="${act}"]`)].at(-1);
 const has = (act: string) => () => !!control(act);
 export function press(act: string): boolean {
@@ -146,7 +148,31 @@ function whereHeIs(store: CoreStore): GroupId {
   return conversation || draft ? 'chat' : 'everywhere';
 }
 
+export const turnRuns = (store: CoreStore) =>
+  !!store.getState().conversation?.composer.turnRunning;
+
+/** `false` when no turn runs. */
+export function stopTurn(store: CoreStore) {
+  const { conversation } = store.getState();
+  if (!conversation?.composer.turnRunning) return false;
+  void store.send({ method: 'stop', params: { conversationId: conversation.id } });
+  return true;
+}
+
 const DIGITS = [1, 2, 3, 4, 5, 6, 7, 8, 9];
+
+/** Back (-1) or forward (1). The key does nothing at either end, and is never the browser's. */
+const travel = (id: string, label: string, direction: -1 | 1, combo: Combo): Command => ({
+  id,
+  group: 'everywhere',
+  label,
+  keys: [[MOD, combo.key]],
+  combos: [combo],
+  // In a field too, before it can do anything else with the key.
+  first: true,
+  offered: (store) => store.canGo(direction),
+  run: (store) => void store.go(direction),
+});
 
 export const COMMANDS: readonly Command[] = [
   {
@@ -202,6 +228,8 @@ export const COMMANDS: readonly Command[] = [
     offered: (store) => !!store.getState().roster?.needsYou.length,
     run: nextNeedsYou,
   },
+  travel('back', 'Back', -1, { key: '[', mod: true, bracket: 'BracketLeft' }),
+  travel('forward', 'Forward', 1, { key: ']', mod: true, bracket: 'BracketRight' }),
   {
     id: 'rail',
     group: 'everywhere',
@@ -215,8 +243,8 @@ export const COMMANDS: readonly Command[] = [
     id: 'sessions',
     group: 'everywhere',
     label: 'Show or hide the sessions',
-    keys: [[MOD, '\\']],
-    combos: [{ key: 'Backslash', mod: true }],
+    keys: [[MOD, '.']],
+    combos: [{ key: '.', mod: true }],
     offered: (store) => {
       const bot = shownBot(store.getState());
       return !!bot && hasColumn(bot);
@@ -248,14 +276,10 @@ export const COMMANDS: readonly Command[] = [
     id: 'stop',
     group: 'chat',
     label: 'Stop the turn',
-    keys: [[MOD, '.']],
-    combos: [{ key: '.', mod: true }],
-    offered: (store) => !!store.getState().conversation?.composer.turnRunning,
-    run(store) {
-      const { conversation } = store.getState();
-      if (!conversation?.composer.turnRunning) return false;
-      void store.send({ method: 'stop', params: { conversationId: conversation.id } });
-    },
+    // Heard by the Esc handler, after everything else that takes Esc.
+    keys: [['Esc']],
+    offered: turnRuns,
+    run: stopTurn,
   },
   {
     id: 'model',
@@ -479,7 +503,13 @@ export const COMMANDS: readonly Command[] = [
     keys: [['↑']],
     note: 'in an empty field',
   },
-  { id: 'leave', group: 'composer', label: 'Leave the field', keys: [['Esc']] },
+  {
+    id: 'leave',
+    group: 'composer',
+    label: 'Leave the field',
+    keys: [['Esc']],
+    note: 'when no turn runs',
+  },
 
   {
     id: 'news',
@@ -493,7 +523,34 @@ export const COMMANDS: readonly Command[] = [
 /** Punctuation takes Shift on some layouts and not on others. */
 const ANY_SHIFT = new Set(['?', '/', '.']);
 
+/**
+ * What a physical bracket key may type and still be another shortcut's: the text sizes, the help
+ * sheet and the rest.
+ */
+const NOT_A_BRACKET = new Set(['+', '=', '-', '_', '0', '?', '/', '.', '[', ']']);
+
+/**
+ * On many layouts a bracket needs Option, and the bracket keys type other things. So the character
+ * counts with ⌘, Option or not, and so does the place of the key. Ctrl with Alt is AltGr, which
+ * only types.
+ */
+function hearsBracket({ key, bracket }: Combo, event: KeyboardEvent, mod: boolean) {
+  if (event.key === key) return mod || event.metaKey;
+  return mod && !event.shiftKey && event.code === bracket && !NOT_A_BRACKET.has(event.key);
+}
+
+/** Back or forward, under a layer too, where the key does nothing and must still not navigate. */
+export const isTravel = (event: KeyboardEvent) =>
+  COMMANDS.some((c) => c.combos?.some((o) => o.bracket && hears(o, event, hasMod(event))));
+
+/** AltGr arrives as Ctrl and Alt on some systems: it types. In a field on a Mac, Ctrl moves. */
+const hasMod = (event: KeyboardEvent) =>
+  (event.metaKey || (event.ctrlKey && !(MAC && isTyping(event)))) && !event.altKey;
+
+const isTyping = (event: KeyboardEvent) => !!(event.target as Element).closest?.(TYPING);
+
 function hears(combo: Combo, event: KeyboardEvent, mod: boolean) {
+  if (combo.bracket) return hearsBracket(combo, event, mod);
   const alt = event.altKey && !event.metaKey && !event.ctrlKey;
   if (mod !== !!combo.mod || alt !== !!combo.alt) return false;
   if (!ANY_SHIFT.has(combo.key) && event.shiftKey !== !!combo.shift) return false;
@@ -508,10 +565,8 @@ const TYPING =
 
 /** The command that a key asks for, among those that are heard `first` or later. */
 export function commandFor(event: KeyboardEvent, first: boolean): Command | undefined {
-  const typing = !!(event.target as Element).closest?.(TYPING);
-  // AltGr arrives as Ctrl and Alt on some systems. It types characters. In a field on a Mac, Ctrl
-  // moves the cursor.
-  const mod = (event.metaKey || (event.ctrlKey && !(MAC && typing))) && !event.altKey;
+  const typing = isTyping(event);
+  const mod = hasMod(event);
   const bare = !mod && !event.altKey && !event.ctrlKey && !event.metaKey;
   if (bare && typing) return;
   const row = focusedRow()?.dataset.row as RowKind | '' | undefined;
