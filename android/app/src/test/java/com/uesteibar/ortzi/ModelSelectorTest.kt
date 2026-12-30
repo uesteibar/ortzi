@@ -47,6 +47,21 @@ class ModelSelectorTest {
     }
 
     @Test
+    fun aDraftsRowOfTheModelInUseShowsTheLevelThatTheDraftHolds() {
+        val held = option("maker/large", listOf(Effort.HIGH, Effort.MAX), Effort.HIGH).copy(lastEffort = Effort.HIGH)
+        val other = option("maker/other", listOf(Effort.LOW), Effort.LOW).copy(lastEffort = Effort.LOW)
+        val unused = option("maker/unused", listOf(Effort.LOW), Effort.LOW)
+        val plain = option("maker/plain", emptyList(), null)
+
+        assertEquals(Effort.MAX, ModelSelector.rowEffort(held, held.id, Effort.MAX))
+        assertEquals(Effort.LOW, ModelSelector.rowEffort(other, held.id, Effort.MAX))
+        assertNull(ModelSelector.rowEffort(unused, held.id, Effort.MAX))
+        assertNull(ModelSelector.rowEffort(plain, plain.id, Effort.MAX))
+        // A conversation holds nothing of its own: the row says what the model remembers.
+        assertEquals(Effort.HIGH, ModelSelector.rowEffort(held, held.id, null))
+    }
+
+    @Test
     fun aModelPickedInADraftStartsAtItsOwnEffortAndARefreshKeepsBoth() {
         val opened = ActiveDraft(draft = usual, modelId = "maker/usual", modelName = "Usual", effort = Effort.MEDIUM)
 

@@ -321,6 +321,7 @@ fun OrtziRoot(state: OrtziState) {
             ModelSheet(
                 state = state,
                 currentModelId = currentModelId,
+                draftEffort = activeDraft?.effort.takeIf { openConv == null },
                 botId = scopeBotId,
                 conversationId = scopeConversationId,
                 onDismiss = { state.closeModelSheet() },

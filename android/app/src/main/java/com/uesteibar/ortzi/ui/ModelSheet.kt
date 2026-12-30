@@ -51,6 +51,7 @@ import com.uesteibar.ortzi.OrtziState
 import com.uesteibar.ortzi.R
 import com.uesteibar.ortzi.theme.OrtziColors
 import com.uesteibar.ortzi.theme.OrtziWeights
+import uniffi.ortzi_core.Effort
 import uniffi.ortzi_core.ModelGroup
 import uniffi.ortzi_core.ModelOption
 
@@ -70,6 +71,8 @@ internal fun rememberModelOption(
 fun ModelSheet(
     state: OrtziState,
     currentModelId: String,
+    /** The level that a draft holds; null in a conversation. */
+    draftEffort: Effort? = null,
     botId: String? = null,
     conversationId: String? = null,
     onDismiss: () -> Unit,
@@ -146,6 +149,7 @@ fun ModelSheet(
                             showProvider = showProvider,
                             selected = model.id == currentModelId,
                             highlighted = first,
+                            effort = ModelSelector.rowEffort(model, currentModelId, draftEffort),
                             testTag = if (showProvider) "model_match_${model.id}" else "model_opt_${model.id}",
                             onClick = { onSelectModel(model) },
                         )
@@ -215,6 +219,7 @@ private fun ModelRow(
     showProvider: Boolean,
     selected: Boolean,
     highlighted: Boolean,
+    effort: Effort?,
     testTag: String,
     onClick: () -> Unit,
 ) {
@@ -249,7 +254,7 @@ private fun ModelRow(
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier.weight(1f),
         )
-        val trailing = if (showProvider) model.provider else model.lastEffort?.let(Formatting::effortLabel)
+        val trailing = if (showProvider) model.provider else effort?.let(Formatting::effortLabel)
         if (trailing != null) {
             Text(text = trailing, fontSize = 14.sp, color = OrtziColors.Ink3, maxLines = 1)
         }

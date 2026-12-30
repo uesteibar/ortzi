@@ -136,6 +136,14 @@ object ModelSelector {
      */
     fun effortChipLabel(effort: Effort, option: ModelOption?): String? =
         if (option != null && option.efforts.isEmpty()) null else Formatting.effortLabel(effort)
+
+    /**
+     * The level at the right of a model's row, or null for none: the one that the model remembers.
+     * A draft has sent nothing yet, so the model that it holds shows the draft's level instead;
+     * [held] is null outside a draft.
+     */
+    fun rowEffort(option: ModelOption, inUseId: String, held: Effort?): Effort? =
+        if (held != null && option.id == inUseId && option.efforts.isNotEmpty()) held else option.lastEffort
 }
 
 /** The core's model preferences as one string: one entry per line, its fields split by tabs. */
