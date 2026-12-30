@@ -1,56 +1,41 @@
 package com.uesteibar.ortzi.ui
 
-import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.relocation.BringIntoViewRequester
-import androidx.compose.foundation.relocation.bringIntoViewRequester
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawWithContent
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
@@ -59,7 +44,6 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.max
 import androidx.compose.ui.unit.sp
 import com.uesteibar.ortzi.Formatting
 import com.uesteibar.ortzi.ModelSelector
@@ -87,12 +71,12 @@ internal fun rememberModelOption(
 fun ModelSheet(
     state: OrtziState,
     currentModelId: String,
-    currentEffort: Effort,
+    /** The level that a draft holds; null in a conversation. */
+    draftEffort: Effort? = null,
     botId: String? = null,
     conversationId: String? = null,
     onDismiss: () -> Unit,
     onSelectModel: (ModelOption) -> Unit,
-    onSelectEffort: (Effort) -> Unit,
     onKeepModel: (modelId: String, kept: Boolean) -> Unit,
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
@@ -107,7 +91,6 @@ fun ModelSheet(
     val shown = remember(query, botId, conversationId, revision, state.modelRevision) {
         state.models(query, botId, conversationId)
     }
-    val inUse = ModelSelector.find(every, currentModelId)
     val listState = rememberLazyListState()
     LaunchedEffect(editing, trimmed) { listState.scrollToItem(0) }
 
@@ -166,6 +149,7 @@ fun ModelSheet(
                             showProvider = showProvider,
                             selected = model.id == currentModelId,
                             highlighted = first,
+                            effort = ModelSelector.rowEffort(model, currentModelId, draftEffort),
                             testTag = if (showProvider) "model_match_${model.id}" else "model_opt_${model.id}",
                             onClick = { onSelectModel(model) },
                         )
@@ -205,11 +189,6 @@ fun ModelSheet(
                         .testTag("model_refusal"),
                 )
             }
-
-            if (!editing && inUse != null) {
-                HorizontalDivider(thickness = 1.dp, color = OrtziColors.Line2)
-                EffortFooter(inUse, currentEffort, onSelectEffort)
-            }
         }
     }
 }
@@ -235,132 +214,12 @@ private fun QuietLine(text: String, testTag: String) {
 }
 
 @Composable
-private fun EffortFooter(model: ModelOption, current: Effort, onSelect: (Effort) -> Unit) {
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 12.dp)
-            .testTag("effort_footer"),
-        verticalArrangement = Arrangement.spacedBy(6.dp),
-    ) {
-        if (model.efforts.isEmpty()) {
-            Box(
-                modifier = Modifier.heightIn(min = 48.dp).padding(horizontal = 6.dp),
-                contentAlignment = Alignment.CenterStart,
-            ) {
-                Text(
-                    text = "${model.name} has no effort levels.",
-                    fontSize = 14.sp,
-                    color = OrtziColors.Ink3,
-                    modifier = Modifier.testTag("effort_none"),
-                )
-            }
-        } else {
-            Text(
-                text = "Effort · ${model.name}",
-                fontSize = 13.sp,
-                fontWeight = OrtziWeights.MediumStrong,
-                color = OrtziColors.Ink3,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.padding(horizontal = 6.dp).testTag("effort_label"),
-            )
-            EffortStrip(model, current, onSelect)
-        }
-    }
-}
-
-/** One segment for each level. They share the width; when the labels need more, it scrolls. */
-@OptIn(ExperimentalFoundationApi::class)
-@Composable
-private fun EffortStrip(model: ModelOption, current: Effort, onSelect: (Effort) -> Unit) {
-    val scroll = rememberScrollState()
-    BoxWithConstraints(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(14.dp))
-            .background(OrtziColors.Sunk)
-            .padding(3.dp)
-            .testTag("effort_strip"),
-    ) {
-        val share = max(48.dp, maxWidth / model.efforts.size)
-        Row(
-            modifier = Modifier
-                // A faded edge says that there are more levels on that side.
-                .drawWithContent {
-                    drawContent()
-                    val fade = 28.dp.toPx()
-                    if (scroll.canScrollBackward) {
-                        drawRect(
-                            brush = Brush.horizontalGradient(
-                                listOf(OrtziColors.Sunk, Color.Transparent),
-                                startX = 0f,
-                                endX = fade,
-                            ),
-                            size = Size(fade, size.height),
-                        )
-                    }
-                    if (scroll.canScrollForward) {
-                        drawRect(
-                            brush = Brush.horizontalGradient(
-                                listOf(Color.Transparent, OrtziColors.Sunk),
-                                startX = size.width - fade,
-                                endX = size.width,
-                            ),
-                            topLeft = Offset(size.width - fade, 0f),
-                            size = Size(fade, size.height),
-                        )
-                    }
-                }
-                .horizontalScroll(scroll),
-        ) {
-            model.efforts.forEach { effort ->
-                key(model.id, effort) {
-                    val isSelected = effort == current
-                    val inView = remember { BringIntoViewRequester() }
-                    LaunchedEffect(isSelected) {
-                        if (isSelected) inView.bringIntoView()
-                    }
-                    val shape = RoundedCornerShape(11.dp)
-                    Box(
-                        contentAlignment = Alignment.Center,
-                        modifier = Modifier
-                            .bringIntoViewRequester(inView)
-                            .widthIn(min = share)
-                            .height(48.dp)
-                            .clip(shape)
-                            .then(
-                                if (isSelected) {
-                                    Modifier.background(OrtziColors.Bg).border(1.dp, OrtziColors.Line, shape)
-                                } else {
-                                    Modifier
-                                },
-                            )
-                            .selectable(selected = isSelected, role = Role.RadioButton) { onSelect(effort) }
-                            .padding(horizontal = 4.dp)
-                            .testTag("effort_${effort.name.lowercase()}"),
-                    ) {
-                        Text(
-                            text = Formatting.effortLabel(effort),
-                            fontSize = 14.sp,
-                            fontWeight = if (isSelected) OrtziWeights.MediumStrong else OrtziWeights.Regular,
-                            color = if (isSelected) OrtziColors.Ink else OrtziColors.Ink2,
-                            maxLines = 1,
-                            softWrap = false,
-                        )
-                    }
-                }
-            }
-        }
-    }
-}
-
-@Composable
 private fun ModelRow(
     model: ModelOption,
     showProvider: Boolean,
     selected: Boolean,
     highlighted: Boolean,
+    effort: Effort?,
     testTag: String,
     onClick: () -> Unit,
 ) {
@@ -395,7 +254,7 @@ private fun ModelRow(
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier.weight(1f),
         )
-        val trailing = if (showProvider) model.provider else model.lastEffort?.let(Formatting::effortLabel)
+        val trailing = if (showProvider) model.provider else effort?.let(Formatting::effortLabel)
         if (trailing != null) {
             Text(text = trailing, fontSize = 14.sp, color = OrtziColors.Ink3, maxLines = 1)
         }

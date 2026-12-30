@@ -396,13 +396,16 @@ class OrtziRigTest {
         rule.onNodeWithText(typedText).assertIsDisplayed()
 
         // Wait without leaving the draft: the model chip learns the model name and typed text stays
-        waitUntilOrExplain(30_000, "model_chip on draft to show 'fake-model · High'") {
+        waitUntilOrExplain(30_000, "draft chips to show fake-model and High") {
             rule.onAllNodes(hasTestTag("draft_screen")).fetchSemanticsNodes().isNotEmpty() &&
-                rule.onAllNodes(hasTestTag("model_chip") and hasText("fake-model · High"))
+                rule.onAllNodes(hasTestTag("model_chip") and hasText("fake-model"))
+                    .fetchSemanticsNodes().isNotEmpty() &&
+                rule.onAllNodes(hasTestTag("effort_chip") and hasText("High"))
                     .fetchSemanticsNodes().isNotEmpty()
         }
         rule.onNodeWithTag("draft_screen").assertIsDisplayed()
-        rule.onNode(hasTestTag("model_chip") and hasText("fake-model · High")).assertIsDisplayed()
+        rule.onNode(hasTestTag("model_chip") and hasText("fake-model")).assertIsDisplayed()
+        rule.onNode(hasTestTag("effort_chip") and hasText("High")).assertIsDisplayed()
         rule.onNodeWithText(typedText).assertIsDisplayed()
     }
 
@@ -883,18 +886,15 @@ class OrtziRigTest {
         val appState = appState()
         val sessionId = createAtlasSession(appState, "[[say Ready.]]", expectedReply = "Ready.")
 
-        // Open model sheet and switch effort to Low
-        rule.onNodeWithTag("model_chip").assertIsDisplayed().performClick()
-        waitUntilOrExplain(10_000, "model sheet to open") {
-            rule.onAllNodes(hasTestTag("model_sheet")).fetchSemanticsNodes().isNotEmpty()
-        }
+        // Open the effort sheet and take Low, which closes it
+        rule.onNodeWithTag("effort_chip").assertIsDisplayed().performClick()
+        waitForTag("effort_low")
         rule.onNodeWithTag("effort_low").assertIsDisplayed().performClick()
-        Espresso.pressBack()
-        waitUntilOrExplain(10_000, "model sheet to dismiss") {
-            rule.onAllNodes(hasTestTag("model_sheet")).fetchSemanticsNodes().isEmpty()
+        waitUntilOrExplain(10_000, "effort sheet to dismiss") {
+            rule.onAllNodes(hasTestTag("effort_sheet")).fetchSemanticsNodes().isEmpty()
         }
-        waitUntilOrExplain(15_000, "model chip to show Low before restart") {
-            rule.onAllNodes(hasTestTag("model_chip") and hasText("Low", substring = true))
+        waitUntilOrExplain(15_000, "effort chip to show Low before restart") {
+            rule.onAllNodes(hasTestTag("effort_chip") and hasText("Low"))
                 .fetchSemanticsNodes().isNotEmpty()
         }
 
@@ -918,12 +918,12 @@ class OrtziRigTest {
         rule.onNodeWithTag("session_$sessionId").performClick()
 
         // Chip shows Low after reopening from the gateway
-        waitUntilOrExplain(30_000, "model chip to show Low after restart") {
+        waitUntilOrExplain(30_000, "effort chip to show Low after restart") {
             rule.onAllNodes(hasTestTag("chat_screen")).fetchSemanticsNodes().isNotEmpty() &&
-                rule.onAllNodes(hasTestTag("model_chip") and hasText("Low", substring = true))
+                rule.onAllNodes(hasTestTag("effort_chip") and hasText("Low"))
                     .fetchSemanticsNodes().isNotEmpty()
         }
-        rule.onNode(hasTestTag("model_chip") and hasText("Low", substring = true)).assertIsDisplayed()
+        rule.onNode(hasTestTag("effort_chip") and hasText("Low")).assertIsDisplayed()
     }
 
     @Test
