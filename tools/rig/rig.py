@@ -56,6 +56,9 @@ DEFAULT_REF = "1eb1c8f2a3cec6c36792f89a80dffb2ffc00492e"
 LIVE_GATEWAY_PORT = 9119
 TAG_VAR = "ORTZI_RIG_TAG"
 PR_SET_NO_NEW_PRIVS = 38
+# Names a Chromium for the requests that need a page: a login to save and a one-time code. The gateway
+# starts it headless with a profile in the rig's home. Without it only those two cannot be provoked.
+BROWSER_VAR = "ORTZI_RIG_BROWSER"
 # How many skills of `alpha` miss their key. A key that is given is stored, and not asked for again.
 KEY_SKILLS = 8
 EXTRAS = ("web", "mcp")
@@ -462,6 +465,8 @@ def start(state, tree, python, model_port, web_port):
     if state["auth"]["type"] == PASSWORD_AUTH:
         config += basic_auth_yaml(state["auth"]["username"], state["auth"]["password"])
         host = GATED_LOOPBACK
+    program = os.environ.get(BROWSER_VAR)
+    browser = f"browser:\n  executable_path: {program}\n" if program else ""
     (home / "config.yaml").write_text(config)
     # The default profile is the rig's home. It has a name of its own, as after `profile rename`.
     (home / "profile.yaml").write_text(f"display_name: {DEFAULT_BOT_NAME}\n")
@@ -473,7 +478,7 @@ def start(state, tree, python, model_port, web_port):
     log("creating the bots")
     for bot, stt in (("alpha", STT_AS_TEXT), ("beta", STT_OFF)):
         run([*cli, "profile", "create", bot, "--no-alias", "--no-skills"], cwd=home, env=env, timeout=120)
-        (home / "profiles" / bot / "config.yaml").write_text(config_yaml(model_port, state["workspace"], stt))
+        (home / "profiles" / bot / "config.yaml").write_text(config_yaml(model_port, state["workspace"], stt) + browser)
         # The official apps mark their bots so; the gateway then lets a bot chat message another bot.
         (home / "profiles" / bot / "profile.yaml").write_text("ui_meta:\n  hermes-bots: {}\n")
     for number in range(1, KEY_SKILLS + 1):

@@ -17,7 +17,13 @@ from pathlib import Path
 
 MODEL = "fake-model"
 STAND_IN = Path(__file__).resolve().parent / "bin" / "sudo"
-STEP = re.compile(r"\[\[(say|stream|tool|later|run|ask|pick|print|dm|echo|key|sudo|vault|write)\b([^\]]*)\]\]")
+# What the rig's browser opens: a form to sign in with, and one for a one-time code.
+PAGES = {
+    "/login": b"<!doctype html><title>Example sign-in</title><form><input name=email type=email>"
+              b"<input name=password type=password></form>",
+    "/code": b"<!doctype html><title>Example code</title><form><input name=otp autocomplete=one-time-code></form>",
+}
+STEP = re.compile(r"\[\[(say|stream|tool|later|run|ask|pick|print|dm|echo|key|sudo|vault|page|write)\b([^\]]*)\]\]")
 ECHO_CHARS = 1500
 STEER_LEAD = "[OUT-OF-BAND USER MESSAGE"
 CHUNK_CHARS = 8
@@ -61,6 +67,8 @@ def plan(messages):
     steps, done = script_of(messages)
     if done >= len(steps):
         last = next((text_of(m) for m in reversed(messages) if m.get("role") == "tool"), "")
+        # The gateway wraps what came from a page in a warning to the model: the reply says what is inside.
+        last = last.split("\n\n", 1)[-1] if last.startswith("<untrusted_tool_result") else last
         reply = f"rig: done. last tool said: {last[:TOOL_EXCERPT_CHARS]}" if last else "rig: done."
         return {"chunks": split(reply), "delay": 0.0}
     kind, rest = steps[done]
@@ -105,6 +113,10 @@ def plan(messages):
         return {"chunks": [], "delay": 0.0, "tool": ("terminal", {"command": sudo_command(args[0])})}
     if kind == "vault":
         return {"chunks": [], "delay": 0.0, "tool": ("browser_vault", vault_call(args[0]))}
+    if kind == "page":
+        # Opens a page of this server in the rig's browser: `login` or `code`.
+        code = f"new_tab('http://127.0.0.1:{sys.argv[1]}/{args[0]}')\nwait_for_load()\nprint('opened')"
+        return {"chunks": [], "delay": 0.0, "tool": ("browser_exec", {"code": code})}
     if kind == "write":
         call = {"path": args[0], "content": args[1] if len(args) > 1 else "rig\n"}
         return {"chunks": [], "delay": 0.0, "tool": ("write_file", call)}
@@ -127,7 +139,13 @@ def sudo_command(name):
 
 
 def vault_call(action):
-    return {"action": action, **({"backend": "bitwarden"} if action == "unlock" else {})}
+    """`unlock` asks for a master password. `save_login` and `enter_code` need the rig's browser, and
+    `preview` asks for the login in the window of the desktop app, which only that app can show."""
+    if action == "unlock":
+        return {"action": action, "backend": "bitwarden"}
+    if action == "preview":
+        return {"action": "save_login", "target": "preview"}
+    return {"action": action, "target": "browser"}
 
 
 def split(text):
@@ -147,6 +165,13 @@ class Handler(BaseHTTPRequestHandler):
         self.wfile.write(body)
 
     def do_GET(self):
+        if (page := PAGES.get(self.path)) is not None:
+            self.send_response(200)
+            self.send_header("Content-Type", "text/html")
+            self.send_header("Content-Length", str(len(page)))
+            self.end_headers()
+            self.wfile.write(page)
+            return
         self._json({"object": "list", "data": [{"id": MODEL, "object": "model", "context_length": 131072}]})
 
     def do_POST(self):

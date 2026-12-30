@@ -63,6 +63,19 @@ message the other.
 words of a voice note are its bytes and may carry a marker of the fake model. `beta` and `default`
 have speech-to-text turned off. No model and no network are needed.
 
+### What stands in for what a rig may not touch
+
+- **`sudo`** is `tools/rig/bin/sudo`, first on the `PATH` of the gateway. It takes one line, says whether
+  a password came and runs nothing. The processes of a rig also run with `no_new_privs`, so the real
+  `sudo` could not work there. The fake model sends no command with `sudo` unless both hold.
+- **The password manager** is `tools/rig/bin/bw`. Any master password unlocks it, and it holds nothing.
+  An unlock leaves the empty file `rig-vault-unlocked` in the gateway's `HOME`.
+- **A browser** is there only when `ORTZI_RIG_BROWSER` names a Chromium when the rig starts. The gateway
+  runs it headless, for the pages `/login` and `/code` of the fake model. A login to save and a one-time
+  code need it.
+- `alpha` has the skills `rig-key-1` to `rig-key-8`. Each lacks its key `RIG_EXAMPLE_API_KEY_<n>`, which
+  the gateway asks for once.
+
 ## Sound on the emulator
 
 The normal emulator starts with `-no-audio`, so its recorder hears nothing. For voice notes there
@@ -100,6 +113,15 @@ markers run in order.
 | `[[later SECONDS]]` | Calls `terminal` with a background `sleep SECONDS` that notifies. When it ends, the gateway writes its note into the conversation and the model answers it. |
 | `[[run TAG \| TEXT]]` | Says `TEXT`, then runs `rm -rf ./ortzi-rig-scratch-TAG`, which makes Hermes ask for approval. The path does not exist. |
 | `[[ask QUESTION \| A \| B]]` | Calls `clarify` with a question and choices. |
+| `[[ask FIRST \| A \| B \|\| SECOND]]` | The same with several questions. A client gets them in one request when it sent the prompt with `clarify_batch`. |
+| `[[pick QUESTION \| A \| B]]` | The same as `ask`, and he can pick more than one. |
+| `[[key N]]` | Opens the skill `rig-key-N`, so the gateway asks for its key. |
+| `[[sudo NAME]]` | Runs `sudo cat /etc/rig-NAME.conf` with the stand-in, so the gateway asks for the password. Without `NAME` it says which `sudo` the bot finds. |
+| `[[vault unlock]]` | Asks for the master password of the stand-in. |
+| `[[page login]] [[vault save_login]]` | Opens a page and asks for a login to save. |
+| `[[page code]] [[vault enter_code]]` | Opens a page and asks for a one-time code. |
+| `[[vault preview]]` | Asks for a login in the window of the desktop app of Hermes, which only that app has. |
+| `[[write PATH \| TEXT]]` | Writes a file. `AGENTS.md` is guarded, so Hermes asks for approval of the edit. |
 | `[[dm BOT \| TEXT]]` | Calls `message_agent` to send `TEXT` to the bot `BOT`. Only a bot chat has this tool. |
 
 `| TEXT` is optional on `tool` and `run`. When the markers run out the reply is
@@ -116,6 +138,9 @@ frame to `fixtures/<version>/<scenario>.jsonl`:
 {"viewer": "a", "dir": "send", "frame": {"jsonrpc": "2.0", "id": "a1", "method": "client.hello", "params": {}}}
 {"viewer": "a", "dir": "rest", "path": "/api/profiles/projects/tree", "response": {}}
 ```
+
+What a scenario typed as a key, a password or a code is recorded as `<value>`. Scenario `k` needs a rig
+with a browser.
 
 Local paths, the host name and the kernel release are replaced by `<rig-home>`, `<repo>`,
 `<user-home>`, `<host>` and `<kernel>`.
@@ -138,7 +163,10 @@ named. Everything here was seen on 1.0.5 and again on 1.1.2 unless it says other
    :98; the poll at :102 has `user, assistant, tool, user/steer, assistant`).
 3. **Do approvals arrive as events or JSON-RPC requests?** As **events**: `approval.request`, then
    `approval.settled` (`f-approval.jsonl:22`, `:27`). Questions too: `clarify.request`,
-   `clarify.settled` (`g-question.jsonl:21`, `:24`). No server request arrived in any scenario.
+   `clarify.settled` (`g-question.jsonl:21`, `:24`). What needs a value of his, and a set of questions
+   for a client that takes it whole, are JSON-RPC requests with an id `srq-…`: `secret`, `sudo`,
+   `vault.unlock_prompt`, `vault.save_login`, `vault.code` and `clarify` (`k-requests.jsonl`). They are in
+   `open_requests` of `session.resume` until answered, and `request.cancel` withdraws them.
 
 ### Differences from the research
 
@@ -184,7 +212,7 @@ named. Everything here was seen on 1.0.5 and again on 1.1.2 unless it says other
 
 ## 1.0.5 against 1.1.2
 
-All ten scenarios pass on both. Differences seen in the recorded traffic:
+All eleven scenarios pass on both. Differences seen in the recorded traffic:
 
 | What | 1.1.2 | Evidence in `fixtures/1.1.2/` |
 | --- | --- | --- |
@@ -196,6 +224,7 @@ All ten scenarios pass on both. Differences seen in the recorded traffic:
 | `message.start` | New: `user_text`, `user_submission_id` | `b-plain-turn.jsonl` |
 | `session.steer` reply | New: `submission_id` | `c-steer.jsonl:26` |
 | `approval.request` | New: `boundary`, `created_at`, `deadline_at`, `runs_on`, `why` | `f-approval.jsonl:22` |
+| `approval.request` of a guarded file | New: `file_diff` with the path and the change. 1.0.5 only says `<write to AGENTS.md>`. | `k-requests.jsonl` |
 | `clarify.request` | New: `created_at`, `deadline_at` | `g-question.jsonl:20` |
 | Others | `session.usage` adds `prompt_cache_miss`; `pending[]` in `session.resume` adds `detached_hold` | — |
 
