@@ -88,6 +88,7 @@ Take every value from `mocks/r3/shared/tokens.css`. The main ones:
   - The rail also holds the Needs-you button, the finder button and "+".
 - **List mode** (248 px): the same column as bot rows. A button and ⌘B switch the modes. The rail is the default, and the choice is remembered.
 - **The sessions column** (280 px): the bot's face and name, a "+", a pinned two-line "Bot chat" row, a filter field, then every project with its sessions, active first, with sticky project headers.
+- **The Mac window has no title bar.** The window buttons sit over the top of the bots column, which starts below them (in full screen they are hidden and the space closes); every column runs to the top edge, and its top strip drags the window and zooms it on a double click, with controls still taking their presses. Other systems and the browser keep their frame.
 - ⌘\ closes and opens the sessions column. When it is closed, a breadcrumb in the chat header ("Orbit › Meridian › MER-378") shows the place and opens it again. The choice is kept per bot.
 - **A bot without sessions has no sessions column.** The chat takes the room, and its header has a "New session" button with a text label. When the first session starts, the column comes in.
 - **An empty project** shows like any other: its header (count 0) with no rows under it, so that "+" can start its first session. A bot with only empty projects has a sessions column. The filter keeps an empty project only when it names it.

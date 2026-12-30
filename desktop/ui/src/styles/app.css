@@ -59,6 +59,12 @@ button:disabled.ib, button:disabled.searchbtn, button:disabled.newbtn, button:di
 .bots-list .col1 { width: 248px; }
 /* 8 + 56 + 7 + the line is the whole rail: a bot row is 56 wide. */
 .bots-rail .col1 { padding-right: 7px; }
+/* The Mac app has no title bar (`ui/frame.tsx`). Its window buttons sit over the top of this column,
+   and the strip under them stays while the bots scroll. In full screen the buttons are hidden. */
+.winbar { position: sticky; top: 0; z-index: 2; flex: none; height: 38px; margin: 0 -8px; background: var(--sunk); }
+:root:not([data-fullscreen]) .col1:has(.winbar) { padding-top: 0; }
+:root[data-fullscreen] .winbar { display: none; }
+.winstrip { position: fixed; inset: 0 0 auto; z-index: 1; height: 38px; }
 .c1top { flex: none; display: flex; align-items: center; gap: 4px; }
 .searchbtn { flex: 1 1 auto; min-width: 0; display: flex; align-items: center; gap: 8px; height: 32px; padding: 0 10px; border-radius: var(--r2); background: #fff; box-shadow: inset 0 0 0 1px var(--line); color: var(--ink3); font-size: 13px; white-space: nowrap; }
 .searchbtn kbd { margin-left: auto; }

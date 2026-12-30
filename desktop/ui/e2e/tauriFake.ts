@@ -47,10 +47,18 @@ export function installTauri(page: Page, app: FakeApp) {
         for (const id of listeners) callbacks.get(id)!({ id, payload });
       };
       // The gateway's answer to its models: a roster, and drafts that name one.
+      // The window goes into full screen or out of it, and says that its size changed.
+      const resizers: number[] = [];
+      let fullScreen = false;
       Object.assign(window, {
         listModels: () => {
           unlisted = false;
           emit(roster);
+        },
+        setFullScreen: (on: boolean) => {
+          fullScreen = on;
+          const payload = { width: innerWidth, height: innerHeight };
+          for (const id of resizers) callbacks.get(id)!({ id, payload });
         },
       });
 
@@ -105,10 +113,11 @@ export function installTauri(page: Page, app: FakeApp) {
           (kept.opened ??= []).push(url);
           return null;
         },
-        'plugin:event|listen': ({ handler }) => {
-          listeners.push(handler);
+        'plugin:event|listen': ({ event, handler }) => {
+          (event === 'tauri://resize' ? resizers : listeners).push(handler);
           return handler;
         },
+        'plugin:window|is_fullscreen': () => fullScreen,
         'plugin:event|unlisten': () => null,
         core_call: async ({ call }) => {
           const open = await core();
@@ -127,6 +136,7 @@ export function installTauri(page: Page, app: FakeApp) {
         isTauri: true,
         __TAURI_EVENT_PLUGIN_INTERNALS__: { unregisterListener() {} },
         __TAURI_INTERNALS__: {
+          metadata: { currentWindow: { label: 'main' } },
           transformCallback(callback: (event: Json) => void) {
             lastId += 1;
             callbacks.set(lastId, callback);
