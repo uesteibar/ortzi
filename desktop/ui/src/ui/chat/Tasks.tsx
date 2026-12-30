@@ -1,6 +1,7 @@
-// The tasks that run behind the conversation: one quiet line on the composer's top edge.
-import { Bot, ChevronRight, ChevronUp, SquareTerminal } from 'lucide-react';
+// The tasks that run behind the conversation: one quiet control at the end of the chat header.
+import { Bot, ChevronDown, ChevronRight, SquareTerminal } from 'lucide-react';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import type { Task } from '../../core/types';
 import { useCore, useCoreStore } from '../core';
 import { elapsed } from '../format';
@@ -140,39 +141,92 @@ function TaskItem({ task }: { task: Task }) {
   );
 }
 
-function TaskLine({ tasks }: { tasks: readonly Task[] }) {
-  const [open, setOpen] = useState(false);
-  const list = useRef<HTMLUListElement>(null);
-  useEscape(open, () => setOpen(false));
-  // The open list has the focus. What had it gets it back when the list goes with it.
+/** True when a Tab from `at` would take the focus out of the popover. */
+function leaves(popover: HTMLElement, at: Element | null, back: boolean) {
+  const stops = [...popover.querySelectorAll<HTMLElement>('button:enabled, [tabindex="0"]')].filter(
+    (stop) => stop.tabIndex >= 0,
+  );
+  const side = back ? Node.DOCUMENT_POSITION_PRECEDING : Node.DOCUMENT_POSITION_FOLLOWING;
+  return !at || !stops.some((stop) => stop !== at && at.compareDocumentPosition(stop) & side);
+}
+
+/** The list, in a popover under its control, right end on right end. It is not in the header, which
+    drags the window on the Mac. */
+function TaskPopover({
+  anchor,
+  tasks,
+  onClose,
+}: {
+  anchor: HTMLElement;
+  tasks: readonly Task[];
+  onClose(): void;
+}) {
+  const popover = useRef<HTMLDivElement>(null);
+  useEscape(true, onClose);
+  useLayoutEffect(() => {
+    const node = popover.current!;
+    const at = anchor.getBoundingClientRect();
+    node.style.top = `${at.bottom + 6}px`;
+    node.style.right = `${window.innerWidth - at.right}px`;
+  });
+  // The open list has the focus. What had it gets it back when the list goes.
   useEffect(() => {
-    if (!open) return;
     const before = document.activeElement;
-    list.current!.querySelector<HTMLElement>('[data-task]')?.focus();
+    popover.current!.querySelector<HTMLElement>('[data-task]')?.focus();
     return () => {
       if (document.activeElement === document.body && before instanceof HTMLElement) before.focus();
     };
-  }, [open]);
-  return (
-    <div className="tasks">
-      {open && (
-        <ul className="task-list" aria-label="Running tasks" ref={list}>
+  }, []);
+  return createPortal(
+    <>
+      <div className="scrim" onClick={onClose} />
+      <div
+        className="pop"
+        data-kind="tasks"
+        ref={popover}
+        role="dialog"
+        aria-label="Running tasks"
+        onKeyDown={(event) => {
+          // Nothing behind the popover takes the focus.
+          if (event.key !== 'Tab' || !leaves(popover.current!, document.activeElement, event.shiftKey)) return;
+          event.preventDefault();
+          onClose();
+        }}
+      >
+        <ul className="task-list" aria-label="Running tasks">
           {tasks.map((task) => (
             <TaskItem key={task.id} task={task} />
           ))}
         </ul>
-      )}
-      <button type="button" className="task-line" data-act="tasks" aria-expanded={open} onClick={() => setOpen(!open)}>
+      </div>
+    </>,
+    document.body,
+  );
+}
+
+function TaskControl({ tasks }: { tasks: readonly Task[] }) {
+  const [anchor, setAnchor] = useState<HTMLElement | null>(null);
+  return (
+    <>
+      <button
+        type="button"
+        className="tasksbtn"
+        data-act="tasks"
+        aria-haspopup="dialog"
+        aria-expanded={anchor !== null}
+        onClick={(event) => setAnchor(anchor ? null : event.currentTarget)}
+      >
         <span className="mk mk-work" aria-hidden="true" />
         {tasks.length === 1 ? '1 task running' : `${tasks.length} tasks running`}
-        <ChevronUp size={13} />
+        <ChevronDown size={13} />
       </button>
-    </div>
+      {anchor && <TaskPopover anchor={anchor} tasks={tasks} onClose={() => setAnchor(null)} />}
+    </>
   );
 }
 
 /** Gone with the last task, so that the next one starts closed again. */
 export function Tasks() {
   const tasks = useCore((s) => s.conversation!.tasks);
-  return tasks.length ? <TaskLine tasks={tasks} /> : null;
+  return tasks.length ? <TaskControl tasks={tasks} /> : null;
 }

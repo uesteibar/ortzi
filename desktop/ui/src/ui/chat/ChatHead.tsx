@@ -13,6 +13,7 @@ import { usePrefs } from '../prefs';
 import { RenameField } from '../RenameField';
 import { hasColumn } from '../roster';
 import { renamingChat, useForgetRename } from '../screen';
+import { Tasks } from './Tasks';
 
 export const Toggle = memo(function Toggle({ botId, name, off }: { botId: string; name: string; off: boolean }) {
   return (
@@ -142,6 +143,7 @@ export function ChatHead() {
           New session
         </button>
       )}
+      <Tasks key={id} />
     </header>
   );
 }

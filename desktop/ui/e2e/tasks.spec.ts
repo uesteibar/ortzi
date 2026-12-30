@@ -1,4 +1,4 @@
-// What a conversation runs in the background: one line on the composer, and its list.
+// What a conversation runs in the background: one control in the chat header, and its list.
 import type { Locator, Page } from '@playwright/test';
 import type { Push, Task } from '../src/core/types';
 import { botRow, expect, test } from './harness';
@@ -7,9 +7,14 @@ import { botRow, expect, test } from './harness';
 const ENDS = { timeout: 10_000 };
 
 const main = (app: Page) => app.getByRole('main');
-const line = (app: Page) => main(app).getByRole('button', { name: /tasks? running$/ });
-const list = (app: Page) => main(app).getByRole('list', { name: 'Running tasks' });
+const head = (app: Page) => main(app).locator('header.chead');
+const line = (app: Page) => head(app).getByRole('button', { name: /tasks? running$/ });
+const popover = (app: Page) => app.getByRole('dialog', { name: 'Running tasks' });
+const list = (app: Page) => app.getByRole('list', { name: 'Running tasks' });
 const rows = (app: Page) => list(app).getByRole('listitem');
+/** The list lies over the page: a second press at the control closes it. */
+const pressAgain = (app: Page) => line(app).click({ force: true });
+const box = async (at: Locator) => (await at.boundingBox())!;
 
 async function openConversation(app: Page) {
   await botRow(app, 'Orbit').click();
@@ -34,22 +39,23 @@ test('the line counts the tasks, opens their list and follows a task that ends',
   await expect(rows(app).nth(1)).toContainText('Check the migration against the old filters');
   await expect(rows(app).nth(1).getByRole('img', { name: 'Agent' })).toHaveCount(1);
 
-  // The transcript ends above the list: its last row is whole.
-  const last = main(app).locator('.slot').last();
-  await expect
-    .poll(async () => {
-      const row = (await last.boundingBox())!;
-      return (await list(app).boundingBox())!.y - (row.y + row.height);
-    })
-    .toBeGreaterThanOrEqual(0);
+  // It hangs under the control, right end on right end.
+  const control = await box(line(app));
+  const hung = await box(popover(app));
+  expect(hung.y).toBeGreaterThanOrEqual(control.y + control.height);
+  expect(Math.abs(hung.x + hung.width - (control.x + control.width))).toBeLessThanOrEqual(1);
 
   await expect(line(app)).toHaveText('1 task running', ENDS);
   await expect(rows(app)).toHaveCount(1);
   await expect(rows(app)).toContainText('Check the migration against the old filters');
 
-  await line(app).click();
+  await pressAgain(app);
   await expect(list(app)).toHaveCount(0);
   await expect(line(app)).toHaveAttribute('aria-expanded', 'false');
+
+  await line(app).click();
+  await main(app).locator('.scroll').click({ position: { x: 10, y: 200 }, force: true });
+  await expect(list(app)).toHaveCount(0);
 });
 
 test('the line goes away when nothing runs', async ({ app, core }) => {
@@ -150,6 +156,66 @@ async function holdTasks(app: Page, core: string, edit: (task: Task) => Task = (
   });
   await app.reload();
 }
+
+/** The control is whole and inside its header, and at its right end. */
+async function atTheEnd(app: Page) {
+  const header = await box(head(app));
+  const control = await box(line(app));
+  const gap = header.x + header.width - (control.x + control.width);
+  expect(gap).toBeGreaterThanOrEqual(0);
+  expect(gap).toBeLessThanOrEqual(20);
+  expect(await line(app).evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(0);
+}
+
+test('with a long title in a narrow window, the title gives way and not the control', async ({ app, core }) => {
+  const long = ' and every other view that anyone has saved since the first release';
+  await app.routeWebSocket(core, (socket) => {
+    socket.connectToServer().onMessage((message) => {
+      const seen = JSON.parse(String(message), (key, value: unknown) =>
+        key === 'title' && value === 'MER-378 · Saved views: server' ? value + long : value,
+      ) as unknown;
+      socket.send(JSON.stringify(seen));
+    });
+  });
+  await app.reload();
+  await app.setViewportSize({ width: 760, height: 700 });
+  await botRow(app, 'Orbit').click();
+  await app.locator('.srow', { hasText: 'MER-378' }).click();
+  const heading = main(app).getByRole('heading', { level: 1 });
+  await expect(heading).toContainText(long);
+  await expect(line(app)).toBeVisible();
+  expect(await heading.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeGreaterThan(0);
+  await atTheEnd(app);
+});
+
+test('it stands after "New session" in the header of a bot without sessions', async ({ app, core }) => {
+  // No bot of the fixture without sessions runs a task: its chat gets one here.
+  const task: Task = {
+    id: 't1',
+    kind: 'process',
+    title: 'sleep 60',
+    startedMs: Date.now(),
+    canStop: true,
+    detail: 'sleep 60',
+    detailCut: false,
+  };
+  await app.routeWebSocket(core, (socket) => {
+    socket.connectToServer().onMessage((message) => {
+      const push = JSON.parse(String(message)) as Push;
+      if ('event' in push && push.event === 'conversation' && push.payload.botName === 'Civic') {
+        push.payload.tasks = [task];
+      }
+      socket.send(JSON.stringify(push));
+    });
+  });
+  await app.reload();
+  await app.setViewportSize({ width: 620, height: 700 });
+  await botRow(app, 'Civic').click();
+  await expect(line(app)).toHaveText('1 task running');
+  await atTheEnd(app);
+  const fresh = await box(head(app).getByRole('button', { name: 'New session', exact: true }));
+  expect(fresh.x + fresh.width).toBeLessThanOrEqual((await box(line(app))).x);
+});
 
 const block = (row: Locator) => row.getByRole('group', { name: /^Full (command|goal)$/ });
 const toggle = (row: Locator) => row.getByRole('button', { name: /full (command|goal)$/ });

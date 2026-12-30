@@ -86,6 +86,14 @@ const LAYERS: [string, (app: Page) => Promise<unknown>, (app: Page) => Promise<u
     (app) => expect(app.getByRole('menu')).toHaveCount(0),
   ],
   [
+    'the running tasks',
+    async (app) => {
+      await main(app).locator('header').getByRole('button', { name: /tasks? running$/ }).click();
+      await expect(app.getByRole('list', { name: 'Running tasks' })).toBeVisible();
+    },
+    (app) => expect(app.getByRole('list', { name: 'Running tasks' })).toHaveCount(0),
+  ],
+  [
     'the approvals popover',
     async (app) => {
       await app.keyboard.press('Control+Shift+A');
