@@ -18,6 +18,8 @@ import { showToast } from '../archive';
 import { useCore, useCoreStore } from '../core';
 import { press } from '../keymap';
 import { chord } from '../keys';
+import { usePrefs } from '../prefs';
+import { textSize } from '../textSize';
 import { useAnswer } from '../useAnswer';
 import { useEscape } from '../useEscape';
 import { attached, pasted, useAttached, useAttachNote } from './attached';
@@ -174,6 +176,7 @@ export function Composer({ conversationId, editing, onEdited }: Props) {
 
   useEscape(editing !== null, onEdited);
 
+  const size = usePrefs(textSize);
   // The field is measured at the height of one line. Its box keeps its own height meanwhile, or the
   // conversation above would grow for that instant and the browser would scroll it back.
   useLayoutEffect(() => {
@@ -184,7 +187,7 @@ export function Composer({ conversationId, editing, onEdited }: Props) {
     node.style.height = 'auto';
     node.style.height = `${Math.min(node.scrollHeight, MAX_PX)}px`;
     around.style.height = '';
-  }, [text, voicing]);
+  }, [text, voicing, size]);
 
   // The field takes a free focus, also when it comes back after a voice note.
   useLayoutEffect(() => {

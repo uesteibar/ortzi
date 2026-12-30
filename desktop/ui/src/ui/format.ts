@@ -8,12 +8,18 @@ const pad = (n: number) => String(n).padStart(2, '0');
 
 const startOfDay = (ms: number) => new Date(ms).setHours(0, 0, 0, 0);
 
+/** Calendar days here, not spans of 24 hours: a change of the clocks makes a day of 23 or 25. */
+const daysBetween = (from: number, to: number) =>
+  Math.round((startOfDay(to) - startOfDay(from)) / (24 * HOUR));
+
+export const sameDay = (a: number, b: number) => startOfDay(a) === startOfDay(b);
+
 /** When a conversation last moved. */
 export function when(timeMs: number, now: number): string {
   const age = now - timeMs;
   if (age < MINUTE) return 'now';
   if (age < HOUR) return `${Math.floor(age / MINUTE)} min`;
-  const days = Math.round((startOfDay(now) - startOfDay(timeMs)) / (24 * HOUR));
+  const days = daysBetween(timeMs, now);
   if (days === 0) return `${Math.floor(age / HOUR)} h`;
   if (days === 1) return 'Yesterday';
   const date = new Date(timeMs);
@@ -41,4 +47,23 @@ export const duration = (seconds: number) => `${Math.floor(seconds / 60)}:${pad(
 export function clock(timeMs: number): string {
   const date = new Date(timeMs);
   return `${pad(date.getHours())}:${pad(date.getMinutes())}`;
+}
+
+const FULL_WEEKDAYS = [
+  'Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday',
+];
+const FULL_MONTHS = [
+  'January', 'February', 'March', 'April', 'May', 'June',
+  'July', 'August', 'September', 'October', 'November', 'December',
+];
+
+/** What a day of the chat is called. */
+export function dayName(timeMs: number, now: number): string {
+  const days = daysBetween(timeMs, now);
+  if (days <= 0) return 'Today';
+  if (days === 1) return 'Yesterday';
+  const date = new Date(timeMs);
+  if (days < 7) return FULL_WEEKDAYS[date.getDay()]!;
+  const name = `${date.getDate()} ${FULL_MONTHS[date.getMonth()]}`;
+  return date.getFullYear() === new Date(now).getFullYear() ? name : `${name} ${date.getFullYear()}`;
 }

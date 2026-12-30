@@ -117,7 +117,12 @@ Take every value from `mocks/r3/shared/tokens.css`. The main ones:
 
 - His messages: a sunk rounded bubble at the right. The bot's replies: plain text on white at the left, in a column of about 760 px at most.
 - A steer looks like his message with a small steer mark.
-- Times are hidden until hover (desktop) or a drag to the left (phone). On the phone, dragging the transcript left (capped at 64 dp with resistance) uncovers each visible message's time at the right edge and slides back in 200 ms on release; tapping a message no longer shows a time, and TalkBack exposes each message's time without dragging.
+- Times are hidden until hover (desktop) or a drag to the left (phone). On the phone, a drag to the left moves only the message under the finger (capped at 64 dp with resistance), uncovers its own time at the right edge and slides back in 200 ms on release; tapping a message shows no time, and TalkBack exposes each message's time without dragging.
+- **Days:** above the first message of each day stands the day, centred in quiet grey, with no pill and no lines: "Today", "Yesterday", the weekday (2 to 6 days ago), else "14 December", with the year when it is not this year. Days are calendar days in the local time zone, and the words change as midnight passes. The first loaded message always has its day; when older messages of that day arrive, it moves up to them and what he reads stays where it is. Where the "New" separator falls on the same message, the day comes first. There is no floating date.
+- **Links** show their words, underlined. Only `http` and `https` addresses open; for any other address the words stay.
+- **Tables:** hairlines between rows, no outer box, columns aligned as written. No word is cut, long text keeps a readable width, and a table that does not fit scrolls sideways inside itself. On the phone a soft fade stands at its right edge while there is more.
+- **Code blocks:** a "Copy code" control at the top right copies the code alone, without the fence or a last line break, and shows a check for 1.5 s once the clipboard has taken it. Desktop: it shows on hover and on keyboard focus. Phone: it is always there, with a 48 dp target. The end of a long line can be scrolled clear of it.
+- **Size of the text.** Desktop: ⌘+ (or ⌘=), ⌘− and ⌘0 step the messages, code, tables, days, the "New" separator and the composer's field through 13, 14, 15, 16, 17, 19, 21 and 24 px; 15 is the usual size. The lists, bars and menus keep their size. The size is kept on the device, and he keeps his place: at the end he stays at the end, else the same message stays in view. Phone: the text follows the font size of Android; there is no setting of its own.
 - **Messages between bots:** what another bot says to this one is one quiet grey line, centred, "Message from <bot>" with a small chevron, closed until a press opens the message as markdown in a sunk block under it; it is never a bubble of his. A reply to another bot has a quiet grey line above it, "Replied to <bot>", and shows whole.
 - **The status line** sits at the tail while a turn runs: the working mark, what the bot does now in plain words, and the elapsed time. It replaces itself and never stacks. The line is plain: it is not a button and it opens nothing (decided by the owner on 2026-12-29).
 - **Steer:** a message sent while the turn runs closes the current reply where it is and shows after it. All later text goes into a new reply below.
@@ -305,6 +310,8 @@ The browser owns ⌘N, so Alt+N and Alt+Shift+N also start a new session, in pla
 
 **Tab in the finder** is ↓ and Shift+Tab is ↑, in every mode. Tab never takes the focus out of the finder.
 
+**Size of the text.** ⌘+ (or ⌘=), ⌘− and ⌘0 work everywhere, also in a field. The help sheet lists them and the finder offers them.
+
 **Phone.** Back walks the same history, without forward. Home is the root: going there ends the history, so a chat opened from Home or from search goes back to Home.
 
 ## Accepted as built
@@ -324,7 +331,7 @@ The mocks do not cover these. When the build reaches one, propose the smallest d
 - First run: the gateway address and sign-in. The app icon.
 - A send that failed, and a quota error with its reset time.
 - Empty states: no bots, a bot chat with no messages.
-- Content in messages: code blocks, tables, images, files, long output. What the attach button offers.
+- Content in messages: images, long output. What the attach button offers.
 - A line `::preview{file=…}` in a reply. The gateway may send it, and Ortzi does not render HTML UI.
 - How unread state and the recent lists stay equal on two devices.
 - A narrow desktop window.
