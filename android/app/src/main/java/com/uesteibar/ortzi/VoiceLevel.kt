@@ -13,9 +13,11 @@ data class RecordingStats(
     val lowestPeak: Int,
     val highestPeak: Int,
     val onScreen: Int,
+    val reopened: Int = 0,
 ) {
     fun line(): String =
-        "Last recording: ${recorder.label} · $samples samples · peak $lowestPeak–$highestPeak · $onScreen on screen"
+        "Last recording: ${recorder.label} · $samples samples · peak $lowestPeak–$highestPeak · $onScreen on screen" +
+            if (reopened > 0) " · microphone reopened $reopened×" else ""
 }
 
 /**
@@ -32,6 +34,13 @@ class LevelMeter(private val recorder: RecorderKind) {
     private var lowest = 0
     private var highest = 0
     private var onScreen = 0
+    private var reopened = 0
+
+    /** The microphone stopped giving sound and was opened again. */
+    @Synchronized
+    fun reopened() {
+        reopened += 1
+    }
 
     @Synchronized
     fun add(peak: Int) {
@@ -70,7 +79,7 @@ class LevelMeter(private val recorder: RecorderKind) {
     }
 
     @Synchronized
-    fun stats(): RecordingStats = RecordingStats(recorder, samples, lowest, highest, onScreen)
+    fun stats(): RecordingStats = RecordingStats(recorder, samples, lowest, highest, onScreen, reopened)
 }
 
 /** The largest swing from silence in the first [count] samples, 0..32767. */

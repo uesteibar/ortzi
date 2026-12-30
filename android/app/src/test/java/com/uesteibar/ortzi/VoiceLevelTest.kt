@@ -1,6 +1,8 @@
 package com.uesteibar.ortzi
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.IOException
 
@@ -49,6 +51,17 @@ class VoiceLevelTest {
             RecordingStats(RecorderKind.MICROPHONE, samples = 4, lowestPeak = 12, highestPeak = 18_034, onScreen = 2),
             meter.stats(),
         )
+    }
+
+    @Test
+    fun theLineSaysWhenTheMicrophoneHadToBeOpenedAgain() {
+        val meter = LevelMeter(RecorderKind.MICROPHONE)
+        meter.add(40)
+
+        assertFalse(meter.stats().line().contains("reopened"))
+        meter.reopened()
+        meter.reopened()
+        assertTrue(meter.stats().line().endsWith("· microphone reopened 2×"))
     }
 
     @Test

@@ -9,10 +9,13 @@ import android.media.MediaFormat
 import android.media.MediaMuxer
 import android.media.MediaRecorder
 import android.os.Process
+import android.util.Log
 import java.io.File
 import java.nio.ByteOrder
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
+
+private const val TAG = "OrtziMic"
 
 /** About 100 ms: each bar level comes from the peak of one of these. */
 private const val STRETCH_SAMPLES = VoiceNoteDefaults.SAMPLE_RATE_HZ / 10
@@ -25,6 +28,9 @@ private const val START_TIMEOUT_MS = 2_000L
 private const val STOP_TIMEOUT_MS = 2_000L
 private const val CODEC_WAIT_US = 10_000L
 private const val CODEC_MAX_WAITS = 100
+
+/** Long enough for the system to put the input on standby, so that the next one starts it afresh. */
+private const val REOPEN_PAUSE_MS = 200L
 
 /** The microphone as 16-bit mono PCM, with a second of buffer. The caller holds RECORD_AUDIO. */
 @SuppressLint("MissingPermission")
@@ -44,15 +50,50 @@ internal fun openMicrophone(): AudioRecord {
     )
 }
 
+private class AudioRecordInput(private val record: AudioRecord) : MicrophoneInput {
+    override val bufferFrames: Int get() = record.bufferSizeInFrames
+
+    override fun read(into: ShortArray): Int = record.read(into, 0, into.size)
+
+    override fun readBuffered(into: ShortArray): Int =
+        record.read(into, 0, into.size, AudioRecord.READ_NON_BLOCKING)
+
+    override fun stop() = record.stop()
+
+    override fun close() {
+        runCatching { record.stop() }
+        record.release()
+    }
+}
+
+private fun capturing(record: AudioRecord): MicrophoneInput {
+    try {
+        record.startRecording()
+        check(record.recordingState == AudioRecord.RECORDSTATE_RECORDING) { "The microphone did not start." }
+    } catch (failure: Exception) {
+        record.release()
+        throw failure
+    }
+    return AudioRecordInput(record)
+}
+
 /**
  * A voice note from the microphone signal itself. One thread reads the PCM, measures it and encodes
  * it, so a recording that has sound has a level.
  */
 internal class MicRecorderSession private constructor(
-    private val microphone: AudioRecord,
+    openMicrophone: () -> AudioRecord,
     private val outputFile: File,
 ) : VoiceRecorderSession {
     private val meter = LevelMeter(RecorderKind.MICROPHONE)
+    private val microphone = ReopeningMicrophone(
+        open = { capturing(openMicrophone()) },
+        pause = { Thread.sleep(REOPEN_PAUSE_MS) },
+        onReopen = { why ->
+            Log.w(TAG, "opening the microphone again: $why")
+            meter.reopened()
+        },
+    )
     private val started = CountDownLatch(1)
     private val thread = Thread(::record, "ortzi-mic-recorder")
     private var ended = false
@@ -100,15 +141,11 @@ internal class MicRecorderSession private constructor(
             Process.setThreadPriority(Process.THREAD_PRIORITY_URGENT_AUDIO)
             val output = Mp4Encoder(outputFile)
             encoder = output
-            microphone.startRecording()
-            check(microphone.recordingState == AudioRecord.RECORDSTATE_RECORDING) {
-                "The microphone did not start."
-            }
 
             val stretch = ShortArray(STRETCH_SAMPLES)
             while (!stopRequested && samplesRecorded < MAX_SAMPLES) {
-                val count = microphone.read(stretch, 0, stretch.size)
-                check(count > 0) { "The microphone read failed: $count" }
+                val count = microphone.read(stretch)
+                if (count == 0) continue
                 meter.add(peakOf(stretch, count))
                 output.encode(stretch, count)
                 samplesRecorded += count
@@ -116,22 +153,22 @@ internal class MicRecorderSession private constructor(
             }
 
             // What the microphone had captured when the stop came.
-            var buffered = microphone.bufferSizeInFrames
+            var buffered = microphone.bufferFrames
             while (buffered > 0) {
-                val count = microphone.read(stretch, 0, stretch.size, AudioRecord.READ_NON_BLOCKING)
+                val count = microphone.readBuffered(stretch)
                 if (count <= 0) break
                 output.encode(stretch, count)
                 samplesRecorded += count
                 buffered -= count
             }
         } catch (failure: Exception) {
-            // Before the first stretch this means "cannot start". Later, for example when the
-            // microphone is lost, the file keeps what was recorded until then.
+            // Before the first stretch this means "cannot start". Later only the file or the encoder
+            // can fail here, and the note keeps what was recorded until then.
+            Log.w(TAG, "the recording ended after $samplesRecorded samples", failure)
             if (started.count > 0) startFailure = failure
         } finally {
             meter.end()
-            runCatching { microphone.stop() }
-            microphone.release()
+            runCatching { microphone.close() }
             fileClosed = encoder?.finish() == true
             started.countDown()
         }
@@ -140,7 +177,7 @@ internal class MicRecorderSession private constructor(
     companion object {
         /** Returns once the first stretch is encoded, and throws when that does not happen. */
         fun start(outputFile: File, openMicrophone: () -> AudioRecord): MicRecorderSession {
-            val session = MicRecorderSession(openMicrophone(), outputFile)
+            val session = MicRecorderSession(openMicrophone, outputFile)
             session.thread.start()
             val inTime = session.started.await(START_TIMEOUT_MS, TimeUnit.MILLISECONDS)
             if (!inTime || session.startFailure != null) {
