@@ -248,7 +248,7 @@ Decided by the owner on 2026-12-30: a small sign at once, and the strip after th
 
 - **The sign** shows from the moment of a loss, and from the moment that he comes back to an app without a connection. It is gone when the gateway answers or when the strip comes. A grey ring of 11 px that turns in 0.9 s, with a fade of 180 ms. Nothing on the screen moves for it. Read aloud it is "Connecting".
 - **It must not read as a bot at work.** So it never stands beside a bot's name or face: it stands beside the app's own name, and where that name is not in sight it says its word, "Connecting…", in small grey type.
-  - Phone, Home: beside the title "Ortzi". A chat: at the right end of the second line of the header, over the end of a long path and never over the title. A new session, a chat that loads and the search: at the right of the header.
+  - Phone, Home: beside the title "Ortzi". A chat: at the right end of the second line of the header, over the end of a long path and never over the title. "See all": the same place, on the line "All sessions". A new session, a chat that loads and the search: at the right of the header.
   - Mac: beside the Ortzi mark at the foot of the bots column. While that mark is scrolled out of sight, and in a browser, which has none: with the word at the right end of the title in the chat header, over the end of a long title.
 - **Meanwhile everything stays**: the status line and the tasks of a running turn, the composer, every button. What he does waits and goes out when the gateway is back.
 - **The strip** comes over the chat, and on the phone over Home too, when there is no connection after three seconds: "Offline" with the reason, or "Connecting…" while the first try goes on. A refused token or password is said at once.

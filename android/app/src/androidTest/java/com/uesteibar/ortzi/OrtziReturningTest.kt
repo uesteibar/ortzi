@@ -105,9 +105,15 @@ class OrtziReturningTest {
     }
 
     @Test
-    fun aNewSessionAndTheSearchShowTheSignToo() {
+    fun everyOtherFullScreenShowsTheSignToo() {
         waitFor("home_list")
         say(ConnectionState.RETURNING)
+        rule.runOnIdle { appState().openAllSessions(BOT) }
+        waitFor("all_sessions")
+        waitFor("home_list", shown = false)
+        waitFor("return_sign")
+        rule.runOnIdle { appState().closeAllSessions() }
+        waitFor("home_list")
         rule.onNodeWithTag("home_search").performClick()
         waitFor("search_screen")
         waitFor("return_sign")
@@ -226,6 +232,8 @@ class OrtziReturningTest {
     }
 
     private companion object {
+        const val BOT = "orbit"
+
         /** Sessions of the fixture. */
         const val SESSION = "s_mer378"
         const val LONG_SESSION = "s_long"
