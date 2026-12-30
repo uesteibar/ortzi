@@ -451,3 +451,10 @@ Choices made while building, where the documents did not decide. One line of rea
 - **A pick that the gateway takes to another provider shows that provider, with no notice.** The selector must not show a provider that is not in use.
 - **A pick of the model that runs sends no model change.** Asking again can move the session to another provider of the same model id.
 - **The demo's model preferences are not stored on the phone,** so its made-up models never replace his.
+
+## I1 · core 16: an old answer does not undo a newer choice
+
+- **The changes of one conversation are sent one at a time.** Sent together, the gateway could take a level before the model chosen ahead of it, and the model's change overwrote it.
+- **Age is told by time, not by the gateway's revision:** a listing carries no revision, so what was asked or heard before the answer to his last choice says nothing of the model or the effort.
+- **A refused model or level shows no reason.** No view model or listener carries a notice for it, and a new one needs both shells.
+- **A level stays remembered when the gateway refuses it.** He chose it for that model, and it is offered again with it.
