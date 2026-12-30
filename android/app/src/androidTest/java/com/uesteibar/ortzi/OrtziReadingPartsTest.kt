@@ -7,6 +7,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.SemanticsActions
@@ -17,7 +18,6 @@ import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.onNodeWithText
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.uesteibar.ortzi.ui.CodeBlockView
 import com.uesteibar.ortzi.ui.MarkdownReply
@@ -57,9 +57,10 @@ class OrtziReadingPartsTest {
         var fontScale by mutableFloatStateOf(1f)
         rule.setContent {
             val context = LocalContext.current
+            val configuration = LocalConfiguration.current
             // The system's own density: from Android 14 it scales large text less than small.
-            val density = remember(fontScale) {
-                val config = Configuration(context.resources.configuration).apply { this.fontScale = fontScale }
+            val density = remember(configuration, fontScale) {
+                val config = Configuration(configuration).apply { this.fontScale = fontScale }
                 Density(context.createConfigurationContext(config))
             }
             CompositionLocalProvider(LocalDensity provides density) {
