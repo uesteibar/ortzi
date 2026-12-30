@@ -2,6 +2,7 @@ package com.uesteibar.ortzi
 
 import uniffi.ortzi_core.BotRow
 import uniffi.ortzi_core.Effort
+import uniffi.ortzi_core.ModelPrefs
 import uniffi.ortzi_core.PlaceRef
 import uniffi.ortzi_core.Places
 import uniffi.ortzi_core.Request
@@ -123,6 +124,32 @@ object PinnedBotsPolicy {
             .filter { it.isNotEmpty() }
             .distinct()
             .toList()
+}
+
+/** The core's model preferences as one string: one entry per line, its fields split by tabs. */
+object ModelPrefsPolicy {
+    private const val EDITED = "edited"
+    private const val KEPT = "kept"
+    private const val EFFORT = "effort"
+
+    fun encode(prefs: ModelPrefs): String {
+        val kept = prefs.kept?.let { ids -> listOf(EDITED) + ids.map { "$KEPT\t$it" } }.orEmpty()
+        val efforts = prefs.efforts.map { (id, effort) -> "$EFFORT\t$id\t${effort.name}" }
+        return (kept + efforts).joinToString("\n")
+    }
+
+    fun decode(raw: String?): ModelPrefs? {
+        if (raw == null) return null
+        val entries = raw.split('\n').map { it.split('\t') }
+        val kept = entries.filter { it.size == 2 && it[0] == KEPT }.map { it[1] }
+        val efforts = entries.filter { it.size == 3 && it[0] == EFFORT }.mapNotNull { entry ->
+            Effort.entries.firstOrNull { it.name == entry[2] }?.let { entry[1] to it }
+        }
+        return ModelPrefs(
+            kept = kept.takeIf { listOf(EDITED) in entries },
+            efforts = efforts.toMap(),
+        )
+    }
 }
 
 enum class TranscriptEmptyState {

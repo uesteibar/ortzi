@@ -267,7 +267,13 @@ held back. A message that names the marker inside a sentence shows as it is.
   over 90 days, asked once per connection with the model options. A model that only did errands,
   such as naming sessions, does not count. A gateway that does not answer has no use.
 - `setModel` is one `session.mutate` of the model with its `reasoning`, so a gateway that refuses
-  the model keeps the effort too.
+  the model keeps the effort too. A pick of the model that runs sends the effort alone.
+- **A gateway with a named provider (`providers` or `custom_providers`) cannot take a session back
+  to the default endpoint (`model.base_url`) for a model that both offer** (Hermes 1.0.5 and
+  1.1.2): it takes `custom`, or no provider, to the named one. `createSession` can start on the
+  default endpoint, and a model that only it offers can be picked while on it. After every pick the
+  core reads the session, and `composer.modelId` is the model and provider in use, which can differ
+  from the row that was pressed.
 - `ModelOption.price` is what the gateway says a million tokens cost, or null. The gateway may
   learn prices after the first listing.
 - Every intent works. `search` and `places` work on what the core holds.

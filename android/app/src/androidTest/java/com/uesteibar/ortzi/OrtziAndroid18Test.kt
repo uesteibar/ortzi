@@ -186,16 +186,20 @@ class OrtziAndroid18Test {
             id = "civic/civic-only",
             name = "Civic Exclusive",
             provider = "CivicCloud",
-            recent = false,
+            kept = false,
             efforts = listOf(Effort.LOW, Effort.MEDIUM, Effort.HIGH),
+            lastEffort = null,
+            startEffort = Effort.MEDIUM,
             price = null,
         )
         val orbitOnly = ModelOption(
             id = "orbit/orbit-only",
             name = "Orbit Exclusive",
             provider = "OrbitCloud",
-            recent = false,
+            kept = false,
             efforts = listOf(Effort.LOW, Effort.MEDIUM, Effort.HIGH),
+            lastEffort = null,
+            startEffort = Effort.MEDIUM,
             price = null,
         )
         val seenScopes = java.util.Collections.synchronizedList(mutableListOf<Pair<String?, String?>>())
@@ -215,7 +219,6 @@ class OrtziAndroid18Test {
                             else -> return delegate.models(query, botId, conversationId)
                         }
                         return ModelList(
-                            recent = emptyList(),
                             groups = listOf(ModelGroup(id = chosen.provider, provider = chosen.provider, models = listOf(chosen))),
                             matches = if (query.isBlank()) emptyList() else listOf(chosen),
                             efforts = listOf(Effort.LOW, Effort.MEDIUM, Effort.HIGH),

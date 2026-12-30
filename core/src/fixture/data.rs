@@ -665,6 +665,7 @@ pub(super) fn world(now_ms: i64) -> World {
                     name: name.to_string(),
                     provider: provider.to_string(),
                     group: slug(provider),
+                    spellings: Vec::new(),
                     efforts: efforts(name),
                     price: None,
                 })

@@ -408,6 +408,11 @@ Choices made while building, where the documents did not decide. One line of rea
 - **Transcript time reveal listens on `PointerEventPass.Main` with a 24 dp left-edge guard, yielding to vertical scrolling and any horizontally-scrollable child (e.g. code blocks), translating rows via `graphicsLayer` with exponential resistance (`M * (1 - exp(-pull / M))`, `M = 64 dp`) and sliding back in `200 ms`; TalkBack reads each message's time via `stateDescription`.** Avoids fighting system back, vertical scrolling, code blocks, links, or text selection while avoiding per-frame recomposition.
 - **Voice level polling runs off the main thread on `ortzi-voice-level-worker` every `125 ms` (priming `MediaRecorder.maxAmplitude` right after `start()`, locking against `stop()`/`cancel()`, widening the dB floor to `-58 dB`, and drawing 30 dp calm grey bars with `3 dp` silence bars).** Fixes main-thread polling, unprimed first-call zero reads, and overly clipped low speech levels.
 
+## I3 · Android 19
+
+- **A recording bar's height is the square root of the recorder's peak.** The decibel scale drew speech from soft to loud between half and full height; a root needs no guess about a phone's microphone gain. The recorder and the file are unchanged.
+- **The sound tests use the windowed emulator, drawing off screen.** The `-no-window` binary could not open the host's PulseAudio on PipeWire.
+
 ## I1 · core 14: stopping a task, the finder, silent replies
 
 - **`stopTask` of a task that is gone succeeds.** What he wanted is true.
@@ -454,3 +459,14 @@ Choices made while building, where the documents did not decide. One line of rea
 
 - **Every row under "More" follows the new order,** also one that is not an archived session: it is one list with one rule.
 - **In the fixture "Gift ideas" is ten minutes old instead of three hours.** So "Recent" shows more than one bot.
+
+## I1 · core 15: the models that he keeps
+
+- **A model with no remembered effort takes the conversation's, else the offered level fewest steps of the scale away, the lower of two.** The lower one costs less.
+- **A model that only did errands is not one that he used.** The gateway lists title and compression models with tokens and no average per session; the first list leaves them out.
+- **`createSession` remembers an effort only with a `modelId` beside it,** and only once the session is made: a model that the gateway refuses leaves nothing behind.
+- **`setModelPrefs` with nothing stored changes nothing,** so the fixture keeps its own list and remembered effort.
+- **A choice of effort made during a turn also replaces the effort of the model change that is held,** so the older one cannot come back when both are sent again.
+- **A pick that the gateway takes to another provider shows that provider, with no notice.** The selector must not show a provider that is not in use.
+- **A pick of the model that runs sends no model change.** Asking again can move the session to another provider of the same model id.
+- **The demo's model preferences are not stored on the phone,** so its made-up models never replace his.

@@ -11,9 +11,9 @@ import java.io.File
 import java.util.Base64
 import java.util.UUID
 import kotlin.math.abs
-import kotlin.math.log10
 import kotlin.math.roundToInt
 import kotlin.math.sin
+import kotlin.math.sqrt
 
 object VoiceNoteDefaults {
     const val MIME_TYPE = "audio/mp4"
@@ -180,15 +180,15 @@ data class VoiceRecordingUiState(
 }
 
 object VoiceRecordingMath {
-    private const val MAX_AMPLITUDE = 32767.0
-    private const val MIN_DB = -58.0
+    private const val MAX_AMPLITUDE = 32767f
 
-    fun normalizeAmplitude(maxAmplitude: Int): Float {
-        if (maxAmplitude <= 0) return 0f
-        if (maxAmplitude >= MAX_AMPLITUDE) return 1f
-        val db = 20.0 * log10(maxAmplitude.toDouble() / MAX_AMPLITUDE)
-        return ((db - MIN_DB) / -MIN_DB).toFloat().coerceIn(0f, 1f)
-    }
+    /**
+     * The height of a bar, 0 to 1, for a peak of `MediaRecorder.maxAmplitude`. The square root
+     * keeps room noise low and still, and spreads speech over the height, without a guess about
+     * the gain of a phone's microphone. A decibel scale drew soft and loud speech almost alike.
+     */
+    fun normalizeAmplitude(maxAmplitude: Int): Float =
+        sqrt((maxAmplitude / MAX_AMPLITUDE).coerceIn(0f, 1f))
 
     fun formatDuration(seconds: Int): String {
         val safe = seconds.coerceAtLeast(0)

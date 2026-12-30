@@ -239,10 +239,12 @@ impl Thread {
         provider: Option<&str>,
         effort: Option<&str>,
     ) {
-        let model = model.filter(|m| self.heard_model.as_deref() != Some(m));
+        // Two providers can offer a model of one name, so the provider is news on its own.
+        let renamed = model.is_some_and(|m| self.heard_model.as_deref() != Some(m));
+        let moved = provider.is_some_and(|p| self.heard_provider.as_deref() != Some(p));
         let effort = effort.filter(|e| self.heard_effort.as_deref() != Some(e));
-        if let Some(model) = model {
-            self.heard_model = Some(model.to_string());
+        if renamed {
+            self.heard_model = model.map(str::to_string);
             self.heard_provider = None;
         }
         if let Some(provider) = provider {
@@ -255,22 +257,43 @@ impl Thread {
         let Some(conv) = conv.filter(|_| self.changing == 0) else {
             return;
         };
-        if let Some(model) = model {
-            conv.model_id = listed(models, model, self.heard_provider.as_deref());
+        if renamed || moved {
+            self.show_model(models, conv);
         }
         if let Some(effort) = effort.and_then(effort_named) {
             conv.effort = effort;
         }
     }
+
+    /// Whether the session runs this model and no other choice of one is on its way.
+    fn settled_on(&self, models: &[Model], model_id: &str) -> bool {
+        let chosen = self.held.iter().any(|held| held.operation == Change::MODEL);
+        self.changing == 0
+            && !chosen
+            && self.heard_provider.is_some()
+            && self.heard_model.as_ref().is_some_and(|model| {
+                listed(models, model, self.heard_provider.as_deref()) == model_id
+            })
+    }
+
+    /// The model that the gateway last named, if it named one.
+    fn show_model(&self, models: &[Model], conv: &mut Conv) {
+        if let Some(model) = &self.heard_model {
+            conv.model_id = listed(models, model, self.heard_provider.as_deref());
+        }
+    }
 }
 
-/// The listed model that the gateway means by a name, and by a provider when it names one.
+/// The listed model that the gateway means by a name, and by a provider when it names one. A model
+/// of another provider is never taken for it: one that is not listed keeps its bare name.
 fn listed(models: &[Model], name: &str, provider: Option<&str>) -> String {
-    let exact = provider.map(|provider| model_id(provider, name));
+    let provider = provider.filter(|provider| !provider.is_empty());
+    let of_provider =
+        |m: &&Model| provider.is_none_or(|p| m.group == p || m.spellings.iter().any(|s| s == p));
     models
         .iter()
-        .find(|m| Some(&m.id) == exact.as_ref())
-        .or_else(|| models.iter().find(|m| m.name == name))
+        .filter(|m| m.name == name)
+        .find(of_provider)
         .map_or_else(|| name.to_string(), |m| m.id.clone())
 }
 
@@ -292,6 +315,7 @@ fn learn(world: &mut World, provider: &ProviderModels, name: &str) {
         name: name.to_string(),
         provider: provider.name.clone(),
         group: provider.slug.clone(),
+        spellings: provider.aliases.clone(),
         efforts: levels(provider.capabilities.get(name)),
         price,
     });
@@ -465,6 +489,9 @@ pub(crate) struct Sessions {
     /// Project id → its folder.
     folders: HashMap<String, String>,
     pub pictures: Pictures,
+    /// Profile → its default endpoint, where the gateway has named ones too. It then takes a
+    /// request for the default one by its name to the first of those.
+    unaskable: HashMap<String, String>,
 }
 
 /// A turn that is not told to its end.
@@ -563,6 +590,35 @@ impl Sessions {
         self.threads
             .get(conversation_id)
             .map(|t| t.profile.as_str())
+    }
+
+    /// What a pick asks of the gateway, if anything.
+    ///
+    /// A pick of the model that runs changes the effort alone: asking for that model again can take
+    /// the session to another provider that offers it. Within a default endpoint that cannot be
+    /// asked for by its name, a change names the model alone, so that the gateway stays on it.
+    pub fn model_change(
+        &self,
+        models: &[Model],
+        id: &str,
+        model_id: &str,
+        effort: Option<Effort>,
+    ) -> Option<Change> {
+        let thread = self.threads.get(id);
+        if thread.is_some_and(|thread| thread.settled_on(models, model_id)) {
+            return effort.map(Change::effort);
+        }
+        let mut change = Change::model(model_id, effort);
+        let on_unaskable = thread.is_some_and(|thread| {
+            self.unaskable.get(&thread.profile).is_some_and(|slug| {
+                thread.heard_provider.as_ref() == Some(slug)
+                    && change.payload["provider"] == slug.as_str()
+            })
+        });
+        if on_unaskable && let Some(payload) = change.payload.as_object_mut() {
+            payload.remove("provider");
+        }
+        Some(change)
     }
 
     /// The last activity that was read, per conversation.
@@ -1372,7 +1428,17 @@ impl Sessions {
         world.models.clear();
         world.bot_offers.clear();
         world.bot_model_ids.clear();
+        self.unaskable.clear();
         for (profile, options) in offered {
+            let providers = &options.providers;
+            let default = providers
+                .iter()
+                .find(|p| p.source == ProviderModels::DEFAULT_ENDPOINT);
+            if let Some(default) = default
+                && providers.iter().any(ProviderModels::is_named_endpoint)
+            {
+                self.unaskable.insert(profile.clone(), default.slug.clone());
+            }
             let mut offers = Vec::new();
             for provider in &options.providers {
                 let current = options.model.as_deref().filter(|_| {
@@ -1397,7 +1463,14 @@ impl Sessions {
         }
         let used = used.iter();
         world.used_model_ids = used
-            .map(|u| listed(&world.models, &u.model, Some(&u.provider)))
+            .map(|u| {
+                let billed = listed(&world.models, &u.model, Some(&u.provider));
+                // What billed it does not have to be a provider of the list.
+                match world.model(&billed) {
+                    Some(_) => billed,
+                    None => listed(&world.models, &u.model, None),
+                }
+            })
             .collect();
         // The conversations that were read before this name their models as the gateway does.
         for conv in &mut world.convs {
@@ -1454,13 +1527,30 @@ impl Sessions {
         std::mem::take(&mut thread.held)
     }
 
-    /// The gateway has answered a change. One that it refused is taken back.
-    pub fn changed(&mut self, world: &mut World, id: &str, operation: &str, done: bool) {
+    /// The gateway has answered a change. One that it refused is taken back. `read_back`: what the
+    /// session runs with was read after the change.
+    pub fn changed(
+        &mut self,
+        world: &mut World,
+        id: &str,
+        operation: &str,
+        done: bool,
+        read_back: bool,
+    ) {
         let Some(thread) = self.threads.get_mut(id) else {
             return;
         };
         thread.changing = thread.changing.saturating_sub(1);
         if done {
+            // The gateway can take a pick and run another provider than the one asked for. During
+            // a turn it still names what runs now, and the choice is sent again after it.
+            if read_back
+                && thread.changing == 0
+                && !thread.busy
+                && let Some(conv) = world.convs.iter_mut().find(|c| c.id == id)
+            {
+                thread.show_model(&world.models, conv);
+            }
             return;
         }
         thread.held.retain(|held| held.operation != operation);

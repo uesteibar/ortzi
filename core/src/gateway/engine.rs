@@ -218,6 +218,8 @@ enum Note {
         conversation_id: String,
         operation: &'static str,
         done: bool,
+        /// The session was read after the change.
+        read_back: bool,
     },
     QueueFailed {
         conversation_id: String,
@@ -1473,17 +1475,22 @@ impl Engine {
                 (Some(gateway), Some(profile)) => {
                     tokio::spawn(async move {
                         let done = gateway.mutate(&profile, &conversation_id, &change).await;
+                        // The gateway says nothing of the provider that a pick was taken to.
+                        let read_back = done.is_ok()
+                            && change.operation == Change::MODEL
+                            && gateway.attach(&profile, &conversation_id).await.is_ok();
                         gateway.note(Note::Changed {
                             conversation_id,
                             operation: change.operation,
                             done: done.is_ok(),
+                            read_back,
                         });
                     });
                 }
                 _ => core.update(|world, _, _| {
                     let operation = change.operation;
                     self.sessions()
-                        .changed(world, &conversation_id, operation, false);
+                        .changed(world, &conversation_id, operation, false, false);
                 }),
             },
             Order::StopTask {
@@ -1878,12 +1885,13 @@ impl Engine {
                 conversation_id,
                 operation,
                 done,
+                read_back,
             } => {
                 // Which project an archived or restored session is in, the roster says.
                 self.dirty |= operation == Change::ARCHIVE;
                 core.update(|world, _, _| {
                     self.sessions()
-                        .changed(world, &conversation_id, operation, done);
+                        .changed(world, &conversation_id, operation, done, read_back);
                 });
             }
             Note::QueueFailed {
