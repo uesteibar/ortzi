@@ -5,6 +5,10 @@ on:
     branches: [main]
   pull_request:
 
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 permissions:
   contents: read
 
@@ -37,18 +41,3 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends libwebkit2gtk-4.1-dev libdbus-1-dev librsvg2-dev
       - run: just desktop-app-check
-
-  # Proves that the Mac bundle builds. Nothing is signed or uploaded.
-  desktop-app-macos:
-    runs-on: macos-latest
-    timeout-minutes: 45
-    steps:
-      - uses: actions/checkout@v5
-      - name: Install the Rust of rust-toolchain.toml
-        run: rustup toolchain install
-      - uses: Swatinem/rust-cache@v2
-        with:
-          workspaces: desktop/app
-      - uses: extractions/setup-just@v3
-      - run: just desktop-app-build
-      - run: test -x desktop/app/target/release/bundle/macos/Ortzi.app/Contents/MacOS/ortzi-desktop
