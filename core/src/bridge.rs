@@ -9,7 +9,7 @@ use ts_rs::TS;
 
 use crate::handle::Rest;
 use crate::{
-    ApprovalDecision, Attachment, Effort, ModelPrefs, OrtziCore, OrtziError, PlaceRef,
+    Approval, ApprovalDecision, Attachment, Effort, ModelPrefs, OrtziCore, OrtziError, PlaceRef,
     SearchCommand, VoiceNote,
 };
 
@@ -113,6 +113,10 @@ pub enum Call {
         conversation_id: String,
         effort: Effort,
     },
+    SetApproval {
+        conversation_id: String,
+        approval: Approval,
+    },
     ConfirmModel {
         conversation_id: String,
     },
@@ -150,6 +154,8 @@ pub enum Call {
         voice: Option<VoiceNote>,
         #[ts(optional = nullable)]
         attachments: Option<Vec<Attachment>>,
+        #[ts(optional = nullable)]
+        approval: Option<Approval>,
     },
 }
 
@@ -223,11 +229,12 @@ impl Call {
                 effort,
                 voice,
                 attachments,
+                approval,
             } => {
                 let attachments = attachments.unwrap_or_default();
                 waits(
                     core,
-                    core.begin_session(place, text, model_id, effort, voice, attachments),
+                    core.begin_session(place, text, model_id, effort, voice, attachments, approval),
                 )
             }
             // No other call waits for the gateway.
@@ -311,6 +318,10 @@ impl Call {
                 conversation_id,
                 effort,
             } => done(core.set_effort(conversation_id, effort)),
+            Call::SetApproval {
+                conversation_id,
+                approval,
+            } => done(core.set_approval(conversation_id, approval)),
             Call::ConfirmModel { conversation_id } => done(core.confirm_model(conversation_id)),
             Call::Archive { conversation_id } => done(core.archive(conversation_id)),
             Call::Restore { conversation_id } => done(core.restore(conversation_id)),
@@ -332,6 +343,7 @@ impl Call {
                 effort,
                 voice,
                 attachments,
+                approval,
             } => value(core.create_session_with_files(
                 place,
                 text,
@@ -339,6 +351,7 @@ impl Call {
                 effort,
                 voice,
                 attachments.unwrap_or_default(),
+                approval,
             )?),
         }
     }

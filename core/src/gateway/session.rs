@@ -673,6 +673,7 @@ pub(crate) struct Sessions {
     /// Profile → its default endpoint, where the gateway has named ones too. It then takes a
     /// request for the default one by its name to the first of those.
     unaskable: HashMap<String, String>,
+    pub approval: super::engine::Changing,
 }
 
 /// A turn that is not told to its end.

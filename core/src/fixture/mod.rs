@@ -244,7 +244,10 @@ impl Backend for FixtureBackend {
             | Command::SetModel { .. }
             | Command::ConfirmModel { .. }
             | Command::SetArchived { .. }
-            | Command::SetUnread { .. } => Vec::new(),
+            | Command::SetUnread { .. }
+            // The core has set them already, and nothing here refuses a setting.
+            | Command::SetApproval { .. }
+            | Command::ReadApprovalMode { .. } => Vec::new(),
             // Nothing refuses a level here, so it is taken, and remembered, as it is chosen.
             Command::SetEffort {
                 conversation_id,

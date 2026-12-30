@@ -2,7 +2,7 @@
 
 #![allow(dead_code)]
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex, mpsc};
 use std::thread;
 use std::time::{Duration, Instant};
@@ -87,6 +87,45 @@ pub struct State {
     pub guards: HashMap<String, Guard>,
     /// A turn runs: a change of a session is stored for its end, neither guarded nor taken yet.
     pub deferring: bool,
+    /// Profile → its approval mode. Others are `manual`.
+    pub modes: HashMap<String, String>,
+    /// The sessions whose own switch is on: they run without asking.
+    pub unasked: HashSet<String>,
+}
+
+/// As `config.set` of a real gateway, for the two approval switches.
+fn set_config(state: &mut State, params: &Value) {
+    let value = params["value"].as_str().unwrap_or_default();
+    match params["key"].as_str() {
+        Some("approvals.mode") => {
+            let profile = params["profile"].as_str().unwrap_or_default();
+            state.modes.insert(profile.to_string(), value.to_string());
+        }
+        Some("yolo") => {
+            let session = params["session_id"].as_str().unwrap_or_default();
+            match value {
+                "1" => state.unasked.insert(session.to_string()),
+                _ => state.unasked.remove(session),
+            };
+        }
+        _ => {}
+    }
+}
+
+fn config(state: &State, params: &Value) -> Value {
+    match params["key"].as_str() {
+        Some("approvals.mode") => {
+            let profile = params["profile"].as_str().unwrap_or_default();
+            let mode = state.modes.get(profile).map_or("manual", String::as_str);
+            json!({"value": mode})
+        }
+        Some("yolo") => {
+            let session = params["session_id"].as_str().unwrap_or_default();
+            let on = state.unasked.contains(session);
+            json!({"value": if on { "1" } else { "0" }})
+        }
+        _ => json!({}),
+    }
 }
 
 /// A selection guard of the gateway: on a price, on terms, or on a long context.
@@ -589,6 +628,7 @@ fn answer(state: &State, method: &str, params: &Value) -> Value {
             "info": runs(state, session),
         }),
         "model.options" => model_options(state, params),
+        "config.get" => config(state, params),
         "session.create" => json!({
             "session_id": NEW_SESSION,
             "stored_session_id": NEW_SESSION,
@@ -687,6 +727,9 @@ async fn socket(
                     let one = format!("{method}/{}", frame["params"]["operation"].as_str().unwrap_or_default());
                     refusals.get(method).or_else(|| refusals.get(&one)).cloned()
                 };
+                if refusal.is_none() && frame["method"] == "config.set" {
+                    set_config(&mut state.lock().unwrap(), &frame["params"]);
+                }
                 // A mutation that names an old revision is told the present one.
                 let moved = frame["method"] == "session.mutate"
                     && state.lock().unwrap().revision.is_some_and(|r| frame["params"]["expected_revision"] != r);

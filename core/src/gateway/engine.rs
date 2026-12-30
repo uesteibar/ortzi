@@ -29,7 +29,7 @@ use super::wire::{
 };
 use crate::OrtziCore;
 use crate::backend::{Attached, Carried};
-use crate::view::{Connection, ConnectionState, FileKind, TaskKind, VoiceNote};
+use crate::view::{Approval, Connection, ConnectionState, FileKind, TaskKind, VoiceNote};
 
 /// An upload is given this long on top of a call, by its size: a slow phone line.
 const SLOWEST_UPLOAD: u64 = 256 * 1024;
@@ -67,6 +67,9 @@ const REFUSED: &str = "The gateway refused the connection";
 const UNREADABLE: &str = "The gateway gave no roster";
 const LOST: &str = "Connection lost";
 const TRANSCRIBE_PATH: &str = "api/audio/transcribe";
+
+mod approvals;
+pub(super) use approvals::Changing;
 
 /// What the core asks for.
 pub(crate) enum Order {
@@ -122,6 +125,15 @@ pub(crate) enum Order {
     Change {
         conversation_id: String,
         change: Change,
+    },
+    /// Set the approval mode of the conversation's bot, its switch, or both.
+    Approve {
+        conversation_id: String,
+        mode: Option<Approval>,
+        switch: Option<bool>,
+    },
+    ReadApprovalMode {
+        bot_id: String,
     },
     /// Write the read mark of a session.
     Mark {
@@ -180,6 +192,7 @@ fn too_late(error: &LinkError) -> bool {
 /// What a task reports.
 enum Note {
     Connected(Rpc),
+    Approvals(approvals::Told),
     /// A try to connect failed.
     Unconnected(LinkError),
     Link(Incoming),
@@ -310,6 +323,7 @@ impl Gateway {
             conversation_id: id.clone(),
             live_id: resumed.session_id.clone(),
         });
+        self.read_approvals(profile, &id, &resumed.session_id);
         let mut replayed = Vec::new();
         let unfinished = super::lock(&self.sessions).unfinished(&id);
         if resumed.state.running == Some(true) || unfinished.is_some() {
@@ -1352,13 +1366,24 @@ impl Engine {
         self.refreshing = false;
         self.polling = false;
         core.update(|world, _, _| self.sessions().connection_lost(world));
+        self.forget_approvals(core);
         self.connection(core, ConnectionState::Offline, Some(LOST));
     }
 
     fn order(&mut self, core: &OrtziCore, gateway: Option<&Gateway>, order: Order) {
         match order {
+            Order::Approve {
+                conversation_id,
+                mode,
+                switch,
+            } => self.approve(core, gateway, conversation_id, mode, switch),
+            Order::ReadApprovalMode { bot_id } => self.read_mode(gateway, bot_id),
             Order::Load { conversation_id } => {
                 self.followed.insert(conversation_id.clone());
+                // It is read again, unless a catch up that reads it is on its way.
+                if !self.joining.contains_key(&conversation_id) {
+                    self.forget_switch(core, &conversation_id);
+                }
                 match gateway {
                     Some(gateway) => self.catch_up(gateway, conversation_id),
                     // It is taken up when the gateway is back.
@@ -1817,11 +1842,13 @@ impl Engine {
                 let Some(id) = attached.and_then(|s| self.attached.get(s).cloned()) else {
                     return;
                 };
+                self.heard_mode(core, &id, &event);
                 match self.joining.get_mut(&id) {
                     Some(held) => held.push((Instant::now(), event)),
                     None => self.heard(core, gateway, id, event),
                 }
             }
+            Note::Approvals(told) => self.told_approvals(core, told),
             Note::Listed(Ok(listing)) => {
                 self.refreshing = false;
                 self.profiles = listing.profiles.iter().map(|p| p.name.clone()).collect();

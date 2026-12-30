@@ -5,7 +5,9 @@
 use crate::OrtziError;
 use crate::handle::{NOT_BUILT, refused};
 use crate::state::{Conv, World};
-use crate::view::{ApprovalDecision, Attachment, Effort, FileRef, PlaceRef, Task, VoiceNote};
+use crate::view::{
+    Approval, ApprovalDecision, Attachment, Effort, FileRef, PlaceRef, Task, VoiceNote,
+};
 
 /// The files of one message, ready to go with it.
 #[derive(Debug, Clone, Default)]
@@ -36,6 +38,18 @@ pub(crate) enum Command {
         /// Set when `text` is the transcript of a voice note.
         voice_seconds: Option<u32>,
         attached: Attached,
+        /// Its own switch is set on before the first message: it runs without asking.
+        unasked: bool,
+    },
+    /// The mode of a bot, the switch of a chat, or both, as he picked them.
+    SetApproval {
+        conversation_id: String,
+        mode: Option<Approval>,
+        switch: Option<bool>,
+    },
+    /// Have the approval mode of a bot anew.
+    ReadApprovalMode {
+        bot_id: String,
     },
     /// Somebody looks at this conversation: have its items.
     Load {

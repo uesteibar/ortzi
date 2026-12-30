@@ -23,6 +23,10 @@ const BOTS: [(&str, &str, FaceShape, &str); 8] = [
     ("tinker", "Tinker", FaceShape::Circle, "#f2701d"),
 ];
 
+/// The approval modes that are not the gateway's default of the others, `smart`.
+const APPROVAL_MODES: [(&str, Approval); 2] =
+    [("juno", Approval::Manual), ("ledger", Approval::Off)];
+
 /// The bot whose face comes as paths, so that a shell can draw one without a gateway.
 const DRAWN_BOT: &str = "tinker";
 
@@ -748,7 +752,15 @@ pub(super) fn world(now_ms: i64) -> World {
         other_results,
         next_id: 0,
         models_listed: 0,
+        approval_modes: Default::default(),
+        unasked: Default::default(),
     };
+    for (id, ..) in BOTS {
+        let set = APPROVAL_MODES.iter().find(|(bot, _)| *bot == id);
+        let mode = set.map_or(Approval::Smart, |(_, mode)| *mode);
+        world.approval_modes.insert(id.to_string(), mode);
+    }
+    world.unasked = world.convs.iter().map(|c| (c.id.clone(), false)).collect();
 
     for (id, minutes, body) in transcripts() {
         let item_id = world.mint("i");
