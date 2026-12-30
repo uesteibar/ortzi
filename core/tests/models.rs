@@ -3,11 +3,13 @@
 mod support;
 
 use std::collections::HashMap;
+use std::thread::sleep;
+use std::time::Duration;
 
 use ortzi_core::{Effort, ModelList, ModelPrefs, ModelPrice, PlaceRef};
 use serde_json::{Value, json};
 use support::Harness;
-use support::fake_gateway::{FakeGateway, State};
+use support::fake_gateway::{FakeGateway, State, runs};
 use support::scene::*;
 
 const SESSION: &str = "slow";
@@ -534,6 +536,132 @@ fn a_pick_of_the_model_that_runs_sends_no_model_change() {
 }
 
 /// An open session, on a gateway with two plain models.
+/// What the gateway runs the session with: the model and the level.
+fn gateway_runs(gateway: &FakeGateway) -> (Value, Value) {
+    let now = runs(&gateway.state.lock().unwrap(), SESSION);
+    (now["model"].clone(), now["reasoning_effort"].clone())
+}
+
+/// A pick of a model and at once of a level, with every answer held back and then let go in
+/// rounds: each round as the answers were asked for, or the newest first.
+fn a_model_then_a_level(newest_first: bool) {
+    let gateway = FakeGateway::start(state(SESSION));
+    let harness = switching(&gateway);
+    let core = &harness.core;
+    let held = ["session.resume", "session.mutate"].map(String::from);
+    gateway.state.lock().unwrap().holding = held.to_vec();
+
+    core.set_model(SESSION.into(), "custom/other-model".into())
+        .unwrap();
+    core.set_effort(SESSION.into(), Effort::Max).unwrap();
+    // Long enough for all that is asked at once to have arrived.
+    for _ in 0..10 {
+        sleep(Duration::from_millis(100));
+        gateway.let_go(newest_first);
+    }
+    gateway.release();
+
+    assert_eq!(gateway_runs(&gateway), (json!("other-model"), json!("max")));
+    let composer = harness.conversation(SESSION).composer;
+    assert_eq!(composer.model_id, "custom/other-model");
+    assert_eq!(composer.effort, Effort::Max);
+    let efforts = remembering(&[("custom/other-model", Effort::Max)]);
+    wait_for("the efforts to store", || {
+        harness.stored_prefs().as_ref() == Some(&efforts)
+    });
+}
+
+#[test]
+fn a_model_and_then_a_level_answered_late_are_both_what_runs() {
+    a_model_then_a_level(false);
+}
+
+#[test]
+fn a_model_and_then_a_level_answered_out_of_order_are_both_what_runs() {
+    a_model_then_a_level(true);
+}
+
+#[test]
+fn a_refused_model_is_taken_back_and_the_level_chosen_after_it_stays() {
+    let gateway = FakeGateway::start(state(SESSION));
+    let harness = switching(&gateway);
+    let core = &harness.core;
+    {
+        let mut state = gateway.state.lock().unwrap();
+        state
+            .refusals
+            .insert("session.mutate/model".into(), "model_unavailable".into());
+        state.holding.push("session.mutate".into());
+    }
+
+    core.set_model(SESSION.into(), "custom/other-model".into())
+        .unwrap();
+    core.set_effort(SESSION.into(), Effort::Max).unwrap();
+    gateway.called("session.mutate");
+    sleep(Duration::from_millis(200));
+    gateway.release();
+
+    wait_for_model(&harness, "custom/fake-model");
+    wait_for("the level on the gateway", || {
+        gateway_runs(&gateway) == (json!("fake-model"), json!("max"))
+    });
+    sleep(Duration::from_millis(200));
+    let composer = harness.conversation(SESSION).composer;
+    assert_eq!(composer.model_id, "custom/fake-model");
+    assert_eq!(composer.effort, Effort::Max);
+}
+
+#[test]
+fn a_refusal_of_an_older_pick_keeps_the_pick_that_waits_for_the_turn_to_end() {
+    let gateway = FakeGateway::start(state(SESSION));
+    let harness = switching(&gateway);
+    let core = &harness.core;
+    let info = |payload| gateway.event(Some(SESSION), "session.info", payload);
+    info(json!({"running": true, "reasoning_effort": "medium"}));
+    wait_for("the turn", || {
+        harness.conversation(SESSION).composer.effort == Effort::Medium
+    });
+    {
+        let mut state = gateway.state.lock().unwrap();
+        state
+            .refusals
+            .insert("session.mutate".into(), "model_unavailable".into());
+        state.holding.push("session.mutate".into());
+    }
+
+    core.set_model(SESSION.into(), "custom/other-model".into())
+        .unwrap();
+    gateway.called("session.mutate");
+    gateway.state.lock().unwrap().refusals.clear();
+    core.set_model(SESSION.into(), "custom/fake-model".into())
+        .unwrap();
+    sleep(Duration::from_millis(200));
+    gateway.release();
+    gateway.called("session.mutate");
+    sleep(Duration::from_millis(200));
+    info(json!({"running": false}));
+
+    let again = gateway.called("session.mutate");
+    assert_eq!(again["payload"]["model"], "fake-model");
+}
+
+#[test]
+fn the_provider_in_use_shows_when_the_level_was_chosen_right_after_the_pick() {
+    // The gateway takes the pick and runs `second` all the same.
+    let gateway = FakeGateway::start(running(shared(), "second"));
+    let harness = switching(&gateway);
+    wait_for_model(&harness, "second/fake-model");
+    let core = &harness.core;
+
+    core.set_model(SESSION.into(), "custom/only-default".into())
+        .unwrap();
+    core.set_effort(SESSION.into(), Effort::Max).unwrap();
+
+    gateway.called("session.mutate");
+    gateway.called("session.mutate");
+    wait_for_model(&harness, "second/fake-model");
+}
+
 fn switching(gateway: &FakeGateway) -> Harness {
     let harness = opened(gateway, SESSION);
     wait_for("the models", || {

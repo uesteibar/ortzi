@@ -460,3 +460,10 @@ Choices made while building, where the documents did not decide. One line of rea
 - **"Edit list" hides the effort strip.** That screen is about the list.
 - **A refusal is one grey line in the sheet and above the composer's text field, for five seconds.** A tap on a model closes the sheet, so the sheet alone would not show it.
 - **The rig test adds a second model to a rig profile through `/api/config/raw` and puts the config back.** A stock rig offers one model, and `tools/` is not Android's.
+
+## I1 · core 16: an old answer does not undo a newer choice
+
+- **The changes of one conversation are sent one at a time.** Sent together, the gateway could take a level before the model chosen ahead of it, and the model's change overwrote it.
+- **Age is told by time, not by the gateway's revision:** a listing carries no revision, so what was asked or heard before the answer to his last choice says nothing of the model or the effort.
+- **A refused model or level shows no reason.** No view model or listener carries a notice for it, and a new one needs both shells.
+- **A level stays remembered when the gateway refuses it.** He chose it for that model, and it is offered again with it.

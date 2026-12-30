@@ -918,6 +918,9 @@ fn the_model_and_the_effort_of_a_conversation_change_on_the_gateway() {
     let harness = choosing(&gateway);
     let draft = harness.core.draft(atlas()).unwrap().composer;
     assert_eq!(draft.model_id, "custom/fake-model");
+    let info = |payload| gateway.event(Some("slow"), "session.info", payload);
+    let hold = "session.mutate".to_string();
+    gateway.state.lock().unwrap().holding.push(hold);
 
     harness.core.set_model("slow".into(), OTHER.into()).unwrap();
 
@@ -935,13 +938,15 @@ fn the_model_and_the_effort_of_a_conversation_change_on_the_gateway() {
     assert_eq!(sent["expected_revision"], 1);
 
     harness.core.set_effort("slow".into(), Effort::Low).unwrap();
+    // What the gateway says before it has answered does not undo his choice.
+    info(json!({"model": "fake-model", "provider": "custom"}));
+    gateway.release();
     let sent = gateway.called("session.mutate");
     assert_eq!(sent["operation"], "reasoning");
     assert_eq!(sent["payload"], json!({"effort": "low"}));
 
-    // What the gateway said before does not undo his choice. What is new shows.
-    let info = |payload| gateway.event(Some("slow"), "session.info", payload);
-    info(json!({"model": "fake-model", "provider": "custom"}));
+    // What is new after that shows.
+    gateway.called("session.resume");
     info(json!({"reasoning_effort": "medium"}));
     wait_for("the new effort", || {
         composer(&harness, "slow").effort == Effort::Medium
