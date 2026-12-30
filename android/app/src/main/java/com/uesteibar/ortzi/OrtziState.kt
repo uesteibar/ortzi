@@ -750,7 +750,8 @@ class OrtziState(
     }
 
     fun search(query: String): SearchResults =
-        core?.search(query) ?: SearchResults(emptyList(), emptyList(), emptyList(), emptyList(), emptyList())
+        core?.search(query)
+            ?: SearchResults(emptyList(), emptyList(), emptyList(), emptyList(), emptyList(), emptyList())
 
     fun places(query: String): Places =
         core?.places(query) ?: Places(emptyList(), emptyList())

@@ -6,6 +6,7 @@ import { useColumn } from './column/useColumn';
 import { useCore, useCoreStore } from './core';
 import { Finder } from './finder/Finder';
 import { TopStrip } from './frame';
+import { HelpSheet } from './HelpSheet';
 import { getPrefs, setPrefs, usePrefs } from './prefs';
 import { BotColumn } from './rail/BotColumn';
 import { botOf } from './roster';
@@ -60,6 +61,7 @@ export function App() {
     <>
       <Columns />
       <Finder />
+      <HelpSheet />
       <Toast />
     </>
   );

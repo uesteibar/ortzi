@@ -62,6 +62,17 @@ class VoiceRecordingTest {
     }
 
     @Test
+    fun barsStayLowForRoomNoiseAndSpreadSpeechOverTheHeight() {
+        val noise = VoiceRecordingMath.normalizeAmplitude(200)
+        val soft = VoiceRecordingMath.normalizeAmplitude(1500)
+        val loud = VoiceRecordingMath.normalizeAmplitude(20000)
+
+        assertTrue("Room noise should be a still, low bar: $noise", noise <= 0.1f)
+        assertTrue("Soft speech should rise a little: $soft", soft in 0.15f..0.3f)
+        assertTrue("Loud speech should be tall: $loud", loud >= 0.75f)
+    }
+
+    @Test
     fun formatDurationFormatsMinutesAndPaddedSeconds() {
         assertEquals("0:00", VoiceRecordingMath.formatDuration(0))
         assertEquals("0:00", VoiceRecordingMath.formatDuration(-5))

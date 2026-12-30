@@ -3,12 +3,12 @@
 use std::cmp::Reverse;
 
 use crate::files;
-use crate::finder::Query;
+use crate::finder::{Kind, Query};
 use crate::state::{Bot, Conv, Model, World};
 use crate::view::*;
 
 const SHORT_LIST: usize = 3;
-const RECENT_SESSIONS_IN_FINDER: usize = 8;
+const RECENT_IN_FINDER: usize = 5;
 const PLACES_IN_SEARCH: usize = 3;
 const NO_PROJECT: &str = "No project";
 const BOT_CHAT: &str = "Bot chat";
@@ -290,13 +290,18 @@ pub(crate) fn place(world: &World, place: &PlaceRef) -> Option<Place> {
     })
 }
 
-/// The rows that match, the best first; of equal ones the newer, and then as they came.
-fn ranked<T>(rows: impl Iterator<Item = (Option<i64>, i64, T)>) -> Vec<T> {
-    let mut found: Vec<(i64, i64, T)> = rows
-        .filter_map(|(score, time_ms, row)| Some((score?, time_ms, row)))
-        .collect();
-    found.sort_by_key(|(score, time_ms, _)| Reverse((*score, *time_ms)));
-    found.into_iter().map(|(_, _, row)| row).collect()
+/// The rows that match, those with the greater key first, and equal ones as they came.
+fn ranked<K: Ord, T>(rows: impl Iterator<Item = (Option<K>, T)>) -> Vec<T> {
+    let mut found: Vec<(K, T)> = rows.filter_map(|(key, row)| Some((key?, row))).collect();
+    found.sort_by(|(a, _), (b, _)| b.cmp(a));
+    found.into_iter().map(|(_, row)| row).collect()
+}
+
+/// What orders the rows of conversations: where they match, then the latest activity, then how
+/// well they match.
+fn match_key(terms: &Query, texts: &[&str], time_ms: i64) -> Option<(Kind, i64, i64)> {
+    let (kind, score) = terms.rank(texts)?;
+    Some((kind, time_ms, score))
 }
 
 fn all_places(world: &World, query: &str) -> Vec<Place> {
@@ -315,7 +320,7 @@ fn all_places(world: &World, query: &str) -> Vec<Place> {
                 })
         })
         .filter_map(|r| place(world, &r));
-    ranked(places.map(|p| (query.score(&[&p.label]), 0, p)))
+    ranked(places.map(|p| (query.score(&[&p.label]), p)))
 }
 
 pub(crate) fn places(world: &World, query: &str) -> Places {
@@ -415,38 +420,40 @@ fn found(world: &World, conv: &Conv) -> FoundConversation {
 fn commands(query: &Query, commands: &[SearchCommand]) -> Vec<String> {
     ranked(commands.iter().map(|command| {
         let words = command.words.as_deref().unwrap_or_default();
-        (query.score(&[&command.label, words]), 0, command.id.clone())
+        (query.score(&[&command.label, words]), command.id.clone())
     }))
 }
 
 pub(crate) fn search(world: &World, query: &str, offered: &[SearchCommand]) -> SearchResults {
     let terms = Query::new(query);
     let empty = terms.is_empty();
-    let score = |conv: &Conv| {
+    // Without a query, the bot chats and the archived keep their order.
+    let newer = |time_ms| if empty { 0 } else { time_ms };
+    let key = |conv: &Conv| {
         let bot = bot_of(world, conv);
         let title = match conv.kind {
             ConversationKind::BotChat => &bot.name,
             ConversationKind::Session => &conv.title,
         };
         let place = path(world, bot, conv.project_id.as_deref());
-        terms.score(&[title, &place, &preview(conv)])
+        match_key(
+            &terms,
+            &[title, &place, &preview(conv)],
+            newer(conv.updated_ms),
+        )
     };
     let of_kind = |kind| {
         let convs = world.convs.iter();
         convs.filter(move |c| c.kind == kind && !c.archived)
     };
-    // Without a query, the bot chats and the archived keep their order.
-    let newer = |time_ms| if empty { 0 } else { time_ms };
 
-    let bot_chats = ranked(
-        of_kind(ConversationKind::BotChat)
-            .map(|c| (score(c), newer(c.updated_ms), found(world, c))),
-    );
-    let mut sessions =
-        ranked(of_kind(ConversationKind::Session).map(|c| (score(c), c.updated_ms, c)));
-    if empty {
-        sessions.truncate(RECENT_SESSIONS_IN_FINDER);
-    }
+    let bot_chats = ranked(of_kind(ConversationKind::BotChat).map(|c| (key(c), found(world, c))));
+    // Without a query the sessions show only by their activity, as the recent ones.
+    let of_sessions = || of_kind(ConversationKind::Session);
+    let mut recent: Vec<&Conv> = of_sessions().filter(|_| empty).collect();
+    recent.sort_by_key(|c| Reverse(c.updated_ms));
+    recent.truncate(RECENT_IN_FINDER);
+    let sessions = ranked(of_sessions().filter(|_| !empty).map(|c| (key(c), c)));
 
     let archived = world.convs.iter().filter(|c| c.archived).map(|c| {
         let bot = bot_of(world, c);
@@ -458,7 +465,7 @@ pub(crate) fn search(world: &World, query: &str, offered: &[SearchCommand]) -> S
             time_ms: c.updated_ms,
             reason: "Archived".to_string(),
         };
-        (score(c), newer(c.updated_ms), more)
+        (key(c), more)
     });
     let others = world.other_results.iter().filter(|_| !empty).map(|o| {
         let more = FoundMore {
@@ -469,7 +476,7 @@ pub(crate) fn search(world: &World, query: &str, offered: &[SearchCommand]) -> S
             time_ms: o.time_ms,
             reason: o.reason.clone(),
         };
-        (terms.score(&[&o.title, &o.path]), o.time_ms, more)
+        (match_key(&terms, &[&o.title, &o.path], o.time_ms), more)
     });
 
     let mut new_session = if empty {
@@ -480,6 +487,7 @@ pub(crate) fn search(world: &World, query: &str, offered: &[SearchCommand]) -> S
     new_session.truncate(PLACES_IN_SEARCH);
 
     SearchResults {
+        recent: recent.into_iter().map(|c| found(world, c)).collect(),
         bot_chats,
         sessions: sessions.into_iter().map(|c| found(world, c)).collect(),
         new_session,

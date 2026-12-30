@@ -77,7 +77,8 @@ fun SearchScreen(
 
     val rosterRevision = state.roster?.revision
     val results = remember(query, rosterRevision) { state.search(query) }
-    val hasAny = results.botChats.isNotEmpty() ||
+    val hasAny = results.recent.isNotEmpty() ||
+        results.botChats.isNotEmpty() ||
         results.sessions.isNotEmpty() ||
         results.newSession.isNotEmpty() ||
         results.more.isNotEmpty()
@@ -180,6 +181,23 @@ fun SearchScreen(
                             color = OrtziColors.Ink3,
                         )
                     }
+                }
+            }
+
+            if (results.recent.isNotEmpty()) {
+                item(key = "g_recent") {
+                    SearchGroupHeader("Recent")
+                }
+                items(
+                    items = results.recent,
+                    key = { "rec_${it.conversationId}" },
+                ) { row ->
+                    SearchConversationRow(
+                        row = row,
+                        isBotChat = false,
+                        nowMs = nowMs,
+                        onClick = { onOpenConversation(row.conversationId) },
+                    )
                 }
             }
 

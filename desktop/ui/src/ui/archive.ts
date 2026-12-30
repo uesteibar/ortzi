@@ -100,12 +100,7 @@ export async function archiveSession(store: CoreStore, conversationId: string) {
   showToast({ label: 'Archived', title: session.title });
 }
 
-/** `E`. `false` when no session row has the focus, so the key stays a letter. */
-export function archiveFocused(store: CoreStore): boolean {
-  const id = (document.activeElement as HTMLElement | null)?.dataset.session;
-  if (id) void archiveSession(store, id);
-  return !!id;
-}
+export const canUndoArchive = () => archived.length > 0;
 
 async function restore(store: CoreStore) {
   const last = archived.pop();
