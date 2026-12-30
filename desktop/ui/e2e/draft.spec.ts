@@ -2,14 +2,15 @@ import type { Page } from '@playwright/test';
 import { botRow, expect, test } from './harness';
 
 const title = (app: Page) => app.getByRole('main').getByRole('heading', { level: 1 });
-const chip = (app: Page) => app.getByRole('button', { name: /^Starts in / });
+const sentence = (app: Page) => app.getByRole('main').locator('.say');
 const field = (app: Page) => app.getByRole('textbox', { name: 'Message' });
 const sessions = (app: Page) => app.getByRole('complementary', { name: 'Sessions' });
 
 /** The draft of one place is on screen, with the cursor in it. */
 async function drafting(app: Page, place: string) {
+  const [bot, project = 'no project'] = place.split(' › ');
   await expect(title(app)).toHaveText('New session');
-  await expect(chip(app)).toHaveText(place);
+  await expect(sentence(app)).toHaveText(`Start a session with ${bot} in ${project}.`);
   await expect(app.getByText('The session starts with your first message.')).toBeVisible();
   await expect(field(app)).toBeFocused();
 }
