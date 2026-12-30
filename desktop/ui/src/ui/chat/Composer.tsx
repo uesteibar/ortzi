@@ -440,7 +440,7 @@ export function Composer({ conversationId, editing, onEdited }: Props) {
           type="button"
           className={`send${stops ? ' stop' : ''}`}
           aria-label={label}
-          title={stops ? label : `${label} (↵)`}
+          title={`${label} (${stops ? 'Esc' : '↵'})`}
           aria-busy={making || undefined}
           disabled={!stops && (!has || held || reading)}
           onClick={() => {

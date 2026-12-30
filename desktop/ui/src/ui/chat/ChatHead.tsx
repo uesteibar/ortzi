@@ -22,7 +22,7 @@ export const Toggle = memo(function Toggle({ botId, name, off }: { botId: string
       className="ib tog"
       aria-pressed={!off}
       aria-label={`${off ? 'Show' : 'Hide'} the sessions of ${name}`}
-      title={`${off ? 'Show' : 'Hide'} sessions (${chord('\\')})`}
+      title={`${off ? 'Show' : 'Hide'} sessions (${chord('.')})`}
       onClick={() => setColumnClosed(botId, !off)}
     >
       <PanelLeft size={18} />

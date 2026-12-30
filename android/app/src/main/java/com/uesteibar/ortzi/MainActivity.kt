@@ -212,7 +212,7 @@ fun OrtziRoot(state: OrtziState) {
             return@BackHandler
         }
         when (currentScreen) {
-            is RootScreen.Chat -> state.closeConversation()
+            is RootScreen.Chat -> state.back()
             RootScreen.Draft -> state.closeDraft()
             RootScreen.Search -> state.closeSearch()
             RootScreen.Home, RootScreen.Connect -> Unit
@@ -236,7 +236,7 @@ fun OrtziRoot(state: OrtziState) {
                         ChatScreen(
                             conversation = conv,
                             state = state,
-                            onBack = { state.closeConversation() },
+                            onBack = { state.back() },
                             onNewSessionHere = { place ->
                                 state.openDraft(place, returnToConversationId = conv.id)
                             },
@@ -245,7 +245,7 @@ fun OrtziRoot(state: OrtziState) {
                     } else {
                         ChatLoadingScaffold(
                             state = state,
-                            onBack = { state.closeConversation() },
+                            onBack = { state.back() },
                         )
                     }
                 }

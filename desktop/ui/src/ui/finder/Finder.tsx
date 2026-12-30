@@ -219,10 +219,12 @@ function Panel({ opened }: { opened: Opened }) {
   };
 
   const onKeyDown = async (event: React.KeyboardEvent) => {
-    // ⌃N and ⌃P move as ↓ and ↑ do.
+    // ⌃N and ⌃P move as ↓ and ↑ do, and so do Tab and ⇧Tab: the focus stays where it is.
     const ctrl = event.ctrlKey && !event.metaKey && !event.altKey;
-    const down = event.key === 'ArrowDown' || (ctrl && event.key === 'n');
-    if (down || event.key === 'ArrowUp' || (ctrl && event.key === 'p')) {
+    const tab = event.key === 'Tab';
+    const down =
+      event.key === 'ArrowDown' || (ctrl && event.key === 'n') || (tab && !event.shiftKey);
+    if (down || tab || event.key === 'ArrowUp' || (ctrl && event.key === 'p')) {
       event.preventDefault();
       const step = down ? 1 : -1;
       setSelected(Math.max(0, Math.min(rows.length - 1, at + step)));
@@ -235,8 +237,6 @@ function Panel({ opened }: { opened: Opened }) {
           ...moreChoices(store, moreOf(result), now),
         ][at],
       );
-    } else if (event.key === 'Tab') {
-      event.preventDefault(); // nothing behind the panel takes the focus
     }
   };
 
@@ -270,6 +270,9 @@ function Panel({ opened }: { opened: Opened }) {
         role="dialog"
         aria-modal="true"
         aria-label={places ? 'New session: pick a place' : 'Search'}
+        // A click beside the rows leaves the focus on the panel, so its keys are heard here.
+        tabIndex={-1}
+        onKeyDown={(e) => void onKeyDown(e)}
       >
         <div className="f-in">
           <Icon size={17} />
@@ -287,7 +290,6 @@ function Panel({ opened }: { opened: Opened }) {
               setTyped(e.target.value);
               setSelected(0);
             }}
-            onKeyDown={(e) => void onKeyDown(e)}
           />
           <kbd>Esc</kbd>
         </div>

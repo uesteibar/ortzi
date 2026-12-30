@@ -80,7 +80,7 @@ Take every value from `mocks/r3/shared/tokens.css`. The main ones:
 - A session row shows the title and its mark. It shows no time.
 - A collapsed bot with work in its sessions shows one quiet line for it, only when there is something to say.
 - Every row and target is at least 48 px high.
-- A conversation takes the whole screen: a top bar with the Up arrow, the face, the title and "+". System Back returns to home.
+- A conversation takes the whole screen: a top bar with the Up arrow, the face, the title and "+". The Up arrow and system Back return to the chat he came from, else to home.
 - It must read as Android: no bottom tab bar, no "‹ Back" text button.
 - **Rename a session:** a long press on a session row offers "Rename" alongside "Archive" in the row sheet, opening a plain monochrome dialog with the title selected, "Cancel" and "Rename" (never offered on a bot chat; a refused rename shows the reason in the snackbar and keeps the old title).
 - **Empty projects:** every project header under an open bot—and in the new-session place picker—shows even when it has zero sessions, with a 48 dp "+" button at the right end that opens a draft for that place.
@@ -96,7 +96,7 @@ Take every value from `mocks/r3/shared/tokens.css`. The main ones:
 - **List mode** (248 px): the same column as bot rows. A button and ⌘B switch the modes. The rail is the default, and the choice is remembered.
 - **The sessions column** (280 px): the bot's face and name, a "+", a pinned two-line "Bot chat" row, a filter field, then every project with its sessions, active first, with sticky project headers.
 - **The Mac window has no title bar.** The window buttons sit over the top of the bots column, which starts below them (in full screen they are hidden and the space closes); every column runs to the top edge, and its top strip drags the window and zooms it on a double click, with controls still taking their presses. Other systems and the browser keep their frame.
-- ⌘\ closes and opens the sessions column. When it is closed, a breadcrumb in the chat header ("Orbit › Meridian › MER-378") shows the place and opens it again. The choice is kept per bot.
+- ⌘. closes and opens the sessions column. When it is closed, a breadcrumb in the chat header ("Orbit › Meridian › MER-378") shows the place and opens it again. The choice is kept per bot.
 - **A bot without sessions has no sessions column.** The chat takes the room, and its header has a "New session" button with a text label. When the first session starts, the column comes in.
 - **An empty project** shows like any other: its header (count 0) with no rows under it, so that "+" can start its first session. A bot with only empty projects has a sessions column. The filter keeps an empty project only when it names it.
 - **Pinned bots:** a right click on a bot row or face offers "Pin to top" or "Unpin", in the same menu as a session row. Pinned bots come first, in the order in which he pinned them, the others by latest activity. A small grey pin stands next to a pinned name (in the rail, on its hover card). The pins are kept on the device.
@@ -265,12 +265,18 @@ Only a release build checks for updates (at start, every six hours while open, a
 Desktop. Everything can be done without the mouse. The owner approved the map; it lives in one list in the code (`desktop/ui/src/ui/keymap.ts`), and the help sheet, the key caps and the finder's commands come from that list.
 
 - **Two kinds of keys.** A single letter acts on what has the focus, and never fires in a text field, a menu search or anything else that is written in. A key with ⌘ (or Ctrl) works everywhere.
-- **Esc** leaves a field first, and closes a layer second. A filter with text in it clears first.
+- **Esc** does one thing per press. An open layer takes it first (the finder, the help sheet, a menu, a popover, a dialog, the running tasks, a title being renamed, a filter with text in it, the edit of a queued message). Then, if a turn of the open chat runs, Esc stops it, also from the composer, which keeps its focus and text. With no turn it leaves a field first, or leaves an empty draft. A held Esc stops nothing. During a voice recording or an input method composition it stops nothing.
 - **One thing has the focus at a time, and it always shows:** a dark 2 px ink ring.
 - **A focused row shows at most three key caps**, at its right end, in place of its time where it has one. They are the most used for that kind of row: a session ↵ E R (no E where it cannot be archived), a project header ↵ C, a bot ↵ P, the bot chat ↵ U. Every other key of the row still works and is in the help sheet. The rail has no room for caps.
 - **The help sheet** opens with `?` or ⌘/. It shows the group of where he is first. There is no hint bar.
 
 The browser owns ⌘N, so Alt+N and Alt+Shift+N also start a new session, in place and by choosing.
+
+**Back and forward.** ⌘[ goes back and ⌘] goes forward through the places of this visit: an open conversation or a new session draft. The finder, the help sheet, menus and popovers are not places. A new move after going back drops what was forward. A place that is gone (an archived session, a removed bot) is skipped, and so is a draft that was left empty. A draft that became a session is that session. At either end the keys do nothing. The finder offers Back and Forward when there is somewhere to go. The keys work by the character, so a layout that needs Option to type a bracket works, and by the physical bracket keys where they type nothing that another shortcut uses.
+
+**Tab in the finder** is ↓ and Shift+Tab is ↑, in every mode. Tab never takes the focus out of the finder.
+
+**Phone.** Back walks the same history, without forward. Home is the root: going there ends the history, so a chat opened from Home or from search goes back to Home.
 
 ## Accepted as built
 

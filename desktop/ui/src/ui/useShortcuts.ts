@@ -2,7 +2,7 @@
 import { useEffect } from 'react';
 import type { CoreStore } from '../core/store';
 import { useCoreStore } from './core';
-import { commandFor } from './keymap';
+import { commandFor, control, isTravel, stopTurn, turnRuns } from './keymap';
 import { listKey } from './listKeys';
 import { composerField, leaveEmptyDraft } from './newSession';
 import { finder, help } from './screen';
@@ -22,8 +22,30 @@ function typeInDraft(store: CoreStore, event: KeyboardEvent) {
   composerField()?.focus();
 }
 
-/** Esc leaves a field first, and closes a layer second. */
+/** A held Esc that stopped a turn does nothing more: the focus and the text stay. */
+let stopHeld = false;
+
+/**
+ * While a turn runs, Esc closes a layer if one is open and else stops the turn. `false`: the key was
+ * not for this.
+ */
+function escapeTurn(store: CoreStore, event: KeyboardEvent) {
+  if (!event.repeat) stopHeld = false;
+  else if (stopHeld) return true;
+  if (!turnRuns(store)) return false;
+  // An input method keeps its Esc. WebKit says that it is one by the key code only.
+  if (event.isComposing || event.keyCode === 229) return true;
+  if (escapeTop()) return true;
+  // A recording is on: Esc does there what it always did.
+  if (control('voice-send') || document.querySelector('dialog[open]')) return false;
+  // A held key stops nothing.
+  if (!event.repeat) stopHeld = stopTurn(store);
+  return true;
+}
+
+/** With no turn: Esc leaves a field first, and closes a layer second. */
 function escape(store: CoreStore, event: KeyboardEvent) {
+  if (escapeTurn(store, event)) return event.preventDefault();
   const at = document.activeElement instanceof HTMLElement ? document.activeElement : null;
   // A filter with text in it clears first: that is the layer of this field.
   const field =
@@ -52,6 +74,7 @@ export function useShortcuts() {
   const store = useCoreStore();
   useEffect(() => {
     const before = (event: KeyboardEvent) => {
+      if (isTravel(event)) event.preventDefault();
       if (command(store, event, true)) event.stopPropagation();
     };
     const onKey = (event: KeyboardEvent) => {
