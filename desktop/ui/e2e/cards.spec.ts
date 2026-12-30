@@ -114,6 +114,31 @@ test('a card that is too tall scrolls inside itself, to its last choice', async 
   await expect(receipt(app)).toContainText('Answered: Step 9.');
 });
 
+test('a tall card gives way to the queue and an opened task, and the composer stays', async ({ app }) => {
+  // The smallest window of the app.
+  await app.setViewportSize({ width: 900, height: 600 });
+  await botRow(app, 'Orbit').click();
+  await app
+    .getByRole('complementary', { name: 'Sessions' })
+    .locator('.srow', { hasText: 'MER-378' })
+    .click();
+  await main(app).getByRole('button', { name: 'Stop', exact: true }).click();
+  await composer(app).fill('ask tall');
+  await composer(app).press('Enter');
+  await expect(card(app)).toBeVisible();
+  await main(app).getByRole('button', { name: /tasks? running$/ }).click();
+  const task = main(app).getByRole('list', { name: 'Running tasks' }).getByRole('listitem').last();
+  await task.getByRole('button', { name: /^Show/ }).click();
+
+  await expect(composer(app)).toBeInViewport({ ratio: 1 });
+  await expect(main(app).getByRole('button', { name: 'Resume' })).toBeInViewport({ ratio: 1 });
+  await expect(card(app).getByRole('heading')).toBeInViewport({ ratio: 1 });
+  const last = card(app).getByRole('button').last();
+  await last.scrollIntoViewIfNeeded();
+  await expect(last).toBeInViewport({ ratio: 1 });
+  await expect(composer(app)).toBeInViewport({ ratio: 1 });
+});
+
 test('more than one choice goes with Send, and none cannot', async ({ app }) => {
   const asked = await ask(app, 'many');
   const send = asked.getByRole('button', { name: 'Send' });

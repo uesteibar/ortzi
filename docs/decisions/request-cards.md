@@ -26,7 +26,7 @@ Every request that a stock gateway can put to a viewer has a card of its own.
 ## Cards
 
 - **Desktop has no second field for "Another answer".** The composer directly below the card already is that field for a question. On the phone the field is in the card, as before.
-- **A tall card scrolls inside itself**, at most 60% of the window. On desktop what answers it stays in sight. On the phone only the actions of an approval do: with the keyboard open there is no room for more, and the field that he types in scrolls into view.
+- **A tall card scrolls inside itself**, at most 60% of the window. In a low window, or beside an open list of running tasks, it gives way first, so the composer stays whole. On desktop what answers it stays in sight. On the phone only the actions of an approval do: with the keyboard open there is no room for more, and the field that he types in scrolls into view.
 - **Two receipts beside those of the mock:** "Code sent" and "Login sent".
 
 ## Rig

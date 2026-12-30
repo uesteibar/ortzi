@@ -183,7 +183,7 @@ button:disabled.gplus { cursor: default; }
 .csub { flex: none; color: var(--ink3); font-size: 13px; }
 
 /* ------------------------------------------------------------ the transcript */
-.scroll { flex: 1 1 auto; min-height: 0; overflow-y: auto; scrollbar-gutter: stable both-edges; }
+.scroll { flex: 1 1 0; min-height: 0; overflow-y: auto; scrollbar-gutter: stable both-edges; }
 .tr { position: relative; max-width: 808px; min-height: 100%; margin: 0 auto; padding: 28px 24px 20px; display: flex; flex-direction: column; justify-content: flex-end; }
 /* In the space above the first row, so that it moves nothing when it comes or goes. */
 .older { position: absolute; top: 6px; left: 0; right: 0; margin: 0; text-align: center; color: var(--ink3); font-size: 12.5px; }
@@ -262,11 +262,13 @@ button:disabled.gplus { cursor: default; }
 .pop-h { padding: 6px 10px 4px; color: var(--ink3); font-size: 11.5px; font-weight: 560; }
 
 /* ------------------------------------------------------------ foot: request card, queue tray, composer */
-.foot { flex: none; padding: 0 24px 16px; overflow-y: auto; scrollbar-gutter: stable both-edges; scrollbar-width: thin; scrollbar-color: transparent transparent; }
-.foot-in { max-width: 760px; margin: 0 auto; display: flex; flex-direction: column; gap: 8px; }
+.foot { flex: 0 1 auto; display: flex; flex-direction: column; padding: 0 24px 16px; overflow-y: auto; scrollbar-gutter: stable both-edges; scrollbar-width: thin; scrollbar-color: transparent transparent; }
+.foot-in { width: 100%; max-width: 760px; min-height: 0; margin: 0 auto; display: flex; flex-direction: column; gap: 8px; }
+/* When the window is low, the card gives way and scrolls. The rest keeps its size. */
+.foot-in > :not(.req) { flex: none; }
 .coreerr { padding: 0 6px; color: var(--bad); font-size: 12.5px; }
 
-.req { max-height: 60vh; padding: 13px 14px 12px 16px; display: flex; flex-direction: column; border-radius: var(--r3); border: 1px solid var(--att-line); background: var(--bg); }
+.req { min-height: 120px; max-height: 60vh; padding: 13px 14px 12px 16px; display: flex; flex-direction: column; border-radius: var(--r3); border: 1px solid var(--att-line); background: var(--bg); }
 /* What it says scrolls inside the card. The room at its edges is for a focus ring. */
 .req-b { min-height: 0; margin: -4px; padding: 4px; overflow-y: auto; scrollbar-width: thin; }
 .req-b ~ * { flex: none; }
