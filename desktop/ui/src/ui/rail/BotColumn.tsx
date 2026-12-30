@@ -11,6 +11,7 @@ import { UpdateLine } from '../update/UpdateLine';
 import { BotRow } from './BotRow';
 import { NeedsYou } from './NeedsYou';
 import { OrtziMark } from './OrtziMark';
+import { Pinned } from './Pinned';
 import { RailCard } from './RailCard';
 import { useRailCard } from './useRailCard';
 
@@ -62,6 +63,7 @@ export function BotColumn() {
         </button>
       </div>
       <NeedsYou rail={rail} />
+      <Pinned rail={rail} />
       <section className="sec" aria-label="Bots">
         {!rail && <h2 className="sec-h">Bots</h2>}
         {bots?.map((bot, index) => (

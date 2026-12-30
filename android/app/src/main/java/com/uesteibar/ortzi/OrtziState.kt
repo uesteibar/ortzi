@@ -143,6 +143,9 @@ class OrtziState(
 
     private var trail: List<String> = emptyList()
 
+    /** Opened from outside the lists, as an archived session is from the finder: still places. */
+    private val unlisted = mutableSetOf<String>()
+
     var activeDraft: ActiveDraft? by mutableStateOf(null)
         private set
 
@@ -529,6 +532,7 @@ class OrtziState(
         searchOpen = false
         activeDraft = null
         trail = emptyList()
+        unlisted.clear()
         showModelSheet = false
         showEffortSheet = false
         snackbar = null
@@ -914,6 +918,14 @@ class OrtziState(
         enqueueIntent { it.restore(id) }
     }
 
+    fun restoreSession(conversationId: String) {
+        enqueueIntent { it.restore(conversationId) }
+    }
+
+    fun setSessionPinned(conversationId: String, pinned: Boolean) {
+        enqueueIntent { it.setSessionPinned(conversationId, pinned) }
+    }
+
     fun renameSession(conversationId: String, title: String) {
         enqueueIntent { it.renameSession(conversationId, title) }
     }
@@ -1056,6 +1068,9 @@ class OrtziState(
     }
 
     private fun exists(conversationId: String): Boolean =
+        conversationId in unlisted || listed(conversationId)
+
+    private fun listed(conversationId: String): Boolean =
         roster?.bots.orEmpty().any { bot ->
             bot.chat.conversationId == conversationId ||
                 bot.projects.any { project ->
@@ -1181,6 +1196,7 @@ class OrtziState(
         val previous = openConversationId
         discardVoiceRecording()
         forgetTrailAtHome()
+        if (roster != null && !listed(conversationId)) unlisted.add(conversationId)
         clearPendingPatches()
         loadingOlderConversationId = null
         searchOpen = false
@@ -1703,7 +1719,8 @@ class OrtziState(
         )
     }
 
-    private fun pauseVoiceRecording() {
+    /** Stops the microphone and keeps the note, when the recording bar is no longer on screen. */
+    fun pauseVoiceRecording() {
         voicePollToken += 1L
         voiceController.pauseToStopped()
         voiceRecording = voiceController.state
@@ -2325,13 +2342,13 @@ class OrtziState(
         activeListener?.conversationOpened(snapshot)
     }
 
+    internal fun deliverRosterAsCoreForTest(snapshot: Roster) {
+        activeListener?.rosterChanged(snapshot)
+    }
+
     internal fun wrapCoreForTest(wrapper: (CoreClient) -> CoreClient) {
         val current = core ?: return
         core = wrapper(current)
-    }
-
-    internal fun restoreForTest(conversationId: String) {
-        enqueueIntent { it.restore(conversationId) }
     }
 
     private fun ensureProjectVisible(botId: String, projectId: String?) {

@@ -91,7 +91,8 @@ pub fn profile(name: &str, chat: Option<&str>) -> Value {
 pub fn session(id: &str, profile: &str, title: &str, minutes: f64) -> Value {
     json!({
         "id": id, "profile": profile, "source": "local", "title": title, "preview": "Go.",
-        "hidden": 0, "archived": false, "last_active": THEN - minutes * 60.0,
+        "hidden": 0, "archived": false, "pinned": false,
+        "last_active": THEN - minutes * 60.0,
     })
 }
 

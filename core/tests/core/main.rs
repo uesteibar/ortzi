@@ -16,6 +16,7 @@ mod opening;
 mod password;
 mod peer;
 mod pictures;
+mod pin;
 mod rename;
 mod roster;
 mod silent;

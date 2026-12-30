@@ -165,6 +165,9 @@ pub(crate) type Stager = Box<dyn FnOnce(&str) -> Result<Attached, OrtziError> + 
 /// Gives a session its new title, or says why it is refused.
 pub(crate) type Renamer = Box<dyn FnOnce() -> Result<(), OrtziError> + Send>;
 
+/// Has the gateway store a pin of a session, or says why it is refused.
+pub(crate) type Pinner = Box<dyn FnOnce() -> Result<(), OrtziError> + Send>;
+
 /// Has the gateway take the order to stop one task, or says why it is refused.
 pub(crate) type Stopper = Box<dyn FnOnce() -> Result<(), OrtziError> + Send>;
 
@@ -212,6 +215,18 @@ pub(crate) trait Backend: Send {
         _model_id: Option<&str>,
         _effort: Option<Effort>,
     ) -> Result<Option<SessionMaker>, OrtziError> {
+        Ok(None)
+    }
+
+    /// How a pin of a session is stored, for a backend that does not leave that to the core. The
+    /// core calls the pinner without a lock held, as it may wait for the gateway. `conv` still
+    /// has the pin that it had.
+    fn pinner(
+        &mut self,
+        _world: &World,
+        _conv: &Conv,
+        _pinned: bool,
+    ) -> Result<Option<Pinner>, OrtziError> {
         Ok(None)
     }
 

@@ -699,8 +699,10 @@ fun ChatScreen(
                 .fillMaxWidth()
                 .padding(start = 12.dp, end = 12.dp, bottom = 6.dp),
         ) {
+            // An archived session takes no input until it is restored.
+            val archived = conversation.archive.archived
             val request = conversation.request
-            if (request != null) {
+            if (request != null && !archived) {
                 RequestCard(
                     request = request,
                     onApprovalDecision = { decision ->
@@ -713,12 +715,12 @@ fun ChatScreen(
                 Spacer(modifier = Modifier.height(10.dp))
             }
 
-            val hasQueue = conversation.queue.messages.isNotEmpty()
+            val hasQueue = conversation.queue.messages.isNotEmpty() && !archived
             if (conversation.tasks.isNotEmpty()) {
                 TasksTray(
                     conversationId = conversation.id,
                     tasks = conversation.tasks,
-                    dockedToComposer = !hasQueue,
+                    dockedToComposer = !hasQueue && !archived,
                     isStopping = { taskId -> state.isTaskStopping(conversation.id, taskId) },
                     stopError = { taskId -> state.taskStopError(conversation.id, taskId) },
                     onStopTask = { taskId -> state.stopTask(conversation.id, taskId) },
@@ -726,7 +728,11 @@ fun ChatScreen(
                     modifier = Modifier
                         .weight(1f, fill = false)
                         .then(
-                            if (hasQueue) Modifier.padding(bottom = 6.dp) else Modifier.offset(y = 1.dp),
+                            if (hasQueue || archived) {
+                                Modifier.padding(bottom = 6.dp)
+                            } else {
+                                Modifier.offset(y = 1.dp)
+                            },
                         ),
                 )
             }
@@ -741,46 +747,77 @@ fun ChatScreen(
                 )
             }
 
-            val chatVoiceRecording = state.voiceRecording?.takeIf {
-                it.target == VoiceTarget.Conversation(conversation.id)
-            }
-            val startVoiceRecording = rememberVoiceMicStarter(state = state) {
-                state.startVoiceRecordingForConversation(conversation.id)
-            }
-            val pickFiles = rememberFilePickerLauncher(state = state) { uris ->
-                state.attachUrisForConversation(conversation.id, uris)
-            }
+            if (archived) {
+                // The composer is gone, so nothing on screen could stop a recording.
+                LaunchedEffect(Unit) { state.pauseVoiceRecording() }
+                ArchivedFoot(onRestore = { state.restoreSession(conversation.id) })
+            } else {
+                val chatVoiceRecording = state.voiceRecording?.takeIf {
+                    it.target == VoiceTarget.Conversation(conversation.id)
+                }
+                val startVoiceRecording = rememberVoiceMicStarter(state = state) {
+                    state.startVoiceRecordingForConversation(conversation.id)
+                }
+                val pickFiles = rememberFilePickerLauncher(state = state) { uris ->
+                    state.attachUrisForConversation(conversation.id, uris)
+                }
 
-            ComposerBox(
-                botName = conversation.botName,
-                composer = conversation.composer,
-                modelOption = rememberModelOption(
-                    state,
-                    conversation.composer.modelId,
-                    conversationId = conversation.id,
-                ),
-                modelRefusal = state.modelRefusal,
-                onUseModel = state::confirmModel,
-                request = conversation.request,
-                draft = state.draftFor(conversation.id),
-                isEditingQueued = state.editingQueuedId != null,
-                onDraftChange = { state.updateDraft(conversation.id, it) },
-                onSubmit = { state.submitComposer(conversation.id) },
-                onQueue = { state.queueComposer(conversation.id) },
-                onCancelEdit = { state.cancelEditQueued(conversation.id) },
-                onOpenModelSheet = onOpenModelSheet,
-                onOpenEffortSheet = { state.openEffortSheet() },
-                voiceRecording = chatVoiceRecording,
-                onMicClick = startVoiceRecording,
-                onVoiceDiscard = { state.discardVoiceRecording() },
-                onVoiceSend = { state.sendVoiceRecording() },
-                attachments = state.attachedFilesFor(conversation.id),
-                attachmentError = state.attachmentErrorFor(conversation.id),
-                onAttachClick = pickFiles,
-                onRemoveAttachment = { id -> state.removeAttachedFile(conversation.id, id) },
-                modifier = Modifier.zIndex(1f),
-            )
+                ComposerBox(
+                    botName = conversation.botName,
+                    composer = conversation.composer,
+                    modelOption = rememberModelOption(
+                        state,
+                        conversation.composer.modelId,
+                        conversationId = conversation.id,
+                    ),
+                    modelRefusal = state.modelRefusal,
+                    onUseModel = state::confirmModel,
+                    request = conversation.request,
+                    draft = state.draftFor(conversation.id),
+                    isEditingQueued = state.editingQueuedId != null,
+                    onDraftChange = { state.updateDraft(conversation.id, it) },
+                    onSubmit = { state.submitComposer(conversation.id) },
+                    onQueue = { state.queueComposer(conversation.id) },
+                    onCancelEdit = { state.cancelEditQueued(conversation.id) },
+                    onOpenModelSheet = onOpenModelSheet,
+                    onOpenEffortSheet = { state.openEffortSheet() },
+                    voiceRecording = chatVoiceRecording,
+                    onMicClick = startVoiceRecording,
+                    onVoiceDiscard = { state.discardVoiceRecording() },
+                    onVoiceSend = { state.sendVoiceRecording() },
+                    attachments = state.attachedFilesFor(conversation.id),
+                    attachmentError = state.attachmentErrorFor(conversation.id),
+                    onAttachClick = pickFiles,
+                    onRemoveAttachment = { id -> state.removeAttachedFile(conversation.id, id) },
+                    modifier = Modifier.zIndex(1f),
+                )
+            }
         }
+    }
+}
+
+/// What stands in the composer's place in an archived session.
+@Composable
+private fun ArchivedFoot(onRestore: () -> Unit) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(start = 8.dp)
+            .testTag("chat_archived"),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            text = "Archived",
+            fontSize = 14.sp,
+            lineHeight = 20.sp,
+            color = OrtziColors.Ink3,
+            modifier = Modifier.weight(1f),
+        )
+        SecondaryButton(
+            label = "Restore",
+            onClick = onRestore,
+            modifier = Modifier.testTag("chat_restore"),
+        )
     }
 }
 

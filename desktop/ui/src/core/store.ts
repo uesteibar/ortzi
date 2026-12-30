@@ -73,20 +73,22 @@ export function createCoreStore(
   const choices = new Map<string, Choice>();
   const listeners = new Set<() => void>();
   const refusals = new Set<(reason: string) => void>();
+  /** Opened from outside the lists, as an archived session is from the finder: still places. */
+  const unlisted = new Set<string>();
+  const listed = (conversationId: string) =>
+    !!state.roster?.bots.some(
+      (bot) =>
+        bot.chat.conversationId === conversationId ||
+        bot.projects.some((p) => p.sessions.some((s) => s.conversationId === conversationId)),
+    );
   const history = createHistory({
     exists: (visit) => {
-      const bots = state.roster?.bots ?? [];
       if ('draft' in visit) {
         const { botId, projectId } = visit.draft;
-        const bot = bots.find((b) => b.id === botId);
+        const bot = state.roster?.bots.find((b) => b.id === botId);
         return !!bot && (projectId === null || bot.projects.some((p) => p.id === projectId));
       }
-      const { conversationId } = visit;
-      return bots.some(
-        (bot) =>
-          bot.chat.conversationId === conversationId ||
-          bot.projects.some((p) => p.sessions.some((s) => s.conversationId === conversationId)),
-      );
+      return listed(visit.conversationId) || unlisted.has(visit.conversationId);
     },
     holds: (place) => state.making.has(draftKey(place)) || holds(draftKey(place)),
   });
@@ -155,6 +157,7 @@ export function createCoreStore(
   /** Puts a conversation on screen. The one that leaves it is closed. */
   function open(conversationId: string) {
     moves += 1;
+    if (state.roster && !listed(conversationId)) unlisted.add(conversationId);
     history.visit({ conversationId });
     show(conversationId);
   }

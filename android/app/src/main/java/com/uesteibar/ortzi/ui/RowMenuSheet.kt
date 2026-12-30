@@ -54,6 +54,7 @@ import com.uesteibar.ortzi.theme.OrtziColors
 import com.uesteibar.ortzi.theme.OrtziWeights
 import uniffi.ortzi_core.Archive
 import uniffi.ortzi_core.Face
+import uniffi.ortzi_core.Pin
 import uniffi.ortzi_core.PlaceRef
 
 internal sealed interface RowMenuTarget {
@@ -77,6 +78,7 @@ internal sealed interface RowMenuTarget {
         override val face: Face,
         override val unread: Boolean,
         val archive: Archive,
+        val pin: Pin,
     ) : RowMenuTarget
 }
 
@@ -88,6 +90,7 @@ internal fun RowMenuSheet(
     onOpenConversation: (String) -> Unit,
     onToggleUnread: (String, Boolean) -> Unit,
     onTogglePin: (String) -> Unit,
+    onSetSessionPinned: (String, Boolean) -> Unit,
     onRename: (String, String) -> Unit,
     onArchive: (String, String) -> Unit,
     onNewSession: (PlaceRef) -> Unit,
@@ -150,6 +153,17 @@ internal fun RowMenuSheet(
 
             when (target) {
                 is RowMenuTarget.Session -> {
+                    if (target.pin.allowed) {
+                        RowMenuOption(
+                            iconResId = R.drawable.ic_pin,
+                            label = pinLabel(target.pin.pinned),
+                            testTag = "menu_pin",
+                            onClick = {
+                                onDismiss()
+                                onSetSessionPinned(target.conversationId, !target.pin.pinned)
+                            },
+                        )
+                    }
                     RowMenuOption(
                         iconResId = R.drawable.ic_pencil,
                         label = "Rename",
@@ -176,7 +190,7 @@ internal fun RowMenuSheet(
                 is RowMenuTarget.Bot -> {
                     RowMenuOption(
                         iconResId = R.drawable.ic_pin,
-                        label = if (target.pinned) "Unpin" else "Pin to top",
+                        label = pinLabel(target.pinned),
                         testTag = "menu_pin",
                         onClick = {
                             onDismiss()
@@ -197,6 +211,8 @@ internal fun RowMenuSheet(
         }
     }
 }
+
+private fun pinLabel(pinned: Boolean): String = if (pinned) "Unpin" else "Pin to top"
 
 @Composable
 internal fun RenameSessionDialog(

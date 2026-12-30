@@ -26,6 +26,7 @@ const bot = (id: string, sessions: string[] = []): BotRow => ({
             unread: false,
             inShortList: true,
             archive: { archived: false, allowed: true, reason: null },
+            pin: { pinned: false, allowed: true },
           })),
         },
       ]
@@ -54,7 +55,7 @@ function app() {
   const tell = (bots: BotRow[]) =>
     handlers.push({
       event: 'roster',
-      payload: { revision: ++revision, needsYou: [], bots } as Roster,
+      payload: { revision: ++revision, needsYou: [], pinned: [], bots } as Roster,
     });
   handlers.connected();
   tell([bot('a'), bot('b', ['s_1']), bot('c')]);

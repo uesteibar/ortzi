@@ -133,6 +133,12 @@ pub(crate) enum Order {
         /// Takes the id of the new session, or nothing.
         reply: Sender<Option<String>>,
     },
+    Pin {
+        conversation_id: String,
+        pinned: bool,
+        /// Takes the outcome, with the reason when the gateway gave one.
+        reply: Sender<Result<(), Option<String>>>,
+    },
     Rename {
         conversation_id: String,
         change: Change,
@@ -218,6 +224,12 @@ enum Note {
     Picture(String, Result<Asset, LinkError>),
     /// A file of a message, by conversation and path.
     FileRead(String, String, Result<ServedFile, LinkError>),
+    Pinned {
+        conversation_id: String,
+        pinned: bool,
+        outcome: Result<(), Option<String>>,
+        reply: Sender<Result<(), Option<String>>>,
+    },
     Changed {
         conversation_id: String,
         change: Change,
@@ -1594,6 +1606,36 @@ impl Engine {
                     let _ = reply.send(false);
                 }
             },
+            Order::Pin {
+                conversation_id,
+                pinned,
+                reply,
+            } => match self.reach(gateway, &conversation_id) {
+                (Some(gateway), Some(profile)) => {
+                    let id = conversation_id.clone();
+                    self.in_order(&conversation_id, true, async move {
+                        let change = Change::pinned(pinned);
+                        let done = gateway.mutate(&profile, &id, &change).await;
+                        let outcome = done.map(drop).map_err(|error| match error {
+                            LinkError::Refused(reason) => Some(reason),
+                            _ => None,
+                        });
+                        gateway.note(Note::Pinned {
+                            conversation_id: id,
+                            pinned,
+                            outcome,
+                            reply,
+                        });
+                    });
+                }
+                _ => {
+                    core.update(|world, _, _| {
+                        let mut sessions = self.sessions();
+                        sessions.pin_answered(world, &conversation_id, pinned, false);
+                    });
+                    let _ = reply.send(Err(None));
+                }
+            },
             Order::Create { params, reply } => match gateway {
                 Some(gateway) => {
                     let gateway = gateway.clone();
@@ -1969,6 +2011,22 @@ impl Engine {
                 }
                 self.tasks.stirred(&id);
                 let _ = reply.send(stopped);
+            }
+            Note::Pinned {
+                conversation_id,
+                pinned,
+                outcome,
+                reply,
+            } => {
+                let taken = outcome.is_ok();
+                core.update(|world, _, _| {
+                    let mut sessions = self.sessions();
+                    sessions.pin_answered(world, &conversation_id, pinned, taken);
+                });
+                // Listings from before the answer were left aside.
+                self.dirty = true;
+                // After the state, so that he is told of a refusal with the pin taken back.
+                let _ = reply.send(outcome);
             }
             Note::Changed {
                 conversation_id,

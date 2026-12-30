@@ -262,6 +262,7 @@ fun SearchScreen(
                         row = row,
                         nowMs = nowMs,
                         index = index,
+                        onClick = row.conversationId?.let { id -> { onOpenConversation(id) } },
                     )
                 }
             }
@@ -400,11 +401,13 @@ private fun SearchMoreRow(
     row: FoundMore,
     nowMs: Long,
     index: Int,
+    onClick: (() -> Unit)?,
 ) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .height(60.dp)
+            .then(if (onClick != null) Modifier.clickable(role = Role.Button, onClick = onClick) else Modifier)
             .padding(horizontal = 20.dp)
             .testTag("search_more_$index"),
         verticalAlignment = Alignment.CenterVertically,
