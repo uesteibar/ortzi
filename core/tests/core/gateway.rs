@@ -887,3 +887,169 @@ fn a_task_shows_when_a_tool_ends_and_leaves_when_the_gateway_drops_it() {
     runs(&gateway, Vec::new(), Vec::new());
     wait_for("nothing runs", || tasks(&harness).is_empty());
 }
+
+/// A command longer than the gateway lists, with line breaks. `tail` tells two of them apart
+/// after the part that the gateway sends.
+fn long_command(tail: &str) -> String {
+    format!(
+        "for part in one two three; do\n  printf '%s\\n' \"$part {}\"\ndone\n{tail}",
+        "x".repeat(200)
+    )
+}
+
+/// As `process.list` sends it.
+fn listed(command: &str) -> String {
+    command.chars().take(200).collect()
+}
+
+/// A tool row of `session.transcript`: no row id, and the arguments uncut.
+fn terminal_row(command: &str) -> Value {
+    json!({"role": "tool", "name": "terminal", "args": {"command": command, "background": true}})
+}
+
+fn with_rows(rows: Vec<Value>) -> FakeGateway {
+    let mut state = state("slow");
+    state.rows.insert(CHAT.into(), Value::Array(rows));
+    FakeGateway::start(state)
+}
+
+fn details(harness: &Harness) -> Vec<(String, bool)> {
+    let tasks = harness.conversation(CHAT).tasks.into_iter();
+    tasks.map(|t| (t.detail, t.detail_cut)).collect()
+}
+
+fn cut(command: &str) -> (String, bool) {
+    (format!("{}…", listed(command)), true)
+}
+
+fn whole(command: &str) -> (String, bool) {
+    (command.to_string(), false)
+}
+
+/// A process and a tool event, then the reading that the event brings.
+fn told(gateway: &FakeGateway, kind: &str, payload: Value) {
+    gateway.event(Some(CHAT), kind, payload);
+}
+
+fn lists(gateway: &FakeGateway, processes: &[(&str, &str)]) {
+    let listed = processes
+        .iter()
+        .map(|(id, command)| process(id, &listed(command), "running", 1));
+    runs(gateway, listed.collect(), Vec::new());
+}
+
+#[test]
+fn a_task_holds_the_whole_goal_and_the_whole_short_command() {
+    let gateway = FakeGateway::start(state("slow"));
+    let goal = format!("Check the index {}\nThen report.", "y".repeat(100));
+    runs(
+        &gateway,
+        vec![process("proc-1", "sleep 60\necho done", "running", 9)],
+        vec![subagent("sub-1", &goal, now_ms())],
+    );
+
+    let harness = opened(&gateway);
+    wait_for("the tasks", || tasks(&harness).len() == 2);
+
+    assert_eq!(
+        details(&harness),
+        [whole("sleep 60\necho done"), whole(&goal)]
+    );
+}
+
+#[test]
+fn a_cut_command_is_recovered_from_the_history() {
+    let command = long_command("sleep 60");
+    let gateway = with_rows(vec![
+        row(1, "user", "Run it."),
+        row(2, "assistant", "Running."),
+        terminal_row(&command),
+    ]);
+    lists(&gateway, &[("proc-1", &command)]);
+
+    let harness = opened(&gateway);
+
+    wait_for("the whole command", || {
+        details(&harness) == [whole(&command)]
+    });
+}
+
+#[test]
+fn a_cut_command_that_nothing_knows_says_that_it_is_cut() {
+    let command = long_command("sleep 60");
+    let gateway = with_rows(vec![
+        row(1, "assistant", "Running."),
+        terminal_row(&long_command("").replace("for part", "for other")),
+    ]);
+    lists(&gateway, &[("proc-1", &command)]);
+
+    let harness = opened(&gateway);
+    wait_for("the task", || tasks(&harness).len() == 1);
+
+    assert_eq!(details(&harness), [cut(&command)]);
+}
+
+#[test]
+fn two_known_commands_with_that_start_are_not_guessed_between() {
+    let command = long_command("sleep 60");
+    let gateway = with_rows(vec![
+        row(1, "assistant", "Running."),
+        terminal_row(&command),
+        terminal_row(&long_command("sleep 90")),
+    ]);
+    lists(&gateway, &[("proc-1", &command)]);
+
+    let harness = opened(&gateway);
+    wait_for("the task", || tasks(&harness).len() == 1);
+
+    assert_eq!(details(&harness), [cut(&command)]);
+}
+
+#[test]
+fn a_tool_that_starts_gives_the_command_and_one_that_ends_names_the_process() {
+    let gateway = FakeGateway::start(state("slow"));
+    runs(&gateway, Vec::new(), Vec::new());
+    let harness = opened(&gateway);
+    gateway.called("subagent.list");
+    let (first, second) = (long_command("sleep 60"), long_command("sleep 90"));
+
+    let call =
+        |command: &str| json!({"name": "terminal", "args": {"command": command}, "result": null});
+    lists(&gateway, &[("proc-1", &first)]);
+    told(&gateway, "tool.start", call(&first));
+    told(
+        &gateway,
+        "status.update",
+        json!({"kind": "process", "text": ""}),
+    );
+    wait_for("the first command", || details(&harness) == [whole(&first)]);
+
+    lists(&gateway, &[("proc-1", &first), ("proc-2", &second)]);
+    told(
+        &gateway,
+        "tool.complete",
+        json!({"name": "terminal", "args": {"command": second}, "result": {"session_id": "proc-2"}}),
+    );
+    // The first keeps what it had, though the start now fits two commands.
+    wait_for("both commands", || {
+        details(&harness) == [whole(&first), whole(&second)]
+    });
+}
+
+#[test]
+fn the_history_that_arrives_later_completes_a_task() {
+    let command = long_command("sleep 60");
+    let mut rows = vec![row(1, "assistant", "Running."), terminal_row(&command)];
+    rows.extend((2..=300).map(|id| row(id, "assistant", "More.")));
+    let gateway = with_rows(rows);
+    lists(&gateway, &[("proc-1", &command)]);
+    let harness = opened(&gateway);
+    wait_for("the task", || tasks(&harness).len() == 1);
+    assert_eq!(details(&harness), [cut(&command)]);
+
+    harness.core.load_older(CHAT.into()).unwrap();
+
+    wait_for("the whole command", || {
+        details(&harness) == [whole(&command)]
+    });
+}

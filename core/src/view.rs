@@ -320,6 +320,10 @@ pub struct Task {
     pub kind: TaskKind,
     /// One short line: the start of the command of a process, the goal or name of a sub-agent.
     pub title: String,
+    /// The whole command of a process, or the whole goal of a sub-agent, line breaks kept.
+    pub detail: String,
+    /// Only the start of the command is known: `detail` is that start, ending in "…".
+    pub detail_cut: bool,
     pub started_ms: i64,
     /// Whether `stopTask` can ask the gateway to stop it.
     pub can_stop: bool,

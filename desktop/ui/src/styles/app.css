@@ -284,7 +284,17 @@ button:disabled.gplus { cursor: default; }
 
 .tasks { display: flex; flex-direction: column; gap: 2px; margin-bottom: -6px; }
 .task-list { list-style: none; max-height: 168px; overflow-y: auto; }
-.task { display: flex; align-items: center; gap: 8px; min-height: 28px; padding: 0 8px; border-radius: var(--r1); color: var(--ink2); font-size: 13px; }
+/* With a row open the list may be taller, and still leaves the transcript most of the window. */
+.task-list:has([aria-expanded="true"]) { max-height: min(420px, 40vh); }
+.task { border-radius: var(--r1); color: var(--ink2); font-size: 13px; }
+.task-r { display: flex; align-items: center; gap: 8px; min-height: 28px; padding: 0 8px; }
+.task-open { flex: none; display: inline-grid; place-items: center; width: 18px; height: 22px; margin-left: -4px; border-radius: var(--r1); color: var(--ink3); }
+.task-open .lucide { transition: transform 180ms var(--out); }
+.task-open[aria-expanded="true"] .lucide { transform: rotate(90deg); }
+.task-full { max-height: 200px; overflow-y: auto; margin: 2px 8px 6px 30px; padding: 8px 12px; border-radius: var(--r2); background: var(--sunk); color: var(--ink); line-height: 1.55; white-space: pre-wrap; overflow-wrap: anywhere; }
+.task-full.process { font-family: var(--mono); font-size: 12.5px; }
+.task-full:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
+.task-note { margin: -2px 8px 6px 30px; color: var(--ink3); font-size: 12px; }
 .task-k { flex: none; display: inline-grid; place-items: center; color: var(--ink3); }
 .task-el { flex: none; margin-left: auto; color: var(--ink3); font-size: 12px; font-variant-numeric: tabular-nums; }
 .task-why { max-width: 45%; margin-left: auto; font-size: 12px; }

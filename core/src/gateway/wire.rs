@@ -8,6 +8,7 @@ use serde_json::Value;
 
 use super::dm;
 use super::session::Change;
+use super::tasks::Call;
 
 /// The role of the row of a tool.
 const TOOL: &str = "tool";
@@ -147,8 +148,10 @@ pub(crate) enum Signal {
     Interim(TextPlace),
     ToolStarted {
         name: String,
+        /// Of a terminal call.
+        call: Option<Call>,
     },
-    ToolEnded,
+    ToolEnded(Option<Call>),
     /// The turn waits for him: an approval or a question.
     Asked(PendingPrompt),
     /// Somebody settled it, or the gateway gave up waiting.
@@ -231,6 +234,19 @@ pub(crate) struct PersistedTurn {
 struct Tool {
     name: Option<String>,
     tool_name: Option<String>,
+    args: Option<Value>,
+    result: Option<Value>,
+}
+
+impl Tool {
+    fn name(&self) -> &str {
+        let name = self.name.as_deref().or(self.tool_name.as_deref());
+        name.unwrap_or_default()
+    }
+
+    fn call(&self) -> Option<Call> {
+        Call::of(self.name(), self.args.as_ref(), self.result.as_ref())
+    }
 }
 
 /// What a change of a session, made on any device, says of it.
@@ -352,10 +368,11 @@ impl Event {
             "tool.generating" | "tool.start" => {
                 let tool: Tool = read(&self.payload);
                 Signal::ToolStarted {
-                    name: tool.name.or(tool.tool_name).unwrap_or_default(),
+                    name: tool.name().to_string(),
+                    call: tool.call(),
                 }
             }
-            "tool.complete" => Signal::ToolEnded,
+            "tool.complete" => Signal::ToolEnded(read::<Tool>(&self.payload).call()),
             "subagent.start" | "subagent.complete" => Signal::TasksStirred,
             "status.update" => {
                 let status: Status = read(&self.payload);
@@ -564,6 +581,12 @@ impl Transcript {
         self.rows.iter().find_map(|row| row.row_id)
     }
 
+    /// The terminal calls of its tool rows.
+    pub fn calls(&self) -> impl Iterator<Item = Call> {
+        let tools = self.rows.iter().filter(|row| row.role == TOOL);
+        tools.filter_map(|row| Call::of(row.name.as_deref()?, row.args.as_ref(), None))
+    }
+
     /// Its rows by their id. A tool row has none and is not kept: the row before it says that
     /// tools ran, and to which bots they wrote.
     pub fn into_rows(self) -> Vec<(i64, Row)> {
@@ -765,7 +788,7 @@ mod tests {
                                 Signal::Complete(complete) => {
                                     assert!(complete.text.is_some(), "{what}");
                                 }
-                                Signal::ToolStarted { name } => assert!(!name.is_empty()),
+                                Signal::ToolStarted { name, .. } => assert!(!name.is_empty()),
                                 _ => {}
                             }
                             read.insert(event.kind.clone());

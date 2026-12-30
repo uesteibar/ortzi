@@ -15,6 +15,7 @@ use super::notes;
 use super::pictures::Pictures;
 use super::queue::{Replacement, Waiting};
 use super::silent;
+use super::tasks::Commands;
 use super::turn::Turn;
 use super::wire::{
     Capability, Complete, Guard, Info, ModelOptions, Notice, PendingInput, PendingPrompt, Profile,
@@ -207,6 +208,8 @@ struct Thread {
     /// The session that carries the bot chat on after a compression.
     resolved_id: Option<String>,
     rows: BTreeMap<i64, Row>,
+    /// The long commands that the rows and the tool events told of.
+    commands: Commands,
     /// The turns that the rows do not stand for yet, oldest first.
     turns: Vec<Turn>,
     /// What this device saw of the finished turns and the rows do not say.
@@ -814,6 +817,13 @@ impl Sessions {
         Some(change)
     }
 
+    /// Gives the running processes of a conversation their whole command, where it is known.
+    pub fn complete_tasks(&self, id: &str, tasks: &mut [Task]) {
+        if let Some(thread) = self.threads.get(id) {
+            thread.commands.complete(tasks);
+        }
+    }
+
     /// The last activity that was read, per conversation.
     pub fn listed(&self) -> HashMap<String, i64> {
         self.threads
@@ -832,6 +842,7 @@ impl Sessions {
             return;
         };
         conv.items = items;
+        thread.commands.complete(&mut conv.tasks);
         // The gateway gives a cursor as long as there is a row before the ones it has given.
         conv.has_older = thread.older.is_some();
         conv.queue = thread.queue.view();
@@ -1338,6 +1349,7 @@ impl Sessions {
             return;
         };
         thread.older = page.next_cursor.clone();
+        page.calls().for_each(|call| thread.commands.learn(call));
         let first = thread.rows.keys().next().copied();
         let rows = page.into_rows().into_iter();
         let rows = rows.filter(|(row, _)| first.is_none_or(|first| *row < first));
@@ -1359,6 +1371,7 @@ impl Sessions {
         let started = Instant::now();
         let brought = page.rows.len();
         let thread = self.threads.entry(id.to_string()).or_default();
+        page.calls().for_each(|call| thread.commands.learn(call));
         // An older page does not take away what a newer one brought.
         if thread.paged.is_none_or(|newest| newest <= asked) {
             thread.paged = Some(asked);
@@ -1528,8 +1541,16 @@ impl Sessions {
                     turn.whole(place);
                 }
             }
-            Signal::ToolStarted { name } => conv.set_status(now_ms, map::status_phrase(&name)),
-            Signal::ToolEnded => conv.set_status(now_ms, WORKING),
+            Signal::ToolStarted { name, call } => {
+                conv.set_status(now_ms, map::status_phrase(&name));
+                call.into_iter()
+                    .for_each(|call| thread.commands.learn(call));
+            }
+            Signal::ToolEnded(call) => {
+                conv.set_status(now_ms, WORKING);
+                call.into_iter()
+                    .for_each(|call| thread.commands.learn(call));
+            }
             Signal::Asked(prompt) => {
                 if !thread.settled.contains(&prompt.prompt_id) {
                     let asked =

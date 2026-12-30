@@ -209,11 +209,23 @@ const OLDER: [&str; 18] = [
 ];
 const OLDER_COUNT: usize = 36;
 
-/// One session is long, to try the speed of a shell. It is old, so it stays out of the way.
+/// The command of the process that ends soon: long, and of several lines.
+const LONG_COMMAND: &str = r#"cargo test --workspace
+  --locked --all-features
+  --exclude orbit-desktop --exclude orbit-mobile
+  -- --test-threads=4 --nocapture 2>&1
+  | tee target/test-run.log
+for suite in filters projects sessions; do
+  grep -c "test result" "target/test-run.log" || echo "no result for $suite in this very long run of the whole workspace"
+done
+echo "finished"
+printf '%s\n' "see target/test-run.log""#;
+
 /// The conversation that has running tasks, and the one of them that ends soon.
 pub(super) const TASKS_ID: &str = "s_mer378";
 pub(super) const ENDING_TASK_ID: &str = "task_tests";
 
+/// One session is long, to try the speed of a shell. It is old, so it stays out of the way.
 pub(super) const LONG_ID: &str = "s_long";
 const LONG_BOT: &str = "sentinel";
 const LONG_TITLE: &str = "Home server migration log";
@@ -792,6 +804,8 @@ pub(super) fn world(now_ms: i64) -> World {
             id: ENDING_TASK_ID.to_string(),
             kind: TaskKind::Process,
             title: "cargo test --workspace".to_string(),
+            detail: LONG_COMMAND.to_string(),
+            detail_cut: false,
             started_ms: now_ms - 3 * MINUTE,
             can_stop: false,
         },
@@ -800,6 +814,10 @@ pub(super) fn world(now_ms: i64) -> World {
             id: "task_review".to_string(),
             kind: TaskKind::Subagent,
             title: "Check the migration against the old filters".to_string(),
+            detail: "Check the migration against the old filters\nReport every filter that \
+                     matches other rows than before."
+                .to_string(),
+            detail_cut: false,
             started_ms: now_ms - MINUTE,
             can_stop: true,
         },
