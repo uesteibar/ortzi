@@ -12,6 +12,7 @@ mod link;
 mod map;
 mod notes;
 mod pictures;
+mod pulse;
 mod queue;
 #[cfg(test)]
 mod recorded;
@@ -43,7 +44,7 @@ use crate::state::{Conv, World};
 use crate::view::{
     ApprovalDecision, Attachment, Connection, ConnectionState, Effort, PlaceRef, Task, VoiceNote,
 };
-use crate::{CoreListener, OrtziCore, OrtziError, SystemClock};
+use crate::{Clock, CoreListener, OrtziCore, OrtziError, SystemClock};
 
 const NOT_CONNECTED: &str = "Not connected";
 const NOT_CREATED: &str = "The gateway did not start the session";
@@ -76,6 +77,8 @@ const BAD_PASSWORD_ADDRESS: &str =
 struct GatewayBackend {
     sessions: Arc<Mutex<Sessions>>,
     orders: mpsc::UnboundedSender<Order>,
+    /// How long a loss is not said.
+    gap: Duration,
 }
 
 fn lock(sessions: &Mutex<Sessions>) -> MutexGuard<'_, Sessions> {
@@ -88,6 +91,15 @@ const ALLOW_SESSION: &str = "session";
 const ALLOW_ONCE: &str = "once";
 
 impl GatewayBackend {
+    /// How long the answer to something that he does now is waited for. After a loss it goes out
+    /// when the gap is over, which a wake can start over once.
+    fn patience(&self, world: &World, usual: Duration) -> Duration {
+        match world.connection.state {
+            ConnectionState::Returning => usual + self.gap * 2,
+            _ => usual,
+        }
+    }
+
     fn change(&self, conversation_id: String, change: session::Change) {
         lock(&self.sessions).choose(&conversation_id, &change);
         let _ = self.orders.send(Order::Change {
@@ -165,6 +177,9 @@ impl Backend for GatewayBackend {
     fn command(&mut self, world: &mut World, command: Command, now_ms: i64) -> Vec<Event> {
         // The engine is gone only when the core goes, so a failed send has nobody to tell.
         match command {
+            Command::Wake => {
+                let _ = self.orders.send(Order::Wake);
+            }
             Command::Load { conversation_id } => {
                 let _ = self.orders.send(Order::Load { conversation_id });
             }
@@ -380,9 +395,10 @@ impl Backend for GatewayBackend {
         model_id: Option<&str>,
         effort: Option<Effort>,
     ) -> Result<Option<SessionMaker>, OrtziError> {
-        if world.connection.state != ConnectionState::Online {
+        if !world.connection.state.takes() {
             return Err(refused(NOT_CONNECTED));
         }
+        let patience = self.patience(world, CREATE_PATIENCE);
         let folder = place
             .project_id
             .as_deref()
@@ -403,7 +419,7 @@ impl Backend for GatewayBackend {
         Ok(Some(Box::new(move || {
             let (reply, answer) = std::sync::mpsc::channel();
             let _ = orders.send(Order::Create { params, reply });
-            let made = answer.recv_timeout(CREATE_PATIENCE).ok().flatten();
+            let made = answer.recv_timeout(patience).ok().flatten();
             made.ok_or_else(|| refused(NOT_CREATED))
         })))
     }
@@ -414,9 +430,10 @@ impl Backend for GatewayBackend {
         conv: &Conv,
         title: &str,
     ) -> Result<Option<Renamer>, OrtziError> {
-        if world.connection.state != ConnectionState::Online {
+        if !world.connection.state.takes() {
             return Err(refused(NOT_CONNECTED));
         }
+        let patience = self.patience(world, RENAME_PATIENCE);
         // The gateway says no more than that it failed, so what can be told is told here.
         if title.chars().count() > TITLE_LIMIT {
             return Err(refused(TITLE_TOO_LONG));
@@ -432,7 +449,7 @@ impl Backend for GatewayBackend {
             reply,
         });
         Ok(Some(Box::new(move || {
-            match answer.recv_timeout(RENAME_PATIENCE) {
+            match answer.recv_timeout(patience) {
                 Ok(true) => {
                     lock(&sessions).renamed(&conversation_id);
                     Ok(())
@@ -449,6 +466,7 @@ impl Backend for GatewayBackend {
         pinned: bool,
     ) -> Result<Option<Pinner>, OrtziError> {
         self.accepts(world, conv)?;
+        let patience = self.patience(world, PIN_PATIENCE);
         lock(&self.sessions).pin_asked(&conv.id, conv.pinned);
         // Sent as the call is taken, like a rename.
         let (reply, answer) = std::sync::mpsc::channel();
@@ -459,7 +477,7 @@ impl Backend for GatewayBackend {
         });
         let not_done = if pinned { NOT_PINNED } else { NOT_UNPINNED };
         Ok(Some(Box::new(move || {
-            match answer.recv_timeout(PIN_PATIENCE) {
+            match answer.recv_timeout(patience) {
                 Ok(Ok(())) => Ok(()),
                 Ok(Err(Some(reason))) => Err(refused(format!("{not_done}: {reason}"))),
                 Ok(Err(None)) => Err(refused(not_done)),
@@ -533,7 +551,7 @@ impl Backend for GatewayBackend {
     }
 
     fn accepts(&self, world: &World, conv: &Conv) -> Result<(), OrtziError> {
-        if world.connection.state != ConnectionState::Online {
+        if !world.connection.state.takes() {
             return Err(refused(NOT_CONNECTED));
         }
         // A first bot chat comes later.
@@ -560,6 +578,16 @@ pub struct GatewayTiming {
     pub poll: Duration,
     pub first_retry: Duration,
     pub longest_retry: Duration,
+    /// How long a try to connect goes on alone.
+    pub beside: Duration,
+    /// How long nothing says that the connection is lost.
+    pub gap: Duration,
+    /// How long a connection may be silent while an answer is due.
+    pub silence: Duration,
+    /// The same after a wake.
+    pub check: Duration,
+    /// More time than this between two ticks was a sleep.
+    pub sleep: Duration,
     pub task_poll: Duration,
     pub task_gap: Duration,
 }
@@ -572,6 +600,11 @@ impl Default for GatewayTiming {
             poll: engine::POLL,
             first_retry: engine::FIRST_RETRY,
             longest_retry: engine::LONGEST_RETRY,
+            beside: engine::BESIDE,
+            gap: engine::GAP,
+            silence: engine::SILENCE,
+            check: engine::CHECK,
+            sleep: engine::SLEEP,
             task_poll: tasks::POLL,
             task_gap: tasks::GAP,
         }
@@ -583,11 +616,13 @@ pub(crate) fn start(
     url: &str,
     token: &str,
 ) -> Result<Arc<OrtziCore>, OrtziError> {
-    start_with_timing(listener, url, token, GatewayTiming::default())
+    let clock = Arc::new(SystemClock);
+    start_with_timing(listener, clock, url, token, GatewayTiming::default())
 }
 
 pub(crate) fn start_with_timing(
     listener: Arc<dyn CoreListener>,
+    clock: Arc<dyn Clock>,
     url: &str,
     token: &str,
     timing: GatewayTiming,
@@ -595,7 +630,7 @@ pub(crate) fn start_with_timing(
     let credential = Credential::Token(token.to_string());
     let address = Address::parse(url, credential).filter(|_| !token.is_empty());
     let address = address.ok_or_else(|| invalid(BAD_ADDRESS))?;
-    connect(listener, address, timing)
+    connect(listener, clock, address, timing)
 }
 
 pub(crate) fn start_with_password(
@@ -618,11 +653,12 @@ pub(crate) fn start_with_password_and_timing(
     let address =
         Address::parse(url, credential).filter(|_| !username.is_empty() && !password.is_empty());
     let address = address.ok_or_else(|| invalid(BAD_PASSWORD_ADDRESS))?;
-    connect(listener, address, timing)
+    connect(listener, Arc::new(SystemClock), address, timing)
 }
 
 fn connect(
     listener: Arc<dyn CoreListener>,
+    clock: Arc<dyn Clock>,
     address: Address,
     timing: GatewayTiming,
 ) -> Result<Arc<OrtziCore>, OrtziError> {
@@ -631,8 +667,9 @@ fn connect(
     let backend = GatewayBackend {
         sessions: sessions.clone(),
         orders,
+        gap: timing.gap,
     };
-    let core = OrtziCore::start(listener, Arc::new(SystemClock), Box::new(backend));
+    let core = OrtziCore::start(listener, clock, Box::new(backend));
     let engine = Engine::new(Arc::downgrade(&core), sessions, address, timing);
     let runtime = tokio::runtime::Builder::new_current_thread()
         .enable_all()

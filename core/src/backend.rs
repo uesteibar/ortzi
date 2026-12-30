@@ -65,6 +65,8 @@ pub(crate) struct Carried {
 /// What the user did, for the gateway to carry out. A backend reads only some of the fields.
 #[allow(dead_code)]
 pub(crate) enum Command {
+    /// He is back, or the network is: make sure of the connection.
+    Wake,
     CreateSession {
         conversation_id: String,
         place: PlaceRef,

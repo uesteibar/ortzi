@@ -74,6 +74,7 @@ fn connect(gateway: &FakeGateway) -> Harness {
     let recorder = Arc::new(Recorder::default());
     let core = OrtziCore::gateway_with_timing(
         recorder.clone(),
+        Arc::new(SystemClock),
         gateway.url.clone(),
         TOKEN.to_string(),
         FAST,
@@ -650,6 +651,7 @@ fn a_lost_connection_shows_and_takes_no_message() {
         .unwrap();
     gateway.called("prompt.submit");
 
+    gateway.state.lock().unwrap().down = true;
     gateway.drop_clients();
 
     wait_for("offline", || {

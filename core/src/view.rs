@@ -159,10 +159,20 @@ pub struct Roster {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS, uniffi::Enum)]
 #[serde(rename_all = "camelCase")]
 pub enum ConnectionState {
-    /// No roster from the gateway yet.
+    /// No roster from the gateway yet, or a first try to come back that still goes on.
     Connecting,
     Online,
+    /// The connection was lost moments ago, or he has just come back to the app. Not offline: what
+    /// shows stays, what he does waits and goes out when the gateway answers.
+    Returning,
     Offline,
+}
+
+impl ConnectionState {
+    /// Whether what he does now goes to the gateway, at once or in a moment.
+    pub(crate) fn takes(self) -> bool {
+        matches!(self, Self::Online | Self::Returning)
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS, uniffi::Record)]

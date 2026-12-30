@@ -59,6 +59,17 @@ pub struct State {
     pub revision: Option<u64>,
     /// While set, a new connection is closed at once, as with a gateway that is not there.
     pub down: bool,
+    /// While set, the network passes nothing and says nothing: what meets it, a new connection or
+    /// a socket that is open, stays dead also when this is over.
+    pub hole: bool,
+    /// How many connections met the hole.
+    pub swallowed: u32,
+    /// How many connections were tried.
+    pub dials: u32,
+    /// How long a new socket takes to be greeted: a slow line.
+    pub slow: Duration,
+    /// How many greeted sockets are open.
+    pub open: u32,
     /// The gateway is not reached by a host name that it accepts.
     pub refuses_host: bool,
     /// Method → the answer to give in place of the usual one.
@@ -324,9 +335,14 @@ impl FakeGateway {
         self.events.send(None).unwrap();
     }
 
+    /// The calls that arrived since the last look, in order.
+    pub fn arrived(&self) -> Vec<(String, Value)> {
+        self.requests.try_iter().collect()
+    }
+
     /// How many calls of a method arrived since the last look. Forgets all the calls.
     pub fn calls(&self, method: &str) -> usize {
-        let arrived = self.requests.try_iter();
+        let arrived = self.arrived().into_iter();
         arrived.filter(|(name, _)| name == method).count()
     }
 
@@ -362,15 +378,45 @@ impl FakeGateway {
     }
 }
 
+/// Never comes back while the network passes nothing.
+async fn hole(state: &Mutex<State>) {
+    let hole = {
+        let mut state = state.lock().unwrap();
+        state.swallowed += u32::from(state.hole);
+        state.hole
+    };
+    if hole {
+        std::future::pending::<()>().await;
+    }
+}
+
+/// Counts a greeted socket for as long as it is open.
+struct Open(Arc<Mutex<State>>);
+
+impl Open {
+    fn new(state: Arc<Mutex<State>>) -> Self {
+        state.lock().unwrap().open += 1;
+        Self(state)
+    }
+}
+
+impl Drop for Open {
+    fn drop(&mut self) {
+        self.0.lock().unwrap().open -= 1;
+    }
+}
+
 async fn serve(
     stream: TcpStream,
     state: Arc<Mutex<State>>,
     seen: mpsc::Sender<(String, Value)>,
     events: broadcast::Receiver<Option<String>>,
 ) {
+    state.lock().unwrap().dials += 1;
     if state.lock().unwrap().down {
         return;
     }
+    hole(&state).await;
     let mut start = [0; 20];
     while stream.peek(&mut start).await.is_ok_and(|n| n < start.len()) {
         tokio::task::yield_now().await;
@@ -675,6 +721,8 @@ async fn socket(
     seen: mpsc::Sender<(String, Value)>,
     mut events: broadcast::Receiver<Option<String>>,
 ) {
+    let slow = state.lock().unwrap().slow;
+    tokio::time::sleep(slow).await;
     let path = Arc::new(Mutex::new(String::new()));
     let asked = path.clone();
     let (refuses_host, gated, ticket) = {
@@ -731,9 +779,11 @@ async fn socket(
         while socket.next().await.is_some() {}
         return;
     }
+    let _open = Open::new(state.clone());
     loop {
         tokio::select! {
             message = socket.next() => {
+                hole(&state).await;
                 let Some(Ok(message)) = message else { return };
                 let Message::Text(text) = message else { continue };
                 let frame: Value = serde_json::from_str(&text).unwrap();
@@ -791,6 +841,7 @@ async fn socket(
                 }
             }
             event = events.recv() => {
+                hole(&state).await;
                 let Ok(Some(event)) = event else { return };
                 if socket.send(Message::text(event)).await.is_err() {
                     return;

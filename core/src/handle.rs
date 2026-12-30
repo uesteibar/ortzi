@@ -903,15 +903,16 @@ impl OrtziCore {
         Self::start(listener, clock, Box::<FixtureBackend>::default())
     }
 
-    /// A gateway backend with test-controlled intervals. Not part of the shell API.
+    /// A gateway backend with test-controlled intervals and clock. Not part of the shell API.
     #[doc(hidden)]
     pub fn gateway_with_timing(
         listener: Arc<dyn CoreListener>,
+        clock: Arc<dyn Clock>,
         url: String,
         token: String,
         timing: crate::GatewayTiming,
     ) -> Result<Arc<Self>, OrtziError> {
-        crate::gateway::start_with_timing(listener, &url, &token, timing)
+        crate::gateway::start_with_timing(listener, clock, &url, &token, timing)
     }
 
     /// Password-authenticated gateway backend with test-controlled intervals.
@@ -929,6 +930,11 @@ impl OrtziCore {
     /// Applies what has become due.
     pub fn tick(&self) {
         self.run(|_, _| ());
+    }
+
+    /// For a backend: the time as the core has it.
+    pub(crate) fn now_ms(&self) -> i64 {
+        self.clock.now_ms()
     }
 
     /// For a backend: changes the state, then publishes like an intent does. The function it
@@ -1258,6 +1264,12 @@ impl OrtziCore {
             inner.command(Command::Load { conversation_id }, now_ms);
             Ok(())
         })
+    }
+
+    /// Makes sure of the connection, now. Call it when he comes back to the app and when the
+    /// network has changed. It returns at once and may be called often.
+    pub fn wake(&self) {
+        self.run(|inner, now_ms| inner.command(Command::Wake, now_ms));
     }
 
     /// Adds the messages before the first one that shows, if there are any: call it when he

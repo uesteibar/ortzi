@@ -69,6 +69,7 @@ pub enum Call {
     LoadOlder {
         conversation_id: String,
     },
+    Wake {},
     Send {
         conversation_id: String,
         text: String,
@@ -298,6 +299,10 @@ impl Call {
                 done(core.close_conversation(conversation_id))
             }
             Call::LoadOlder { conversation_id } => done(core.load_older(conversation_id)),
+            Call::Wake {} => {
+                core.wake();
+                Ok(Value::Null)
+            }
             Call::Send {
                 conversation_id,
                 text,

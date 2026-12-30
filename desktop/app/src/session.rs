@@ -122,10 +122,12 @@ fn settle(core: &OrtziCore, patience: Duration) -> Result<(), String> {
             ConnectionState::Offline => {
                 return Err(message().unwrap_or_else(|| UNREACHABLE.to_string()));
             }
-            ConnectionState::Connecting if started.elapsed() >= patience => {
-                return Err(message().unwrap_or_else(|| UNREACHABLE.to_string()));
+            ConnectionState::Connecting | ConnectionState::Returning => {
+                if started.elapsed() >= patience {
+                    return Err(message().unwrap_or_else(|| UNREACHABLE.to_string()));
+                }
+                thread::sleep(POLL);
             }
-            ConnectionState::Connecting => thread::sleep(POLL),
         }
     }
 }
