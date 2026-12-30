@@ -73,6 +73,7 @@ pub(crate) fn read(
                     title: title(&p.command),
                     kind: TaskKind::Process,
                     id: p.session_id,
+                    can_stop: false,
                 }
             })
             .collect(),
@@ -89,6 +90,7 @@ pub(crate) fn read(
                     title: title(&s.goal),
                     kind: TaskKind::Subagent,
                     id: s.subagent_id,
+                    can_stop: false,
                 }),
         ),
     }

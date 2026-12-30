@@ -474,6 +474,9 @@ fn transcripts() -> Vec<(&'static str, i64, ItemBody)> {
         ("c_juno", 9, user("Book the car inspection for me, any morning in the next two weeks.")),
         ("c_juno", 6, reply("The station has two morning slots in that range.")),
         ("c_sentinel", 3, user("Check last night's backup of the home server.")),
+        // A turn in which the bot said nothing.
+        ("s_cron", 4_321, user("Note that the cleanup runs on Sundays now. No need to answer.")),
+        ("s_cron", 4_320, ItemBody::Receipt { text: STAYED_SILENT.to_string() }),
         ("s_ortzi_audit", 4, user("Audit the gateway protocol against the wishlist. Sources only, no changes.")),
         ("s_ortzi_stack", 50, user_with_files("Which UI stack fits a Rust core on desktop and Android?", sample_files())),
         ("s_ortzi_stack", 25, reply("Pure-Rust UI is not ready on Android for a text-heavy chat. Use native Compose there.\n\nOn desktop the report ranks two options: a native Rust UI, or a web UI in a Tauri shell. The second is the one you already ship.")),
@@ -692,12 +695,15 @@ pub(super) fn world(now_ms: i64) -> World {
             kind: TaskKind::Process,
             title: "cargo test --workspace".to_string(),
             started_ms: now_ms - 3 * MINUTE,
+            can_stop: false,
         },
+        // The one that does not end by itself can be stopped, so there is time to try it.
         Task {
             id: "task_review".to_string(),
             kind: TaskKind::Subagent,
             title: "Check the migration against the old filters".to_string(),
             started_ms: now_ms - MINUTE,
+            can_stop: true,
         },
     ];
 

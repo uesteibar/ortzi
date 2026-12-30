@@ -5,7 +5,7 @@
 use crate::OrtziError;
 use crate::handle::{NOT_BUILT, refused};
 use crate::state::{Conv, World};
-use crate::view::{ApprovalDecision, Attachment, Effort, FileRef, PlaceRef, VoiceNote};
+use crate::view::{ApprovalDecision, Attachment, Effort, FileRef, PlaceRef, Task, VoiceNote};
 
 /// The files of one message, ready to go with it.
 #[derive(Debug, Clone, Default)]
@@ -157,6 +157,9 @@ pub(crate) type Stager = Box<dyn FnOnce(&str) -> Result<Attached, OrtziError> + 
 /// Gives a session its new title, or says why it is refused.
 pub(crate) type Renamer = Box<dyn FnOnce() -> Result<(), OrtziError> + Send>;
 
+/// Has the gateway take the order to stop one task, or says why it is refused.
+pub(crate) type Stopper = Box<dyn FnOnce() -> Result<(), OrtziError> + Send>;
+
 pub(crate) trait Backend: Send {
     /// How a voice note for this bot becomes text. The core calls the transcriber without a lock
     /// held, as it may wait for the gateway.
@@ -208,6 +211,12 @@ pub(crate) trait Backend: Send {
         _title: &str,
     ) -> Result<Option<Renamer>, OrtziError> {
         Ok(None)
+    }
+
+    /// How a task that can be stopped is stopped. The core calls the stopper without a lock
+    /// held, as it may wait for the gateway.
+    fn stopper(&mut self, _conv: &Conv, _task: &Task, _now_ms: i64) -> Result<Stopper, OrtziError> {
+        Err(refused(NOT_BUILT))
     }
 
     /// The id of the bubble of a message he sends now.

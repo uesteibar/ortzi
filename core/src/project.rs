@@ -399,7 +399,19 @@ fn found(world: &World, conv: &Conv) -> FoundConversation {
     }
 }
 
-pub(crate) fn search(world: &World, query: &str) -> SearchResults {
+/// The ids of the shell's commands that match.
+fn commands(query: &str, commands: &[SearchCommand]) -> Vec<String> {
+    commands
+        .iter()
+        .filter(|command| {
+            let words = command.words.as_deref().unwrap_or_default();
+            matches(query, &format!("{} {words}", command.label))
+        })
+        .map(|command| command.id.clone())
+        .collect()
+}
+
+pub(crate) fn search(world: &World, query: &str, offered: &[SearchCommand]) -> SearchResults {
     let empty = query.trim().is_empty();
     let hit = |conv: &&Conv| {
         let place = path(world, bot_of(world, conv), conv.project_id.as_deref());
@@ -462,5 +474,10 @@ pub(crate) fn search(world: &World, query: &str) -> SearchResults {
         sessions: sessions.into_iter().map(|c| found(world, c)).collect(),
         new_session,
         more: archived.chain(others).collect(),
+        commands: if empty {
+            Vec::new()
+        } else {
+            commands(query, offered)
+        },
     }
 }
