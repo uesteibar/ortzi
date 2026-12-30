@@ -357,6 +357,7 @@ class OrtziPaginationAndPerfTest {
                     text = "Check run #$i at https://example.org/jobs/$i and verify `service-$i` logs.",
                     steer = false,
                     voiceSeconds = null,
+                    files = emptyList(),
                 )
             } else {
                 ItemBody.Reply(

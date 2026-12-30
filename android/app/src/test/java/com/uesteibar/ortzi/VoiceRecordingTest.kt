@@ -202,43 +202,47 @@ class VoiceRecordingTest {
     }
 
     @Test
-    fun pendingVoiceListTracksFailRetrySettleAndDiscardWithoutDoubles() {
+    fun pendingSendListTracksFailRetrySettleAndDiscardWithoutDoubles() {
         val f1 = File.createTempFile("ortzi_pv1_", ".m4a").apply { writeBytes("a".toByteArray()) }
         val f2 = File.createTempFile("ortzi_pv2_", ".m4a").apply { writeBytes("b".toByteArray()) }
-        val n1 = PendingVoiceNote(
+        val n1 = PendingSend(
             id = "pv_1",
             target = VoiceTarget.Conversation("c_civic"),
-            seconds = 2,
-            voiceNote = uniffi.ortzi_core.VoiceNote("YQ==", VoiceNoteDefaults.MIME_TYPE, 2u),
-            recordedFile = RecordedVoiceFile(file = f1),
-            status = PendingVoiceStatus.Transcribing,
+            payload = PendingSendPayload.Voice(
+                seconds = 2,
+                voiceNote = uniffi.ortzi_core.VoiceNote("YQ==", VoiceNoteDefaults.MIME_TYPE, 2u),
+                recordedFile = RecordedVoiceFile(file = f1),
+            ),
+            status = PendingSendStatus.InFlight,
         )
-        val n2 = PendingVoiceNote(
+        val n2 = PendingSend(
             id = "pv_2",
             target = VoiceTarget.Conversation("c_civic"),
-            seconds = 5,
-            voiceNote = uniffi.ortzi_core.VoiceNote("Yg==", VoiceNoteDefaults.MIME_TYPE, 5u),
-            recordedFile = RecordedVoiceFile(file = f2),
-            status = PendingVoiceStatus.Transcribing,
+            payload = PendingSendPayload.Voice(
+                seconds = 5,
+                voiceNote = uniffi.ortzi_core.VoiceNote("Yg==", VoiceNoteDefaults.MIME_TYPE, 5u),
+                recordedFile = RecordedVoiceFile(file = f2),
+            ),
+            status = PendingSendStatus.InFlight,
         )
 
         var list = listOf(n1, n2)
-        list = PendingVoiceList.markFailed(list, "pv_1", "Restore it first")
-        assertEquals(PendingVoiceStatus.Failed("Restore it first"), list[0].status)
-        assertEquals(PendingVoiceStatus.Transcribing, list[1].status)
+        list = PendingSendList.markFailed(list, "pv_1", "Restore it first")
+        assertEquals(PendingSendStatus.Failed("Restore it first"), list[0].status)
+        assertEquals(PendingSendStatus.InFlight, list[1].status)
 
-        // Settling a 5s voice item removes only the transcribing 5s note, leaving the failed 2s note
-        val (afterSettle, settled) = PendingVoiceList.settleMatching(list, "c_civic", 5)
+        // Settling a 5s voice item removes only the in-flight 5s note, leaving the failed 2s note
+        val (afterSettle, settled) = PendingSendList.settleMatchingVoice(list, "c_civic", 5)
         assertEquals("pv_2", settled?.id)
         assertEquals(1, afterSettle.size)
         assertEquals("pv_1", afterSettle[0].id)
 
-        // Retrying moves failed note back to transcribing
-        val retried = PendingVoiceList.markTranscribing(afterSettle, "pv_1")
-        assertEquals(PendingVoiceStatus.Transcribing, retried[0].status)
+        // Retrying moves failed note back to in-flight
+        val retried = PendingSendList.markInFlight(afterSettle, "pv_1")
+        assertEquals(PendingSendStatus.InFlight, retried[0].status)
 
         // Discarding removes the note so caller can delete its file
-        val (afterDiscard, discarded) = PendingVoiceList.removeById(retried, "pv_1")
+        val (afterDiscard, discarded) = PendingSendList.removeById(retried, "pv_1")
         assertTrue(afterDiscard.isEmpty())
         assertEquals("pv_1", discarded?.id)
         f1.delete()
@@ -258,5 +262,51 @@ class VoiceRecordingTest {
         assertEquals("Recording was too short.", result.message)
         assertNull(controller.state)
         assertEquals(1, session.cancelCount)
+    }
+
+    @Test
+    fun offMainThreadRecorderDouble_levelsReachVoiceRecordingState() {
+        var nowMs = 500L
+        val callerThread = Thread.currentThread().name
+        val polledThreads = java.util.Collections.synchronizedList(mutableListOf<String>())
+        val inputs = listOf(0f, 0.22f, 0.84f, 0.45f)
+        var idx = 0
+        val session = object : VoiceRecorderSession {
+            override fun pollAmplitude(): Float {
+                polledThreads.add(Thread.currentThread().name)
+                return inputs[idx++ % inputs.size]
+            }
+
+            override fun stop(): RecordedVoiceFile = RecordedVoiceFile(rawBytes = byteArrayOf(1))
+            override fun cancel() = Unit
+        }
+        val controller = VoiceRecordingController(
+            recorderFactory = { session },
+            clockMs = { nowMs },
+            barCount = 4,
+        )
+        assertEquals(VoiceStartResult.Started, controller.start(VoiceTarget.Conversation("c_civic")))
+        assertEquals(listOf(0f, 0f, 0f, 0f), controller.state?.levels)
+
+        val worker = CoreCommandWorker("ortzi-test-voice-level")
+        try {
+            repeat(inputs.size) {
+                val active = controller.activeSessionForPoll()!!
+                val latch = java.util.concurrent.CountDownLatch(1)
+                var sampled = 0f
+                worker.enqueue {
+                    sampled = active.pollAmplitude()
+                    latch.countDown()
+                }
+                assertTrue(latch.await(5, java.util.concurrent.TimeUnit.SECONDS))
+                nowMs += VoiceNoteDefaults.SAMPLE_INTERVAL_MS
+                assertTrue(controller.recordSample(sampled))
+            }
+        } finally {
+            worker.shutdown()
+        }
+
+        assertEquals(listOf(0f, 0.22f, 0.84f, 0.45f), controller.state?.levels)
+        assertTrue("All polls must run off calling thread", polledThreads.all { it != callerThread })
     }
 }

@@ -63,6 +63,7 @@ class OrtziTranscriptTest {
                         text = "$prefix user message #$i\nLine two of message #$i\nLine three for height.",
                         steer = false,
                         voiceSeconds = null,
+                        files = emptyList(),
                     )
                 } else {
                     ItemBody.Reply(

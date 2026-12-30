@@ -3,6 +3,9 @@ package com.uesteibar.ortzi
 import android.content.Context
 import android.media.MediaRecorder
 import android.os.Build
+import uniffi.ortzi_core.Attachment
+import uniffi.ortzi_core.Effort
+import uniffi.ortzi_core.PlaceRef
 import uniffi.ortzi_core.VoiceNote
 import java.io.File
 import java.util.Base64
@@ -17,7 +20,7 @@ object VoiceNoteDefaults {
     const val MAX_DURATION_SECONDS = 300
     const val MAX_DURATION_MS = MAX_DURATION_SECONDS * 1000L
     const val WAVEFORM_BARS = 56
-    const val SAMPLE_INTERVAL_MS = 100L
+    const val SAMPLE_INTERVAL_MS = 125L
     const val SAMPLE_RATE_HZ = 16_000
     const val BIT_RATE_BPS = 32_000
     const val VOICE_DIR_NAME = "voice_notes"
@@ -29,74 +32,128 @@ enum class VoiceRecordingPhase {
     STOPPED,
 }
 
-sealed interface PendingVoiceStatus {
-    data object Transcribing : PendingVoiceStatus
-    data class Failed(val reason: String) : PendingVoiceStatus
+sealed interface PendingSendStatus {
+    data object InFlight : PendingSendStatus
+    data class Failed(val reason: String) : PendingSendStatus
 }
 
-data class PendingVoiceNote(
+sealed interface PendingSendPayload {
+    data class Voice(
+        val seconds: Int,
+        val voiceNote: VoiceNote,
+        val recordedFile: RecordedVoiceFile,
+    ) : PendingSendPayload
+
+    data class Files(
+        val text: String,
+        val files: List<PickedAttachment>,
+        val encoded: List<Attachment>? = null,
+    ) : PendingSendPayload
+}
+
+data class PendingSend(
     val id: String,
     val target: VoiceTarget,
-    val seconds: Int,
-    val voiceNote: VoiceNote,
-    val recordedFile: RecordedVoiceFile,
-    val status: PendingVoiceStatus,
-    val draftPlace: uniffi.ortzi_core.PlaceRef? = null,
+    val payload: PendingSendPayload,
+    val status: PendingSendStatus,
+    val draftPlace: PlaceRef? = null,
     val draftModelId: String? = null,
-    val draftEffort: uniffi.ortzi_core.Effort? = null,
+    val draftEffort: Effort? = null,
 )
 
 /**
- * Pure list transitions for shell-owned pending and failed voice note rows.
+ * Pure list transitions for shell-owned pending and failed voice note and attached-file rows.
  */
-object PendingVoiceList {
+object PendingSendList {
     fun markFailed(
-        notes: List<PendingVoiceNote>,
+        items: List<PendingSend>,
         id: String,
         reason: String,
-    ): List<PendingVoiceNote> = notes.map { note ->
-        if (note.id == id) note.copy(status = PendingVoiceStatus.Failed(reason)) else note
+    ): List<PendingSend> = items.map { item ->
+        if (item.id == id) item.copy(status = PendingSendStatus.Failed(reason)) else item
     }
 
-    fun markTranscribing(
-        notes: List<PendingVoiceNote>,
+    fun markInFlight(
+        items: List<PendingSend>,
         id: String,
-    ): List<PendingVoiceNote> = notes.map { note ->
-        if (note.id == id) note.copy(status = PendingVoiceStatus.Transcribing) else note
+    ): List<PendingSend> = items.map { item ->
+        if (item.id == id) item.copy(status = PendingSendStatus.InFlight) else item
+    }
+
+    fun withEncodedAttachments(
+        items: List<PendingSend>,
+        id: String,
+        encoded: List<Attachment>,
+    ): List<PendingSend> = items.map { item ->
+        val payload = item.payload
+        if (item.id == id && payload is PendingSendPayload.Files) {
+            item.copy(payload = payload.copy(encoded = encoded))
+        } else {
+            item
+        }
     }
 
     /**
-     * Removes the oldest transcribing note for [conversationId] matching [voiceSeconds] when the
-     * core's real voice item arrives, so the real row replaces the pending row in one frame with
-     * no double. Returns the remaining list and the removed note (if any).
+     * Removes the oldest in-flight voice note for [conversationId] matching [voiceSeconds] when
+     * the core's real voice item arrives, so the real row replaces the pending row in one frame
+     * with no double.
      */
-    fun settleMatching(
-        notes: List<PendingVoiceNote>,
+    fun settleMatchingVoice(
+        items: List<PendingSend>,
         conversationId: String,
         voiceSeconds: Int,
-    ): Pair<List<PendingVoiceNote>, PendingVoiceNote?> {
+    ): Pair<List<PendingSend>, PendingSend?> {
         val target = VoiceTarget.Conversation(conversationId)
-        val idx = notes.indexOfFirst {
+        val idx = items.indexOfFirst {
             it.target == target &&
-                it.status == PendingVoiceStatus.Transcribing &&
-                it.seconds == voiceSeconds
-        }.takeIf { it >= 0 } ?: notes.indexOfFirst {
-            it.target == target && it.status == PendingVoiceStatus.Transcribing
+                it.status == PendingSendStatus.InFlight &&
+                it.payload is PendingSendPayload.Voice &&
+                it.payload.seconds == voiceSeconds
+        }.takeIf { it >= 0 } ?: items.indexOfFirst {
+            it.target == target &&
+                it.status == PendingSendStatus.InFlight &&
+                it.payload is PendingSendPayload.Voice
         }
-        if (idx < 0) return notes to null
-        val removed = notes[idx]
-        val next = notes.toMutableList().apply { removeAt(idx) }
+        if (idx < 0) return items to null
+        val removed = items[idx]
+        val next = items.toMutableList().apply { removeAt(idx) }
+        return next to removed
+    }
+
+    /**
+     * Removes the oldest in-flight file message for [conversationId] matching [fileNames] when
+     * the core's real user item with files arrives, replacing the pending row in the same frame.
+     */
+    fun settleMatchingFiles(
+        items: List<PendingSend>,
+        conversationId: String,
+        fileNames: List<String>,
+    ): Pair<List<PendingSend>, PendingSend?> {
+        val target = VoiceTarget.Conversation(conversationId)
+        val idx = items.indexOfFirst {
+            it.target == target &&
+                it.status == PendingSendStatus.InFlight &&
+                it.payload is PendingSendPayload.Files &&
+                it.payload.files.map { f -> f.name } == fileNames
+        }.takeIf { it >= 0 } ?: items.indexOfFirst {
+            it.target == target &&
+                it.status == PendingSendStatus.InFlight &&
+                it.payload is PendingSendPayload.Files
+        }
+        if (idx < 0) return items to null
+        val removed = items[idx]
+        val next = items.toMutableList().apply { removeAt(idx) }
         return next to removed
     }
 
     fun removeById(
-        notes: List<PendingVoiceNote>,
+        items: List<PendingSend>,
         id: String,
-    ): Pair<List<PendingVoiceNote>, PendingVoiceNote?> {
-        val idx = notes.indexOfFirst { it.id == id }
-        if (idx < 0) return notes to null
-        val removed = notes[idx]
-        val next = notes.toMutableList().apply { removeAt(idx) }
+    ): Pair<List<PendingSend>, PendingSend?> {
+        val idx = items.indexOfFirst { it.id == id }
+        if (idx < 0) return items to null
+        val removed = items[idx]
+        val next = items.toMutableList().apply { removeAt(idx) }
         return next to removed
     }
 }
@@ -124,7 +181,7 @@ data class VoiceRecordingUiState(
 
 object VoiceRecordingMath {
     private const val MAX_AMPLITUDE = 32767.0
-    private const val MIN_DB = -48.0
+    private const val MIN_DB = -58.0
 
     fun normalizeAmplitude(maxAmplitude: Int): Float {
         if (maxAmplitude <= 0) return 0f
@@ -244,20 +301,24 @@ class VoiceRecordingController(
     }
 
     /**
-     * Advances the timer and waveform by one sample. Returns true while recording should keep
-     * ticking, or false once stopped or cleared.
+     * Returns the live [VoiceRecorderSession] while recording so callers can poll amplitude off
+     * the main thread and feed the result back via [recordSample].
      */
-    fun tick(): Boolean {
+    fun activeSessionForPoll(): VoiceRecorderSession? {
+        val current = state ?: return null
+        if (current.phase != VoiceRecordingPhase.RECORDING) return null
+        return activeSession
+    }
+
+    /**
+     * Advances the timer and waveform by one already-sampled [level] (in `0f..1f`). Returns true
+     * while recording should keep ticking, or false once stopped or cleared.
+     */
+    fun recordSample(level: Float): Boolean {
         val current = state ?: return false
-        val session = activeSession ?: return false
-        if (current.phase != VoiceRecordingPhase.RECORDING) return false
+        if (activeSession == null || current.phase != VoiceRecordingPhase.RECORDING) return false
 
         val rawElapsed = (clockMs() - startedAtMs).coerceAtLeast(0L)
-        val level = try {
-            session.pollAmplitude()
-        } catch (_: Throwable) {
-            0f
-        }
         val nextLevels = VoiceRecordingMath.appendLevel(current.levels, level)
 
         if (rawElapsed >= VoiceNoteDefaults.MAX_DURATION_MS) {
@@ -269,6 +330,20 @@ class VoiceRecordingController(
             levels = nextLevels,
         )
         return true
+    }
+
+    /**
+     * Advances the timer and waveform by one sample. Returns true while recording should keep
+     * ticking, or false once stopped or cleared.
+     */
+    fun tick(): Boolean {
+        val session = activeSessionForPoll() ?: return false
+        val level = try {
+            session.pollAmplitude()
+        } catch (_: Throwable) {
+            0f
+        }
+        return recordSample(level)
     }
 
     /**
@@ -453,6 +528,11 @@ class AndroidVoiceRecorderFactory(context: Context) : VoiceRecorderFactory {
             recorder.setOutputFile(outputFile.absolutePath)
             recorder.prepare()
             recorder.start()
+            // Prime MediaRecorder's internal max-amplitude tracker (first call always returns 0).
+            try {
+                recorder.maxAmplitude
+            } catch (_: Throwable) {
+            }
         } catch (e: Throwable) {
             try {
                 recorder.release()
@@ -486,24 +566,27 @@ private class AndroidVoiceRecorderSession(
     private val recorder: MediaRecorder,
     private val outputFile: File,
 ) : VoiceRecorderSession {
+    private val lock = Any()
     private var released = false
 
     override fun pollAmplitude(): Float {
-        if (released) return 0f
-        val raw = try {
-            recorder.maxAmplitude
-        } catch (_: Throwable) {
-            0
+        val raw = synchronized(lock) {
+            if (released) return 0f
+            try {
+                recorder.maxAmplitude
+            } catch (_: Throwable) {
+                0
+            }
         }
         return VoiceRecordingMath.normalizeAmplitude(raw)
     }
 
-    override fun stop(): RecordedVoiceFile {
+    override fun stop(): RecordedVoiceFile = synchronized(lock) {
         if (released) {
             throw VoiceRecorderException("Recording already stopped.")
         }
         released = true
-        return try {
+        return@synchronized try {
             recorder.stop()
             recorder.release()
             if (!outputFile.exists() || outputFile.length() <= 0L) {
@@ -527,20 +610,22 @@ private class AndroidVoiceRecorderSession(
     }
 
     override fun cancel() {
-        if (!released) {
-            released = true
-            try {
-                recorder.stop()
-            } catch (_: Throwable) {
+        synchronized(lock) {
+            if (!released) {
+                released = true
+                try {
+                    recorder.stop()
+                } catch (_: Throwable) {
+                }
+                try {
+                    recorder.release()
+                } catch (_: Throwable) {
+                }
             }
             try {
-                recorder.release()
+                outputFile.delete()
             } catch (_: Throwable) {
             }
-        }
-        try {
-            outputFile.delete()
-        } catch (_: Throwable) {
         }
     }
 }

@@ -386,6 +386,21 @@ Choices made while building, where the documents did not decide. One line of rea
 - **"What's new" at the first start compares with the last version that ran; a first install shows nothing.** It has nothing to be new against.
 - **The phone's release APK is not minified.** The debug build is not either, and UniFFI and JNA would need keep rules.
 
+## I3 · Android 16
+
+- **Voice notes and attached-file sends share one `PendingSend` list, off-main-thread worker (`voiceWorker`), and settlement path in `OrtziState` (`PendingSendPayload.Voice` / `PendingSendPayload.Files`).** Avoids a second pending-send mechanism and keeps pending/refused/retry/discard behaviour identical across chats and drafts.
+- **Attachments use `ActivityResultContracts.OpenMultipleDocuments` (`*/*`) and `ACTION_SEND` / `ACTION_SEND_MULTIPLE` on `MainActivity` (`singleTop`, without overwriting `activity.intent`), checking size via `OpenableColumns.SIZE` / `AssetFileDescriptor.length` off the main thread before opening any stream.** Requires no extra storage permission, refuses `> 64 MiB` files without reading bytes, and prevents stale share intents on rotation.
+- **Composer thumbnails (`56 dp` inside a `68 dp` box with a `48 dp` remove target) and file chips (`56 dp` sunk rounded chips) align along their bottom edge above the text field; transcript pictures cap at `240 dp` wide (`320 dp` tall, `120 dp` min width for tiny graphics) preserving real proportions with `20 dp` corners.** Matches monochrome design tokens and touch targets without distorting small or portrait pictures.
+- **Keyboard image paste is left out for now because `ComposerBox` uses value-based `BasicTextField`, whereas Compose's `Modifier.contentReceiver` requires migrating the field to `TextFieldState`.** Avoids an invasive composer text-input rewrite for this round.
+- **Wider `Effort` levels (`Off`, `Minimal`, `Extra high`, `Max`, `Ultra`, `Persistent`) render by name in `Formatting.effortLabel` and in a quiet `"Current: <name>"` line above the existing three-segment control in `ModelSheet`.** Keeps the existing control untouched until the new effort selector task.
+
+## I3 · Android 17
+
+- **Home's top-bar `"+"` opens the sentence draft directly on the first recent place (`places("").recent.firstOrNull()`, falling back to `places.all` then the first roster bot), replacing the phone `PlaceSheet`.** Matches the new sentence-first draft flow with no extra picker step.
+- **The draft sentence uses a `FlowRow` with `48 dp` minimum-height selector buttons and `"."` bound to the project button, opening monochrome `ModalBottomSheet`s (`Bots` and `Projects of <bot>` with `No project` last) while filtering out any null-id project group from counts and rows.** Keeps natural wrapping, TalkBack labels, and clean touch targets without an orphaned period.
+- **Transcript time reveal listens on `PointerEventPass.Main` with a 24 dp left-edge guard, yielding to vertical scrolling and any horizontally-scrollable child (e.g. code blocks), translating rows via `graphicsLayer` with exponential resistance (`M * (1 - exp(-pull / M))`, `M = 64 dp`) and sliding back in `200 ms`; TalkBack reads each message's time via `stateDescription`.** Avoids fighting system back, vertical scrolling, code blocks, links, or text selection while avoiding per-frame recomposition.
+- **Voice level polling runs off the main thread on `ortzi-voice-level-worker` every `125 ms` (priming `MediaRecorder.maxAmplitude` right after `start()`, locking against `stop()`/`cancel()`, widening the dB floor to `-58 dB`, and drawing 30 dp calm grey bars with `3 dp` silence bars).** Fixes main-thread polling, unprimed first-call zero reads, and overly clipped low speech levels.
+
 ## I1 · core 14: stopping a task, the finder, silent replies
 
 - **`stopTask` of a task that is gone succeeds.** What he wanted is true.
