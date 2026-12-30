@@ -81,6 +81,42 @@ pub struct State {
     pub options: HashMap<String, Value>,
     /// Profile → the rows of `GET /api/analytics/models`: the models that its sessions used.
     pub used: HashMap<String, Value>,
+    /// Session id → what it runs with, once a change of the model or the level was taken.
+    pub picked: HashMap<String, Value>,
+}
+
+/// What a session runs with: what it started with, and what was taken since.
+pub fn runs(state: &State, session: &str) -> Value {
+    state.picked.get(session).cloned().unwrap_or_else(
+        || json!({"model": "fake-model", "provider": "custom", "reasoning_effort": ""}),
+    )
+}
+
+/// Takes a change of the model or the level, as the real gateway does before it answers.
+fn pick(state: &mut State, params: &Value) {
+    let session = params["session_id"].as_str().unwrap_or_default();
+    let payload = &params["payload"];
+    let mut now = runs(state, session);
+    match params["operation"].as_str() {
+        Some("model") => {
+            now["model"] = payload["model"].clone();
+            // With no provider named it is the one of the default endpoint.
+            now["provider"] = match payload["provider"].as_str() {
+                Some(provider) if !provider.is_empty() => json!(provider),
+                _ => json!("custom"),
+            };
+            if let Some(level) = payload.get("reasoning") {
+                now["reasoning_effort"] = level.clone();
+            }
+        }
+        Some("reasoning") => now["reasoning_effort"] = payload["effort"].clone(),
+        _ => return,
+    }
+    // Its row in the listing names the new model too.
+    if let Some(row) = state.sessions.iter_mut().find(|s| s["id"] == session) {
+        row["model"] = now["model"].clone();
+    }
+    state.picked.insert(session.to_string(), now);
 }
 
 /// As `model.options` of a real gateway: with `explicit_only`, a provider that he did not set up
@@ -174,6 +210,17 @@ impl FakeGateway {
             state.releases += 1;
             std::mem::take(&mut state.held)
         };
+        for frame in held {
+            self.events.send(Some(frame)).unwrap();
+        }
+    }
+
+    /// Sends the answers that are held now, and goes on holding.
+    pub fn let_go(&self, newest_first: bool) {
+        let mut held = std::mem::take(&mut self.state.lock().unwrap().held);
+        if newest_first {
+            held.reverse();
+        }
         for frame in held {
             self.events.send(Some(frame)).unwrap();
         }
@@ -493,7 +540,7 @@ fn answer(state: &State, method: &str, params: &Value) -> Value {
             "prompts": state.prompts,
             "revision": 1,
             "execution_generation": 1,
-            "info": {"model": "fake-model", "provider": "custom", "reasoning_effort": ""},
+            "info": runs(state, session),
         }),
         "model.options" => model_options(state, params),
         "session.create" => json!({
@@ -587,10 +634,19 @@ async fn socket(
                 if unanswered {
                     continue;
                 }
-                let refusal = state.lock().unwrap().refusals.get(frame["method"].as_str().unwrap_or_default()).cloned();
+                let refusal = {
+                    let refusals = &state.lock().unwrap().refusals;
+                    let method = frame["method"].as_str().unwrap_or_default();
+                    // One operation of a method can be refused alone, as `method/operation`.
+                    let one = format!("{method}/{}", frame["params"]["operation"].as_str().unwrap_or_default());
+                    refusals.get(method).or_else(|| refusals.get(&one)).cloned()
+                };
                 // A mutation that names an old revision is told the present one.
                 let moved = frame["method"] == "session.mutate"
                     && state.lock().unwrap().revision.is_some_and(|r| frame["params"]["expected_revision"] != r);
+                if refusal.is_none() && !moved && frame["method"] == "session.mutate" {
+                    pick(&mut state.lock().unwrap(), &frame["params"]);
+                }
                 let response = match refusal {
                     None if moved => json!({"jsonrpc": "2.0", "id": frame["id"],
                         "error": {"code": 4001, "message": "revision_conflict", "data": {

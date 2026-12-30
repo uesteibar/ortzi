@@ -268,6 +268,11 @@ held back. A message that names the marker inside a sentence shows as it is.
   such as naming sessions, does not count. A gateway that does not answer has no use.
 - `setModel` is one `session.mutate` of the model with its `reasoning`, so a gateway that refuses
   the model keeps the effort too. A pick of the model that runs sends the effort alone.
+- The changes of one conversation are sent one after the other, in the order of the intents. The
+  conversation shows his last choice until the gateway has answered it: nothing that the gateway
+  said before then moves the model or the effort. After that answer it shows what the gateway runs.
+  A refused model or effort goes back to what runs, **with no reason**: the intent has returned by
+  then, and no view model carries a notice.
 - **A gateway with a named provider (`providers` or `custom_providers`) cannot take a session back
   to the default endpoint (`model.base_url`) for a model that both offer** (Hermes 1.0.5 and
   1.1.2): it takes `custom`, or no provider, to the named one. `createSession` can start on the

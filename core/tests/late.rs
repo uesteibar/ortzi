@@ -3,6 +3,9 @@
 
 mod support;
 
+use std::thread::sleep;
+use std::time::Duration;
+
 use serde_json::{Value, json};
 use support::Harness;
 use support::fake_gateway::FakeGateway;
@@ -54,6 +57,105 @@ fn listed_as(gateway: &FakeGateway, status: &str) {
     let row = json!({"id": SESSION, "session_key": SESSION, "status": status});
     let mut state = gateway.state.lock().unwrap();
     state.active.insert("alpha".into(), vec![row]);
+}
+
+/// Waits until the models that the gateway offers can be picked from.
+fn offered(harness: &Harness) {
+    wait_for("the models", || {
+        let list = harness.core.models(String::new(), None, None, false);
+        !list.groups.is_empty()
+    });
+}
+
+fn pick(harness: &Harness) {
+    wait_for("the pick taken", || {
+        let picked = harness
+            .core
+            .set_model(SESSION.into(), "custom/other-model".into());
+        picked.is_ok()
+    });
+}
+
+fn shown_model(harness: &Harness) -> String {
+    harness.conversation(SESSION).composer.model_id
+}
+
+#[test]
+fn an_answer_from_before_a_pick_does_not_undo_it() {
+    let gateway = FakeGateway::start(state(SESSION));
+    let harness = opened(&gateway, SESSION);
+    offered(&harness);
+    gateway
+        .state
+        .lock()
+        .unwrap()
+        .holding
+        .push("session.resume".into());
+    gateway.drop_clients();
+    // The answer of the new connection, held: it names the model from before the pick.
+    held(&gateway, 1);
+
+    pick(&harness);
+    gateway.called("session.mutate");
+    gateway.called("session.resume");
+    rename(&gateway);
+    gateway.event(None, "sessions.changed", json!({}));
+    wait_for_the_listing(&harness);
+    assert_eq!(shown_model(&harness), "custom/other-model");
+    gateway.calls("session.transcript");
+    gateway.release();
+    gateway.called("session.transcript");
+
+    assert_eq!(shown_model(&harness), "custom/other-model");
+}
+
+#[test]
+fn a_replayed_report_from_before_a_pick_does_not_undo_it() {
+    let gateway = FakeGateway::start(state(SESSION));
+    let harness = mid_turn(&gateway, SESSION);
+    offered(&harness);
+    {
+        let mut state = gateway.state.lock().unwrap();
+        state
+            .answers
+            .insert("session.resume".into(), resumed(false));
+        let before = json!({"model": "fake-model", "provider": "custom"});
+        let report = json!({"type": "session.info", "session_id": SESSION, "seq": 9,
+            "payload": before});
+        state
+            .answers
+            .insert("session.events.since".into(), json!({"events": [report]}));
+        state.holding.push("session.events.since".into());
+    }
+    gateway.drop_clients();
+    held(&gateway, 1);
+    // Heard live while the session is taken up, and before the pick.
+    say(
+        &gateway,
+        "session.info",
+        json!({"model": "fake-model", "provider": "custom"}),
+    );
+    rename(&gateway);
+    gateway.event(None, "sessions.changed", json!({}));
+    wait_for_the_listing(&harness);
+
+    pick(&harness);
+    gateway.called("session.mutate");
+    gateway.called("session.resume");
+    // The read after the answer is on its way to the core.
+    sleep(Duration::from_millis(300));
+    // The turn had run when he picked, so the pick is sent again. Its answer is held, so that
+    // what shows is what the replay leaves.
+    gateway
+        .state
+        .lock()
+        .unwrap()
+        .holding
+        .push("session.mutate".into());
+    gateway.let_go(false);
+    gateway.called("session.mutate");
+
+    assert_eq!(shown_model(&harness), "custom/other-model");
 }
 
 /// Has a listing attach to the session, and holds the answer of that attach back.

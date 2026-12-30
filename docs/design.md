@@ -177,6 +177,16 @@ On the desktop, in place of the picker of mock round 3 (the owner chose this lat
 
 Phone, until its own task: a sheet of about 70 % of the screen, search without focus, the providers, and an effort control of three levels below the list.
 
+On the phone these lines take the place of the ones above about what the picker holds:
+- The header row is the search field, without the focus, and the quiet text button "Edit list".
+- Empty query: the models that he keeps, in groups by provider as the core gives them: a check at the left of the one in use, the name, and at the right in grey the effort that the model remembers, or nothing. An empty list is one line, "No model is on your list."
+- With a query: every model, also one that he does not keep, each with its provider.
+- "Edit list": every model with a checkbox, the search field filters, "Done" goes back.
+- The effort strip is pinned at the foot, above the system bar, and is not shown in "Edit list": "Effort · <model>" and one segment for each level that the model has, "X-high" for extra high. Levels that do not fit scroll sideways, and the side that has more fades. A model with no levels has one grey line in its place.
+- A tap on a model uses it and closes the sheet; a tap on a level sets it and leaves the sheet open.
+- A refusal is one quiet grey line, in the sheet and above the composer's text field, for five seconds.
+- The composer's chip reads "Opus 5.6 · X-high", or only the name for a model with no effort setting.
+
 ## Projects collapse
 
 - A project header is a chevron, the name and the count. The whole header toggles. The "+" is its own target.

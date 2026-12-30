@@ -60,7 +60,7 @@ pub(crate) struct Listing {
 }
 
 /// A change of a setting of a session.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq)]
 pub(crate) struct Change {
     pub operation: &'static str,
     pub payload: Value,
@@ -194,6 +194,13 @@ struct Thread {
     heard_archived: Option<bool>,
     /// The changes of settings that the gateway has not answered.
     changing: usize,
+    /// When the gateway answered the last choice of a model or a level. What was asked before
+    /// that says nothing about them.
+    answered: Option<Instant>,
+    /// A choice of them was refused, or what runs was read after one, and the conversation does
+    /// not show it yet.
+    refused: bool,
+    read_back: bool,
     /// The choices that he made during a turn, to send again when it ends.
     held: Vec<Change>,
     /// Bubble id → the seconds of the voice note that it was. The gateway stores the words only,
@@ -230,15 +237,20 @@ impl Thread {
         }
     }
 
-    /// Takes what the gateway says that the session runs with.
+    /// Takes what the gateway says that the session runs with, as it was asked for or heard at
+    /// `asked`.
     fn hear(
         &mut self,
         models: &[Model],
         conv: Option<&mut Conv>,
+        asked: Instant,
         model: Option<&str>,
         provider: Option<&str>,
         effort: Option<&str>,
     ) {
+        if self.answered.is_some_and(|answered| asked < answered) {
+            return;
+        }
         // Two providers can offer a model of one name, so the provider is news on its own.
         let renamed = model.is_some_and(|m| self.heard_model.as_deref() != Some(m));
         let moved = provider.is_some_and(|p| self.heard_provider.as_deref() != Some(p));
@@ -1208,6 +1220,7 @@ impl Sessions {
             thread.hear(
                 &world.models,
                 conv,
+                at,
                 info.model.as_deref(),
                 info.provider.as_deref(),
                 info.reasoning_effort.as_deref(),
@@ -1527,51 +1540,74 @@ impl Sessions {
         std::mem::take(&mut thread.held)
     }
 
-    /// The gateway has answered a change. One that it refused is taken back. `read_back`: what the
-    /// session runs with was read after the change.
+    /// The gateway has answered a change, at `answered`. One that it refused is taken back.
+    /// `read`: what the session runs with, asked for after that.
+    ///
+    /// His last choice stands until the gateway has answered it. Then the conversation shows what
+    /// the gateway runs, which can be another provider than the one asked for.
     pub fn changed(
         &mut self,
         world: &mut World,
         id: &str,
-        operation: &str,
+        change: &Change,
         done: bool,
-        read_back: bool,
+        answered: Instant,
+        read: Option<Reported>,
     ) {
         let Some(thread) = self.threads.get_mut(id) else {
             return;
         };
         thread.changing = thread.changing.saturating_sub(1);
-        if done {
-            // The gateway can take a pick and run another provider than the one asked for. During
-            // a turn it still names what runs now, and the choice is sent again after it.
-            if read_back
-                && thread.changing == 0
-                && !thread.busy
-                && let Some(conv) = world.convs.iter_mut().find(|c| c.id == id)
-            {
-                thread.show_model(&world.models, conv);
-            }
-            return;
+        if !done {
+            // A choice that waits for the turn to end is not given up by the refusal of another.
+            thread.held.retain(|held| held != change);
         }
-        thread.held.retain(|held| held.operation != operation);
+        if change.operation == Change::MODEL || change.operation == Change::EFFORT {
+            thread.answered = thread.answered.max(Some(answered));
+            thread.refused |= !done;
+            // During a turn the gateway still names what runs now, and the choice is sent again
+            // after it.
+            thread.read_back = !thread.busy
+                && read
+                    .as_ref()
+                    .is_some_and(|read| read.state.running != Some(true));
+            // What was heard since it was asked for is newer.
+            if let Some(Reported { asked, state }) =
+                read.filter(|read| thread.told.is_none_or(|told| told <= read.asked))
+            {
+                thread.hear(
+                    &world.models,
+                    None,
+                    asked,
+                    state.model.as_deref(),
+                    state.provider.as_deref(),
+                    state.reasoning_effort.as_deref(),
+                );
+            }
+        }
         let Some(conv) = world.convs.iter_mut().find(|c| c.id == id) else {
             return;
         };
-        if operation == Change::ARCHIVE {
-            if let Some(archived) = thread.heard_archived {
-                conv.archived = archived;
-                conv.unread = !archived && conv.unread_before_archive;
-            }
-        } else {
-            // A change of the model carries the effort, so its refusal takes both back.
-            if operation == Change::MODEL
-                && let Some(model) = &thread.heard_model
-            {
-                conv.model_id = listed(&world.models, model, thread.heard_provider.as_deref());
-            }
-            if let Some(effort) = &thread.heard_effort {
-                conv.effort = effort_named(effort).unwrap_or(Effort::High);
-            }
+        if !done
+            && change.operation == Change::ARCHIVE
+            && let Some(archived) = thread.heard_archived
+        {
+            conv.archived = archived;
+            conv.unread = !archived && conv.unread_before_archive;
+        }
+        if thread.changing > 0 {
+            return;
+        }
+        let refused = std::mem::take(&mut thread.refused);
+        if !std::mem::take(&mut thread.read_back) && !refused {
+            return;
+        }
+        thread.show_model(&world.models, conv);
+        match thread.heard_effort.as_deref().map(effort_named) {
+            Some(Some(effort)) => conv.effort = effort,
+            // The gateway names no level: after a refusal that is its default.
+            Some(None) if refused => conv.effort = Effort::High,
+            _ => {}
         }
     }
 
@@ -1688,7 +1724,8 @@ impl Sessions {
             }
             let older = thread.told.is_some_and(|told| told >= listing.started);
             let model = wanted.model.as_deref().filter(|_| !older);
-            thread.hear(&world.models, Some(&mut conv), model, None, None);
+            let asked = listing.started;
+            thread.hear(&world.models, Some(&mut conv), asked, model, None, None);
             if conv.model_id.is_empty() {
                 conv.model_id = world.default_model(&wanted.profile).to_string();
             }

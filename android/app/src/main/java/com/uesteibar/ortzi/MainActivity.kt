@@ -196,6 +196,14 @@ fun OrtziRoot(state: OrtziState) {
         }
     }
 
+    val modelRefusal = state.modelRefusal
+    LaunchedEffect(modelRefusal) {
+        if (modelRefusal != null) {
+            delay(5_000L)
+            state.dismissModelRefusal()
+        }
+    }
+
     BackHandler(enabled = currentScreen != RootScreen.Home && currentScreen != RootScreen.Connect) {
         if (state.voiceRecording != null) {
             state.discardVoiceRecording()
@@ -318,6 +326,7 @@ fun OrtziRoot(state: OrtziState) {
                 onDismiss = { state.closeModelSheet() },
                 onSelectModel = { model -> state.selectModel(model) },
                 onSelectEffort = { effort -> state.selectEffort(effort) },
+                onKeepModel = { modelId, kept -> state.keepModel(modelId, kept) },
             )
         }
     }

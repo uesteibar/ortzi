@@ -10,6 +10,7 @@ use futures_util::future::join_all;
 use serde::Deserialize;
 use serde_json::{Value, json};
 use tokio::sync::mpsc;
+use tokio::task::JoinHandle;
 use tokio::time::{interval, sleep};
 use uuid::Uuid;
 
@@ -216,10 +217,12 @@ enum Note {
     FileRead(String, String, Result<ServedFile, LinkError>),
     Changed {
         conversation_id: String,
-        operation: &'static str,
+        change: Change,
         done: bool,
-        /// The session was read after the change.
-        read_back: bool,
+        /// When the gateway answered it.
+        answered: Instant,
+        /// What the session runs with, asked for after that.
+        read_back: Option<Box<Reported>>,
     },
     QueueFailed {
         conversation_id: String,
@@ -1018,8 +1021,11 @@ pub(crate) struct Engine {
     attached: HashMap<String, String>,
     /// The conversations that were opened or acted on: a new connection takes them up again.
     followed: HashSet<String>,
-    /// The conversations that are being taken up, with the events that arrived meanwhile.
-    joining: HashMap<String, Vec<Event>>,
+    /// The conversations that are being taken up, with the events that arrived meanwhile and
+    /// when each did.
+    joining: HashMap<String, Vec<(Instant, Event)>>,
+    /// The last change of a setting that was sent for each conversation.
+    changes: HashMap<String, JoinHandle<()>>,
     marks: HashMap<String, Mark>,
     /// When what runs for the conversations is read.
     tasks: tasks::Reads,
@@ -1050,6 +1056,7 @@ impl Engine {
             attached: HashMap::new(),
             followed: HashSet::new(),
             joining: HashMap::new(),
+            changes: HashMap::new(),
             marks: HashMap::new(),
             tasks: tasks::Reads::default(),
             mark_asks: HashMap::new(),
@@ -1473,24 +1480,44 @@ impl Engine {
                 change,
             } => match self.reach(gateway, &conversation_id) {
                 (Some(gateway), Some(profile)) => {
-                    tokio::spawn(async move {
-                        let done = gateway.mutate(&profile, &conversation_id, &change).await;
-                        // The gateway says nothing of the provider that a pick was taken to.
-                        let read_back = done.is_ok()
-                            && change.operation == Change::MODEL
-                            && gateway.attach(&profile, &conversation_id).await.is_ok();
+                    // The changes of one conversation go out one after the other, so that the
+                    // gateway takes them in the order that he made them.
+                    let before = self.changes.remove(&conversation_id);
+                    let id = conversation_id.clone();
+                    let sent = tokio::spawn(async move {
+                        if let Some(before) = before {
+                            let _ = before.await;
+                        }
+                        let done = gateway.mutate(&profile, &id, &change).await.is_ok();
+                        let answered = Instant::now();
+                        // What runs now: the gateway does not say which provider a pick was taken
+                        // to, nor what stayed after a refusal.
+                        let picks =
+                            change.operation == Change::MODEL || change.operation == Change::EFFORT;
+                        let read_back = match picks {
+                            true => gateway.attach(&profile, &id).await.ok(),
+                            false => None,
+                        };
+                        let read_back = read_back.map(|resumed| {
+                            Box::new(Reported {
+                                asked: answered,
+                                state: resumed.whole_state(),
+                            })
+                        });
                         gateway.note(Note::Changed {
-                            conversation_id,
-                            operation: change.operation,
-                            done: done.is_ok(),
+                            conversation_id: id,
+                            change,
+                            done,
+                            answered,
                             read_back,
                         });
                     });
+                    self.changes.insert(conversation_id, sent);
                 }
                 _ => core.update(|world, _, _| {
-                    let operation = change.operation;
+                    let now = Instant::now();
                     self.sessions()
-                        .changed(world, &conversation_id, operation, false, false);
+                        .changed(world, &conversation_id, &change, false, now, None);
                 }),
             },
             Order::StopTask {
@@ -1681,17 +1708,21 @@ impl Engine {
             } => {
                 let live = self.joining.remove(&conversation_id).unwrap_or_default();
                 let last = replayed.iter().filter_map(|e| e.seq).max();
-                let first_live = live.iter().filter_map(|e| e.seq).min();
+                let numbered = live.iter().filter_map(|(at, e)| Some((e.seq?, *at)));
+                let first_live = numbered.min_by_key(|(seq, _)| *seq);
                 // What arrived while the replay was asked for may be in it too.
-                let new = live.into_iter().filter(|e| e.seq.is_none() || e.seq > last);
+                let new = live
+                    .into_iter()
+                    .filter(|(_, e)| e.seq.is_none() || e.seq > last);
                 // A replayed event can be from before the resume was asked, unless it was
                 // heard live as well.
-                let now = Instant::now();
-                let asked = answer.as_ref().map_or(now, |answer| answer.asked);
-                let heard_live = |e: &Event| first_live.is_some() && e.seq >= first_live;
-                let replayed = replayed.into_iter();
-                let replayed = replayed.map(|e| (if heard_live(&e) { now } else { asked }, e));
-                let events: Vec<(Instant, Event)> = replayed.chain(new.map(|e| (now, e))).collect();
+                let asked = answer.as_ref().map_or_else(Instant::now, |a| a.asked);
+                let at = |e: &Event| match first_live {
+                    Some((seq, at)) if e.seq >= Some(seq) => at,
+                    _ => asked,
+                };
+                let replayed = replayed.into_iter().map(|e| (at(&e), e));
+                let events: Vec<(Instant, Event)> = replayed.chain(new).collect();
                 for (_, event) in &events {
                     self.mark(&conversation_id, event);
                 }
@@ -1730,7 +1761,7 @@ impl Engine {
                     return;
                 };
                 match self.joining.get_mut(&id) {
-                    Some(held) => held.push(event),
+                    Some(held) => held.push((Instant::now(), event)),
                     None => self.heard(core, gateway, id, event),
                 }
             }
@@ -1883,15 +1914,17 @@ impl Engine {
             }
             Note::Changed {
                 conversation_id,
-                operation,
+                change,
                 done,
+                answered,
                 read_back,
             } => {
                 // Which project an archived or restored session is in, the roster says.
-                self.dirty |= operation == Change::ARCHIVE;
+                self.dirty |= change.operation == Change::ARCHIVE;
                 core.update(|world, _, _| {
+                    let read = read_back.map(|read| *read);
                     self.sessions()
-                        .changed(world, &conversation_id, operation, done, read_back);
+                        .changed(world, &conversation_id, &change, done, answered, read);
                 });
             }
             Note::QueueFailed {
