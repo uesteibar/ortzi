@@ -423,6 +423,25 @@ Choices made while building, where the documents did not decide. One line of rea
 - **The bracketed-prefix and damaged-marker forms of scheduled jobs are not taken.** Ortzi lists no scheduled sessions.
 - **The gateway's unread mark is dropped when only markers are newer than the read time.** For that the unread sessions are read at the first listing.
 
+## I1 · core 15: the models that he keeps
+
+- **A model with no remembered effort takes the conversation's, else the offered level fewest steps of the scale away, the lower of two.** The lower one costs less.
+- **A model that only did errands is not one that he used.** The gateway lists title and compression models with tokens and no average per session; the first list leaves them out.
+- **`createSession` remembers an effort only with a `modelId` beside it,** and only once the session is made: a model that the gateway refuses leaves nothing behind.
+- **`setModelPrefs` with nothing stored changes nothing,** so the fixture keeps its own list and remembered effort.
+- **A choice of effort made during a turn also replaces the effort of the model change that is held,** so the older one cannot come back when both are sent again.
+
+## I2 desktop 20: the model and effort selector
+
+- **The effort labels stay the app's** ("Extra high", not the mock's "X-high"), so one level has one name everywhere.
+- **The popover has one size, 340 by 420,** also while it loads or finds nothing; nine levels wrap onto a second row.
+- **A draft's short list is cut in the shell** (`all: true`, then kept or in use): the core has no conversation to keep the draft's model in.
+- **`⇧⌘M` a second time closes the popover,** as a second press on the chip does.
+- **`main` is merged into this branch,** beyond the core branch that it stands on: the keymap of desktop 18 replaced the shortcut table that the selector's key was in.
+- **The pointer does not move the highlight;** only the keys and the search do, so the strip does not change on the way to it.
+- **The grey refusal line goes when the popover opens again.**
+- **The demo and a gateway share the stored model prefs,** as they share the pinned bots.
+
 ## I2 desktop 18: keyboard first, the finder, stop a task
 
 - **Typing with nothing focused writes in the composer only in a new session.** Everywhere else a letter is a command.
@@ -467,6 +486,27 @@ Choices made while building, where the documents did not decide. One line of rea
 - **Age is told by time, not by the gateway's revision:** a listing carries no revision, so what was asked or heard before the answer to his last choice says nothing of the model or the effort.
 - **A refused model or level shows no reason.** No view model or listener carries a notice for it, and a new one needs both shells.
 - **A level stays remembered when the gateway refuses it.** He chose it for that model, and it is offered again with it.
+
+## I1 · core 17: the loose ends of the model selector
+
+This replaces the last two points of core 16.
+
+- **A choice not taken is a field of the composer view, `composer.refused`,** so no shell needs a new listener. The first sentence stands until his next choice or message; the refusal of a choice that he has replaced is not said.
+- **A level is remembered when the gateway takes it, for the model that runs then.** After a refused model, a level that the old model takes is remembered for the old one. During a turn, a level for a model that does not run yet is remembered when it is sent again with the next message.
+- **Everything that makes or changes a message waits behind a change of the model or effort** (`send`, `queue`, `editQueued`, `removeQueued`), so no message overtakes a pick.
+- **The fixture refuses one model, "Nova Lite 2",** so a shell can draw a refusal.
+- **A draft's row of the model in use draws the draft's level on the desktop.** The phone's row is left as it is: its selector is being drawn again.
+- **On the phone the refusal line above the text field has two lines,** because the reason is at the end. The core's sentence stays until the core clears it; a refusal of the call itself still goes after five seconds.
+
+## I2 · desktop 21: a model chip and an effort chip
+
+- **The effort chip shows the core's level,** so a chat that takes a model with no remembered level keeps its own or the nearest one, and only a draft takes the model's usual level. The core does not change.
+- **There is no effort chip until the list of models has said the model's levels,** so none in a draft that has no model yet.
+- **A model chip with no model to name reads "Model".**
+- **The levels are a menu,** so no letter behind them acts as a command (`a` would allow a request). Tab closes it, and `⇧⌘M` and `⇧⌘E` swap one popover for the other.
+- **The level in use can be taken again,** which sends it again and so remembers it for the model.
+- **A chat names its model in use when it asks for the models,** so a model that its bot no longer offers still has its levels.
+- **The command "Model and effort" is now "Change the model",** next to "Change the effort".
 
 ## I3 · Android 21: the level from the microphone signal
 

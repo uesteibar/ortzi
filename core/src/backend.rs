@@ -183,6 +183,11 @@ pub(crate) trait Backend: Send {
     /// its own record of the items writes them into `world` itself.
     fn command(&mut self, world: &mut World, command: Command, now_ms: i64) -> Vec<Event>;
 
+    /// The reason why a model is refused at once, for a backend that knows it at the pick.
+    fn refusal(&self, _model_id: &str) -> Option<&'static str> {
+        None
+    }
+
     /// When the next later event is due.
     fn next_due_ms(&self) -> Option<i64> {
         None

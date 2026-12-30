@@ -5,24 +5,32 @@ import { botRow, expect, test } from './harness';
 import { installTauri } from './tauriFake';
 
 const field = (page: Page) => page.getByRole('textbox', { name: 'Message' });
-const chip = (page: Page) => page.getByTitle('Model and effort');
+const chip = (page: Page) => page.getByTitle('Model', { exact: true });
+const effortChip = (page: Page) => page.getByTitle('Effort', { exact: true });
 
 /** Opens a draft that knows no model, lets him type and pick, and then lists the models. */
 async function modelsArrive(page: Page, listModels: () => unknown) {
   await botRow(page, 'Orbit').click();
   await expect(page.getByRole('main').getByRole('heading', { level: 1 })).toHaveText('Orbit');
   await page.keyboard.press('Alt+n');
-  await expect(chip(page)).toHaveText('High');
+  // No model is named, so there are no levels to offer.
+  await expect(chip(page)).toHaveText('Model');
+  await expect(effortChip(page)).toHaveCount(0);
   await field(page).fill('half a thought');
-  await chip(page).click();
-  const picker = page.getByRole('dialog', { name: 'Model and effort' });
-  await picker.getByRole('button', { name: 'Low' }).click();
-  await page.keyboard.press('Escape');
-  await expect(chip(page)).toHaveText('Low');
 
   await listModels();
 
-  await expect(chip(page)).toHaveText(/^.+ · Low$/);
+  await expect(chip(page)).toHaveText('Opus 5.6');
+  await expect(effortChip(page)).toHaveText('High');
+  // What he picks then stays, over what the core offers for the draft.
+  await chip(page).click();
+  const picker = page.getByRole('dialog', { name: 'Model', exact: true });
+  await picker.getByRole('option').filter({ hasText: 'Fable 5.2' }).click();
+  await expect(chip(page)).toHaveText('Fable 5.2');
+  await expect(effortChip(page)).toHaveText('X-high');
+  await listModels();
+  await expect(chip(page)).toHaveText('Fable 5.2');
+  await expect(effortChip(page)).toHaveText('X-high');
   await expect(field(page)).toHaveValue('half a thought');
   await expect(page.getByRole('main').locator('.say')).toHaveText(
     'Start a session with Orbit in no project.',

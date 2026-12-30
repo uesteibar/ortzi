@@ -45,6 +45,9 @@ pub enum Call {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         #[ts(optional)]
         all: Option<bool>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[ts(optional)]
+        in_use: Option<String>,
     },
     SetModelPrefs {
         prefs: ModelPrefs,
@@ -251,7 +254,8 @@ impl Call {
                 bot_id,
                 conversation_id,
                 all,
-            } => value(core.models(query, bot_id, conversation_id, all.unwrap_or(false))),
+                in_use,
+            } => value(core.models(query, bot_id, conversation_id, all.unwrap_or(false), in_use)),
             Call::SetModelPrefs { prefs } => done(core.set_model_prefs(prefs)),
             Call::KeepModel { model_id, kept } => done(core.keep_model(model_id, kept)),
             Call::Draft { place } => value(core.draft(place)?),

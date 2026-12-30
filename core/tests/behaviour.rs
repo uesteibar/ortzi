@@ -445,7 +445,10 @@ fn the_finder_groups_matches_places_and_the_rest() {
 #[test]
 fn models_match_every_word_of_the_query() {
     let h = harness();
-    let matches = h.core.models("open luna".into(), None, None, false).matches;
+    let matches = h
+        .core
+        .models("open luna".into(), None, None, false, None)
+        .matches;
     assert_eq!(matches.len(), 1);
 
     h.core

@@ -1,103 +1,166 @@
-// The popover of the model chip: search, the models, and the effort below them.
+// The popover of the model chip: the models that he keeps, and with "Edit list" every model with a
+// checkbox. Which models there are, and what each remembers, is the core's to say.
 import { Check, Search } from 'lucide-react';
 import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import type { Effort, ModelList, ModelOption } from '../../core/types';
+import { useCoreStore } from '../core';
 import { useAnswer } from '../useAnswer';
 import { useEscape } from '../useEscape';
-import { EFFORT_LABEL, EFFORT_LEVELS } from './effort';
-
-const HEADER_PX = 56;
+import { EFFORT_LABEL } from './effort';
+import { useByChip } from './useByChip';
 
 interface Props {
   anchor: HTMLElement;
-  /** Whose models it lists: the bot of the conversation, or in a draft the bot. */
+  /** `null` in the draft of a new session, which is for `botId`. */
   conversationId: string | null;
   botId: string | undefined;
+  /** The model in use and its effort. */
   modelId: string;
   effort: Effort;
-  onModel(model: ModelOption): void;
-  onEffort(effort: Effort): void;
+  onUse(model: ModelOption): void;
   onClose(): void;
 }
 
-/** One row. The same model can be in Recent and under its provider. */
-interface Row {
-  model: ModelOption;
-  by: boolean;
-}
-
-function groupsOf(list: ModelList | undefined, query: string) {
-  if (!list) return [];
-  const rows = (models: ModelOption[], by: boolean): Row[] => models.map((model) => ({ model, by }));
-  if (query) return [{ label: '', rows: rows(list.matches, true) }];
-  return [
-    { label: 'Recent', rows: rows(list.recent, true) },
-    ...list.groups.map((group) => ({ label: group.provider, rows: rows(group.models, false) })),
-  ].filter((group) => group.rows.length > 0);
+interface Group {
+  label: string;
+  models: ModelOption[];
 }
 
 export function ModelPicker(props: Props) {
-  const { anchor, conversationId, botId, modelId, effort, onModel, onEffort, onClose } = props;
+  const { anchor, conversationId, botId, modelId, effort, onUse, onClose } = props;
+  const store = useCoreStore();
   const [typed, setTyped] = useState('');
-  /** -1 is no row: nothing is highlighted until he types or moves. */
-  const [selected, setSelected] = useState(-1);
+  const [editing, setEditing] = useState(false);
+  /** The row that the keys chose. `null`: the model in use, or the first match of a search. */
+  const [moved, setMoved] = useState<string | null>(null);
   const query = typed.trim();
+  const draft = conversationId === null;
+  // A new session is no conversation: it names its bot and the model that it holds.
   const scope = useMemo(
-    () => (conversationId ? { conversationId } : { botId }),
-    [conversationId, botId],
+    () => ({ ...(draft ? { botId, inUse: modelId } : { conversationId }), all: editing }),
+    [draft, botId, modelId, conversationId, editing],
   );
   const answer = useAnswer<ModelList>('models', query, scope);
-  const groups = groupsOf(answer.result, answer.query ?? '');
-  const rows = groups.flatMap((group) => group.rows);
-  const at = Math.min(selected, rows.length - 1);
 
-  const element = useRef<HTMLDivElement>(null);
+  const groupsOf = (list: ModelList | undefined, searched: string): Group[] => {
+    if (!list) return [];
+    if (searched) return [{ label: '', models: list.matches }];
+    return list.groups.map(({ provider, models }) => ({ label: provider, models }));
+  };
+  const highlightIn = (models: ModelOption[], searched: string) => {
+    const chosen = models.find((m) => m.id === moved);
+    if (chosen) return chosen;
+    if (searched) return models[0];
+    return editing ? undefined : models.find((m) => m.id === modelId);
+  };
+
+  const groups = groupsOf(answer.result, answer.query ?? '');
+  const rows = groups.flatMap((group) => group.models);
+  const highlighted = highlightIn(rows, answer.query ?? '');
+
+  const element = useByChip(anchor);
   const input = useRef<HTMLInputElement>(null);
   const list = useRef<HTMLDivElement>(null);
 
   const write = (value: string) => {
     setTyped(value);
-    setSelected(value.trim() ? 0 : -1);
+    setMoved(null);
   };
-  // Esc clears the query first, and then closes.
-  useEscape(true, () => (typed ? write('') : onClose()));
+  const edit = (on: boolean) => {
+    setEditing(on);
+    write('');
+    // The keys are heard in the field: Tab may have taken the focus to the foot.
+    input.current!.focus();
+  };
+  useEscape(true, () => (editing ? edit(false) : onClose()));
 
   useEffect(() => input.current!.focus(), []);
 
-  // Above the chip when there is room, else below it.
-  useLayoutEffect(() => {
-    const node = element.current!;
-    const chip = anchor.getBoundingClientRect();
-    const above = chip.top - node.offsetHeight - 8 > HEADER_PX;
-    node.style.left = `${Math.max(12, Math.min(chip.left, window.innerWidth - node.offsetWidth - 12))}px`;
-    node.style.top = above ? '' : `${chip.bottom + 6}px`;
-    node.style.bottom = above ? `${window.innerHeight - chip.top + 6}px` : '';
-    node.style.transformOrigin = above ? '0 100%' : '0 0';
-  });
-
   useLayoutEffect(() => {
     list.current!.scrollTop = 0;
-  }, [answer.query]);
+  }, [answer.query, editing]);
   useEffect(() => {
     list.current!.querySelector('.pm.sel')?.scrollIntoView({ block: 'nearest' });
-  }, [at]);
+  }, [highlighted?.id]);
 
-  const pick = (model: ModelOption | undefined) => {
-    if (!model) return;
-    onModel(model);
+  const choose = (model: ModelOption) => {
     onClose();
+    onUse(model);
+  };
+  const keep = (model: ModelOption) =>
+    void store.send({ method: 'keepModel', params: { modelId: model.id, kept: !model.kept } });
+
+  const move = (step: number) => {
+    const at = highlighted ? rows.indexOf(highlighted) : -1;
+    const next = rows[Math.max(0, Math.min(rows.length - 1, at + step))];
+    if (next) setMoved(next.id);
   };
 
-  const onKeyDown = async (event: React.KeyboardEvent) => {
-    if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+  /** ↵ uses what is in the field now, not what an older answer showed. */
+  const enter = async () => {
+    const now = groupsOf(await answer.current(), query).flatMap((group) => group.models);
+    const model = highlightIn(now, query);
+    if (!model) return;
+    if (editing) return keep(model);
+    choose(model);
+  };
+
+  const onKeyDown = (event: React.KeyboardEvent) => {
+    const { key } = event;
+    if (key === 'ArrowDown' || key === 'ArrowUp') {
       event.preventDefault();
-      const step = event.key === 'ArrowDown' ? 1 : -1;
-      setSelected(Math.max(0, Math.min(rows.length - 1, at + step)));
-    } else if (event.key === 'Enter' && !event.nativeEvent.isComposing) {
+      move(key === 'ArrowDown' ? 1 : -1);
+    } else if (key === 'Enter' && !event.nativeEvent.isComposing) {
       event.preventDefault();
-      pick(groupsOf(await answer.current(), query).flatMap((group) => group.rows)[at]?.model);
+      void enter();
     }
+  };
+
+  /** A press must not take the focus from the search field. */
+  const stay = (event: React.MouseEvent) => event.preventDefault();
+
+  const row = (model: ModelOption) => {
+    const at = rows.indexOf(model);
+    const shared = {
+      type: 'button',
+      tabIndex: -1,
+      id: `pm-${at}`,
+      className: `pm${model === highlighted ? ' sel' : ''}`,
+      onMouseDown: stay,
+    } as const;
+    const name = <span className="pmn cut">{model.name}</span>;
+    if (editing) {
+      return (
+        <button
+          {...shared}
+          key={model.id}
+          role="checkbox"
+          aria-checked={model.kept}
+          aria-label={model.name}
+          onClick={() => keep(model)}
+        >
+          <span className="pm-box">{model.kept && <Check size={11} strokeWidth={3} />}</span>
+          {name}
+          <span className="by">{answer.query ? model.provider : ''}</span>
+        </button>
+      );
+    }
+    // A draft has chosen nothing yet, so its own level stands for the model that it holds.
+    const held = draft && model.id === modelId && model.efforts.length ? effort : model.lastEffort;
+    return (
+      <button
+        {...shared}
+        key={model.id}
+        role="option"
+        aria-selected={model.id === modelId}
+        onClick={() => choose(model)}
+      >
+        <Check className="pm-check" size={14} strokeWidth={2} />
+        {name}
+        <span className="by">{answer.query ? model.provider : held && EFFORT_LABEL[held]}</span>
+      </button>
+    );
   };
 
   return createPortal(
@@ -108,65 +171,62 @@ export function ModelPicker(props: Props) {
         data-kind="model"
         ref={element}
         role="dialog"
-        aria-label="Model and effort"
+        aria-label="Model"
       >
         <label className="pm-search">
           <Search size={15} />
           <input
             ref={input}
-            placeholder="Search models"
-            aria-label="Search models"
+            placeholder={editing ? 'Search all models' : 'Search models'}
+            aria-label={editing ? 'Search all models' : 'Search models'}
+            aria-controls="pm-list"
+            aria-activedescendant={highlighted && `pm-${rows.indexOf(highlighted)}`}
             autoComplete="off"
             spellCheck={false}
             value={typed}
             onChange={(e) => write(e.target.value)}
-            onKeyDown={(e) => void onKeyDown(e)}
+            onKeyDown={onKeyDown}
           />
         </label>
-        <div className="pm-list" role="listbox" aria-label="Models" ref={list}>
+        <div
+          className="pm-list"
+          id="pm-list"
+          role={editing ? 'group' : 'listbox'}
+          aria-label="Models"
+          // A list that scrolls would take the focus of Tab. The keys reach its rows from the field.
+          tabIndex={-1}
+          onMouseDown={stay}
+          ref={list}
+        >
           {groups.map((group) => (
             <Fragment key={group.label}>
               {group.label && <div className="pm-h">{group.label}</div>}
-              {group.rows.map((row) => {
-                const mine = rows.indexOf(row);
-                return (
-                  <button
-                    type="button"
-                    tabIndex={-1}
-                    className={`pm${mine === at ? ' sel' : ''}`}
-                    role="option"
-                    aria-selected={row.model.id === modelId}
-                    key={row.model.id}
-                    onMouseDown={(e) => e.preventDefault()}
-                    onClick={() => pick(row.model)}
-                  >
-                    <span className="pmn cut">{row.model.name}</span>
-                    <span className="by">{row.by ? row.model.provider : ''}</span>
-                    <Check size={16} strokeWidth={2} />
-                  </button>
-                );
-              })}
+              {group.models.map(row)}
             </Fragment>
           ))}
-          {answer.query && !rows.length && <p className="empty">No model matches “{answer.query}”</p>}
+          {answer.result && !rows.length && (
+            <p className="pm-empty">{answer.query ? 'No model matches.' : 'No model in the list.'}</p>
+          )}
         </div>
-        <div className="effort">
-          <span>
-            {/* The control has no button for a level it does not offer: the name says it. */}
-            {EFFORT_LEVELS.includes(effort) ? 'Effort' : `Effort · ${EFFORT_LABEL[effort]}`}
-          </span>
-          <div className="seg" role="group" aria-label="Effort">
-            {EFFORT_LEVELS.map((level) => (
-              <button
-                type="button"
-                key={level}
-                aria-pressed={level === effort}
-                onClick={() => onEffort(level)}
-              >
-                {EFFORT_LABEL[level]}
+        <div className="pm-foot">
+          <span className="grow">
+            {editing ? (
+              'Checked models show in the list'
+            ) : (
+              <button type="button" onMouseDown={stay} onClick={() => edit(true)}>
+                Edit list
               </button>
-            ))}
-          </div>
+            )}
+          </span>
+          {editing ? (
+            <button type="button" onMouseDown={stay} onClick={() => edit(false)}>
+              Done
+            </button>
+          ) : (
+            <span>
+              <kbd>↵</kbd> use <kbd>esc</kbd>
+            </span>
+          )}
         </div>
       </div>
     </>,

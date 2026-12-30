@@ -2338,7 +2338,8 @@ internal fun ComposerBox(
                     fontSize = 13.sp,
                     lineHeight = 18.sp,
                     color = OrtziColors.Ink3,
-                    maxLines = 1,
+                    // Two lines: the reason is at the end of the sentence.
+                    maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier
                         .fillMaxWidth()

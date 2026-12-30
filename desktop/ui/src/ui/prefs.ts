@@ -1,5 +1,7 @@
 // What only this screen remembers. It is kept in localStorage and never reaches the core.
 import { useSyncExternalStore } from 'react';
+import type { ModelStore } from '../core/store';
+import type { ModelPrefs } from '../core/types';
 
 const KEY = 'ortzi.ui';
 
@@ -14,6 +16,8 @@ export interface Prefs {
   lastId: string | null;
   /** The bots he pinned to the top, in the order in which he pinned them. */
   pinned: string[];
+  /** What the core says to store of his models, whole. */
+  models?: ModelPrefs;
 }
 
 export const foldKey = (botId: string, projectId: string | null) => `${botId}|${projectId ?? ''}`;
@@ -35,6 +39,11 @@ export function getPrefs(): Prefs {
 }
 
 export const pinnedBots = () => getPrefs().pinned;
+
+export const modelStore: ModelStore = {
+  stored: () => getPrefs().models,
+  store: (models) => setPrefs(() => ({ models })),
+};
 
 export function setPinned(botId: string, pinned: boolean) {
   setPrefs((p) => {

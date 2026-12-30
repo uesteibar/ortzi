@@ -1,9 +1,19 @@
 import { describe, expect, it, vi } from 'vitest';
-import { createCoreStore } from './store';
+import { createCoreStore, type ModelStore } from './store';
 import type { CoreHandlers, CoreTransport } from './transport';
-import type { BotRow, Call, Change, Conversation, Draft, Item, Push, Roster } from './types';
+import type {
+  BotRow,
+  Call,
+  Change,
+  Conversation,
+  Draft,
+  Item,
+  ModelPrefs,
+  Push,
+  Roster,
+} from './types';
 
-function fakeCore(pins?: () => readonly string[]) {
+function fakeCore(pins?: () => readonly string[], models?: ModelStore) {
   const calls: Call[] = [];
   const answers: Partial<Record<Call['method'], unknown>> = {};
   let handlers!: CoreHandlers;
@@ -16,7 +26,7 @@ function fakeCore(pins?: () => readonly string[]) {
       return Promise.resolve(answers[call.method] ?? null);
     },
   };
-  const store = createCoreStore(transport, pins);
+  const store = createCoreStore(transport, pins, models);
   return {
     store,
     calls,
@@ -52,7 +62,13 @@ function conversation(id: string, items: Item[], revision = 1): Conversation {
     status: null,
     queue: { held: false, messages: [] },
     request: null,
-    composer: { modelId: 'm', modelName: 'Model', effort: 'high', turnRunning: false },
+    composer: {
+      modelId: 'm',
+      modelName: 'Model',
+      effort: 'high',
+      turnRunning: false,
+      refused: null,
+    },
     archive: { archived: false, allowed: false, reason: null },
     tasks: [],
   };
@@ -215,6 +231,44 @@ describe('the pinned bots', () => {
   });
 });
 
+describe('the prefs of his models', () => {
+  const kept: ModelPrefs = { kept: ['opus'], efforts: { opus: 'max' } };
+
+  function withStorage(first?: ModelPrefs) {
+    let stored = first;
+    const core = fakeCore(undefined, {
+      stored: () => stored,
+      store: (prefs) => void (stored = prefs),
+    });
+    const told = () =>
+      core.calls.flatMap((c) => (c.method === 'setModelPrefs' ? [c.params.prefs] : []));
+    return { ...core, told, stored: () => stored };
+  }
+
+  it('are told to the core after each connect, once there are any', () => {
+    const core = withStorage();
+
+    core.connect();
+    expect(core.told()).toEqual([]);
+
+    core.push({ event: 'modelPrefsChanged', payload: kept });
+    core.disconnect();
+    core.connect();
+
+    expect(core.told()).toEqual([kept]);
+  });
+
+  it('are stored whole as the core says them, and shown to the screen', () => {
+    const core = withStorage({ kept: null, efforts: {} });
+    core.connect();
+
+    core.push({ event: 'modelPrefsChanged', payload: kept });
+
+    expect(core.stored()).toEqual(kept);
+    expect(core.store.getState().modelPrefs).toEqual(kept);
+  });
+});
+
 describe('a new session', () => {
   const meridian = { botId: 'orbit', projectId: 'p_meridian' };
   const draft: Draft = {
@@ -225,7 +279,13 @@ describe('a new session', () => {
       face: { shape: 'circle', color: '#7a5af5', paths: [], image: null },
       label: 'Orbit › Meridian',
     },
-    composer: { modelId: 'm', modelName: 'Model', effort: 'high', turnRunning: false },
+    composer: {
+      modelId: 'm',
+      modelName: 'Model',
+      effort: 'high',
+      turnRunning: false,
+      refused: null,
+    },
   };
 
   async function drafting() {

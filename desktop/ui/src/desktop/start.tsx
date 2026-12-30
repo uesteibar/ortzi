@@ -8,7 +8,7 @@ import { Connect } from '../ui/connect/Connect';
 import { CoreContext } from '../ui/core';
 import { followFullScreen } from '../ui/frame';
 import { LeavingContext, type Leaving } from '../ui/leaving';
-import { pinnedBots } from '../ui/prefs';
+import { modelStore, pinnedBots } from '../ui/prefs';
 import { Updates } from '../ui/update/Updates';
 import { startUpdates } from '../update/store';
 import { watchUnsent } from '../update/unsent';
@@ -52,7 +52,7 @@ export async function startDesktop(root: Root) {
         location.reload();
       },
     };
-    const core = createCoreStore(transport, pinnedBots);
+    const core = createCoreStore(transport, pinnedBots, modelStore);
     unsent = watchUnsent(core);
     render(
       <CoreContext.Provider value={core}>
