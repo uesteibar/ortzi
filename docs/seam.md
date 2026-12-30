@@ -32,11 +32,14 @@ One handle, `OrtziCore`, and one listener, `CoreListener`.
 | `stopTask(conversationId, taskId)` | stops a running task. See "Tasks" |
 | `search(query, commands?)` | `SearchResults`, grouped. See "The finder" |
 | `places(query)` | `Places` |
-| `models(query, botId?, conversationId?)` | `ModelList` of the bot of the conversation, or of `botId` for a draft. With neither, of every bot |
+| `models(query, botId?, conversationId?, all?)` | `ModelList` of the bot of the conversation, or of `botId` for a draft. With neither, of every bot. See "The models that he keeps" |
+| `setModelPrefs(prefs)` | what the device stored of his models, given at start. With nothing stored (`kept: null`, no efforts) it changes nothing |
+| `keepModel(modelId, kept)` | puts a model on the list that he keeps, or takes it off |
 | `setPinnedBots(botIds)` | the bots pinned to the top, in order. The shell keeps the list and gives it after each connect and on each change. Unknown ids are ignored |
 
 The listener gets `rosterChanged(Roster)`, `conversationOpened(Conversation)` and
-`conversationChanged(ConversationPatch)`.
+`conversationChanged(ConversationPatch)` and `modelPrefsChanged(ModelPrefs)`. All four must be
+implemented. As a `Push` the last one is `{"event":"modelPrefsChanged","payload":{…}}`.
 
 No method is asynchronous. An intent changes the state and returns; what changed reaches the
 listener in order, one call at a time, on a thread of the core or the caller's thread. A listener
@@ -101,6 +104,32 @@ running turn is a steer.
 - `setEffort` and `createSession` refuse a level that the model does not offer, with a reason such
   as `plain has no effort setting`. `createSession` with a model that has no effort setting ignores
   the effort.
+
+## The models that he keeps
+
+The list that he keeps and the effort that each model remembers are per device: the gateway has no
+place for them. A shell stores `ModelPrefs` as it gets it, gives it back with `setModelPrefs` at
+start, and never edits it.
+
+- `ModelPrefs` is `{ kept: string[] | null, efforts: { [modelId]: Effort } }`. `kept` is null until
+  he edits the list. `modelPrefsChanged` carries the whole value each time it changes.
+- `models` without a query: `groups` holds the models that he keeps and, with a `conversationId`,
+  the model of that conversation, in the gateway's order. A group with no model is left out. With
+  `all: true` it holds every model that the gateway offers this bot, for "Edit list". With a query,
+  `matches` searches every one of them, kept or not.
+- `ModelOption.kept` says whether the model is on the list. `lastEffort` is the effort that he last
+  used with it, null when there is none or the model does not offer that level any more.
+  `startEffort` is what a new session with it starts with: `lastEffort`, else the usual one; null
+  when the model has no effort setting.
+- While `kept` is null the core makes the list: the models that he used on the gateway in the last
+  90 days, and the model of the conversation; when the gateway knows of no use, the first three of
+  each provider. The first `keepModel` turns that list into his own.
+- `setModel` also sets the conversation's effort: the remembered one of the new model; else the
+  present one, if the model offers it; else the offered level that is the fewest steps of the scale
+  away, the lower of two as near. A model without an effort setting changes no effort.
+- `setEffort` remembers the level for the model of the conversation.
+- `createSession` without an `effort` uses the remembered effort of its model. A draft's
+  `composer.effort` is that model's `startEffort`.
 
 ## Applying a patch
 
@@ -225,10 +254,9 @@ held back. A message that names the marker inside a sentence shows as it is.
   `draft(place)` again on each roster.
 - A draft from before the models are listed has an empty `modelId`. `createSession` takes that as
   none, and the bot uses its own.
-- A bot's model list is what the model picker of the official app offers it, in the order of the
-  gateway: the providers that are set up; a fast, large or dated form of a listed model is left
-  out; of a long provider only the featured models, or the first 50. The model in use is always
-  there. With a query, `matches` also finds the ones that the groups leave out.
+- What a bot is offered is what the model picker of the official app can reach for it, in the
+  order of the gateway: the providers that are set up; a fast, large or dated form of a listed
+  model is left out, unless it is in use.
 - `ModelOption.price` is what the gateway says a million tokens cost, or null. The gateway may
   learn prices after the first listing.
 - Every intent works. `search` and `places` work on what the core holds.
@@ -322,6 +350,9 @@ moment it starts. Nothing is kept: a restart gives the same content again.
 - Every voice note is "transcribed" to `This is a sample voice note from the fixture backend.`
 - A message with attachments shows its files at once. A message of his in `s_ortzi_stack` has one
   picture and one file.
-- The model list has three groups. `OpenRouter` is long, and some of its models offer every level,
-  some three and some none.
+- The model list has three groups. `OpenRouter` is long, and some models offer every level, some
+  three, `GPT-5.6 Tera` two (`low`, `high`) and some, such as `Gemma 4 27B`, none. The bot
+  `sentinel` is offered the Anthropic and OpenAI groups only.
+- Until he edits it, the list is `Opus 5.6`, `Fable 5.2`, `GPT-6.2 Sol`, `GPT-5.6 Tera` and
+  `Gemma 4 27B`; `Sonnet 5.6` is not on it. `Fable 5.2` remembers `xhigh`.
 - `s_long` (bot `sentinel`, 40 days old) holds 2,000 generated items, to try the speed of a shell.

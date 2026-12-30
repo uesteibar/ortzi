@@ -4,9 +4,9 @@ import type { ModelGroup } from "./ModelGroup";
 import type { ModelOption } from "./ModelOption";
 
 /**
- * Without a query: `recent` and `groups`. With one: `matches`.
+ * Without a query: `groups`. With one: `matches`.
  */
-export type ModelList = { recent: Array<ModelOption>, groups: Array<ModelGroup>, matches: Array<ModelOption>, 
+export type ModelList = { groups: Array<ModelGroup>, matches: Array<ModelOption>, 
 /**
  * Every effort level, from the least to the most: the columns of a selector.
  */

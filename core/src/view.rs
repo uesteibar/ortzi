@@ -1,6 +1,8 @@
 //! What the shells draw. Plain data: it crosses to Kotlin through UniFFI and to TypeScript as
 //! camelCase JSON. All times are epoch milliseconds, and every list is already in display order.
 
+use std::collections::HashMap;
+
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
@@ -588,10 +590,17 @@ pub struct ModelOption {
     pub id: String,
     pub name: String,
     pub provider: String,
-    pub recent: bool,
+    /// It is on the list that he keeps.
+    pub kept: bool,
     /// The effort levels that the model offers, from the least to the most. Empty when it has no
     /// effort setting.
     pub efforts: Vec<Effort>,
+    /// The effort that he last used with this model. Null when there is none, or when the model
+    /// does not offer that level any more.
+    pub last_effort: Option<Effort>,
+    /// The effort that a new session with this model starts with: `last_effort`, else the usual
+    /// one. Null when the model has no effort setting.
+    pub start_effort: Option<Effort>,
     /// Null when the gateway does not say.
     pub price: Option<ModelPrice>,
 }
@@ -605,6 +614,17 @@ pub struct ModelPrice {
     pub free: bool,
 }
 
+/// The models that he keeps and the effort that he last used with each. A shell stores it for
+/// its device, whole, and never edits it.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, TS, uniffi::Record)]
+#[serde(rename_all = "camelCase")]
+pub struct ModelPrefs {
+    /// Model ids. Null until he edits the list.
+    pub kept: Option<Vec<String>>,
+    /// Model id → the effort.
+    pub efforts: HashMap<String, Effort>,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS, uniffi::Record)]
 #[serde(rename_all = "camelCase")]
 pub struct ModelGroup {
@@ -615,11 +635,10 @@ pub struct ModelGroup {
     pub models: Vec<ModelOption>,
 }
 
-/// Without a query: `recent` and `groups`. With one: `matches`.
+/// Without a query: `groups`. With one: `matches`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS, uniffi::Record)]
 #[serde(rename_all = "camelCase")]
 pub struct ModelList {
-    pub recent: Vec<ModelOption>,
     pub groups: Vec<ModelGroup>,
     pub matches: Vec<ModelOption>,
     /// Every effort level, from the least to the most: the columns of a selector.

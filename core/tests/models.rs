@@ -30,7 +30,7 @@ fn choosing(gateway: &FakeGateway) -> Harness {
 fn of_bot(harness: &Harness, bot: &str) -> ModelList {
     harness
         .core
-        .models(String::new(), Some(bot.to_string()), None)
+        .models(String::new(), Some(bot.to_string()), None, true)
 }
 
 fn names(list: &ModelList) -> Vec<&str> {
@@ -66,7 +66,7 @@ fn only_what_he_set_up_shows_in_the_order_of_the_gateway() {
 }
 
 #[test]
-fn a_long_provider_shows_a_part_and_a_search_finds_the_rest() {
+fn every_model_of_a_long_provider_is_listed_and_found() {
     let providers = json!([
         {"slug": "many", "name": "Many", "models": numbered(60)},
         {"slug": "route", "name": "Route", "models": ["lab/a", "lab/b", "lab/c"],
@@ -77,13 +77,13 @@ fn a_long_provider_shows_a_part_and_a_search_finds_the_rest() {
 
     let list = of_bot(&harness, "alpha");
 
-    let mut expected = numbered(50);
-    expected.push("lab/b".to_string());
+    let mut expected = numbered(60);
+    expected.extend(["lab/a", "lab/b", "lab/c"].map(String::from));
     assert_eq!(names(&list), expected);
     let search = |query: &str| {
         let found = harness
             .core
-            .models(query.to_string(), Some("alpha".into()), None);
+            .models(query.to_string(), Some("alpha".into()), None, false);
         let found = found.matches.into_iter().map(|m| m.name);
         found.collect::<Vec<_>>()
     };
@@ -105,15 +105,13 @@ fn the_model_that_the_bot_uses_is_always_in_its_list() {
         ids.map(|m| m.id.clone()).collect::<Vec<_>>()
     };
 
-    // Beyond the part that shows.
-    assert_eq!(listed("many", "m55")[50], "many/m55");
     // A variant that he chose.
     assert_eq!(
-        listed("quick", "one-fast")[50..],
+        listed("quick", "one-fast")[60..],
         ["quick/one", "quick/one-fast"]
     );
     // One that the gateway does not list.
-    assert_eq!(listed("quick", "my-own")[50], "quick/my-own");
+    assert_eq!(listed("quick", "my-own")[60], "quick/my-own");
 }
 
 #[test]
@@ -134,7 +132,7 @@ fn each_bot_has_the_models_of_its_own_profile() {
     // A conversation has the models of its bot, and the one that it uses itself.
     let list = harness
         .core
-        .models(String::new(), None, Some(SESSION.into()));
+        .models(String::new(), None, Some(SESSION.into()), false);
     assert_eq!(names(&list), ["for-alpha", "fake-model"]);
 }
 
@@ -153,9 +151,12 @@ fn the_list_of_a_session_holds_the_model_that_the_session_uses() {
 
     let of_session = harness
         .core
-        .models(String::new(), None, Some(SESSION.into()));
+        .models(String::new(), None, Some(SESSION.into()), false);
     assert_eq!(names(&of_session).last(), Some(&"m55"));
-    assert!(!names(&of_bot(&harness, "alpha")).contains(&"m55"));
+    let of_draft = harness
+        .core
+        .models(String::new(), Some("alpha".into()), None, false);
+    assert!(!names(&of_draft).contains(&"m55"));
 }
 
 #[test]

@@ -96,6 +96,8 @@ struct Inner {
     roster: Roster,
     /// `World::models_listed` as of the last roster.
     models_listed: u64,
+    /// `World::prefs` as of the last push of it.
+    prefs: ModelPrefs,
     created: u64,
     /// Queued message id → what it came with besides its text.
     queued_extras: HashMap<String, Extra>,
@@ -796,6 +798,11 @@ impl Inner {
         let mut roster = project::roster(&self.world);
         roster.revision = self.roster.revision;
         // A draft is not pushed: a roster tells a shell to ask for it again.
+        if self.world.prefs != self.prefs {
+            self.prefs = self.world.prefs.clone();
+            self.pushes
+                .push(Push::ModelPrefsChanged(self.prefs.clone()));
+        }
         let listed = self.world.models_listed != self.models_listed;
         if roster != self.roster || listed {
             self.models_listed = self.world.models_listed;
@@ -822,6 +829,7 @@ impl OrtziCore {
     ) -> Arc<Self> {
         let world = backend.load(clock.now_ms());
         let roster = project::roster(&world);
+        let prefs = world.prefs.clone();
         Arc::new(Self {
             inner: Mutex::new(Inner {
                 world,
@@ -829,6 +837,7 @@ impl OrtziCore {
                 open: BTreeMap::new(),
                 roster,
                 models_listed: 0,
+                prefs,
                 created: 0,
                 queued_extras: HashMap::new(),
                 lines: HashMap::new(),
@@ -973,6 +982,7 @@ impl OrtziCore {
                 Push::Roster(roster) => self.listener.roster_changed(roster),
                 Push::Conversation(c) => self.listener.conversation_opened(c),
                 Push::Patch(patch) => self.listener.conversation_changed(patch),
+                Push::ModelPrefsChanged(prefs) => self.listener.model_prefs_changed(prefs),
             }
         }
     }
@@ -1079,16 +1089,59 @@ impl OrtziCore {
 
     /// What the model picker shows: the models of the bot of `conversation_id`, or of `bot_id`
     /// for a draft. With neither, those of every bot.
-    #[uniffi::method(default(bot_id = None, conversation_id = None))]
+    #[uniffi::method(default(bot_id = None, conversation_id = None, all = false))]
     pub fn models(
         &self,
         query: String,
         bot_id: Option<String>,
         conversation_id: Option<String>,
+        all: bool,
     ) -> ModelList {
         self.run(|inner, _| {
             let (bot, conversation) = (bot_id.as_deref(), conversation_id.as_deref());
-            project::models(&inner.world, &query, bot, conversation)
+            let in_use = conversation.and_then(|id| inner.world.conv(id));
+            let in_use = in_use
+                .map(|c| c.model_id.clone())
+                .filter(|id| !id.is_empty());
+            inner.world.listed_in_use = in_use;
+            project::models(&inner.world, &query, bot, conversation, all)
+        })
+    }
+
+    /// What the device stored of his models, given at start. With nothing stored it changes
+    /// nothing.
+    pub fn set_model_prefs(&self, prefs: ModelPrefs) -> Result<(), OrtziError> {
+        self.run(|inner, _| {
+            if prefs != ModelPrefs::default() {
+                inner.world.prefs = prefs;
+            }
+            Ok(())
+        })
+    }
+
+    /// Puts a model on the list that he keeps, or takes it off.
+    pub fn keep_model(&self, model_id: String, kept: bool) -> Result<(), OrtziError> {
+        self.run(|inner, _| {
+            let world = &mut inner.world;
+            if world.model(&model_id).is_none() {
+                return Err(not_found(&model_id));
+            }
+            let mut held = world.kept_models();
+            held.extend(world.listed_in_use.as_deref());
+            let listed = world.models.iter().map(|m| &m.id);
+            let mut list: Vec<String> = match &world.prefs.kept {
+                Some(own) => own.clone(),
+                None => listed
+                    .filter(|id| held.contains(id.as_str()))
+                    .cloned()
+                    .collect(),
+            };
+            list.retain(|id| *id != model_id);
+            if kept {
+                list.push(model_id);
+            }
+            world.prefs.kept = Some(list);
+            Ok(())
         })
     }
 
@@ -1107,9 +1160,7 @@ impl OrtziCore {
                 composer: Composer {
                     model_id: model_id.to_string(),
                     model_name,
-                    effort: world
-                        .model(model_id)
-                        .map_or(Effort::High, |m| m.usual_effort()),
+                    effort: world.start_effort(model_id).unwrap_or(Effort::High),
                     turn_running: false,
                 },
             })
@@ -1332,12 +1383,16 @@ impl OrtziCore {
             if inner.world.model(&model_id).is_none() {
                 return Err(not_found(&model_id));
             }
-            inner.reachable(&conversation_id)?.model_id = model_id.clone();
-            remember(&mut inner.world.recent_model_ids, model_id.clone());
+            let current = inner.reachable(&conversation_id)?.effort;
+            let effort = inner.world.switched_effort(&model_id, current);
+            let conv = inner.reachable(&conversation_id)?;
+            conv.model_id = model_id.clone();
+            conv.effort = effort.unwrap_or(current);
             inner.command(
                 Command::SetModel {
                     conversation_id,
                     model_id,
+                    effort: effort.filter(|effort| *effort != current),
                 },
                 now_ms,
             );
@@ -1350,6 +1405,9 @@ impl OrtziCore {
             let model_id = inner.reachable(&conversation_id)?.model_id.clone();
             offers(&inner.world, &model_id, effort)?;
             inner.reachable(&conversation_id)?.effort = effort;
+            if !model_id.is_empty() {
+                inner.world.prefs.efforts.insert(model_id, effort);
+            }
             inner.command(
                 Command::SetEffort {
                     conversation_id,
@@ -1669,7 +1727,9 @@ impl OrtziCore {
                 .unwrap_or_else(|| inner.world.default_model(&place.bot_id));
             // A model without an effort setting takes none: a draft carries one all the same.
             let model = inner.world.model(chosen);
-            let effort = effort.filter(|_| model.is_none_or(|m| !m.efforts.is_empty()));
+            let effort = effort
+                .filter(|_| model.is_none_or(|m| !m.efforts.is_empty()))
+                .or_else(|| inner.world.remembered(chosen));
             if let Some(effort) = effort {
                 offers(&inner.world, chosen, effort)?;
             }

@@ -33,6 +33,9 @@ pub trait CoreListener: Send + Sync {
     /// The snapshot of a conversation that was opened. Patches for it follow.
     fn conversation_opened(&self, conversation: Conversation);
     fn conversation_changed(&self, patch: ConversationPatch);
+    /// The model list that he keeps, or an effort that a model remembers, changed. A shell
+    /// stores it whole and gives it back with `set_model_prefs` at the next start.
+    fn model_prefs_changed(&self, prefs: ModelPrefs);
 }
 
 /// A push as data, for a shell that receives JSON.
@@ -44,6 +47,7 @@ pub enum Push {
     Roster(Roster),
     Conversation(Conversation),
     Patch(ConversationPatch),
+    ModelPrefsChanged(ModelPrefs),
 }
 
 #[derive(

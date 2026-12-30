@@ -28,6 +28,10 @@ impl CoreListener for Recorder {
     fn conversation_changed(&self, patch: ConversationPatch) {
         self.pushes.lock().unwrap().push(Push::Patch(patch));
     }
+    fn model_prefs_changed(&self, prefs: ModelPrefs) {
+        let mut pushes = self.pushes.lock().unwrap();
+        pushes.push(Push::ModelPrefsChanged(prefs));
+    }
 }
 
 pub struct Harness {

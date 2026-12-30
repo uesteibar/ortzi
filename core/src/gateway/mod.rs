@@ -132,7 +132,9 @@ fn world(connection: Connection) -> World {
         convs: Vec::new(),
         models: Vec::new(),
         bot_offers: Default::default(),
-        recent_model_ids: Vec::new(),
+        prefs: Default::default(),
+        used_model_ids: Vec::new(),
+        listed_in_use: None,
         default_model_id: String::new(),
         bot_model_ids: Default::default(),
         recent_places: Vec::new(),
@@ -232,7 +234,13 @@ impl Backend for GatewayBackend {
             Command::SetModel {
                 conversation_id,
                 model_id,
-            } => self.change(conversation_id, session::Change::model(&model_id)),
+                effort,
+            } => {
+                self.change(conversation_id.clone(), session::Change::model(&model_id));
+                if let Some(effort) = effort {
+                    self.change(conversation_id, session::Change::effort(effort));
+                }
+            }
             Command::SetEffort {
                 conversation_id,
                 effort,

@@ -443,9 +443,9 @@ fn the_finder_groups_matches_places_and_the_rest() {
 }
 
 #[test]
-fn models_match_every_word_of_the_query_and_a_pick_becomes_recent() {
+fn models_match_every_word_of_the_query() {
     let h = harness();
-    let matches = h.core.models("open luna".into(), None, None).matches;
+    let matches = h.core.models("open luna".into(), None, None, false).matches;
     assert_eq!(matches.len(), 1);
 
     h.core
@@ -456,10 +456,6 @@ fn models_match_every_word_of_the_query_and_a_pick_becomes_recent() {
     let composer = h.conversation("c_civic").composer;
     assert_eq!(composer.model_name, "GPT-6.2 Luna");
     assert_eq!(composer.effort, Effort::Low);
-    assert_eq!(
-        h.core.models(String::new(), None, None).recent[0].name,
-        "GPT-6.2 Luna"
-    );
 }
 
 #[test]

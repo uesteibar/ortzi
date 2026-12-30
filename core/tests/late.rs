@@ -182,7 +182,7 @@ fn an_answer_does_not_undo_what_the_gateway_said_while_it_was_on_the_way() {
     wait_for("the models", || {
         !harness
             .core
-            .models(String::new(), None, None)
+            .models(String::new(), None, None, false)
             .groups
             .is_empty()
     });

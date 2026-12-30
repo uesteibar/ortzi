@@ -95,6 +95,8 @@ pub(crate) enum Command {
     SetModel {
         conversation_id: String,
         model_id: String,
+        /// The effort that the change of model brings, when it differs from the present one.
+        effort: Option<Effort>,
     },
     SetEffort {
         conversation_id: String,

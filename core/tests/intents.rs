@@ -903,7 +903,7 @@ fn choosing(gateway: &FakeGateway) -> Harness {
     wait_for("the models", || {
         !harness
             .core
-            .models(String::new(), None, None)
+            .models(String::new(), None, None, false)
             .groups
             .is_empty()
     });
@@ -931,10 +931,6 @@ fn the_model_and_the_effort_of_a_conversation_change_on_the_gateway() {
         json!({"model": "other-model", "provider": "custom"})
     );
     assert_eq!(sent["expected_revision"], 1);
-    assert_eq!(
-        harness.core.models(String::new(), None, None).recent[0].id,
-        OTHER
-    );
 
     harness.core.set_effort("slow".into(), Effort::Low).unwrap();
     let sent = gateway.called("session.mutate");
@@ -1042,7 +1038,7 @@ fn each_model_offers_the_levels_that_the_gateway_says() {
     // `None` is a level here.
     let list = harness
         .core
-        .models(String::new(), Option::None, Option::None);
+        .models(String::new(), Option::None, Option::None, true);
 
     let groups: Vec<_> = list.groups.iter().map(|g| g.id.as_str()).collect();
     assert_eq!(groups, ["custom", "custom:second"]);

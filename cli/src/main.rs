@@ -11,7 +11,8 @@ use std::time::Duration;
 
 use clap::{Args, Parser, Subcommand};
 use ortzi_core::{
-    Change, Conversation, ConversationPatch, CoreListener, OrtziCore, Push, Roster, bridge::Call,
+    Change, Conversation, ConversationPatch, CoreListener, ModelPrefs, OrtziCore, Push, Roster,
+    bridge::Call,
 };
 
 const TOKEN_VAR: &str = "ORTZI_TOKEN";
@@ -141,6 +142,7 @@ impl CoreListener for Silent {
     fn roster_changed(&self, _: Roster) {}
     fn conversation_opened(&self, _: Conversation) {}
     fn conversation_changed(&self, _: ConversationPatch) {}
+    fn model_prefs_changed(&self, _: ModelPrefs) {}
 }
 
 /// Prints the conversation that `send` opened, and says when its turn has ended.
@@ -166,6 +168,7 @@ impl Printer {
 
 impl CoreListener for Printer {
     fn roster_changed(&self, _: Roster) {}
+    fn model_prefs_changed(&self, _: ModelPrefs) {}
 
     fn conversation_opened(&self, conversation: Conversation) {
         let running = conversation.composer.turn_running;
