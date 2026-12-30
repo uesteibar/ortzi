@@ -18,14 +18,14 @@ use super::link::{self, Address, Incoming, LinkError, Rest, Rpc};
 use super::map;
 use super::queue::Replacement;
 use super::session::{ABOUT_TO_START, Change, Listing, Reported, Sessions, Statuses, WAITING};
-use super::tasks::{self, Processes, Subagents};
+use super::tasks::{self, Processes, Stopped, Subagents};
 use super::wire::{
     ActiveSessions, Asset, Event, Method, ModelOptions, Profile, Profiles, ProjectTree, ReadState,
     Replay, Resumed, ServedFile, SessionList, Signal, Submitted, Transcript,
 };
 use crate::OrtziCore;
 use crate::backend::{Attached, Carried};
-use crate::view::{Connection, ConnectionState, FileKind, VoiceNote};
+use crate::view::{Connection, ConnectionState, FileKind, TaskKind, VoiceNote};
 
 /// An upload is given this long on top of a call, by its size: a slow phone line.
 const SLOWEST_UPLOAD: u64 = 256 * 1024;
@@ -132,6 +132,12 @@ pub(crate) enum Order {
         /// Takes whether the gateway took the title.
         reply: Sender<bool>,
     },
+    StopTask {
+        conversation_id: String,
+        task_id: String,
+        kind: TaskKind,
+        reply: Sender<Stopped>,
+    },
     Transcribe {
         /// The bot whose speech-to-text hears the note.
         profile: String,
@@ -198,6 +204,8 @@ enum Note {
     Models(Vec<(String, ModelOptions)>),
     /// What runs for a conversation. A list that could not be read is missing.
     Tasks(String, Option<Processes>, Option<Subagents>),
+    /// What came of stopping a task, by conversation and task, and who waits to hear it.
+    TaskStopped(String, String, Stopped, Sender<Stopped>),
     /// A bot's stored picture. Not `Debug`: it is never written to a log.
     Picture(String, Result<Asset, LinkError>),
     /// A file of a message, by conversation and path.
@@ -341,6 +349,43 @@ impl Gateway {
             self.rpc.call(Method::Subagents, params),
         );
         self.note(Note::Tasks(id, processes.ok(), subagents.ok()));
+    }
+
+    /// Has a task stopped. When the order is not taken, the list says why: a task that is not
+    /// on it has ended already.
+    async fn stop_task(
+        &self,
+        profile: &str,
+        live_id: &str,
+        task_id: &str,
+        kind: TaskKind,
+    ) -> Stopped {
+        let mut params = json!({"profile": profile, "session_id": live_id});
+        let (order, key) = match kind {
+            TaskKind::Process => (Method::StopProcess, "process_id"),
+            TaskKind::Subagent => (Method::StopSubagent, "subagent_id"),
+        };
+        let listed = params.clone();
+        params[key] = json!(task_id);
+        let ordered: Result<tasks::Ordered, _> = self.rpc.call(order, params).await;
+        if ordered.is_ok_and(|answer| answer.taken(kind)) {
+            return Stopped::Taken;
+        }
+        let runs = match kind {
+            TaskKind::Process => {
+                let list: Result<Processes, _> = self.rpc.call(Method::Processes, listed).await;
+                list.map(|list| list.runs(task_id))
+            }
+            TaskKind::Subagent => {
+                let list: Result<Subagents, _> = self.rpc.call(Method::Subagents, listed).await;
+                list.map(|list| list.runs(task_id))
+            }
+        };
+        match (runs, kind) {
+            (Ok(false), _) => Stopped::Taken,
+            (Ok(true), TaskKind::Subagent) => Stopped::NotHere,
+            _ => Stopped::Failed,
+        }
     }
 
     /// Attaches to a session, so that its events arrive here.
@@ -1423,6 +1468,31 @@ impl Engine {
                         .changed(world, &conversation_id, operation, false);
                 }),
             },
+            Order::StopTask {
+                conversation_id,
+                task_id,
+                kind,
+                reply,
+            } => {
+                let live_id = self.tasks.live_id(&conversation_id).map(str::to_string);
+                match (self.reach(gateway, &conversation_id), live_id) {
+                    ((Some(gateway), Some(profile)), Some(live_id)) => {
+                        tokio::spawn(async move {
+                            let stopped =
+                                gateway.stop_task(&profile, &live_id, &task_id, kind).await;
+                            gateway.note(Note::TaskStopped(
+                                conversation_id,
+                                task_id,
+                                stopped,
+                                reply,
+                            ));
+                        });
+                    }
+                    _ => {
+                        let _ = reply.send(Stopped::Failed);
+                    }
+                }
+            }
             Order::Rename {
                 conversation_id,
                 change,
@@ -1769,6 +1839,19 @@ impl Engine {
                     !conv.tasks.is_empty()
                 });
                 self.tasks.answered(&id, running);
+            }
+            Note::TaskStopped(id, task_id, stopped, reply) => {
+                if stopped == Stopped::NotHere {
+                    core.update(|world, _, _| {
+                        let tasks = world.conv_mut(&id).map(|conv| conv.tasks.iter_mut());
+                        if let Some(task) = tasks.and_then(|mut all| all.find(|t| t.id == task_id))
+                        {
+                            task.can_stop = false;
+                        }
+                    });
+                }
+                self.tasks.stirred(&id);
+                let _ = reply.send(stopped);
             }
             Note::Changed {
                 conversation_id,

@@ -8,7 +8,9 @@ use serde_json::{Value, json};
 use ts_rs::TS;
 
 use crate::handle::Rest;
-use crate::{ApprovalDecision, Attachment, Effort, OrtziCore, OrtziError, PlaceRef, VoiceNote};
+use crate::{
+    ApprovalDecision, Attachment, Effort, OrtziCore, OrtziError, PlaceRef, SearchCommand, VoiceNote,
+};
 
 #[derive(Debug, Clone, Serialize, Deserialize, TS)]
 #[serde(
@@ -24,6 +26,9 @@ pub enum Call {
     },
     Search {
         query: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[ts(optional)]
+        commands: Option<Vec<SearchCommand>>,
     },
     Places {
         query: String,
@@ -113,6 +118,10 @@ pub enum Call {
     SetPinnedBots {
         bot_ids: Vec<String>,
     },
+    StopTask {
+        conversation_id: String,
+        task_id: String,
+    },
     CreateSession {
         place: PlaceRef,
         text: String,
@@ -186,6 +195,10 @@ impl Call {
                 conversation_id,
                 title,
             } => waits(core, core.begin_rename(conversation_id, title)),
+            Call::StopTask {
+                conversation_id,
+                task_id,
+            } => waits(core, core.begin_stop_task(conversation_id, task_id)),
             Call::CreateSession {
                 place,
                 text,
@@ -218,7 +231,9 @@ impl Call {
         match self {
             Call::Roster {} => value(core.roster()),
             Call::Conversation { conversation_id } => value(core.conversation(conversation_id)?),
-            Call::Search { query } => value(core.search(query)),
+            Call::Search { query, commands } => {
+                value(core.search_with_commands(query, commands.unwrap_or_default()))
+            }
             Call::Places { query } => value(core.places(query)),
             Call::Models {
                 query,
@@ -284,6 +299,10 @@ impl Call {
                 title,
             } => done(core.rename_session(conversation_id, title)),
             Call::SetPinnedBots { bot_ids } => done(core.set_pinned_bots(bot_ids)),
+            Call::StopTask {
+                conversation_id,
+                task_id,
+            } => done(core.stop_task(conversation_id, task_id)),
             Call::CreateSession {
                 place,
                 text,

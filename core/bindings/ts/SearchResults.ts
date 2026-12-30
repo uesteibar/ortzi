@@ -14,4 +14,8 @@ newSession: Array<Place>,
 /**
  * The dimmed "More" group.
  */
-more: Array<FoundMore>, };
+more: Array<FoundMore>, 
+/**
+ * The ids of the shell's commands that match, the best first. Empty without a query.
+ */
+commands: Array<string>, };

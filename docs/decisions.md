@@ -400,3 +400,13 @@ Choices made while building, where the documents did not decide. One line of rea
 - **The draft sentence uses a `FlowRow` with `48 dp` minimum-height selector buttons and `"."` bound to the project button, opening monochrome `ModalBottomSheet`s (`Bots` and `Projects of <bot>` with `No project` last) while filtering out any null-id project group from counts and rows.** Keeps natural wrapping, TalkBack labels, and clean touch targets without an orphaned period.
 - **Transcript time reveal listens on `PointerEventPass.Main` with a 24 dp left-edge guard, yielding to vertical scrolling and any horizontally-scrollable child (e.g. code blocks), translating rows via `graphicsLayer` with exponential resistance (`M * (1 - exp(-pull / M))`, `M = 64 dp`) and sliding back in `200 ms`; TalkBack reads each message's time via `stateDescription`.** Avoids fighting system back, vertical scrolling, code blocks, links, or text selection while avoiding per-frame recomposition.
 - **Voice level polling runs off the main thread on `ortzi-voice-level-worker` every `125 ms` (priming `MediaRecorder.maxAmplitude` right after `start()`, locking against `stop()`/`cancel()`, widening the dB floor to `-58 dB`, and drawing 30 dp calm grey bars with `3 dp` silence bars).** Fixes main-thread polling, unprimed first-call zero reads, and overly clipped low speech levels.
+
+## I1 · core 14: stopping a task, the finder, silent replies
+
+- **`stopTask` of a task that is gone succeeds.** What he wanted is true.
+- **A sub-agent has `canStop` true until the gateway refuses once.** The gateway lists no word on who may stop it.
+- **The finder matches a row's title, place and preview as separate texts, and `places` ranks by the same rule.** A chain across two of them would be chance. The model search is as before.
+- **A silent reply is judged per stored row, or per stretch of the live reply.** A marker row of the gateway's own after a real reply then adds nothing.
+- **A reply with words and a closing marker line is silent, as the brief says.** The gateway's own chats show the words.
+- **The bracketed-prefix and damaged-marker forms of scheduled jobs are not taken.** Ortzi lists no scheduled sessions.
+- **The gateway's unread mark is dropped when only markers are newer than the read time.** For that the unread sessions are read at the first listing.

@@ -3,6 +3,7 @@
 use std::cmp::Reverse;
 
 use crate::files;
+use crate::finder::Query;
 use crate::state::{Bot, Conv, Model, World};
 use crate::view::*;
 
@@ -289,8 +290,18 @@ pub(crate) fn place(world: &World, place: &PlaceRef) -> Option<Place> {
     })
 }
 
+/// The rows that match, the best first; of equal ones the newer, and then as they came.
+fn ranked<T>(rows: impl Iterator<Item = (Option<i64>, i64, T)>) -> Vec<T> {
+    let mut found: Vec<(i64, i64, T)> = rows
+        .filter_map(|(score, time_ms, row)| Some((score?, time_ms, row)))
+        .collect();
+    found.sort_by_key(|(score, time_ms, _)| Reverse((*score, *time_ms)));
+    found.into_iter().map(|(_, _, row)| row).collect()
+}
+
 fn all_places(world: &World, query: &str) -> Vec<Place> {
-    world
+    let query = Query::new(query);
+    let places = world
         .bots
         .iter()
         .flat_map(|bot| {
@@ -303,9 +314,8 @@ fn all_places(world: &World, query: &str) -> Vec<Place> {
                     project_id,
                 })
         })
-        .filter_map(|r| place(world, &r))
-        .filter(|p| matches(query, &p.label))
-        .collect()
+        .filter_map(|r| place(world, &r));
+    ranked(places.map(|p| (query.score(&[&p.label]), 0, p)))
 }
 
 pub(crate) fn places(world: &World, query: &str) -> Places {
@@ -399,54 +409,66 @@ fn found(world: &World, conv: &Conv) -> FoundConversation {
     }
 }
 
-pub(crate) fn search(world: &World, query: &str) -> SearchResults {
-    let empty = query.trim().is_empty();
-    let hit = |conv: &&Conv| {
-        let place = path(world, bot_of(world, conv), conv.project_id.as_deref());
-        matches(query, &format!("{} {place} {}", conv.title, preview(conv)))
+/// The ids of the shell's commands that match, the best first.
+fn commands(query: &Query, commands: &[SearchCommand]) -> Vec<String> {
+    ranked(commands.iter().map(|command| {
+        let words = command.words.as_deref().unwrap_or_default();
+        (query.score(&[&command.label, words]), 0, command.id.clone())
+    }))
+}
+
+pub(crate) fn search(world: &World, query: &str, offered: &[SearchCommand]) -> SearchResults {
+    let terms = Query::new(query);
+    let empty = terms.is_empty();
+    let score = |conv: &Conv| {
+        let bot = bot_of(world, conv);
+        let title = match conv.kind {
+            ConversationKind::BotChat => &bot.name,
+            ConversationKind::Session => &conv.title,
+        };
+        let place = path(world, bot, conv.project_id.as_deref());
+        terms.score(&[title, &place, &preview(conv)])
     };
     let of_kind = |kind| {
-        world
-            .convs
-            .iter()
-            .filter(move |c| c.kind == kind && !c.archived)
-            .filter(hit)
+        let convs = world.convs.iter();
+        convs.filter(move |c| c.kind == kind && !c.archived)
     };
+    // Without a query, the bot chats and the archived keep their order.
+    let newer = |time_ms| if empty { 0 } else { time_ms };
 
-    let mut sessions: Vec<&Conv> = of_kind(ConversationKind::Session).collect();
-    sessions.sort_by_key(|c| Reverse(c.updated_ms));
+    let bot_chats = ranked(
+        of_kind(ConversationKind::BotChat)
+            .map(|c| (score(c), newer(c.updated_ms), found(world, c))),
+    );
+    let mut sessions =
+        ranked(of_kind(ConversationKind::Session).map(|c| (score(c), c.updated_ms, c)));
     if empty {
         sessions.truncate(RECENT_SESSIONS_IN_FINDER);
     }
 
-    let archived = world
-        .convs
-        .iter()
-        .filter(|c| c.archived)
-        .filter(hit)
-        .map(|c| {
-            let bot = bot_of(world, c);
-            FoundMore {
-                conversation_id: Some(c.id.clone()),
-                face: Some(bot.face.clone()),
-                title: c.title.clone(),
-                path: path(world, bot, c.project_id.as_deref()),
-                time_ms: c.updated_ms,
-                reason: "Archived".to_string(),
-            }
-        });
-    let others = world
-        .other_results
-        .iter()
-        .filter(|o| !empty && matches(query, &format!("{} {}", o.title, o.path)))
-        .map(|o| FoundMore {
+    let archived = world.convs.iter().filter(|c| c.archived).map(|c| {
+        let bot = bot_of(world, c);
+        let more = FoundMore {
+            conversation_id: Some(c.id.clone()),
+            face: Some(bot.face.clone()),
+            title: c.title.clone(),
+            path: path(world, bot, c.project_id.as_deref()),
+            time_ms: c.updated_ms,
+            reason: "Archived".to_string(),
+        };
+        (score(c), newer(c.updated_ms), more)
+    });
+    let others = world.other_results.iter().filter(|_| !empty).map(|o| {
+        let more = FoundMore {
             conversation_id: None,
             face: world.bot(&o.bot_id).map(|b| b.face.clone()),
             title: o.title.clone(),
             path: o.path.clone(),
             time_ms: o.time_ms,
             reason: o.reason.clone(),
-        });
+        };
+        (terms.score(&[&o.title, &o.path]), o.time_ms, more)
+    });
 
     let mut new_session = if empty {
         Vec::new()
@@ -456,11 +478,14 @@ pub(crate) fn search(world: &World, query: &str) -> SearchResults {
     new_session.truncate(PLACES_IN_SEARCH);
 
     SearchResults {
-        bot_chats: of_kind(ConversationKind::BotChat)
-            .map(|c| found(world, c))
-            .collect(),
+        bot_chats,
         sessions: sessions.into_iter().map(|c| found(world, c)).collect(),
         new_session,
-        more: archived.chain(others).collect(),
+        more: ranked(archived.chain(others)),
+        commands: if empty {
+            Vec::new()
+        } else {
+            commands(&terms, offered)
+        },
     }
 }

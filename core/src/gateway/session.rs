@@ -14,6 +14,7 @@ use super::map::{self, Kept, WORKING, WRITING};
 use super::notes;
 use super::pictures::Pictures;
 use super::queue::{Replacement, Waiting};
+use super::silent;
 use super::turn::Turn;
 use super::wire::{
     Capability, Complete, Info, ModelOptions, PendingInput, PendingPrompt, Profile, ProviderModels,
@@ -205,6 +206,19 @@ impl Thread {
         if conv.seen_ms.is_some() {
             self.seen_ms = conv.seen_ms;
             self.read_at_start = false;
+        }
+        self.discount_silence(conv);
+    }
+
+    /// The gateway counts a reply that is the marker as news. It is none. One that he marked
+    /// unread himself stays so.
+    fn discount_silence(&self, conv: &mut Conv) {
+        if let Some(mark) = self.mark
+            && mark.unread
+            && mark.read_ms > 0
+            && map::only_silent_since(&self.rows, self.live_from(), mark.read_ms)
+        {
+            conv.unread = false;
         }
     }
 
@@ -1097,6 +1111,7 @@ impl Sessions {
             }
             thread.seen_ms = thread.seen_ms.max(Some(newest));
         }
+        thread.discount_silence(conv);
         log::debug!(
             "page applied: {brought} rows in {} us",
             started.elapsed().as_micros(),
@@ -1607,6 +1622,13 @@ impl Sessions {
                     thread.listed_ms = wanted.last_ms;
                     read.push(id.clone());
                 }
+                // Unread at the gateway, maybe only for a marker: the rows say.
+                if first
+                    && wanted.kind == ConversationKind::Session
+                    && wanted.mark.is_some_and(|m| m.unread && m.read_ms > 0)
+                {
+                    read.push(id.clone());
+                }
             }
             // While he looks, he is the judge.
             if let Some(mark) = wanted.mark
@@ -1669,7 +1691,11 @@ fn wanted(listing: &Listing, pictures: &Pictures) -> (Vec<Bot>, Vec<Project>, Ve
             kind: ConversationKind::BotChat,
             project_id: None,
             title: BOT_CHAT.to_string(),
-            preview: listed_line(chat.and_then(|c| c.preview.as_deref())),
+            // The newest message of the chat: one that is the marker is no preview.
+            preview: listed_line(
+                chat.and_then(|c| c.preview.as_deref())
+                    .filter(|text| !silent::is_silent(text)),
+            ),
             last_ms: chat
                 .and_then(|c| c.last_active)
                 .map(map::millis)

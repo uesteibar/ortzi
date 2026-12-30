@@ -2,9 +2,9 @@
 
 mod data;
 
-use crate::backend::{Attached, Backend, Command, Event, Stager, Transcriber};
-use crate::state::World;
-use crate::view::{ApprovalDecision, Attachment, Item, VoiceNote};
+use crate::backend::{Attached, Backend, Command, Event, Stager, Stopper, Transcriber};
+use crate::state::{Conv, World};
+use crate::view::{ApprovalDecision, Attachment, Item, Task, VoiceNote};
 use crate::{OrtziError, files};
 
 /// What the fixture "hears" in every voice note.
@@ -15,6 +15,8 @@ const STEER_MS: i64 = 300;
 const CHUNK_MS: i64 = 80;
 const END_MS: i64 = 300;
 const TASK_MS: i64 = 4_000;
+/// How long a task that he stops takes to end.
+const STOP_MS: i64 = 500;
 
 const PROMPT_REPLY: &str = "Got it. This is a sample reply from the fixture backend, streamed in \
     small chunks so that the screens can be built against it.";
@@ -69,14 +71,18 @@ impl FixtureBackend {
             conversation_id == data::TASKS_ID
                 && c.tasks.iter().any(|t| t.id == data::ENDING_TASK_ID)
         });
-        let ending = |s: &Scheduled| matches!(s.event, Event::TaskEnded { .. });
+        let ending = |s: &Scheduled| matches!(&s.event, Event::TaskEnded { task_id, .. } if task_id == data::ENDING_TASK_ID);
         if runs && !self.schedule.iter().any(ending) {
-            let event = Event::TaskEnded {
-                conversation_id: conversation_id.to_string(),
-                task_id: data::ENDING_TASK_ID.to_string(),
-            };
-            self.at(now_ms + TASK_MS, conversation_id, event);
+            self.end_task(conversation_id, data::ENDING_TASK_ID, now_ms + TASK_MS);
         }
+    }
+
+    fn end_task(&mut self, conversation_id: &str, task_id: &str, due_ms: i64) {
+        let event = Event::TaskEnded {
+            conversation_id: conversation_id.to_string(),
+            task_id: task_id.to_string(),
+        };
+        self.at(due_ms, conversation_id, event);
     }
 
     /// The reply in word chunks from `start_ms`, then the end of the turn.
@@ -156,6 +162,11 @@ impl Backend for FixtureBackend {
                 ..Attached::default()
             })
         }))
+    }
+
+    fn stopper(&mut self, conv: &Conv, task: &Task, now_ms: i64) -> Result<Stopper, OrtziError> {
+        self.end_task(&conv.id, &task.id, now_ms + STOP_MS);
+        Ok(Box::new(|| Ok(())))
     }
 
     fn command(&mut self, world: &mut World, command: Command, now_ms: i64) -> Vec<Event> {

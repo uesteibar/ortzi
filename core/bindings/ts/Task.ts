@@ -8,4 +8,8 @@ export type Task = { id: string, kind: TaskKind,
 /**
  * One short line: the start of the command of a process, the goal or name of a sub-agent.
  */
-title: string, startedMs: number, };
+title: string, startedMs: number, 
+/**
+ * Whether `stopTask` can ask the gateway to stop it.
+ */
+canStop: boolean, };
