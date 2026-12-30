@@ -1,5 +1,5 @@
 // The tasks that run behind the conversation: one quiet line on the composer's top edge.
-import { Bot, ChevronUp, SquareTerminal } from 'lucide-react';
+import { Bot, ChevronRight, ChevronUp, SquareTerminal } from 'lucide-react';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { Task } from '../../core/types';
 import { useCore, useCoreStore } from '../core';
@@ -8,9 +8,9 @@ import { stops } from '../screen';
 import { useEscape } from '../useEscape';
 import { useNow } from '../useNow';
 
-const KINDS: Record<Task['kind'], { name: string; Icon: typeof Bot }> = {
-  process: { name: 'Terminal', Icon: SquareTerminal },
-  subagent: { name: 'Agent', Icon: Bot },
+const KINDS: Record<Task['kind'], { name: string; Icon: typeof Bot; full: string }> = {
+  process: { name: 'Terminal', Icon: SquareTerminal, full: 'command' },
+  subagent: { name: 'Agent', Icon: Bot, full: 'goal' },
 };
 
 /** The control of a task that the gateway can stop. */
@@ -36,11 +36,15 @@ function useStop(taskId: string) {
   };
 }
 
-/** ↑ and ↓ move in the list, X stops the row. */
-function onTaskKey(event: React.KeyboardEvent<HTMLLIElement>, stop: () => void) {
+/** ↑ and ↓ move in the list, Enter and Space open and close the row, X stops it. */
+function onTaskKey(event: React.KeyboardEvent<HTMLLIElement>, toggle: () => void, stop: () => void) {
   if (event.ctrlKey || event.metaKey || event.altKey || event.shiftKey) return;
   const row = event.currentTarget;
-  if (event.key === 'ArrowUp' || event.key === 'ArrowDown') {
+  // The keys of a control or of the open text are its own: there the arrows scroll.
+  const own = event.target === row;
+  if (own && (event.key === 'Enter' || event.key === ' ')) {
+    if (!event.repeat) toggle();
+  } else if (own && (event.key === 'ArrowUp' || event.key === 'ArrowDown')) {
     const next = event.key === 'ArrowUp' ? row.previousElementSibling : row.nextElementSibling;
     (next as HTMLElement | null)?.focus();
   } else if (event.key.toLowerCase() === 'x') {
@@ -53,7 +57,9 @@ function onTaskKey(event: React.KeyboardEvent<HTMLLIElement>, stop: () => void) 
 
 function TaskItem({ task }: { task: Task }) {
   const time = useNow((now) => elapsed(task.startedMs, now));
-  const { name, Icon } = KINDS[task.kind];
+  const { name, Icon, full } = KINDS[task.kind];
+  const [open, setOpen] = useState(false);
+  const toggle = () => setOpen((was) => !was);
   const { out, why, stop } = useStop(task.id);
   const row = useRef<HTMLLIElement>(null);
   // The focus of a task that ends goes to the row beside it.
@@ -71,33 +77,60 @@ function TaskItem({ task }: { task: Task }) {
       data-task={task.id}
       tabIndex={-1}
       ref={row}
-      onKeyDown={(event) => onTaskKey(event, () => void (task.canStop && stop()))}
+      onKeyDown={(event) => onTaskKey(event, toggle, () => void (task.canStop && stop()))}
     >
-      <span className="task-k" role="img" aria-label={name}>
-        <Icon size={14} />
-      </span>
-      <span className="task-t cut" title={task.title}>
-        {task.title}
-      </span>
-      {why && (
-        <span className="task-why cut" role="status" title={why}>
-          {why}
+      {/* Only this line opens and closes: a press in the text below is for selecting it. */}
+      <div
+        className="task-r"
+        onClick={() => {
+          row.current!.focus();
+          toggle();
+        }}
+      >
+        <span className="task-k" role="img" aria-label={name}>
+          <Icon size={14} />
         </span>
-      )}
-      <span className="task-el">{time}</span>
-      {task.canStop && (
+        <span className="task-t cut" title={task.title}>
+          {task.title}
+        </span>
         <button
           type="button"
-          className="task-stop"
-          disabled={out}
-          onClick={() => {
-            // The button goes off: the row keeps the focus.
-            row.current!.focus();
-            void stop();
-          }}
+          className="task-open"
+          tabIndex={-1}
+          aria-expanded={open}
+          aria-label={`${open ? 'Hide' : 'Show'} full ${full}`}
         >
-          {out ? 'Stopping…' : 'Stop'}
+          <ChevronRight size={13} />
         </button>
+        {why && (
+          <span className="task-why cut" role="status" title={why}>
+            {why}
+          </span>
+        )}
+        <span className="task-el">{time}</span>
+        {task.canStop && (
+          <button
+            type="button"
+            className="task-stop"
+            disabled={out}
+            onClick={(event) => {
+              event.stopPropagation();
+              // The button goes off: the row keeps the focus.
+              row.current!.focus();
+              void stop();
+            }}
+          >
+            {out ? 'Stopping…' : 'Stop'}
+          </button>
+        )}
+      </div>
+      {open && (
+        <>
+          <div className={`task-full ${task.kind}`} role="group" aria-label={`Full ${full}`} tabIndex={0}>
+            {task.detail}
+          </div>
+          {task.detailCut && <p className="task-note">The gateway sent only the start</p>}
+        </>
       )}
     </li>
   );

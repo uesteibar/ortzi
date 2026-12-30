@@ -1,6 +1,6 @@
 // What a conversation runs in the background: one line on the composer, and its list.
-import type { Page } from '@playwright/test';
-import type { Push } from '../src/core/types';
+import type { Locator, Page } from '@playwright/test';
+import type { Push, Task } from '../src/core/types';
 import { botRow, expect, test } from './harness';
 
 /** The fixture's first task ends four seconds after its conversation opens. */
@@ -100,7 +100,7 @@ test('X stops the focused task: it says so until the task leaves', async ({ app,
   const [tests, review] = [rows(app).nth(0), rows(app).nth(1)];
   await expect(tests).toBeFocused();
   // Only a task that the gateway can stop has the control.
-  await expect(tests.getByRole('button')).toHaveCount(0);
+  await expect(tests.getByRole('button', { name: 'Stop' })).toHaveCount(0);
   await expect(review.getByRole('button', { name: 'Stop' })).toBeVisible();
   await app.keyboard.press('x');
 
@@ -133,4 +133,107 @@ test('a refused stop shows why on its row, and can be asked again', async ({ app
   await expect(review).toContainText(REFUSAL);
   await expect(review.getByRole('button', { name: 'Stop' })).toBeEnabled();
   await expect(review).toBeFocused();
+});
+
+/** Both tasks stay for the whole test, each as `edit` has it. */
+async function holdTasks(app: Page, core: string, edit: (task: Task) => Task = (task) => task) {
+  let first: Task[] | undefined;
+  await app.routeWebSocket(core, (socket) => {
+    socket.connectToServer().onMessage((message) => {
+      const seen = JSON.parse(String(message), (key, value: unknown) => {
+        if (key !== 'tasks' || !Array.isArray(value)) return value;
+        if (!first && value.length === 2) first = (value as Task[]).map(edit);
+        return value.length ? first : value;
+      }) as unknown;
+      socket.send(JSON.stringify(seen));
+    });
+  });
+  await app.reload();
+}
+
+const block = (row: Locator) => row.getByRole('group', { name: /^Full (command|goal)$/ });
+const toggle = (row: Locator) => row.getByRole('button', { name: /full (command|goal)$/ });
+
+test('a press on a row shows the whole command or goal, and a second one hides it', async ({ app, core }) => {
+  await holdTasks(app, core);
+  await openConversation(app);
+  await line(app).click();
+  const [tests, review] = [rows(app).nth(0), rows(app).nth(1)];
+  await expect(toggle(tests)).toHaveAccessibleName('Show full command');
+  await expect(toggle(review)).toHaveAccessibleName('Show full goal');
+  await expect(block(tests)).toHaveCount(0);
+
+  await tests.getByText('cargo test --workspace').click();
+  await expect(toggle(tests)).toHaveAttribute('aria-expanded', 'true');
+  // Line breaks are kept, and a tall command scrolls inside its own box.
+  expect(await block(tests).innerText()).toContain('cargo test --workspace\n  --locked');
+  await expect(block(tests)).toContainText('see target/test-run.log');
+  expect((await block(tests).boundingBox())!.height).toBeLessThanOrEqual(200);
+  await expect(block(tests)).toHaveCSS('font-family', /mono/i);
+  await expect(block(review)).toHaveCount(0);
+
+  await review.getByText('Check the migration').click();
+  await expect(block(review)).toContainText('Report every filter that matches other rows');
+  await expect(block(review)).not.toHaveCSS('font-family', /mono/i);
+  await expect(block(tests)).toBeVisible();
+  await expect(list(app)).not.toContainText('The gateway sent only the start');
+
+  await toggle(tests).click();
+  await expect(block(tests)).toHaveCount(0);
+  await expect(block(review)).toBeVisible();
+});
+
+test('Enter and Space open the focused row, and the arrows still move', async ({ app, core }) => {
+  await holdTasks(app, core);
+  await openConversation(app);
+  await line(app).click();
+  const [tests, review] = [rows(app).nth(0), rows(app).nth(1)];
+  await expect(tests).toBeFocused();
+  await app.keyboard.press('Enter');
+  await expect(block(tests)).toBeVisible();
+  await app.keyboard.press('Space');
+  await expect(block(tests)).toHaveCount(0);
+  await app.keyboard.press('Space');
+  await app.keyboard.press('ArrowDown');
+  await expect(review).toBeFocused();
+  await app.keyboard.press('Enter');
+  await expect(block(review)).toBeVisible();
+  await expect(block(tests)).toBeVisible();
+
+  await app.keyboard.press('Escape');
+  await expect(list(app)).toHaveCount(0);
+  await line(app).click();
+  await expect(toggle(rows(app).nth(0))).toHaveAttribute('aria-expanded', 'false');
+  await expect(block(rows(app).nth(1))).toHaveCount(0);
+});
+
+test('selecting text in the open block, and pressing Stop, leave the row as it is', async ({ app, core }) => {
+  await holdTasks(app, core);
+  await openConversation(app);
+  await line(app).click();
+  const review = rows(app).nth(1);
+  await review.getByRole('button', { name: 'Stop' }).click();
+  await expect(toggle(review)).toHaveAttribute('aria-expanded', 'false');
+
+  const tests = rows(app).nth(0);
+  await toggle(tests).click();
+  const box = (await block(tests).boundingBox())!;
+  await app.mouse.move(box.x + 12, box.y + 16);
+  await app.mouse.down();
+  await app.mouse.move(box.x + 160, box.y + 40, { steps: 5 });
+  await app.mouse.up();
+  expect(await app.evaluate(() => String(getSelection()))).toContain('--locked');
+  await expect(block(tests)).toBeVisible();
+  await block(tests).click();
+  await expect(block(tests)).toBeVisible();
+});
+
+test('a command that is only known in part says so', async ({ app, core }) => {
+  await holdTasks(app, core, (task) => ({ ...task, detailCut: true }));
+  await openConversation(app);
+  await line(app).click();
+  await expect(list(app)).not.toContainText('The gateway sent only the start');
+  await toggle(rows(app).nth(0)).click();
+  await expect(rows(app).nth(0)).toContainText('The gateway sent only the start');
+  await expect(rows(app).nth(1)).not.toContainText('The gateway sent only the start');
 });
