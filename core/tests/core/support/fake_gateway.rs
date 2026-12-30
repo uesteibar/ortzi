@@ -93,6 +93,14 @@ pub struct State {
     pub deferring: bool,
 }
 
+impl State {
+    /// The session is listed as one that waits for him.
+    pub fn wait(&mut self, session: &str) {
+        let row = json!({"id": session, "session_key": session, "status": "waiting"});
+        self.active.insert("alpha".into(), vec![row]);
+    }
+}
+
 /// A selection guard of the gateway: on a price, on terms, or on a long context.
 pub struct Guard {
     pub token: String,
@@ -240,15 +248,35 @@ impl FakeGateway {
     /// a client that comes later finds in `session.resume`.
     pub fn ask(&self, session_id: &str, id: &str, method: &str, mut params: Value) {
         params["session_id"] = json!(session_id);
-        let request = json!({"id": id, "method": method, "params": params});
-        self.state
-            .lock()
-            .unwrap()
-            .open_requests
-            .push(request.clone());
-        let mut frame = request;
+        let mut frame = json!({"id": id, "method": method, "params": params});
+        {
+            let mut state = self.state.lock().unwrap();
+            state.open_requests.push(frame.clone());
+            state.wait(session_id);
+        }
         frame["jsonrpc"] = json!("2.0");
         self.emit(&frame);
+    }
+
+    /// Asks with a prompt, which an event brings and `session.resume` repeats.
+    pub fn prompt(&self, session_id: &str, prompt: Value) {
+        let kind = format!("{}.request", prompt["kind"].as_str().unwrap());
+        {
+            let mut state = self.state.lock().unwrap();
+            state.prompts.push(prompt.clone());
+            state.wait(session_id);
+        }
+        self.event(Some(session_id), &kind, prompt);
+    }
+
+    /// Another client answered the prompt.
+    pub fn settle(&self, session_id: &str, id: &str) {
+        let mut state = self.state.lock().unwrap();
+        let at = state.prompts.iter().position(|p| p["prompt_id"] == id);
+        let prompt = state.prompts.remove(at.unwrap());
+        drop(state);
+        let kind = format!("{}.settled", prompt["kind"].as_str().unwrap());
+        self.event(Some(session_id), &kind, json!({"prompt_id": id}));
     }
 
     /// The gateway stops waiting for the answer to a request of its own.

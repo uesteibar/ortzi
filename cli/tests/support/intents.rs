@@ -94,7 +94,7 @@ async fn command_runs(shell: &mut Shell, id: &str) {
 }
 
 /// Waits for the end of the turns: the status goes and `last` begins the last item.
-async fn ends(shell: &mut Shell, id: &str, last: &str) {
+pub(super) async fn ends(shell: &mut Shell, id: &str, last: &str) {
     shell
         .until(last, |s| over(s.conversation(id)) && ends_with(s, id, last))
         .await;
@@ -150,13 +150,13 @@ async fn reads_like_a_fresh_read(shell: &mut Shell, rig: &Rig, id: &str) -> Conv
 }
 
 /// A new session with one short turn that has ended.
-async fn a_session(shell: &mut Shell, place: &Value) -> String {
+pub(super) async fn a_session(shell: &mut Shell, place: &Value) -> String {
     let id = shell.new_session(place, "[[say Ready.]]").await;
     ends(shell, &id, "reply: Ready.").await;
     id
 }
 
-async fn send(shell: &mut Shell, id: &str, text: &str) {
+pub(super) async fn send(shell: &mut Shell, id: &str, text: &str) {
     shell.intent("send", id, json!({"text": text})).await;
 }
 
@@ -374,12 +374,12 @@ async fn stop(shell: &mut Shell, rig: &Rig, place: &Value) {
     println!("stop, after resume: {:?}", &lines(&fresh)[2..]);
 }
 
-fn request(shell: &Shell, id: &str) -> Option<Request> {
+pub(super) fn request(shell: &Shell, id: &str) -> Option<Request> {
     shell.conversation(id).request.clone()
 }
 
 /// Waits for an answered request to leave the conversation and "Needs you".
-async fn request_goes(shell: &mut Shell, id: &str) {
+pub(super) async fn request_goes(shell: &mut Shell, id: &str) {
     shell
         .until("the request goes", |s| {
             request(s, id).is_none() && !needs(s, id)
@@ -388,7 +388,7 @@ async fn request_goes(shell: &mut Shell, id: &str) {
 }
 
 /// Sends a prompt that makes the bot ask, and returns what it asks.
-async fn asked(shell: &mut Shell, id: &str, prompt: &str) -> Request {
+pub(super) async fn asked(shell: &mut Shell, id: &str, prompt: &str) -> Request {
     send(shell, id, prompt).await;
     shell
         .until("the request shows", |s| {

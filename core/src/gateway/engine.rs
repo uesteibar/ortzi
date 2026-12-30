@@ -794,9 +794,11 @@ impl Gateway {
                     request_id,
                     question_id,
                 } => {
-                    params["request_id"] = json!(request_id);
-                    params["question_id"] = json!(question_id);
-                    params["answer"] = json!(answer.text());
+                    // It takes no session: the request says which one it is.
+                    let params = json!({
+                        "profile": profile, "request_id": request_id,
+                        "question_id": question_id, "answer": answer.text(),
+                    });
                     return self.rpc.call::<Value>(Method::ClarifyLock, params).await;
                 }
                 Way::Response => {

@@ -385,6 +385,8 @@ fn approval(prompt: PendingPrompt) -> Option<What> {
         jobs.map(|job| lines([Some(job.name.as_str()), Some(job.summary.as_str())]))
             .collect::<Vec<_>>()
             .join("\n\n")
+    } else if let Some(file) = command.strip_prefix(GUARDED_WRITE) {
+        file.strip_suffix('>').unwrap_or(file).to_string()
     } else {
         command
     };

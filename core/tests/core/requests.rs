@@ -33,12 +33,6 @@ fn last_line(harness: &Harness) -> String {
     transcript(&harness.conversation(SLOW)).pop().unwrap()
 }
 
-fn listed_as_waiting(gateway: &FakeGateway) {
-    let row = json!({"id": SLOW, "session_key": SLOW, "status": "waiting"});
-    let mut state = gateway.state.lock().unwrap();
-    state.active.insert("alpha".into(), vec![row]);
-}
-
 /// The kind of a card and all the words that it shows.
 fn words(request: &Request) -> (&'static str, Vec<&str>) {
     match request {
@@ -176,14 +170,72 @@ fn a_request_that_was_there_before_the_connection_has_the_same_card() {
     for (method, params, kind, shown) in requests() {
         let mut state = state(SLOW);
         state.open_requests = vec![json!({"id": ID, "method": method, "params": params})];
+        state.wait(SLOW);
         let gateway = FakeGateway::start(state);
-        listed_as_waiting(&gateway);
         let harness = online(&gateway);
         assert_eq!(words(&card(&harness)), (kind, shown), "{method}");
     }
 }
 
 /// Everything that the shells and the log could see of the core.
+/// What a real gateway asked, on each version that is recorded.
+fn recorded(version: &str) -> Vec<Value> {
+    let path = format!(
+        "{}/../fixtures/{version}/k-requests.jsonl",
+        env!("CARGO_MANIFEST_DIR")
+    );
+    let text = std::fs::read_to_string(path).expect("a recorded scenario");
+    let frames = text.lines().map(|line| {
+        let mut line: Value = serde_json::from_str(line).expect("a recorded line");
+        (line["dir"] == "recv").then(|| line["frame"].take())
+    });
+    let asks = |frame: &Value| {
+        let kind = frame["params"]["type"].as_str().unwrap_or_default();
+        frame["method"].is_string() && (frame["id"].is_string() || kind.ends_with(".request"))
+    };
+    frames.flatten().filter(asks).collect()
+}
+
+#[test]
+fn what_a_real_gateway_asked_has_its_card() {
+    for version in ["1.0.5", "1.1.2"] {
+        let gateway = FakeGateway::start(state(SLOW));
+        let harness = mid_turn(&gateway, SLOW);
+        let mut shown = Vec::new();
+        for frame in recorded(version) {
+            if let Some(id) = frame["id"].as_str() {
+                let method = frame["method"].as_str().unwrap();
+                gateway.ask(SLOW, id, method, frame["params"].clone());
+                shown.push(card(&harness));
+                gateway.withdraw(SLOW, id, method);
+            } else {
+                let prompt = frame["params"]["payload"].clone();
+                let id = prompt["prompt_id"].as_str().unwrap().to_string();
+                gateway.prompt(SLOW, prompt);
+                shown.push(card(&harness));
+                gateway.settle(SLOW, &id);
+            }
+            gone(&harness);
+        }
+        let shown: Vec<_> = shown.iter().map(|r| (words(r).0, r.title())).collect();
+        assert_eq!(
+            shown,
+            [
+                ("key", "Alpha needs an API key"),
+                ("key", "Alpha needs an API key"),
+                ("sudo", "Alpha needs the sudo password"),
+                ("unlock", "Unlock Bitwarden"),
+                ("login", "Alpha wants to save a login"),
+                ("code", "Alpha needs a one-time code"),
+                ("question", "First?"),
+                ("question", "Which ones?"),
+                ("approval", "Alpha wants to edit a file"),
+            ],
+            "{version}"
+        );
+    }
+}
+
 fn everything_said(harness: &Harness) -> String {
     let conversation = harness.conversation(SLOW);
     let patches = harness.patches(SLOW);
@@ -287,7 +339,6 @@ fn an_answer_of_the_wrong_kind_is_refused_and_the_card_stays() {
 #[test]
 fn a_value_that_the_gateway_did_not_take_brings_the_card_back() {
     let gateway = FakeGateway::start(state(SLOW));
-    listed_as_waiting(&gateway);
     let harness = mid_turn(&gateway, SLOW);
     gateway.ask(SLOW, ID, "sudo", json!({"command": "sudo true"}));
     let id = card(&harness).id().to_string();
@@ -324,7 +375,9 @@ fn a_request_for_another_kind_of_client_is_declined() {
     ];
     for (number, method) in methods.into_iter().enumerate() {
         let id = format!("srq-{number:012}");
-        gateway.ask(SLOW, &id, method, json!({}));
+        // The gateway hands these out once: `session.resume` does not repeat them.
+        gateway.emit(&json!({"jsonrpc": "2.0", "id": id, "method": method,
+            "params": {"session_id": SLOW}}));
         let answer = gateway.called(ANSWER);
         assert_eq!(answer["id"], id.as_str(), "{method}");
         assert_eq!(answer["error"]["code"], METHOD_NOT_FOUND, "{method}");
@@ -382,6 +435,9 @@ fn several_questions_are_asked_one_at_a_time() {
         .map(|_| {
             let call = gateway.called("clarify.lock");
             assert_eq!(call["request_id"], ID);
+            // The gateway refuses the call when it names more than these.
+            let named: Vec<&String> = call.as_object().unwrap().keys().collect();
+            assert_eq!(named, ["answer", "profile", "question_id", "request_id"]);
             let field = |key: &str| call[key].as_str().unwrap().to_string();
             (field("question_id"), field("answer"))
         })
@@ -401,8 +457,8 @@ fn a_question_that_another_client_answered_is_passed_over() {
     let mut params = three_questions();
     params["answers"] = json!({"q0": "a", "q1": null});
     state.open_requests = vec![json!({"id": ID, "method": "clarify", "params": params})];
+    state.wait(SLOW);
     let gateway = FakeGateway::start(state);
-    listed_as_waiting(&gateway);
     let harness = online(&gateway);
     let (title, place, _) = asked(&harness);
     let last = QuestionStep {
@@ -419,7 +475,7 @@ fn a_question_with_more_than_one_answer_takes_several_choices_or_his_words() {
         let harness = mid_turn(&gateway, SLOW);
         let prompt = json!({"kind": "clarify", "prompt_id": "p1", "question": "Which ones?",
             "choices": ["Android", "macOS", "Linux"], "multi_select": true});
-        gateway.event(Some(SLOW), "clarify.request", prompt);
+        gateway.prompt(SLOW, prompt);
         let Request::Question {
             id, multi_select, ..
         } = card(&harness)
@@ -488,7 +544,7 @@ fn an_approval_says_what_it_is_for_and_offers_what_the_gateway_offers() {
         (
             json!({"command": "<write to AGENTS.md>", "choices": ["once", "deny"]}),
             "Alpha wants to edit a file",
-            "<write to AGENTS.md>",
+            "AGENTS.md",
             vec![Deny, AllowOnce],
         ),
         (
@@ -504,7 +560,7 @@ fn an_approval_says_what_it_is_for_and_offers_what_the_gateway_offers() {
         let id = format!("p{number}");
         prompt["kind"] = json!("approval");
         prompt["prompt_id"] = json!(id);
-        gateway.event(Some(SLOW), "approval.request", prompt);
+        gateway.prompt(SLOW, prompt);
         card(&harness);
         let shown = approval(harness.conversation(SLOW));
         assert_eq!(
@@ -517,7 +573,7 @@ fn an_approval_says_what_it_is_for_and_offers_what_the_gateway_offers() {
                 .answer_approval(SLOW.into(), id.clone(), AllowSession);
             assert!(refused.is_err());
         }
-        gateway.event(Some(SLOW), "approval.settled", json!({"prompt_id": id}));
+        gateway.settle(SLOW, &id);
         gone(&harness);
     }
 }
@@ -530,7 +586,7 @@ fn an_approval_of_jobs_shows_them_all_and_allows_them_all() {
         "command": "<cronjob_manage>", "description": "Two jobs.", "choices": ["once", "deny"],
         "jobs": [{"index": 1, "name": "Morning notes", "summary": "every day at 8:00"},
             {"index": 2, "name": "Backup", "summary": "every Sunday"}]});
-    gateway.event(Some(SLOW), "approval.request", prompt);
+    gateway.prompt(SLOW, prompt);
     let id = card(&harness).id().to_string();
     let (title, command, _) = approval(harness.conversation(SLOW));
     assert_eq!(title, "Alpha wants to schedule a job");
@@ -552,7 +608,7 @@ fn an_approval_that_does_not_say_what_it_is_for_is_not_put_to_him_as_one() {
     let gateway = FakeGateway::start(state(SLOW));
     let harness = mid_turn(&gateway, SLOW);
     let prompt = json!({"kind": "approval", "prompt_id": "p1", "choices": ["once", "deny"]});
-    gateway.event(Some(SLOW), "approval.request", prompt);
+    gateway.prompt(SLOW, prompt);
     let shown = card(&harness);
     assert_eq!(
         words(&shown),
