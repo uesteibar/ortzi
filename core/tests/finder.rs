@@ -4,7 +4,9 @@
 mod support;
 
 use ortzi_core::*;
-use serde_json::Value;
+use serde_json::{Value, json};
+use support::fake_gateway::{FakeGateway, State};
+use support::scene::{PATIENCE, THEN, online, profile, row, session};
 use support::{Harness, harness};
 
 fn cases(kind: &str) -> Vec<Value> {
@@ -91,4 +93,125 @@ fn equal_matches_show_the_newer_first() {
             "MER-366 · Saved views: contract"
         ]
     );
+}
+
+/// A gateway with one bot whose sessions are the two of a case.
+fn with_rows(case: &Value, archived: bool) -> Harness {
+    // The one that has to stand below is listed first: the order of the list must not decide.
+    let rows = ["second", "first"].map(|name| {
+        let row = &case[name];
+        let minutes = row["minutes"].as_f64().unwrap();
+        let mut listed = session(name, "alpha", row["title"].as_str().unwrap(), minutes);
+        listed["preview"] = json!(row["preview"].as_str().unwrap_or("Go."));
+        listed["archived"] = json!(archived);
+        listed
+    });
+    let gateway = FakeGateway::start(State {
+        profiles: vec![profile("alpha", None)],
+        sessions: rows.into(),
+        ..State::default()
+    });
+    online(&gateway)
+}
+
+#[test]
+fn the_latest_active_comes_first_among_matches_of_a_kind() {
+    for case in cases("recency") {
+        let query = case["query"].as_str().unwrap();
+        for archived in [false, true] {
+            let results = with_rows(&case, archived).core.search(query.into());
+            let titles: Vec<String> = if archived {
+                results.more.into_iter().map(|r| r.title).collect()
+            } else {
+                results.sessions.into_iter().map(|r| r.title).collect()
+            };
+            let expected = ["first", "second"].map(|name| case[name]["title"].as_str().unwrap());
+            assert_eq!(titles, expected, "{} (archived: {archived})", case["why"]);
+        }
+    }
+}
+
+#[test]
+fn bot_chats_follow_the_same_rule() {
+    // Alpha says the word first, the better match; beta was active later.
+    let chats = [
+        ("alpha", "Atlas is drawn.", 500.0),
+        ("beta", "I drew the atlas.", 1.0),
+    ];
+    let at = |minutes: f64| THEN - minutes * 60.0;
+    let profiles = chats.map(|(name, _, minutes)| {
+        let mut bot = profile(name, None);
+        bot["canonical_session"] =
+            json!({"id": format!("chat-{name}"), "last_active": at(minutes)});
+        bot
+    });
+    // A loaded chat takes its time from its newest message.
+    let rows = chats.map(|(name, said, minutes)| {
+        let mut said = row(1, "assistant", said);
+        said["timestamp"] = json!(at(minutes));
+        (format!("chat-{name}"), json!([said]))
+    });
+    let gateway = FakeGateway::start(State {
+        profiles: profiles.into(),
+        rows: rows.into(),
+        ..State::default()
+    });
+    let harness = online(&gateway);
+    for (name, _, _) in chats {
+        let id = format!("chat-{name}");
+        harness.core.wait_loaded(&id, PATIENCE).unwrap();
+    }
+
+    let found = harness.core.search("atlas".into()).bot_chats;
+
+    let ids: Vec<&str> = found.iter().map(|r| r.bot_id.as_str()).collect();
+    assert_eq!(ids, ["beta", "alpha"]);
+}
+
+#[test]
+fn without_a_query_the_five_sessions_active_last_are_recent() {
+    let results = harness().core.search(String::new());
+
+    let recent: Vec<(&str, &str)> = results
+        .recent
+        .iter()
+        .map(|r| (r.bot_id.as_str(), r.conversation_id.as_str()))
+        .collect();
+    assert_eq!(
+        recent,
+        [
+            ("orbit", "s_mer378"),
+            ("orbit", "s_ortzi_audit"),
+            ("orbit", "s_mer377"),
+            ("juno", "s_gift"),
+            ("orbit", "s_ortzi_stack"),
+        ]
+    );
+    assert!(results.sessions.is_empty());
+    assert!(!results.bot_chats.is_empty());
+}
+
+#[test]
+fn with_a_query_there_is_no_recent_group() {
+    assert!(harness().core.search("saved".into()).recent.is_empty());
+}
+
+#[test]
+fn an_archived_session_is_not_recent() {
+    let gateway = FakeGateway::start(State {
+        profiles: vec![profile("alpha", None)],
+        sessions: vec![
+            json!({
+                "id": "gone", "profile": "alpha", "source": "local", "title": "Gone",
+                "archived": true, "last_active": THEN,
+            }),
+            session("kept", "alpha", "Kept", 60.0),
+        ],
+        ..State::default()
+    });
+
+    let recent = online(&gateway).core.search(String::new()).recent;
+
+    let ids: Vec<&str> = recent.iter().map(|r| r.conversation_id.as_str()).collect();
+    assert_eq!(ids, ["kept"]);
 }

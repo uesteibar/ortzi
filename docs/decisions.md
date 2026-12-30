@@ -430,3 +430,8 @@ Choices made while building, where the documents did not decide. One line of rea
 - **"Stopping…" stays until the task leaves or the gateway refuses.** An answer alone does not say that it ended.
 - **A focused task that ends passes its focus to the row beside it.** The focus must show.
 - **The test of the picker's scope gives one bot a model of its own at the wire.** The fixture offers every model to every bot.
+
+## I2 desktop 19: the finder puts the latest active first
+
+- **Every row under "More" follows the new order,** also one that is not an archived session: it is one list with one rule.
+- **In the fixture "Gift ideas" is ten minutes old instead of three hours.** So "Recent" shows more than one bot.

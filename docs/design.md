@@ -213,7 +213,8 @@ Only a release build checks for updates (at start, every six hours while open, a
 ## Finder
 
 - Desktop: ⌘K opens a centred panel of about 640 px. Phone: the search icon in the top bar opens a full-screen search.
-- Empty query: "Bot chats", then recent "Sessions". With a query: matches, then "New session" for a matching place (at most three rows), then a dimmed "More" group with archived sessions and the reason on each row.
+- Empty query: "Recent", the five sessions that were active last over all bots, then "Bot chats". With a query: matches, then "New session" for a matching place (at most three rows), then a dimmed "More" group with archived sessions and the reason on each row.
+- Matches: title matches at the start of a word, then mid-word ones, then those in the place or preview; within each, the latest active first.
 - Each row: mark, title, path, time. ↑ ↓ and ⌃N ⌃P move, ↵ opens, Esc closes.
 - **Commands** (desktop): what the app can do now is a group "Commands" above the other groups, each with its keys at the right; ↵ runs it where he was when he opened the finder. The core decides what matches and in what order. With an empty query the group stands at the end and holds only "Keyboard shortcuts" and "What's new".
 
