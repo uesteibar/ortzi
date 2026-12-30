@@ -8,6 +8,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import uniffi.ortzi_core.ApprovalDecision
 import uniffi.ortzi_core.Archive
 import uniffi.ortzi_core.Change
 import uniffi.ortzi_core.Composer
@@ -30,6 +31,8 @@ import uniffi.ortzi_core.Step
 import uniffi.ortzi_core.Task
 import uniffi.ortzi_core.TaskKind
 import java.time.ZoneOffset
+
+private val OFFERED = listOf(ApprovalDecision.DENY, ApprovalDecision.ALLOW_ONCE)
 
 class PatchApplierTest {
 
@@ -134,7 +137,7 @@ class PatchApplierTest {
     fun appliesFieldReplacementsInOrder() {
         var conv = sampleConversation(revision = 0UL)
         val nextQueue = Queue(held = true, messages = listOf(QueuedMessage("q1", "Ship it")))
-        val nextReq = Request.Approval("r1", "Run git push", "git push", "Remote behind", 5000L)
+        val nextReq = Request.Approval("r1", "Run git push", "git push", "Remote behind", OFFERED, 5000L)
         val nextComposer = Composer("anthropic/opus-5.6", "Opus 5.6", Effort.LOW, turnRunning = false)
         val nextArchive = Archive(archived = false, allowed = true, reason = null)
 
@@ -426,8 +429,8 @@ class PatchApplierTest {
 
     @Test
     fun composerPolicyFollowsFiveSlotRulesAndStaysCalmUnderWaitingRequest() {
-        val approval = Request.Approval("r1", "Orbit wants to run a command", "git push", "Force push", 1000L)
-        val question = Request.Question("r2", "Which colour?", listOf("red", "blue"), 1000L)
+        val approval = Request.Approval("r1", "Orbit wants to run a command", "git push", "Force push", OFFERED, 1000L)
+        val question = Request.Question("r2", "Which colour?", listOf("red", "blue"), false, null, 1000L)
 
         // 1. No turn runs, composer empty: microphone only, no send button
         val idleEmpty = ComposerPolicy.resolve(
