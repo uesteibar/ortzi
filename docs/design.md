@@ -88,6 +88,7 @@ Take every value from `mocks/r3/shared/tokens.css`. The main ones:
   - The rail also holds the Needs-you button, the finder button and "+".
 - **List mode** (248 px): the same column as bot rows. A button and ⌘B switch the modes. The rail is the default, and the choice is remembered.
 - **The sessions column** (280 px): the bot's face and name, a "+", a pinned two-line "Bot chat" row, a filter field, then every project with its sessions, active first, with sticky project headers.
+- **The Mac window has no title bar.** The window buttons sit over the top of the bots column, which starts below them (in full screen they are hidden and the space closes); every column runs to the top edge, and its top strip drags the window and zooms it on a double click, with controls still taking their presses. Other systems and the browser keep their frame.
 - ⌘\ closes and opens the sessions column. When it is closed, a breadcrumb in the chat header ("Orbit › Meridian › MER-378") shows the place and opens it again. The choice is kept per bot.
 - **A bot without sessions has no sessions column.** The chat takes the room, and its header has a "New session" button with a text label. When the first session starts, the column comes in.
 - **An empty project** shows like any other: its header (count 0) with no rows under it, so that "+" can start its first session. A bot with only empty projects has a sessions column. The filter keeps an empty project only when it names it.
@@ -111,6 +112,11 @@ Take every value from `mocks/r3/shared/tokens.css`. The main ones:
   - While a turn runs, Enter sends a steer. Queue is a visible second choice. With an empty composer, the send button is Stop.
   - Stop ends the turn, removes the status line and holds the queue ("Queue held", with Resume).
 - **Voice note:** a recording state with a timer, a live waveform, discard and send. Monochrome. On send the composer is free at once, and until the message is there the note stands at the end of the transcript as its bubble, dimmed, with "Transcribing…" (or, when it is refused, with the reason, "Try again" and "Discard").
+- **Attached files** (desktop):
+  - Added by the paperclip (several at once), by a drop on the chat pane, which shows one quiet line across it, "Drop to attach", and by a paste into the composer (a pasted picture is "Pasted image" with the time; pasted text stays text).
+  - They stand inside the composer above the text field, in one row that scrolls sideways: a picture as a small thumbnail, another file as an icon with its name and size. Each has a remove control, and Backspace in an empty field removes the last one. They belong to the conversation or draft, as the typed text does.
+  - Send works with files and no text. With files there is no microphone. During a turn files are not a steer: they are queued, and the composer says so. A file over 64 MB is refused at once, in one quiet line in the composer.
+  - In the transcript a message of his shows its files above its text: a picture as a picture, 320 px wide at most, rounded as the bubbles, in its own proportions; another file as a chip with an icon, its name on one line and its size. A press does nothing yet. Until the message is there it waits as a voice note does.
 - **Messages between bots:** a message from another bot renders as a centred quiet grey line ("Message from <bot>") with a small chevron, closed by default, opening in place as markdown in a sunk rounded block (never a user bubble); a reply to another bot shows one quiet grey line ("Replied to <bot>") above the full reply.
 - **Running tasks:** when background tasks run, one quiet grey line sits on the top edge of the composer (working mark, "1 task running" or "N tasks running", chevron), closed by default; tapping opens the read-only list in place above the composer (process/subagent glyph, single-line ellipsised title, elapsed time) without covering the transcript, and disappears when empty.
 - **Selectable chat text:** long-pressing text in a user bubble, bot reply, code block or opened peer block starts native system text selection with handles and Copy within that message, while taps on links, timestamps, voice bubbles and peer toggles keep their actions.
@@ -126,10 +132,13 @@ Take every value from `mocks/r3/shared/tokens.css`. The main ones:
 
 A new session is a **draft**: an empty chat for one place, with the cursor in the composer. The first message creates the session. No dialog and nothing to confirm.
 
-- The draft: the face, the title "New session", the place as a quiet chip with a chevron ("Orbit › Meridian" or "Civic"), one grey line ("The session starts with your first message."), and the composer.
+- The draft: the face, the title "New session", one big sentence in the middle of the pane, one grey line under it ("The session starts with your first message."), and the composer.
+- The sentence is "Start a session with **Orbit** in **Meridian**." The two dark words are the selectors, the bot with its face and then a project of that bot; the other words are grey. With no project it reads "… in **no project**."
+- A press on a selector word opens a menu under that word: the bots in the roster's order, or every project of the chosen bot, also the empty ones, with "No project" last. The chosen row is marked.
+- A change of bot keeps the project when the new bot has one of that name, else it is no project. Typed text, attached files and a voice note go to the new place.
+- Keys: Tab reaches the two words, Enter or Space opens, arrows and Enter choose, Esc closes the menu first and leaves the draft second. A letter typed with no menu open goes to the composer.
 - After the first message, the conversation shows with his bubble and the status line. The session is first in its project and works. Back or Esc does not return to the empty draft.
 - Leaving an empty draft: Esc on desktop, Back on the phone. Typed text stays for that place during the visit.
-- A tap on the chip opens the place picker. A pick changes the bot and the project together, and the typed text stays.
 
 Entry points on the phone:
 - The "New session" row inside an open bot: that bot, no project.
@@ -177,6 +186,17 @@ Entry points on desktop:
 - **Phone, safety:** a touch that starts less than 24 px from a screen edge is ignored, because that is the system back gesture. A swipe starts only after 10 px of clearly horizontal movement, so the list still scrolls.
 - A swipe is never the only way: a long press opens a sheet with Open, Mark unread and Archive.
 - **Desktop:** on hover or keyboard focus of an idle session row, the time gives its place to an Archive button. `E` archives the focused row. A toast shows "Archived", the title and Undo for 5 seconds. ⌘Z also undoes it.
+
+## Updates on the Mac
+
+Only a release build looks for updates: at start, every six hours, and from "Check for updates…" in the app menu. White and grey only: an update is not "needs you".
+
+- **The line:** "Update available · 1.2.3", small grey text at the foot of the bots column, in sight also over a long list. In the rail it is a small grey arrow with the same words on hover.
+- **The panel:** a centred panel with the notes of every version after his, newest first, then "Later" and "Update and restart". "Later" hides the line until the next start.
+- **Not sent:** when there is typed text, a file, a voice note or a queued message, a grey sentence above the actions says that the restart loses it.
+- **Download:** a thin bar and the percent take the place of the actions, and the panel cannot be closed. A failure says why in the panel, and the app stays as it was.
+- **"What's new":** the same panel, once at the first start after an update, with the new notes. It is also a row in the finder, with the whole changelog.
+- **"Check for updates…"** opens the panel with what came of it, also before a sign-in.
 
 ## Finder
 

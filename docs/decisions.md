@@ -353,3 +353,35 @@ Choices made while building, where the documents did not decide. One line of rea
 - **The core is told the pins after each connect, so the roster can show for a moment without them.** The list is the screen's, and the order is the core's.
 - **The tasks line stays on the composer's edge, its list opens above it, and the queue tray stays above both.** The line does not move under the pointer that opened it.
 - **Buttons, and the times that show on hover, cannot be selected.** A selection over several messages takes what was said, not what was hidden.
+
+## Desktop 16: attached files
+
+- **The app window leaves drops to the page (`dragDropEnabled: false`).** One code path for the browser and the app, and no file path crosses into the UI.
+- **A file is read in a worker as soon as it is added, and Send waits for it.** A refusal by size comes before any read.
+- **Voice notes and files wait on one list of sent things.** One place holds pending, refused, "Try again" and "Discard".
+- **A pending message with files gives way to the message with the same text and number of files.** The contract gives a sent message no id to match.
+- **With files there is no Queue button: the send button is the queue during a turn.** The queue call takes no files, and the core queues a send by itself.
+- **While he edits a queued message the files wait underneath, as the draft does.** The queue call takes no files.
+- **A level of effort outside Low, Medium and High shows by name in the chip and beside "Effort" in the picker, with no button pressed.** The new selector is another task.
+
+## Desktop 17: a new chat starts with a sentence
+
+- **The draft's header keeps the title "New session"; only the chip goes.** Nothing else about the draft changes.
+- **The sentence stays in the middle while a first message is on its way or was refused, without its grey line.** The place can still be changed, as with the chip.
+- **A voice note moves with the text and the files.** It belongs to the draft as they do.
+- **A bot row says how many projects the bot has, as on the mock; a menu under a word is never taller than the room below the word.** It scrolls instead of covering the word.
+- **`docs/design.md` now describes the sentence where it described the chip; the Android app is unchanged and still has the chip.** Its task is not this one.
+- **The window buttons are at x 10, y 18, inside the 72 px rail; a 38 px strip under them stays while the bots scroll.** The mock has no numbers for it, and only a Mac shows where they land.
+- **A screen with no header (Connect, the empty start) has an unseen 38 px strip to drag by.** The window has no title bar to take its place.
+- **The window permissions are granted on macOS only, in a capability of their own.** No other system needs them.
+
+## I0 release 1: releases from a tag, updates on the Mac
+
+- **The updater is a cargo feature, `updater`, that only the release build turns on.** A hand-made build has no updater, no menu item and no "What's new".
+- **The notes of the panel come inside `latest.json`, a copy of the new `changelog.json`.** One file is fetched, and the two cannot differ.
+- **A phone release is never "Latest" on GitHub.** The Mac app reads its update from the latest release.
+- **In the rail the line is a small arrow with the words as its name and hover text.** 72 px cannot hold the words.
+- **While there is an update the foot of the bots column stays in sight over a long list.** At the end of the scroll he would not see it.
+- **A queued message counts as not sent.** The core keeps the queue in memory, and a restart loses it.
+- **"What's new" at the first start compares with the last version that ran; a first install shows nothing.** It has nothing to be new against.
+- **The phone's release APK is not minified.** The debug build is not either, and UniFFI and JNA would need keep rules.

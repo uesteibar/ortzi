@@ -6,14 +6,28 @@ import { tauriTransport } from '../core/tauriTransport';
 import { App } from '../ui/App';
 import { Connect } from '../ui/connect/Connect';
 import { CoreContext } from '../ui/core';
+import { followFullScreen } from '../ui/frame';
 import { LeavingContext, type Leaving } from '../ui/leaving';
 import { pinnedBots } from '../ui/prefs';
+import { Updates } from '../ui/update/Updates';
+import { startUpdates } from '../update/store';
+import { watchUnsent } from '../update/unsent';
 import { openLinksOutside } from './links';
 import * as session from './session';
+import { about, updater } from './updates';
 
 export async function startDesktop(root: Root) {
   openLinksOutside();
-  const render = (node: ReactNode) => root.render(<StrictMode>{node}</StrictMode>);
+  followFullScreen();
+  const render = (node: ReactNode) =>
+    root.render(
+      <StrictMode>
+        {node}
+        <Updates />
+      </StrictMode>,
+    );
+  /** What a restart would lose, once there is a core. */
+  let unsent = async () => false;
 
   function show({ mode, address, keychain }: session.Status) {
     if (mode === 'connect') {
@@ -38,8 +52,10 @@ export async function startDesktop(root: Root) {
         location.reload();
       },
     };
+    const core = createCoreStore(transport, pinnedBots);
+    unsent = watchUnsent(core);
     render(
-      <CoreContext.Provider value={createCoreStore(transport, pinnedBots)}>
+      <CoreContext.Provider value={core}>
         <LeavingContext.Provider value={leaving}>
           <App />
         </LeavingContext.Provider>
@@ -48,4 +64,7 @@ export async function startDesktop(root: Root) {
   }
 
   show(await session.status());
+
+  const app = await about();
+  if (app.updates) startUpdates(updater, app.version, () => unsent());
 }

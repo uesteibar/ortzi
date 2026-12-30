@@ -59,6 +59,12 @@ button:disabled.ib, button:disabled.searchbtn, button:disabled.newbtn, button:di
 .bots-list .col1 { width: 248px; }
 /* 8 + 56 + 7 + the line is the whole rail: a bot row is 56 wide. */
 .bots-rail .col1 { padding-right: 7px; }
+/* The Mac app has no title bar (`ui/frame.tsx`). Its window buttons sit over the top of this column,
+   and the strip under them stays while the bots scroll. In full screen the buttons are hidden. */
+.winbar { position: sticky; top: 0; z-index: 2; flex: none; height: 38px; margin: 0 -8px; background: var(--sunk); }
+:root:not([data-fullscreen]) .col1:has(.winbar) { padding-top: 0; }
+:root[data-fullscreen] .winbar { display: none; }
+.winstrip { position: fixed; inset: 0 0 auto; z-index: 1; height: 38px; }
 .c1top { flex: none; display: flex; align-items: center; gap: 4px; }
 .searchbtn { flex: 1 1 auto; min-width: 0; display: flex; align-items: center; gap: 8px; height: 32px; padding: 0 10px; border-radius: var(--r2); background: #fff; box-shadow: inset 0 0 0 1px var(--line); color: var(--ink3); font-size: 13px; white-space: nowrap; }
 .searchbtn kbd { margin-left: auto; }
@@ -162,7 +168,7 @@ button:disabled.gplus { cursor: default; }
 .empty { padding: 18px 12px; color: var(--ink3); font-size: 13px; }
 
 /* ------------------------------------------------------------ the conversation */
-.main { min-width: 0; min-height: 0; display: flex; flex-direction: column; background: var(--bg); }
+.main { position: relative; min-width: 0; min-height: 0; display: flex; flex-direction: column; background: var(--bg); }
 .connline { flex: none; display: flex; justify-content: center; height: 28px; padding: 0 16px; background: var(--sunk); border-bottom: 1px solid var(--line2); color: var(--ink2); font-size: 12.5px; line-height: 27px; }
 .chead { flex: none; height: 52px; display: flex; align-items: center; gap: 6px; padding: 0 16px 0 10px; border-bottom: 1px solid var(--line2); }
 .tog { width: auto; min-width: 32px; padding: 0 7px; display: inline-flex; align-items: center; gap: 6px; }
@@ -231,9 +237,16 @@ button:disabled.gplus { cursor: default; }
 .vbars { display: inline-flex; align-items: center; gap: 2px; height: 20px; }
 .vbars i { width: 2px; border-radius: 1px; background: var(--ink2); }
 .vsec { color: var(--ink2); font-size: 13px; }
-/* A voice note that is not a message yet. */
+/* A message of his with files: they stand above its text. */
+.said { min-width: 0; max-width: min(78%, 560px); display: flex; flex-direction: column; align-items: flex-end; gap: 4px; }
+.said .bubble { max-width: 100%; }
+.fpic { display: block; max-width: min(320px, 100%); height: auto; border-radius: 18px; }
+.fchip { max-width: 100%; display: flex; align-items: center; gap: 8px; padding: 8px 12px; border-radius: var(--r3); background: var(--sunk); font-size: 13.5px; }
+.fchip svg, .cfile svg { flex: none; color: var(--ink3); }
+.fsize { flex: none; color: var(--ink3); font-size: 12px; }
+/* What he sent that is not a message yet. */
 .row.me.sent { flex-direction: column; align-items: flex-end; gap: 4px; }
-.sent.pending .bubble { opacity: .55; }
+.sent.pending :is(.bubble, .fpic, .fchip) { opacity: .55; }
 .sent-why { margin: 0; max-width: min(78%, 560px); color: var(--ink3); font-size: 12.5px; text-align: right; }
 .sent-acts { display: flex; gap: 2px; }
 .waits { display: flex; flex-direction: column; gap: 18px; }
@@ -284,6 +297,15 @@ button:disabled.gplus { cursor: default; }
 .composer textarea { display: block; width: 100%; max-height: 180px; padding: 8px 10px 6px; border: 0; outline: 0; resize: none; background: none; font-size: 15px; line-height: 1.5; }
 .composer textarea::placeholder { color: var(--ink3); }
 .crow { display: flex; align-items: center; gap: 2px; }
+/* The files of the message before the send, in one row that scrolls sideways. */
+.cfiles { list-style: none; display: flex; gap: 6px; padding: 4px 4px 2px; overflow-x: auto; scrollbar-width: thin; }
+.cfiles li { position: relative; flex: none; }
+.cpic img { display: block; width: 52px; height: 52px; object-fit: cover; border-radius: var(--r2); }
+.cfile { max-width: 240px; height: 52px; display: flex; align-items: center; gap: 8px; padding: 0 28px 0 12px; border-radius: var(--r2); background: var(--sunk); font-size: 13px; }
+.crm { position: absolute; top: 3px; right: 3px; width: 18px; height: 18px; display: grid; place-items: center; border-radius: 50%; background: var(--bg); color: var(--ink2); border: 1px solid var(--line); }
+@media (hover: hover) { .crm:hover { background: var(--ink); color: #fff; } }
+.cnote { padding: 4px 10px 0; color: var(--ink3); font-size: 12.5px; }
+.dropline { position: absolute; inset: 8px; z-index: 20; display: grid; place-items: center; border: 1px dashed var(--ink4); border-radius: var(--r4); background: rgb(255 255 255 / .92); color: var(--ink2); font-size: 14px; pointer-events: none; }
 .chip { flex: 0 1 auto; min-width: 0; height: 28px; margin-left: 4px; padding: 0 7px 0 10px; border-radius: 14px; display: inline-flex; align-items: center; gap: 4px; color: var(--ink2); font-size: 12.5px; white-space: nowrap; transition: background-color var(--t1); }
 .khint { padding: 0 8px; color: var(--ink3); font-size: 11.5px; white-space: nowrap; }
 .qbtn { flex: none; height: 30px; padding: 0 10px; border-radius: 15px; display: inline-flex; align-items: center; gap: 6px; color: var(--ink2); font-size: 12.5px; font-weight: 560; transition: background-color var(--t1), color var(--t1); }
@@ -375,6 +397,28 @@ body:has(.toast) .jump { display: none; }
 .connect-swap:hover:enabled { color: var(--ink2); text-decoration: underline; }
 .connect .btn:disabled { cursor: default; }
 .connect .btn-p .mk-work::before { border-color: rgba(255, 255, 255, .35); border-top-color: #fff; }
+/* The foot of the column of bots: the line of an update, and the gateway. */
+.c1foot { flex: none; margin-top: auto; display: flex; flex-direction: column; gap: 4px; }
+/* While there is an update the foot stays in sight over a long list, down to the column's edge. */
+.c1foot:has(.updateline) { position: sticky; bottom: -16px; margin-bottom: -16px; padding: 6px 0 16px; background: var(--sunk); }
+.updateline { flex: none; align-self: center; }
+button.updateline:not(.ib) { height: 26px; padding: 0 8px; border-radius: var(--r1); color: var(--ink2); font-size: 12px; white-space: nowrap; }
+.bots-list .updateline { align-self: flex-start; }
+/* The panel of an update, and "What's new". */
+.sheet { width: min(440px, calc(100vw - 48px)); max-height: min(560px, calc(100vh - 96px)); margin: auto; padding: 0; border: 0; border-radius: var(--r4); background: var(--bg); color: var(--ink); box-shadow: var(--sh-pop), 0 0 0 1px var(--sel); }
+.sheet[open] { display: flex; flex-direction: column; }
+.sheet::backdrop { background: rgba(20, 20, 20, .14); }
+.sheet h2 { flex: none; margin: 0; padding: 18px 20px 4px; font-size: 15px; font-weight: 640; }
+.sheet > p { flex: none; margin: 0; padding: 8px 20px 0; font-size: 13.5px; overflow-wrap: anywhere; }
+.sheet .sheet-warn { color: var(--ink2); }
+.notes { flex: 1 1 auto; min-height: 0; overflow-y: auto; padding: 0 20px; font-size: 13.5px; }
+.notes h3 { margin: 12px 0 0; color: var(--ink3); font-size: 11.5px; font-weight: 560; }
+.notes ul { margin: 0; padding: 0; list-style: none; }
+.notes li { margin-top: 8px; color: var(--ink2); }
+.notes b { color: var(--ink); font-weight: 560; }
+.sheet-f { flex: none; display: flex; align-items: center; justify-content: flex-end; gap: 8px; padding: 16px 20px; color: var(--ink2); font-size: 13px; }
+.sheet-f progress { flex: 1 1 auto; height: 4px; accent-color: var(--ink); }
+.sheet-f .btn:disabled { opacity: .5; cursor: default; }
 .ortzibtn { flex: none; align-self: center; margin-top: auto; height: 26px; padding: 0 8px; border-radius: var(--r1); color: var(--ink3); font-size: 11.5px; font-weight: 560; }
 .bots-list .ortzibtn { align-self: flex-start; }
 .leavepop { transform-origin: bottom left; }
@@ -383,10 +427,22 @@ body:has(.toast) .jump { display: none; }
 .leavepop .btn { width: 100%; }
 
 /* ------------------------------------------------------------ the draft of a new session */
-.pchip { flex: 0 1 auto; min-width: 0; height: 26px; margin-left: 4px; padding: 0 7px 0 10px; display: inline-flex; align-items: center; gap: 4px; border-radius: 13px; box-shadow: inset 0 0 0 1px var(--line); color: var(--ink2); font-size: 12.5px; white-space: nowrap; transition: background-color var(--t1), color var(--t1); }
-.pchip .lucide { flex: none; color: var(--ink3); }
-@media (hover: hover) { .pchip:hover { background: var(--sel); color: var(--ink); } }
 .blank { align-self: center; margin-bottom: 26vh; color: var(--ink3); }
+.opening { margin: auto 0; text-align: center; }
+.opening .hint { margin-top: 14px; color: var(--ink3); }
+.say { color: var(--ink3); font-size: 30px; font-weight: 500; line-height: 1.45; letter-spacing: -.01em; }
+.w { display: inline-flex; align-items: baseline; gap: 7px; max-width: 100%; margin: 0 1px; padding: 1px 6px; border-radius: var(--r1); color: var(--ink); box-shadow: inset 0 -1.5px 0 var(--ink4); outline: 0; outline-offset: 2px; transition: background-color var(--t1); }
+.w[aria-expanded=true] { background: var(--sel); box-shadow: none; }
+.w:focus-visible { outline: 2px solid var(--ink); }
+@media (hover: hover) { .w:hover { background: var(--sel); box-shadow: none; } }
+.w .face { align-self: center; width: .8em; height: .8em; }
+.chev { flex: none; align-self: center; width: .3em; height: .3em; border: solid var(--ink3); border-width: 0 1.5px 1.5px 0; transform: translateY(-25%) rotate(45deg); }
+/* The menu under a word: it chooses one row, which carries a dot. */
+.menu.choose { min-width: 220px; max-width: 360px; padding: 6px; border-radius: var(--r3); font-size: 14px; overflow-y: auto; }
+.menu.choose button { display: flex; align-items: center; gap: 10px; height: 32px; }
+.menu.choose [aria-checked=true]::after { content: ''; flex: none; width: 6px; height: 6px; margin-left: auto; border-radius: 50%; background: var(--ink); }
+.menu-h { padding: 5px 10px 4px; color: var(--ink3); font-size: 11.5px; font-weight: 560; }
+.mi-n { margin-left: auto; color: var(--ink3); font-size: 12px; white-space: nowrap; }
 
 /* ------------------------------------------------------------ the finder and the place picker */
 .finder { position: fixed; inset: 0; z-index: 60; }

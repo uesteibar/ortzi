@@ -75,6 +75,8 @@ function typeAnywhere(event: KeyboardEvent) {
   if (!printable || event.ctrlKey || event.metaKey) return;
   const target = event.target as HTMLElement;
   if (target.matches('input, textarea') || target.isContentEditable) return;
+  // An open menu keeps the keys.
+  if (target.closest('[role="menu"]')) return;
   composerField()?.focus();
 }
 
@@ -87,6 +89,8 @@ export function useShortcuts() {
         else if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
         return;
       }
+      // A modal dialog keeps the keys.
+      if (document.querySelector('dialog[open]')) return;
       const covered = finder.get() !== null;
       const binding = KEYS.find((b) => (!covered || b.overFinder) && matches(b, event));
       if (binding && binding.run(store) !== false) {

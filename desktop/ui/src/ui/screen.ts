@@ -1,6 +1,5 @@
 // What is open over the screen. It is gone after a reload.
 import { useSyncExternalStore } from 'react';
-import type { PlaceRef } from '../core/types';
 
 export function value<T>(initial: T) {
   let now = initial;
@@ -23,7 +22,6 @@ export function value<T>(initial: T) {
 /** The finder, or the same panel showing only places. */
 export type Finder =
   | { mode: 'search' }
-  /** `textFrom`: the draft whose typed text goes with the pick. */
-  | { mode: 'places'; textFrom?: PlaceRef };
+  | { mode: 'places' };
 
 export const finder = value<Finder | null>(null);

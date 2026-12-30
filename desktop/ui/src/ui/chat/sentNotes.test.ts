@@ -4,11 +4,21 @@ import type { Conversation, Item } from '../../core/types';
 import { heldBy, landed, shownNotes } from './sentNotes';
 import type { SentNote } from './voice';
 
-const said = (id: string, voiceSeconds: number | null) =>
-  ({ id, timeMs: 0, body: { type: 'user', text: 'x', steer: false, voiceSeconds } }) as Item;
+const user = (id: string, text: string, voiceSeconds: number | null, files: string[] = []) =>
+  ({
+    id,
+    timeMs: 0,
+    body: { type: 'user', text, steer: false, voiceSeconds, files: files.map((name) => ({ name })) },
+  }) as unknown as Item;
+
+const said = (id: string, voiceSeconds: number | null) => user(id, 'x', voiceSeconds);
 
 const note = (id: number, seen: string[] = [], reason: string | null = null) =>
   ({ id, seconds: 7, seen: new Set(seen), reason }) as unknown as SentNote;
+
+/** A message with files that he sent. */
+const filed = (id: number, text: string, files = 1) =>
+  ({ id, text, files: Array(files).fill({}), seen: new Set(), reason: null }) as unknown as SentNote;
 
 const conversation = (items: Item[], queued: string[] = []) =>
   ({
@@ -29,6 +39,14 @@ describe('the row of a sent note', () => {
   it('gives each message to one note, the first sent first, and none to a refused one', () => {
     const notes = [note(1, [], 'No words'), note(2), note(3)];
     expect(shownNotes(notes, [said('new', 7)]).map((n) => n.id)).toEqual([1, 3]);
+  });
+
+  it.each([
+    ['its message arrived', [user('new', 'Look', null, ['a.png'])], []],
+    ['only the same text without files is new', [user('new', 'Look', null)], [1]],
+    ['only a message with other files is new', [user('new', 'Look', null, ['a', 'b'])], [1]],
+  ])('with files is gone when %s', (_, items, shown) => {
+    expect(shownNotes([filed(1, 'Look')], items).map((n) => n.id)).toEqual(shown);
   });
 });
 
@@ -59,7 +77,7 @@ describe('a note that the core took', () => {
     const before = conversation([]);
     const { core, push } = store(before);
     const done = vi.fn();
-    void landed(core, 'c', 7, heldBy(before)).then(done);
+    void landed(core, 'c', note(1), heldBy(before)).then(done);
     await Promise.resolve();
     expect(done).not.toHaveBeenCalled();
     push(conversation([said('new', 7)]));
@@ -69,14 +87,14 @@ describe('a note that the core took', () => {
   it('lets its row go when it waits in the queue', async () => {
     const before = conversation([]);
     const { core } = store(conversation([], ['q1']));
-    expect(await landed(core, 'c', 7, heldBy(before))).toBeNull();
+    expect(await landed(core, 'c', note(1), heldBy(before))).toBeNull();
   });
 
   it('does not keep its row for ever', async () => {
     vi.useFakeTimers();
     const before = conversation([]);
     const done = vi.fn();
-    void landed(store(before).core, 'c', 7, heldBy(before)).then(done);
+    void landed(store(before).core, 'c', note(1), heldBy(before)).then(done);
     await vi.advanceTimersByTimeAsync(2000);
     expect(done).toHaveBeenCalledWith(null);
   });

@@ -5,6 +5,7 @@ import { scrollToProject } from '../column/Jump';
 import { setColumnClosed } from '../column/useColumn';
 import { useCore, useCoreStore } from '../core';
 import { Face } from '../Face';
+import { dragStrip } from '../frame';
 import { chord } from '../keys';
 import { type At, Menu } from '../Menu';
 import { newSessionTip } from '../newSession';
@@ -92,12 +93,12 @@ export function ChatHead() {
     return !!bot && hasColumn(bot);
   });
   const closed = usePrefs((p) => !!(botId && p.closed[botId]));
-  if (!botId || !face) return <header className="chead" />;
+  if (!botId || !face) return <header className="chead" {...dragStrip} />;
   // Closed by choice. Then the header carries the way back.
   const off = has && closed;
 
   return (
-    <header className="chead">
+    <header className="chead" {...dragStrip}>
       {has && <Toggle botId={botId} name={name} off={off} />}
       <span className={`hface${has ? '' : ' lone'}`}>
         <Face face={face} size={24} />

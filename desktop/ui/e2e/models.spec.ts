@@ -24,7 +24,9 @@ async function modelsArrive(page: Page, listModels: () => unknown) {
 
   await expect(chip(page)).toHaveText(/^.+ · Low$/);
   await expect(field(page)).toHaveValue('half a thought');
-  await expect(page.getByRole('button', { name: /^Starts in Orbit/ })).toBeVisible();
+  await expect(page.getByRole('main').locator('.say')).toHaveText(
+    'Start a session with Orbit in no project.',
+  );
 }
 
 test('a draft learns the models that are listed after it opened', async ({

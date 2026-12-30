@@ -272,7 +272,7 @@ describe('a new session', () => {
     core.calls.length = 0;
     const voice = { audioBase64: 'c291bmQ=', mimeType: 'audio/mp4', seconds: 7 };
 
-    await core.store.startSession('', voice);
+    await core.store.startSession('', { voice });
 
     expect(core.calls[0]).toMatchObject({ method: 'createSession', params: { text: '', voice } });
   });

@@ -11,6 +11,10 @@ description = "Ortzi for the desktop"
 [lib]
 name = "ortzi_desktop"
 
+[features]
+# Release builds from a tag only: the app looks for its next release and installs it on a press.
+updater = ["dep:tauri-plugin-updater"]
+
 [dependencies]
 keyring = "4"
 open = "5"
@@ -18,6 +22,7 @@ ortzi-core = { path = "../../core" }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 tauri = { version = "2", features = [] }
+tauri-plugin-updater = { version = "=2.14.1", default-features = false, features = ["rustls-tls", "system-proxy"], optional = true }
 
 [dev-dependencies]
 tauri = { version = "2", features = ["test"] }
