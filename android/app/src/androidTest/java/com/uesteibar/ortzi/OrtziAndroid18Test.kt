@@ -7,12 +7,14 @@ import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.unit.dp
 import androidx.test.espresso.Espresso
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -258,5 +260,210 @@ class OrtziAndroid18Test {
         rule.onNodeWithText("Orbit Exclusive").assertIsDisplayed()
         rule.onAllNodes(hasText("Civic Exclusive")).assertCountEquals(0)
         assertTrue("Expected botId=orbit scope, got $seenScopes", ("orbit" to null) in seenScopes)
+    }
+
+    @Test
+    fun updates_debugBuildHidesUpdateUi_butShowsWhatsNewInSettings() {
+        rule.onNodeWithTag("home_title").performTouchInput { longClick() }
+        rule.waitUntil(5_000) {
+            rule.onAllNodes(hasTestTag("gateway_sheet")).fetchSemanticsNodes().isNotEmpty()
+        }
+        // Debug build shows What's new, never Check for updates
+        rule.onNodeWithTag("settings_whats_new").assertIsDisplayed()
+        rule.onAllNodes(hasTestTag("settings_check_updates")).assertCountEquals(0)
+
+        rule.onNodeWithTag("settings_whats_new").performClick()
+        rule.waitUntil(5_000) {
+            rule.onAllNodes(hasTestTag("whats_new_sheet")).fetchSemanticsNodes().isNotEmpty()
+        }
+        rule.onNodeWithText("What's new").assertIsDisplayed()
+        rule.onNodeWithText("Voice notes and files").assertIsDisplayed()
+        rule.onNodeWithTag("whats_new_done").performClick()
+        rule.waitUntil(5_000) {
+            rule.onAllNodes(hasTestTag("whats_new_sheet")).fetchSemanticsNodes().isEmpty()
+        }
+    }
+
+    @Test
+    fun updates_lineSheetNotesLaterFailedDownloadInstallAndWhatsNewOnce() {
+        val releasesJson = """
+            [
+              {
+                "tag_name": "desktop-v9.9.9",
+                "draft": false,
+                "prerelease": false,
+                "assets": [
+                  { "name": "Ortzi-9.9.9.apk", "browser_download_url": "https://example.invalid/desktop.apk" }
+                ]
+              },
+              {
+                "tag_name": "android-v0.4.0",
+                "draft": false,
+                "prerelease": false,
+                "assets": [
+                  { "name": "Ortzi-0.4.0.apk", "browser_download_url": "https://example.invalid/Ortzi-0.4.0.apk" },
+                  { "name": "changelog.json", "browser_download_url": "https://example.invalid/changelog.json" }
+                ]
+              }
+            ]
+        """.trimIndent()
+        val changelogJson = """
+            {
+              "releases": [
+                {
+                  "version": "0.4.0",
+                  "date": "2027-01-05",
+                  "changes": [
+                    { "title": "Stop running tasks", "text": "Stop a task directly from the running-tasks tray." }
+                  ]
+                },
+                {
+                  "version": "0.3.0",
+                  "date": "2027-01-02",
+                  "changes": [
+                    { "title": "Bot-scoped models", "text": "The model picker now shows each bot's own models." }
+                  ]
+                },
+                {
+                  "version": "0.2.0",
+                  "date": "2026-12-30",
+                  "changes": [
+                    { "title": "Installed release", "text": "Already on the phone." }
+                  ]
+                }
+              ]
+            }
+        """.trimIndent()
+
+        val failDownload = AtomicBoolean(true)
+        val ranNetworkOnMain = AtomicBoolean(false)
+        val installedFiles = java.util.Collections.synchronizedList(mutableListOf<String>())
+        val permissionAllowed = AtomicBoolean(false)
+
+        val fakeTransport = object : UpdateTransport {
+            override fun fetchText(url: String): String {
+                if (Looper.myLooper() == Looper.getMainLooper()) ranNetworkOnMain.set(true)
+                return if (url.endsWith("changelog.json")) changelogJson else releasesJson
+            }
+
+            override fun downloadFile(
+                url: String,
+                destination: java.io.File,
+                onProgress: (Long, Long) -> Unit,
+            ) {
+                if (Looper.myLooper() == Looper.getMainLooper()) ranNetworkOnMain.set(true)
+                if (failDownload.get()) {
+                    throw java.io.IOException("Connection timed out while downloading")
+                }
+                destination.parentFile?.mkdirs()
+                onProgress(512L, 1024L)
+                destination.writeBytes("fake-apk-bytes".toByteArray())
+                onProgress(1024L, 1024L)
+            }
+        }
+        val fakeInstaller = object : UpdateInstaller {
+            override fun canRequestPackageInstalls(): Boolean = permissionAllowed.get()
+            override fun requestInstallPermission(): Boolean = true
+            override fun launchInstaller(apkFile: java.io.File): String? {
+                installedFiles.add(apkFile.name)
+                return null
+            }
+        }
+
+        InstrumentationRegistry.getInstrumentation().runOnMainSync {
+            val st = appState()
+            st.configureUpdatesForTest(
+                enabled = true,
+                installedVersion = "0.2.0",
+                transport = fakeTransport,
+                installer = fakeInstaller,
+                lastSeenVersion = "0.2.0",
+            )
+            st.checkForUpdates(userInitiated = false)
+        }
+
+        // Home foot shows quiet "Update available · 0.4.0" (ignoring desktop-v9.9.9)
+        rule.waitUntil(5_000) {
+            appState().visibleHomeUpdate?.version == SemVer(0, 4, 0)
+        }
+        rule.onNodeWithTag("home_list").performScrollToNode(hasTestTag("home_update_line"))
+        rule.onNodeWithTag("home_update_line").assertIsDisplayed()
+        rule.onNodeWithText("Update available · 0.4.0").assertIsDisplayed()
+
+        // Tap opens update sheet with notes for 0.4.0 and 0.3.0 (not 0.2.0) and permission hint
+        rule.onNodeWithTag("home_update_line").performClick()
+        rule.waitUntil(5_000) {
+            rule.onAllNodes(hasTestTag("update_sheet")).fetchSemanticsNodes().isNotEmpty()
+        }
+        rule.onNodeWithText("Stop running tasks").assertIsDisplayed()
+        rule.onNodeWithText("Bot-scoped models").assertIsDisplayed()
+        rule.onAllNodes(hasText("Installed release")).assertCountEquals(0)
+        rule.onNodeWithTag("update_install_permission_note").assertIsDisplayed()
+
+        captureScreenshot("i3-android-18-update-sheet.png")
+
+        // Failed download shows reason and leaves app as it was
+        rule.onNodeWithTag("update_install").performClick()
+        rule.waitUntil(5_000) {
+            rule.onAllNodes(hasTestTag("update_error")).fetchSemanticsNodes().isNotEmpty()
+        }
+        rule.onNodeWithText("Connection timed out while downloading").assertIsDisplayed()
+        assertTrue(installedFiles.isEmpty())
+
+        // "Later" closes sheet and hides the Home line until next start
+        rule.onNodeWithTag("update_later").performClick()
+        rule.waitUntil(5_000) {
+            rule.onAllNodes(hasTestTag("update_sheet")).fetchSemanticsNodes().isEmpty()
+        }
+        rule.onAllNodes(hasTestTag("home_update_line")).assertCountEquals(0)
+
+        // Manual "Check for updates" in Settings re-opens the update sheet and succeeds on download + install
+        failDownload.set(false)
+        permissionAllowed.set(true)
+        rule.onNodeWithTag("home_title").performTouchInput { longClick() }
+        rule.waitUntil(5_000) {
+            rule.onAllNodes(hasTestTag("settings_check_updates")).fetchSemanticsNodes().isNotEmpty()
+        }
+        rule.onNodeWithTag("settings_check_updates").performClick()
+        rule.waitUntil(5_000) {
+            rule.onAllNodes(hasTestTag("update_sheet")).fetchSemanticsNodes().isNotEmpty()
+        }
+        rule.onNodeWithTag("update_install").performClick()
+        rule.waitUntil(5_000) { installedFiles.isNotEmpty() }
+        assertEquals(listOf("Ortzi-0.4.0.apk"), installedFiles)
+        assertFalse("Update checks/downloads must never run on the main thread", ranNetworkOnMain.get())
+        Espresso.pressBack()
+        rule.waitUntil(5_000) {
+            rule.onAllNodes(hasTestTag("update_sheet")).fetchSemanticsNodes().isEmpty()
+        }
+
+        // First start after version change shows What's new once, and not on the next start
+        val bundled = UpdatePolicy.parseChangelog(changelogJson)
+        InstrumentationRegistry.getInstrumentation().runOnMainSync {
+            val st = appState()
+            st.configureUpdatesForTest(
+                enabled = false,
+                installedVersion = "0.4.0",
+                bundledChangelog = bundled,
+                lastSeenVersion = "0.3.0",
+            )
+            st.runStartupWhatsNewCheckForTest()
+        }
+        rule.waitUntil(5_000) {
+            rule.onAllNodes(hasTestTag("whats_new_sheet")).fetchSemanticsNodes().isNotEmpty()
+        }
+        rule.onNodeWithText("Stop running tasks").assertIsDisplayed()
+        rule.onAllNodes(hasText("Bot-scoped models")).assertCountEquals(0)
+        rule.onNodeWithTag("whats_new_done").performClick()
+        rule.waitUntil(5_000) {
+            rule.onAllNodes(hasTestTag("whats_new_sheet")).fetchSemanticsNodes().isEmpty()
+        }
+
+        // Second start on same version does NOT show What's new again
+        InstrumentationRegistry.getInstrumentation().runOnMainSync {
+            appState().runStartupWhatsNewCheckForTest()
+        }
+        rule.waitForIdle()
+        rule.onAllNodes(hasTestTag("whats_new_sheet")).assertCountEquals(0)
     }
 }

@@ -53,6 +53,8 @@ import com.uesteibar.ortzi.ui.HomeScreen
 import com.uesteibar.ortzi.ui.ModelSheet
 import com.uesteibar.ortzi.ui.OrtziIconButton
 import com.uesteibar.ortzi.ui.SearchScreen
+import com.uesteibar.ortzi.ui.UpdateSheet
+import com.uesteibar.ortzi.ui.WhatsNewSheet
 import kotlinx.coroutines.delay
 import uniffi.ortzi_core.PlaceRef
 
@@ -176,6 +178,14 @@ fun OrtziRoot(state: OrtziState) {
         draft != null -> RootScreen.Draft
         state.searchOpen -> RootScreen.Search
         else -> RootScreen.Home
+    }
+
+    LaunchedEffect(state.selfUpdateEnabled) {
+        if (!state.selfUpdateEnabled) return@LaunchedEffect
+        while (true) {
+            delay(UpdatePolicy.CHECK_INTERVAL_MS)
+            state.checkForUpdates(userInitiated = false)
+        }
     }
 
     val snackbar = state.snackbar
@@ -310,6 +320,26 @@ fun OrtziRoot(state: OrtziState) {
                 onSelectEffort = { effort -> state.selectEffort(effort) },
             )
         }
+    }
+
+    val activeUpdate = state.availableUpdate
+    if (state.selfUpdateEnabled && state.showUpdateSheet && activeUpdate != null) {
+        UpdateSheet(
+            update = activeUpdate,
+            downloadState = state.updateDownloadState,
+            canInstallPackages = state.canInstallUpdates,
+            onUpdateClick = { state.startUpdateDownloadOrInstall() },
+            onLaterClick = { state.dismissUpdateLater() },
+            onDismiss = { state.closeUpdateSheet() },
+        )
+    }
+
+    val whatsNew = state.whatsNewReleases
+    if (whatsNew != null) {
+        WhatsNewSheet(
+            releases = whatsNew,
+            onDismiss = { state.dismissWhatsNew() },
+        )
     }
 }
 

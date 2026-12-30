@@ -361,6 +361,32 @@ fun HomeScreen(
                         }
                     }
                 }
+
+                val homeUpdate = state.visibleHomeUpdate
+                if (homeUpdate != null) {
+                    item(key = "home_update_footer") {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(top = 12.dp)
+                                .heightIn(min = 48.dp)
+                                .clickable(role = Role.Button) { state.openUpdateSheet() }
+                                .padding(horizontal = 20.dp)
+                                .testTag("home_update_line"),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                text = "Update available · ${homeUpdate.version}",
+                                fontSize = 14.sp,
+                                lineHeight = 20.sp,
+                                fontWeight = OrtziWeights.Medium,
+                                color = OrtziColors.Ink2,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                    }
+                }
             }
         }
     }
@@ -395,6 +421,14 @@ fun HomeScreen(
     if (showGatewaySheet) {
         GatewaySheet(
             mode = state.sessionMode,
+            versionName = state.installedVersionName,
+            selfUpdateEnabled = state.selfUpdateEnabled,
+            manualCheckState = state.manualUpdateCheckState,
+            onCheckForUpdates = { state.checkForUpdates(userInitiated = true) },
+            onOpenWhatsNew = {
+                showGatewaySheet = false
+                state.openWhatsNewFromSettings()
+            },
             onDismiss = { showGatewaySheet = false },
             onDisconnect = { state.disconnect() },
         )

@@ -1,11 +1,13 @@
 package com.uesteibar.ortzi.ui
 
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -24,6 +26,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.uesteibar.ortzi.ManualUpdateCheckState
 import com.uesteibar.ortzi.SessionMode
 import com.uesteibar.ortzi.theme.OrtziColors
 import com.uesteibar.ortzi.theme.OrtziWeights
@@ -32,6 +35,11 @@ import com.uesteibar.ortzi.theme.OrtziWeights
 @Composable
 fun GatewaySheet(
     mode: SessionMode,
+    versionName: String = "",
+    selfUpdateEnabled: Boolean = false,
+    manualCheckState: ManualUpdateCheckState = ManualUpdateCheckState.Idle,
+    onCheckForUpdates: () -> Unit = {},
+    onOpenWhatsNew: () -> Unit = {},
     onDismiss: () -> Unit,
     onDisconnect: () -> Unit,
 ) {
@@ -91,6 +99,17 @@ fun GatewaySheet(
 
                     SessionMode.Disconnected -> Unit
                 }
+                if (versionName.isNotBlank()) {
+                    Spacer(modifier = Modifier.height(3.dp))
+                    Text(
+                        text = "Ortzi $versionName",
+                        fontSize = 13.sp,
+                        lineHeight = 18.sp,
+                        color = OrtziColors.Ink3,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
             }
 
             HorizontalDivider(
@@ -99,6 +118,83 @@ fun GatewaySheet(
                 color = OrtziColors.Line2,
             )
             Spacer(modifier = Modifier.height(6.dp))
+
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(52.dp)
+                    .clip(RoundedCornerShape(12.dp))
+                    .clickable(role = Role.Button, onClick = onOpenWhatsNew)
+                    .padding(horizontal = 14.dp)
+                    .testTag("settings_whats_new"),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = "What's new",
+                    fontSize = 16.sp,
+                    fontWeight = OrtziWeights.Medium,
+                    color = OrtziColors.Ink,
+                    maxLines = 1,
+                )
+            }
+
+            if (selfUpdateEnabled) {
+                val checking = manualCheckState is ManualUpdateCheckState.Checking
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(12.dp))
+                        .clickable(enabled = !checking, role = Role.Button, onClick = onCheckForUpdates)
+                        .padding(horizontal = 14.dp)
+                        .testTag("settings_check_updates"),
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 52.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        Text(
+                            text = "Check for updates",
+                            fontSize = 16.sp,
+                            fontWeight = OrtziWeights.Medium,
+                            color = if (checking) OrtziColors.Ink3 else OrtziColors.Ink,
+                            maxLines = 1,
+                            modifier = Modifier.weight(1f),
+                        )
+                        when (manualCheckState) {
+                            ManualUpdateCheckState.Checking -> Text(
+                                text = "Checking…",
+                                fontSize = 13.5.sp,
+                                color = OrtziColors.Ink3,
+                                maxLines = 1,
+                            )
+
+                            ManualUpdateCheckState.UpToDate -> Text(
+                                text = "Up to date",
+                                fontSize = 13.5.sp,
+                                color = OrtziColors.Ink3,
+                                maxLines = 1,
+                                modifier = Modifier.testTag("settings_up_to_date"),
+                            )
+
+                            else -> Unit
+                        }
+                    }
+                    if (manualCheckState is ManualUpdateCheckState.Failed) {
+                        Text(
+                            text = manualCheckState.reason,
+                            fontSize = 13.sp,
+                            lineHeight = 18.sp,
+                            color = OrtziColors.Bad,
+                            modifier = Modifier
+                                .padding(bottom = 10.dp)
+                                .testTag("settings_check_error"),
+                        )
+                    }
+                }
+            }
 
             val actionLabel = if (mode is SessionMode.Demo) "Leave the demo" else "Disconnect"
             Row(
