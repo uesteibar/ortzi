@@ -487,6 +487,17 @@ Choices made while building, where the documents did not decide. One line of rea
 - **A refused model or level shows no reason.** No view model or listener carries a notice for it, and a new one needs both shells.
 - **A level stays remembered when the gateway refuses it.** He chose it for that model, and it is offered again with it.
 
+## I1 · core 17: the loose ends of the model selector
+
+This replaces the last two points of core 16.
+
+- **A choice not taken is a field of the composer view, `composer.refused`,** so no shell needs a new listener. The first sentence stands until his next choice or message; the refusal of a choice that he has replaced is not said.
+- **A level is remembered when the gateway takes it, for the model that runs then.** After a refused model, a level that the old model takes is remembered for the old one. During a turn, a level for a model that does not run yet is remembered when it is sent again with the next message.
+- **Everything that makes or changes a message waits behind a change of the model or effort** (`send`, `queue`, `editQueued`, `removeQueued`), so no message overtakes a pick.
+- **The fixture refuses one model, "Nova Lite 2",** so a shell can draw a refusal.
+- **A draft's row of the model in use draws the draft's level on the desktop.** The phone's row is left as it is: its selector is being drawn again.
+- **On the phone the refusal line above the text field has two lines,** because the reason is at the end. The core's sentence stays until the core clears it; a refusal of the call itself still goes after five seconds.
+
 ## I3 · Android 22: two selectors on the phone
 
 - **The effort chip is measured before the model chip,** so a long name is cut and the level is never pushed out; the model chip keeps 48 dp at any text size.
@@ -496,3 +507,4 @@ Choices made while building, where the documents did not decide. One line of rea
 - **The model sheet keeps its refusal line,** for a refusal that arrives after he has opened it again.
 - **The chip shows the level that the core sends.** In a chat a model with no remembered level keeps the chat's level, or the nearest one; the phone does not put the model's starting level in its place.
 - **The rig test of the effort keeps its old name,** because the `justfile` runs it by name.
+- **A draft's row of the model in use shows the draft's level on the phone too,** which replaces the point of core 17 that leaves the phone's row as it is.

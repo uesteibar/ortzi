@@ -905,7 +905,7 @@ fn choosing(gateway: &FakeGateway) -> Harness {
     wait_for("the models", || {
         !harness
             .core
-            .models(String::new(), None, None, false)
+            .models(String::new(), None, None, false, None)
             .groups
             .is_empty()
     });
@@ -1058,9 +1058,13 @@ fn each_model_offers_the_levels_that_the_gateway_says() {
     let harness = choosing(&gateway);
 
     // `None` is a level here.
-    let list = harness
-        .core
-        .models(String::new(), Option::None, Option::None, true);
+    let list = harness.core.models(
+        String::new(),
+        Option::None,
+        Option::None,
+        true,
+        Option::None,
+    );
 
     let groups: Vec<_> = list.groups.iter().map(|g| g.id.as_str()).collect();
     assert_eq!(groups, ["custom", "custom:second"]);

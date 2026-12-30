@@ -242,10 +242,24 @@ impl Backend for FixtureBackend {
             | Command::EditQueued { .. }
             | Command::RemoveQueued { .. }
             | Command::SetModel { .. }
-            | Command::SetEffort { .. }
             | Command::SetArchived { .. }
             | Command::SetUnread { .. } => Vec::new(),
+            // Nothing refuses a level here, so it is taken, and remembered, as it is chosen.
+            Command::SetEffort {
+                conversation_id,
+                effort,
+            } => {
+                let model_id = world.conv(&conversation_id).map(|c| c.model_id.clone());
+                if let Some(model_id) = model_id.filter(|id| !id.is_empty()) {
+                    world.prefs.efforts.insert(model_id, effort);
+                }
+                Vec::new()
+            }
         }
+    }
+
+    fn refusal(&self, model_id: &str) -> Option<&'static str> {
+        data::refusal(model_id)
     }
 
     fn next_due_ms(&self) -> Option<i64> {

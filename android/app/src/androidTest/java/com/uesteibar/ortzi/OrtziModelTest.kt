@@ -45,6 +45,7 @@ private const val HAIKU = "anthropic/haiku-5.5"
 private const val SOL = "openai/gpt-6.2-sol"
 private const val TERA = "openai/gpt-5.6-tera"
 private const val GEMMA = "openrouter/gemma-4-27b"
+private const val REFUSED = "openrouter/nova-lite-2"
 
 /** The model chip, the effort chip and their two sheets, against the fixture backend. */
 @RunWith(AndroidJUnit4::class)
@@ -137,8 +138,9 @@ class OrtziModelTest {
                     botId: String?,
                     conversationId: String?,
                     all: Boolean,
+                    inUse: String?,
                 ): ModelList {
-                    val list = delegate.models(query, botId, conversationId, all)
+                    val list = delegate.models(query, botId, conversationId, all, inUse)
                     return list.copy(
                         groups = list.groups.map { group -> group.copy(models = group.models.map(change)) },
                         matches = list.matches.map(change),
@@ -390,6 +392,54 @@ class OrtziModelTest {
     }
 
     @Test
+    fun aModelThatIsRefusedIsSaidWithTheReasonUntilHisNextChoice() {
+        val said = "The gateway refused the model Nova Lite 2: model_unavailable."
+        openSession()
+        openModels()
+        rule.onNodeWithTag("model_search_input").performTextInput("nova lite")
+        await("model_match_$REFUSED")
+        rule.onNodeWithTag("model_match_$REFUSED").performClick()
+        awaitGone("model_sheet")
+
+        await("composer_model_refusal")
+        rule.onNodeWithTag("composer_model_refusal", useUnmergedTree = true).assertTextContains(said)
+        awaitChips("Opus 5.6", "High")
+        openModels()
+        rule.onNodeWithTag("model_refusal").assertTextContains(said)
+        closeSheet()
+
+        takeLevel("low")
+        awaitGone("composer_model_refusal")
+    }
+
+    @Test
+    fun theShortListOfADraftHoldsAModelPickedFromSearch() {
+        openDraft()
+        openModels()
+        rule.onNodeWithTag("model_search_input").performTextInput("haiku")
+        await("model_match_$HAIKU")
+        rule.onNodeWithTag("model_match_$HAIKU").performClick()
+        awaitGone("model_sheet")
+        awaitChips("Haiku 5.5", "High")
+
+        openModels()
+        rule.onNodeWithTag("model_list").performScrollToNode(hasTestTag("model_opt_$HAIKU"))
+        rule.onNodeWithTag("model_opt_$HAIKU").assertIsSelected()
+    }
+
+    @Test
+    fun inADraftTheRowOfTheModelInUseShowsTheLevelOfTheDraft() {
+        openDraft()
+        pick(FABLE)
+        awaitChips("Fable 5.2", "X-high")
+        takeLevel("max")
+        awaitChips("Fable 5.2", "Max")
+
+        openModels()
+        rule.onNodeWithTag("model_opt_$FABLE").assertTextContains("Max")
+    }
+
+    @Test
     fun anEmptyListSaysSoAndOffersToEditIt() {
         onMain {
             appState().wrapCoreForTest { delegate ->
@@ -399,8 +449,9 @@ class OrtziModelTest {
                         botId: String?,
                         conversationId: String?,
                         all: Boolean,
+                        inUse: String?,
                     ): ModelList {
-                        val list = delegate.models(query, botId, conversationId, all)
+                        val list = delegate.models(query, botId, conversationId, all, inUse)
                         return if (all) list else ModelList(emptyList(), emptyList(), list.efforts)
                     }
                 }

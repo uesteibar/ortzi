@@ -489,6 +489,7 @@ impl Inner {
         now_ms: i64,
     ) -> Result<(), OrtziError> {
         let text = self.taken(id, text)?;
+        self.world.refused.remove(id);
         let line = Line::Conversation(id.to_string());
         if self.lines.contains_key(&line) {
             self.hold(line, id, text, queued, now_ms);
@@ -1088,23 +1089,34 @@ impl OrtziCore {
     }
 
     /// What the model picker shows: the models of the bot of `conversation_id`, or of `bot_id`
-    /// for a draft. With neither, those of every bot.
-    #[uniffi::method(default(bot_id = None, conversation_id = None, all = false))]
+    /// for a draft. With neither, those of every bot. `in_use` is the model that a draft holds:
+    /// the short list has it, as it has the model of a conversation.
+    #[uniffi::method(default(bot_id = None, conversation_id = None, all = false, in_use = None))]
     pub fn models(
         &self,
         query: String,
         bot_id: Option<String>,
         conversation_id: Option<String>,
         all: bool,
+        in_use: Option<String>,
     ) -> ModelList {
         self.run(|inner, _| {
             let (bot, conversation) = (bot_id.as_deref(), conversation_id.as_deref());
-            let in_use = conversation.and_then(|id| inner.world.conv(id));
-            let in_use = in_use
+            // A conversation says which model it runs; a draft is only known to the shell.
+            let conv = conversation.and_then(|id| inner.world.conv(id));
+            let in_use = conv
                 .map(|c| c.model_id.clone())
+                .or(in_use)
                 .filter(|id| !id.is_empty());
-            inner.world.listed_in_use = in_use;
-            project::models(&inner.world, &query, bot, conversation, all)
+            inner.world.listed_in_use = in_use.clone();
+            project::models(
+                &inner.world,
+                &query,
+                bot,
+                conversation,
+                all,
+                in_use.as_deref(),
+            )
         })
     }
 
@@ -1162,6 +1174,7 @@ impl OrtziCore {
                     model_name,
                     effort: world.start_effort(model_id).unwrap_or(Effort::High),
                     turn_running: false,
+                    refused: None,
                 },
             })
         })
@@ -1385,6 +1398,15 @@ impl OrtziCore {
             }
             let current = inner.reachable(&conversation_id)?.effort;
             let effort = inner.world.switched_effort(&model_id, current);
+            inner.world.refused.remove(&conversation_id);
+            if let Some(reason) = inner.backend.refusal(&model_id) {
+                let name = inner.world.model(&model_id).map(|m| m.name.clone());
+                let what = format!("model {}", name.unwrap_or_default());
+                inner
+                    .world
+                    .say_not_taken(&conversation_id, &what, Some(reason));
+                return Ok(());
+            }
             let conv = inner.reachable(&conversation_id)?;
             conv.model_id = model_id.clone();
             conv.effort = effort.unwrap_or(current);
@@ -1405,9 +1427,8 @@ impl OrtziCore {
             let model_id = inner.reachable(&conversation_id)?.model_id.clone();
             offers(&inner.world, &model_id, effort)?;
             inner.reachable(&conversation_id)?.effort = effort;
-            if !model_id.is_empty() {
-                inner.world.prefs.efforts.insert(model_id, effort);
-            }
+            inner.world.refused.remove(&conversation_id);
+            // The backend remembers the level, once it knows that it is taken.
             inner.command(
                 Command::SetEffort {
                     conversation_id,
@@ -1573,6 +1594,7 @@ impl OrtziCore {
             let stage = (!attachments.is_empty())
                 .then(|| inner.file_stager(&conversation_id, attachments))
                 .transpose()?;
+            inner.world.refused.remove(&conversation_id);
             let line = Line::Conversation(conversation_id.clone());
             Ok::<_, OrtziError>((words, stage, inner.line_up(line)))
         })?;

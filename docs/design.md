@@ -167,24 +167,25 @@ On the desktop, in place of the picker of mock round 3 (the owner chose this lat
 
 - A search field at the top, "Search models". It has the focus.
 - The models that he keeps, in groups by provider: a check on the one in use, the name, and at the right in grey the effort that the model remembers.
-- The effort strip under the list: "Effort · " and the model's name, then one segment for each level that the model really has; many levels wrap onto a second row. A model with none shows one line, "Kimi K3 has no effort levels.".
+- The effort strip under the list: "Effort · " and the model's name, then one segment for each level that the model really has, "X-high" for extra high; many levels wrap onto a second row. A model with none shows one line, "Kimi K3 has no effort levels.".
+- In a new-session draft the row of the model in use shows the draft's level, as the strip does.
 - A foot: "Edit list", and the keys.
 - A press on a model uses it, with its remembered effort, and closes. A press on a level uses the strip's model with that level and closes.
 - Keys: ↑ ↓ move, and the strip follows the row; ← → change that row's level, not yet sent; ↵ uses the row with the level shown; Esc closes and sends nothing. With text in the search field ← → move in the text.
 - Search reaches every model, to use one once without keeping it; a match shows its provider at the right. No match: "No model matches.".
 - "Edit list" turns the popover into all the models, each with a checkbox; search filters it; "Done" or Esc goes back. No strip here.
-- When the gateway refuses a model or a level, the chip keeps the old value and one grey line under the composer says why.
+- When the gateway refuses a model or a level, the chip keeps the old value and one grey line under the composer says why, with the gateway's reason, until his next choice or message in that conversation.
 
 On the phone these lines take the place of the ones above. The model and the effort are two selectors, decided by the owner on 2026-12-30:
 - Two quiet chips side by side in the composer, each with a chevron and a 48 dp target: the model ("Opus 5.6") and its effort ("High"). TalkBack says "Model: Opus 5.6" and "Effort: High". A long model name is cut with an ellipsis; the effort chip keeps its room. A model with no effort setting has no effort chip.
 - The effort chip always shows the level in use. After a change of model it is the one that the model remembers; else a chat keeps its own level, or the nearest that the model has, and a draft takes the one that the model starts with.
 - The model chip opens a sheet of about 70 % of the screen. The header row is the search field, without the focus, and the quiet text button "Edit list".
-- Empty query: the models that he keeps, in groups by provider as the core gives them: a check at the left of the one in use, the name, and at the right in grey the effort that the model remembers, or nothing. An empty list is one line, "No model is on your list."
+- Empty query: the models that he keeps, in groups by provider as the core gives them: a check at the left of the one in use, the name, and at the right in grey the effort that the model remembers, or nothing. In a new-session draft the row of the model in use shows the draft's level, as the effort chip does. An empty list is one line, "No model is on your list."
 - With a query: every model, also one that he does not keep, each with its provider.
 - "Edit list": every model with a checkbox, the search field filters, "Done" goes back.
 - A tap on a model uses it and closes the sheet.
 - The effort chip opens a small bottom sheet: one quiet title, "Effort · <model>", then one row for each level that the model has, in the gateway's order, "X-high" for extra high, with a check on the one in use. A tap takes it and closes the sheet. The rows scroll when they do not fit.
-- When the gateway refuses a model or a level, the chip keeps the old value and one grey line above the composer's text field says why, for five seconds.
+- When the gateway refuses a model or a level, the chip keeps the old value and one quiet grey line says why, in the model sheet and above the composer's text field (two lines there at most). A choice that the gateway did not take is said with its reason until his next choice or message; any other refusal goes after five seconds.
 
 ## Projects collapse
 

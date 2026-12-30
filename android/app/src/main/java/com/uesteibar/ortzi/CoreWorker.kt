@@ -57,6 +57,7 @@ internal interface CoreClient {
         botId: String? = null,
         conversationId: String? = null,
         all: Boolean = false,
+        inUse: String? = null,
     ): ModelList
     fun keepModel(modelId: String, kept: Boolean)
     fun draft(place: PlaceRef): Draft
@@ -110,7 +111,8 @@ internal class RealCoreClient(
         botId: String?,
         conversationId: String?,
         all: Boolean,
-    ): ModelList = raw.models(query, botId, conversationId, all)
+        inUse: String?,
+    ): ModelList = raw.models(query, botId, conversationId, all, inUse)
     override fun keepModel(modelId: String, kept: Boolean) = raw.keepModel(modelId, kept)
     override fun draft(place: PlaceRef): Draft = raw.draft(place)
     override fun openConversation(conversationId: String) = raw.openConversation(conversationId)
