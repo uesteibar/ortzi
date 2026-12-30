@@ -181,7 +181,7 @@ button:disabled.gplus { cursor: default; }
 .hface { flex: none; margin: 0 4px 0 4px; }
 .hface.lone { margin-left: 10px; }
 .newbtn { height: 30px; padding: 0 12px 0 9px; gap: 6px; color: var(--ink); }
-.ctitle { flex: 1 1 auto; min-width: 0; display: flex; align-items: center; gap: 6px; }
+.ctitle { position: relative; flex: 1 1 auto; min-width: 0; min-height: 26px; display: flex; align-items: center; gap: 6px; }
 .crumbs { flex: none; display: inline-flex; align-items: center; gap: 2px; color: var(--ink4); }
 .crumb { height: 26px; padding: 0 6px; border-radius: var(--r1); color: var(--ink3); font-size: 13.5px; transition: background-color var(--t1), color var(--t1); }
 @media (hover: hover) { .crumb:hover { background: var(--sel); color: var(--ink); } }
@@ -479,8 +479,16 @@ button.updateline:not(.ib) { height: 26px; padding: 0 8px; border-radius: var(--
 .sheet-f { flex: none; display: flex; align-items: center; justify-content: flex-end; gap: 8px; padding: 16px 20px; color: var(--ink2); font-size: 13px; }
 .sheet-f progress { flex: 1 1 auto; height: 4px; accent-color: var(--ink); }
 .sheet-f .btn:disabled { opacity: .5; cursor: default; }
-.ortzibtn { flex: none; align-self: center; margin-top: auto; height: 26px; padding: 0 8px; border-radius: var(--r1); color: var(--ink3); font-size: 11.5px; font-weight: 560; }
-.bots-list .ortzibtn { align-self: flex-start; }
+.ortzimark { position: relative; flex: none; align-self: center; margin-top: auto; }
+.bots-list .ortzimark { align-self: flex-start; }
+.ortzibtn { display: block; height: 26px; padding: 0 8px; border-radius: var(--r1); color: var(--ink3); font-size: 11.5px; font-weight: 560; }
+/* The sign of a connection that was lost moments ago. It takes no room anywhere. */
+.retsign { position: absolute; top: 0; bottom: 0; display: flex; align-items: center; gap: 7px; color: var(--ink3); font-size: 12.5px; white-space: nowrap; pointer-events: none; visibility: hidden; opacity: 0; transition: opacity 180ms var(--out), visibility 180ms; }
+.retsign.on { visibility: visible; opacity: 1; }
+.ortzimark .retsign { left: calc(100% - 2px); }
+.ctitle .retsign { right: 0; padding-left: 28px; background: linear-gradient(to right, transparent, var(--bg) 20px); }
+.ring { flex: none; width: 11px; height: 11px; border: 1.6px solid var(--line); border-top-color: var(--ink2); border-radius: 50%; animation: turn .9s linear infinite paused; }
+.retsign.on .ring { animation-play-state: running; }
 .leavepop { transform-origin: bottom left; }
 .leavepop .pop-h + .leave-at { padding: 0 10px 6px; font-size: 13px; overflow-wrap: anywhere; }
 .leavepop .coreerr { padding: 0 10px 6px; }

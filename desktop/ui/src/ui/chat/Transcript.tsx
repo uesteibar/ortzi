@@ -31,7 +31,9 @@ export function Transcript() {
   const status = useCore((s) => s.conversation!.status);
   const firstNewId = useCore((s) => s.conversation!.firstNewItemId);
   const hasOlder = useCore((s) => s.conversation!.hasOlder);
-  const online = useCore((s) => (s.roster?.connection?.state ?? 'online') === 'online');
+  const link = useCore((s) => s.roster?.connection?.state ?? 'online');
+  /** In the first moments after a loss the core keeps what is asked for until it is back. */
+  const online = link === 'online' || link === 'returning';
   const store = useCoreStore();
   /** What he sent that is no message yet: it stands where the message will. */
   const waiting = shownNotes(useSent(id), items);
@@ -176,8 +178,8 @@ export function Transcript() {
   };
   // What was asked for on a connection that is gone does not come.
   useEffect(() => {
-    if (!online) asked.current = undefined;
-  }, [online]);
+    if (link !== 'online') asked.current = undefined;
+  }, [link]);
 
   // What he just sent comes into sight, wherever he was reading.
   const own = items.filter((i) => i.body.type === 'user').length + waiting.length;
