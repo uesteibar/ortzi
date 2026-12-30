@@ -35,9 +35,9 @@ test('⌘[ goes back and ⌘] forward, and a new move drops the forward places',
   await expect(heading(app)).toHaveText('Sentinel');
 
   await visit(app, 3);
-  const third = await heading(app).textContent();
+  await expect(heading(app)).toHaveText('Juno');
   await forward(app);
-  await expect(heading(app)).toHaveText(third!);
+  await expect(heading(app)).toHaveText('Juno');
   await back(app);
   await expect(heading(app)).toHaveText('Sentinel');
 });
