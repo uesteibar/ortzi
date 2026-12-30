@@ -11,14 +11,19 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.unit.dp
+import androidx.test.espresso.Espresso
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
+import uniffi.ortzi_core.ItemBody
 import uniffi.ortzi_core.OrtziException
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
@@ -112,5 +117,60 @@ class OrtziAndroid18Test {
         }
         assertFalse("stopTask must not run on the main thread", ranOnMain.get())
         assertTrue(appState().conversation?.tasks?.none { it.id == "task_review" } == true)
+    }
+
+    @Test
+    fun silentReply_showsQuietReceiptWithNoBubbleFaceOrUnreadMark() {
+        // Expand Orbit and verify s_cron ("Quick question about cron") has no unread mark on Home
+        rule.onNodeWithTag("bot_toggle_orbit").performClick()
+        rule.onNodeWithTag("home_list").performScrollToNode(hasTestTag("session_s_cron"))
+        rule.onNodeWithTag("session_s_cron").assertIsDisplayed()
+        rule.onAllNodes(hasTestTag("session_mark_s_cron"), useUnmergedTree = true).assertCountEquals(0)
+
+        // Open s_cron: shows user bubble and one quiet receipt "Stayed silent · HH:mm" with no reply bubble
+        rule.onNodeWithTag("session_s_cron").performClick()
+        rule.waitUntil(5_000) {
+            rule.onAllNodes(hasTestTag("chat_screen")).fetchSemanticsNodes().isNotEmpty() &&
+                appState().conversation?.id == "s_cron"
+        }
+
+        val items = appState().conversation!!.items
+        val receiptItem = items.first { (it.body as? ItemBody.Receipt)?.text == "Stayed silent" }
+        assertTrue(items.none { it.body is ItemBody.Reply })
+        rule.onNodeWithTag("receipt_${receiptItem.id}").assertIsDisplayed()
+        rule.onNodeWithText(
+            "Stayed silent · ${Formatting.formatClock(receiptItem.timeMs)}",
+        ).assertIsDisplayed()
+        rule.onAllNodes(hasTestTag("user_bubble_${receiptItem.id}")).assertCountEquals(0)
+    }
+
+    @Test
+    fun search_chainOfWordStartsFindsSessionAndFollowsCoreOrder() {
+        rule.onNodeWithTag("home_search").performClick()
+        rule.waitUntil(5_000) {
+            rule.onAllNodes(hasTestTag("search_input")).fetchSemanticsNodes().isNotEmpty()
+        }
+
+        // Chain of word starts ("q q c" -> "Quick question about cron")
+        rule.onNodeWithTag("search_input").performTextInput("q q c")
+        Espresso.closeSoftKeyboard()
+        rule.waitUntil(5_000) {
+            rule.onAllNodes(hasTestTag("search_conv_s_cron")).fetchSemanticsNodes().isNotEmpty()
+        }
+        rule.onNodeWithTag("search_conv_s_cron").assertIsDisplayed()
+
+        // Ranked multi-session query ("sa vi") follows exact order returned by the core
+        rule.onNodeWithTag("search_clear").performClick()
+        rule.onNodeWithTag("search_input").performTextInput("sa vi")
+        Espresso.closeSoftKeyboard()
+        val expectedIds = appState().search("sa vi").sessions.map { it.conversationId }
+        assertTrue("Expected at least 2 matching sessions for 'sa vi', got $expectedIds", expectedIds.size >= 2)
+        rule.waitUntil(5_000) {
+            rule.onAllNodes(hasTestTag("search_conv_${expectedIds[0]}")).fetchSemanticsNodes().isNotEmpty() &&
+                rule.onAllNodes(hasTestTag("search_conv_${expectedIds[1]}")).fetchSemanticsNodes().isNotEmpty()
+        }
+        val firstTop = rule.onNodeWithTag("search_conv_${expectedIds[0]}").fetchSemanticsNode().boundsInRoot.top
+        val secondTop = rule.onNodeWithTag("search_conv_${expectedIds[1]}").fetchSemanticsNode().boundsInRoot.top
+        assertTrue("Sessions must appear in core order ($firstTop < $secondTop)", firstTop < secondTop)
     }
 }
