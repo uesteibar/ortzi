@@ -159,7 +159,12 @@ oldest first, empty when nothing runs. A `title` is one line of at most 80 chara
   Accents and case do not count.
 - Longer pieces rank above shorter ones, neighbouring words above distant ones, early words above
   late ones and a whole word above a part. A piece away from the one before needs two letters.
-  Of equal rows the newer is first. `places` ranks by the same rule. `models` is as before.
+  That score orders `places` and the commands. `models` is as before.
+- **Bot chats, sessions and `more` are ordered by where they match, then by the latest activity,
+  then by that score.** First the rows with every term in the title at the start of a word, then
+  those with every term in the title, then those that need the place or the preview.
+- **Without a query `recent` holds the five sessions that were active last,** over all bots, the
+  latest first, none archived, and `sessions` is empty. A shell draws `recent` first.
 - A shell gives its own commands as `commands: { id, label, words? }[]`, where `words` are more
   words to match on. The result's `commands` holds the ids that match, the best first. Without a
   query it is empty.
