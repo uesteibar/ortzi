@@ -98,6 +98,7 @@ test('the line also shows before there is a bot to show', async ({ page, site, c
     const roster: Roster = {
       revision: 1,
       needsYou: [],
+      pinned: [],
       bots: [],
       connection: { state: 'offline', message: 'The gateway cannot be reached' },
     };

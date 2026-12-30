@@ -55,6 +55,17 @@ test('at either end the key does nothing, and it is never the browser’s', asyn
   expect((await taken()).every(Boolean)).toBe(true);
 });
 
+test('an archived session that he opened is a place like any other', async ({ app }) => {
+  await app.keyboard.press('Meta+k');
+  await finder(app).getByRole('combobox').fill('MER-90');
+  await finder(app).getByRole('option', { name: /MER-90/ }).click();
+  await expect(heading(app)).toHaveText('MER-90 · Push notifications');
+  await visit(app, 2);
+  await expect(heading(app)).toHaveText('Sentinel');
+  await back(app);
+  await expect(heading(app)).toHaveText('MER-90 · Push notifications');
+});
+
 test('an archived session is skipped', async ({ app }) => {
   await botRow(app, 'Orbit').click();
   const wrapper = sessions(app).getByRole('region', { name: 'Meridian' }).locator('.srw.can').first();

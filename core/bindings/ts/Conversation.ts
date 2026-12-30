@@ -4,6 +4,7 @@ import type { Composer } from "./Composer";
 import type { ConversationKind } from "./ConversationKind";
 import type { Face } from "./Face";
 import type { Item } from "./Item";
+import type { Pin } from "./Pin";
 import type { Queue } from "./Queue";
 import type { Request } from "./Request";
 import type { StatusLine } from "./StatusLine";
@@ -33,7 +34,7 @@ firstNewItemId: string | null,
 /**
  * Set while a turn runs. It sits below the last item.
  */
-status: StatusLine | null, queue: Queue, request: Request | null, composer: Composer, archive: Archive, 
+status: StatusLine | null, queue: Queue, request: Request | null, composer: Composer, archive: Archive, pin: Pin, 
 /**
  * What runs in the background for this conversation, the oldest first. Empty: nothing does.
  */

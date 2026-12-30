@@ -117,30 +117,31 @@ const asked = ({ id, name, label, words }: Command): SearchCommand => ({
   words: words ?? null,
 });
 
-function More({ rows, now }: { rows: FoundMore[]; now: number }) {
-  if (!rows.length) return null;
+const moreKey = (row: FoundMore) => `more|${row.title}|${row.path}|${row.timeMs}`;
+
+function moreContent(row: FoundMore, now: number) {
   return (
     <>
-      <div className="f-h">More</div>
-      {rows.map((row) => (
-        <div
-          className="f-row f-more"
-          role="option"
-          aria-selected={false}
-          aria-disabled
-          key={`${row.title}|${row.path}|${row.timeMs}`}
-        >
-          <Mark mark="none" />
-          {row.face && <Face face={row.face} size={20} />}
-          <span className="f-t cut">{row.title}</span>
-          <span className="f-p cut">{row.path}</span>
-          <span className="f-why">{row.reason}</span>
-          <span className="f-at">{when(row.timeMs, now)}</span>
-        </div>
-      ))}
+      <Mark mark="none" />
+      {row.face && <Face face={row.face} size={20} />}
+      <span className="f-t cut">{row.title}</span>
+      <span className="f-p cut">{row.path}</span>
+      <span className="f-why">{row.reason}</span>
+      <span className="f-at">{when(row.timeMs, now)}</span>
     </>
   );
 }
+
+/** What he can open of "More": an archived session. */
+const moreChoices = (store: CoreStore, rows: FoundMore[], now: number): Choice[] =>
+  rows.flatMap((row) => {
+    const id = row.conversationId;
+    if (id === null) return [];
+    return { key: moreKey(row), content: moreContent(row, now), pick: () => openSession(store, id) };
+  });
+
+const moreOf = (result: SearchResults | Places | undefined) =>
+  result && 'more' in result ? result.more : [];
 
 function Panel({ opened }: { opened: Opened }) {
   const store = useCoreStore();
@@ -202,8 +203,9 @@ function Panel({ opened }: { opened: Opened }) {
       : [...found, commandGroup(AT_REST)];
   };
   const groups = groupsOf(answer.result, answer.query ?? '');
-  const rows = groups.flatMap((group) => group.rows);
-  const more = answer.result && 'more' in answer.result ? answer.result.more : [];
+  const more = moreOf(answer.result);
+  const openable = moreChoices(store, more, now);
+  const rows = [...groups.flatMap((group) => group.rows), ...openable];
   const at = Math.min(selected, Math.max(0, rows.length - 1));
 
   useEffect(() => {
@@ -228,8 +230,34 @@ function Panel({ opened }: { opened: Opened }) {
       setSelected(Math.max(0, Math.min(rows.length - 1, at + step)));
     } else if (event.key === 'Enter' && !event.nativeEvent.isComposing) {
       event.preventDefault();
-      pick(groupsOf(await answer.current(), query).flatMap((group) => group.rows)[at]);
+      const result = await answer.current();
+      pick(
+        [
+          ...groupsOf(result, query).flatMap((group) => group.rows),
+          ...moreChoices(store, moreOf(result), now),
+        ][at],
+      );
     }
+  };
+
+  const option = (row: Choice, quiet = false) => {
+    const mine = rows.findIndex((other) => other.key === row.key);
+    return (
+      <button
+        type="button"
+        tabIndex={-1}
+        className={`f-row${quiet ? ' f-more f-open' : ''}${mine === at ? ' sel' : ''}`}
+        role="option"
+        aria-selected={mine === at}
+        data-mark={row.mark}
+        key={row.key}
+        onMouseDown={(e) => e.preventDefault()}
+        onMouseMove={() => setSelected(mine)}
+        onClick={() => pick(row)}
+      >
+        {row.content}
+      </button>
+    );
   };
 
   const Icon = places ? Plus : Search;
@@ -269,28 +297,25 @@ function Panel({ opened }: { opened: Opened }) {
           {groups.map((group) => (
             <Fragment key={group.label ?? ''}>
               {group.label && group.rows.length > 0 && <div className="f-h">{group.label}</div>}
-              {group.rows.map((row) => {
-                const mine = rows.indexOf(row);
-                return (
-                  <button
-                    type="button"
-                    tabIndex={-1}
-                    className={`f-row${mine === at ? ' sel' : ''}`}
-                    role="option"
-                    aria-selected={mine === at}
-                    data-mark={row.mark}
-                    key={row.key}
-                    onMouseDown={(e) => e.preventDefault()}
-                    onMouseMove={() => setSelected(mine)}
-                    onClick={() => pick(row)}
-                  >
-                    {row.content}
-                  </button>
-                );
-              })}
+              {group.rows.map((row) => option(row))}
             </Fragment>
           ))}
-          <More rows={more} now={now} />
+          {more.length > 0 && <div className="f-h">More</div>}
+          {more.map((row) => {
+            const choice = openable.find((other) => other.key === moreKey(row));
+            if (choice) return option(choice, true);
+            return (
+              <div
+                className="f-row f-more"
+                role="option"
+                aria-selected={false}
+                aria-disabled
+                key={moreKey(row)}
+              >
+                {moreContent(row, now)}
+              </div>
+            );
+          })}
           {answer.result && !rows.length && !more.length && (
             <p className="empty">
               {places ? 'No place matches' : 'Nothing matches'} “{answer.query}”.

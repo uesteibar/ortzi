@@ -2,6 +2,7 @@
 import type { BotRow } from "./BotRow";
 import type { Connection } from "./Connection";
 import type { NeedsYouRow } from "./NeedsYouRow";
+import type { PinnedRow } from "./PinnedRow";
 
 export type Roster = { 
 /**
@@ -11,7 +12,12 @@ revision: number,
 /**
  * Longest wait first. Empty: there is no Needs-you section.
  */
-needsYou: Array<NeedsYouRow>, bots: Array<BotRow>, 
+needsYou: Array<NeedsYouRow>, 
+/**
+ * The pinned sessions of all bots that are not archived, latest activity first. Empty:
+ * there is no Pinned section. Each is in its project under its bot too.
+ */
+pinned: Array<PinnedRow>, bots: Array<BotRow>, 
 /**
  * Whether the rows above are live. The fixture is always online. The core always sends it.
  * It is optional so that a roster that a shell builds itself needs none: that means online.

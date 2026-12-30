@@ -35,6 +35,9 @@ export const help = value<GroupId | null>(null);
 /** The session row whose title is being written. */
 export const renamingRow = value<string | null>(null);
 
+/** The same for a row of the Pinned section, which the session has beside the one in its project. */
+export const renamingPinned = value<string | null>(null);
+
 /** The session whose title is being written over its chat. */
 export const renamingChat = value<string | null>(null);
 

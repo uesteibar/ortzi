@@ -18,7 +18,7 @@ vi.mock('@tauri-apps/api/event', () => ({
   },
 }));
 
-const roster: Roster = { revision: 3, needsYou: [], bots: [] };
+const roster: Roster = { revision: 3, needsYou: [], pinned: [], bots: [] };
 
 function started() {
   const heard: string[] = [];

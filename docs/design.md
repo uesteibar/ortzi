@@ -63,9 +63,17 @@ Take every value from `mocks/r3/shared/tokens.css`. The main ones:
 - Each row: what is asked, where, and how long it waits. It opens the conversation with the request card visible.
 - With nothing waiting, the section or button does not exist.
 
+## Pinned and archived sessions
+
+- A session row offers "Pin to top" or "Unpin": on the phone in the row sheet, on the Mac in the right-click menu of the row, in the menu of the title over the chat, and with the key P on a focused row. A bot chat offers neither.
+- The pin is Hermes' own flag, so both devices show the same pins, and Hermes leaves a pinned session out of automatic archive. A pinned session stays in its project, with a small grey pin.
+- **"Pinned"** is a section over the bots: on the phone between "Needs you" and the bots, on the Mac at the top of list mode (the rail has a button, below). A row shows the bot's face, the title and the mark, and takes the actions of a session row. Without a pin there is no section.
+- **On the Mac rail** a pin button stands under the "Needs you" button, in its place when nothing needs you. It carries no count and no mark. It opens a panel headed "Pinned", built like the "Needs you" panel: face, title, state mark, time. A press opens the conversation and closes the panel; so do Esc and a press outside, without opening anything. One rail panel is open at a time. A focused row takes the menu and the keys of a session row. The sessions column has no "Pinned" section.
+- An archived session opens from the finder. In the place of the composer stand one quiet grey line, "Archived", and a "Restore" button.
+
 ## Phone: the tree
 
-- Home is one list: Needs you, then the bots.
+- Home is one list: Needs you, Pinned, then the bots.
 - A tap on a bot row opens its bot chat. A 48 px target at the right opens the bot in place.
 - Inside an open bot: a grey "New session" row first, then the project headers, then the sessions under each header. A bot without sessions shows only the "New session" row.
 - The row of the open bot sticks to the top while its sessions scroll.
@@ -85,7 +93,7 @@ Take every value from `mocks/r3/shared/tokens.css`. The main ones:
   - Top right of a face: the mark of the bot chat, with a 2 px white ring.
   - Bottom right, smaller and quieter: the mark of the sessions. Grey when sessions work or have unread replies, magenta when a session needs him. The two marks never merge.
   - Hover or keyboard focus on another bot shows a card: name, time, the preview, and one line such as "Sessions · 1 needs you · 2 working". The selected bot shows no card.
-  - The rail also holds the Needs-you button, the finder button and "+".
+  - The rail also holds the Needs-you button, the Pinned button, the finder button and "+".
 - **List mode** (248 px): the same column as bot rows. A button and ⌘B switch the modes. The rail is the default, and the choice is remembered.
 - **The sessions column** (280 px): the bot's face and name, a "+", a pinned two-line "Bot chat" row, a filter field, then every project with its sessions, active first, with sticky project headers.
 - **The Mac window has no title bar.** The window buttons sit over the top of the bots column, which starts below them (in full screen they are hidden and the space closes); every column runs to the top edge, and its top strip drags the window and zooms it on a double click, with controls still taking their presses. Other systems and the browser keep their frame.

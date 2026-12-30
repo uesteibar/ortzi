@@ -377,7 +377,10 @@ class OrtziAttachmentTest {
     fun fixtureTranscript_showsPictureAndFileChip() {
         rule.onNodeWithTag("bot_toggle_orbit").performClick()
         rule.waitUntil(5_000) {
-            rule.onAllNodes(hasTestTag("session_s_ortzi_stack")).fetchSemanticsNodes().isNotEmpty()
+            runCatching {
+                rule.onNodeWithTag("home_list")
+                    .performScrollToNode(hasTestTag("session_s_ortzi_stack"))
+            }.isSuccess
         }
         rule.onNodeWithTag("session_s_ortzi_stack").performClick()
         rule.waitUntil(5_000) {

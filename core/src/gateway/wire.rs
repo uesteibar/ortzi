@@ -665,6 +665,9 @@ pub(crate) struct StoredSession {
     pub hidden: bool,
     #[serde(default, deserialize_with = "flag")]
     pub archived: bool,
+    /// Missing: the gateway has no pins.
+    #[serde(default, deserialize_with = "maybe_flag")]
+    pub pinned: Option<bool>,
     pub last_active: Option<f64>,
     pub model: Option<String>,
     #[serde(flatten)]
@@ -735,6 +738,12 @@ pub(crate) struct TreeProject {
 #[derive(Debug, Clone, Deserialize)]
 pub(crate) struct TreeSession {
     pub id: String,
+}
+
+/// A flag that a gateway may not have at all.
+fn maybe_flag<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Option<bool>, D::Error> {
+    let value = Value::deserialize(deserializer)?;
+    Ok((!value.is_null()).then(|| value.as_bool().unwrap_or(value.as_i64() != Some(0))))
 }
 
 /// The store writes its flags as 0 and 1.

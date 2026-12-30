@@ -1,6 +1,6 @@
 import { ChevronRight, PanelLeft, Plus } from 'lucide-react';
 import { memo, useCallback, useState } from 'react';
-import type { Face as FaceValue } from '../../core/types';
+import type { Face as FaceValue, Pin } from '../../core/types';
 import { scrollToProject } from '../column/Jump';
 import { setColumnClosed } from '../column/useColumn';
 import { useCore, useCoreStore } from '../core';
@@ -9,6 +9,7 @@ import { dragStrip } from '../frame';
 import { chord } from '../keys';
 import { type At, Menu } from '../Menu';
 import { newSessionTip } from '../newSession';
+import { pinItems } from '../pins';
 import { usePrefs } from '../prefs';
 import { RenameField } from '../RenameField';
 import { hasColumn } from '../roster';
@@ -41,10 +42,12 @@ interface TitleProps {
   title: string;
   /** A session can be renamed. A bot chat cannot. */
   renamable: boolean;
+  pin?: Pin;
 }
 
-/** The title over the chat. A right click on a session's offers Rename. */
-function Title({ conversationId, title, renamable }: TitleProps) {
+/** The title over the chat. A right click on a session's offers to pin and to rename it. */
+function Title({ conversationId, title, renamable, pin }: TitleProps) {
+  const store = useCoreStore();
   const [menu, setMenu] = useState<At | null>(null);
   const closeMenu = useCallback(() => setMenu(null), []);
   const renaming = renamingChat.useIs(conversationId);
@@ -74,7 +77,10 @@ function Title({ conversationId, title, renamable }: TitleProps) {
         <Menu
           at={menu}
           onClose={closeMenu}
-          items={[{ label: 'Rename', run: () => renamingChat.set(conversationId) }]}
+          items={[
+            ...(pin ? pinItems(store, conversationId, pin) : []),
+            { label: 'Rename', run: () => renamingChat.set(conversationId) },
+          ]}
         />
       )}
     </>
@@ -89,6 +95,7 @@ export function ChatHead() {
   const face = useCore((s): FaceValue | undefined => s.conversation?.face);
   const botChat = useCore((s) => s.conversation?.kind === 'botChat');
   const title = useCore((s) => s.conversation?.title ?? '');
+  const pin = useCore((s) => s.conversation?.pin);
   const projectId = useCore((s) => s.conversation?.projectId ?? null);
   const projectName = useCore((s) => s.conversation?.projectName ?? null);
   const has = useCore((s) => {
@@ -123,11 +130,17 @@ export function ChatHead() {
                 </>
               )}
             </nav>
-            <Title key={id} conversationId={id} title={title} renamable={!botChat} />
+            <Title key={id} conversationId={id} title={title} renamable={!botChat} pin={pin} />
           </>
         ) : (
           <>
-            <Title key={id} conversationId={id} title={botChat ? name : title} renamable={!botChat} />
+            <Title
+              key={id}
+              conversationId={id}
+              title={botChat ? name : title}
+              renamable={!botChat}
+              pin={pin}
+            />
             {botChat && <span className="csub cut">Bot chat</span>}
           </>
         )}

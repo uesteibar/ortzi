@@ -8,8 +8,9 @@ import { MAC } from './keys';
 import { composerField, newHere } from './newSession';
 import { getPrefs, setPinned } from './prefs';
 import { toggleBots } from './rail/BotColumn';
-import { botOf, hasColumn, shownBot } from './roster';
-import { finder, help, renamingChat, renamingRow } from './screen';
+import { togglePinnedSession } from './pins';
+import { botOf, hasColumn, placeOf, sessionRow, shownBot } from './roster';
+import { finder, help, renamingChat, renamingPinned, renamingRow } from './screen';
 
 export type GroupId = 'everywhere' | 'chat' | 'lists' | 'needsYou' | 'composer';
 
@@ -96,6 +97,10 @@ function subject(store: CoreStore, event?: KeyboardEvent): Subject {
     const { openId, conversation } = state;
     return { conversationId: openId ?? undefined, botId, projectId: conversation?.projectId ?? null };
   }
+  // A row of the Pinned section stands in no project: the roster says where its session is.
+  const session = row.dataset.session;
+  const place = session ? placeOf(state.roster, session) : undefined;
+  if (place) return { conversationId: session, ...place };
   const bot = state.roster?.bots.find((b) => b.id === row.dataset.bot);
   return {
     conversationId: row.dataset.session ?? row.dataset.conversation ?? bot?.chat.conversationId,
@@ -135,6 +140,13 @@ function togglePin(store: CoreStore, event?: KeyboardEvent) {
   if (!bot) return;
   setPinned(bot.id, !bot.pinned);
   store.tellPins();
+}
+
+/** The pin of the focused session, else of the open one. */
+function pinnable(store: CoreStore, event?: KeyboardEvent) {
+  const conversationId = event ? subject(store, event).conversationId : openSession(store);
+  const session = conversationId && sessionRow(store.getState().roster, conversationId);
+  return session && session.pin.allowed ? session : undefined;
 }
 
 const toggleHelp = (store: CoreStore) => help.set(help.get() ? null : whereHeIs(store));
@@ -401,7 +413,11 @@ export const COMMANDS: readonly Command[] = [
     combos: [{ key: 'e' }],
     rows: ['session'],
     caps: ['session'],
-    offered: (store) => !!openSession(store),
+    // An archived session is open and in no list: it has nothing left to archive.
+    offered: (store) => {
+      const id = openSession(store);
+      return !!id && !!sessionRow(store.getState().roster, id);
+    },
     run(store, event) {
       const { conversationId } = subject(store, event);
       if (conversationId) void archiveSession(store, conversationId);
@@ -416,7 +432,22 @@ export const COMMANDS: readonly Command[] = [
     rows: ['session'],
     caps: ['session'],
     run(store, event) {
-      renamingRow.set(subject(store, event).conversationId ?? null);
+      const renaming = focusedRow()?.hasAttribute('data-pinned') ? renamingPinned : renamingRow;
+      renaming.set(subject(store, event).conversationId ?? null);
+    },
+  },
+  {
+    id: 'pinSession',
+    group: 'lists',
+    label: 'Pin or unpin the session',
+    keys: [['P']],
+    combos: [{ key: 'p' }],
+    // No cap: a session row shows three already.
+    rows: ['session'],
+    offered: (store) => !!pinnable(store),
+    run(store, event) {
+      const session = pinnable(store, event);
+      if (session) togglePinnedSession(store, session.conversationId, session.pin);
     },
   },
   {

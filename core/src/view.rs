@@ -126,6 +126,15 @@ pub struct Archive {
     pub reason: Option<String>,
 }
 
+/// Whether a session is pinned, and whether that can be changed. A bot chat never is: a bot has
+/// a pin of its own, which stays on the device.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS, uniffi::Record)]
+#[serde(rename_all = "camelCase")]
+pub struct Pin {
+    pub pinned: bool,
+    pub allowed: bool,
+}
+
 // ---- roster
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS, uniffi::Record)]
@@ -135,6 +144,10 @@ pub struct Roster {
     pub revision: u64,
     /// Longest wait first. Empty: there is no Needs-you section.
     pub needs_you: Vec<NeedsYouRow>,
+    /// The pinned sessions of all bots that are not archived, latest activity first. Empty:
+    /// there is no Pinned section. Each is in its project under its bot too.
+    #[uniffi(default = [])]
+    pub pinned: Vec<PinnedRow>,
     pub bots: Vec<BotRow>,
     /// Whether the rows above are live. The fixture is always online. The core always sends it.
     /// It is optional so that a roster that a shell builds itself needs none: that means online.
@@ -158,6 +171,16 @@ pub struct Connection {
     pub state: ConnectionState,
     /// Short, and fit to show.
     pub message: Option<String>,
+}
+
+/// A session in the Pinned section.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS, uniffi::Record)]
+#[serde(rename_all = "camelCase")]
+pub struct PinnedRow {
+    pub bot_id: String,
+    pub face: Face,
+    /// The row that the session has in its project. `in_short_list` means nothing here.
+    pub session: SessionRow,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS, uniffi::Record)]
@@ -235,6 +258,7 @@ pub struct SessionRow {
     /// Part of the phone's short list of a project: the active sessions, filled up to three.
     pub in_short_list: bool,
     pub archive: Archive,
+    pub pin: Pin,
 }
 
 // ---- conversation
@@ -273,6 +297,7 @@ pub struct Conversation {
     pub request: Option<Request>,
     pub composer: Composer,
     pub archive: Archive,
+    pub pin: Pin,
     /// What runs in the background for this conversation, the oldest first. Empty: nothing does.
     pub tasks: Vec<Task>,
 }
@@ -614,6 +639,9 @@ pub enum Change {
     },
     ArchiveChanged {
         archive: Archive,
+    },
+    PinChanged {
+        pin: Pin,
     },
     TitleChanged {
         title: String,

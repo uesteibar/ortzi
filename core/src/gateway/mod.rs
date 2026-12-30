@@ -35,7 +35,7 @@ use self::link::{Address, Credential};
 use self::session::Sessions;
 use self::tasks::Stopped;
 use crate::backend::{
-    Backend, Command, Event, Renamer, SessionMaker, Stager, Stopper, Transcriber,
+    Backend, Command, Event, Pinner, Renamer, SessionMaker, Stager, Stopper, Transcriber,
 };
 use crate::handle::{NOT_BUILT, refused};
 use crate::state::{Conv, World};
@@ -60,6 +60,10 @@ const RENAME_PATIENCE: Duration = Duration::from_secs(4);
 const TITLE_LIMIT: usize = 100;
 const TITLE_TOO_LONG: &str = "A name has 100 characters at most";
 const NOT_RENAMED: &str = "The gateway did not take that name. Another session may have it";
+const PIN_PATIENCE: Duration = Duration::from_secs(8);
+const NOT_PINNED: &str = "The gateway did not pin it";
+const NOT_UNPINNED: &str = "The gateway did not unpin it";
+const NO_ANSWER_YET: &str = "The gateway has not answered yet";
 /// A stop is the order and, when it is not taken, one reading of the list.
 const STOP_PATIENCE: Duration = link::TIMEOUT.saturating_mul(2);
 const NOT_STOPPED: &str = "The gateway did not stop it";
@@ -452,6 +456,33 @@ impl Backend for GatewayBackend {
                     Ok(())
                 }
                 _ => Err(refused(NOT_RENAMED)),
+            }
+        })))
+    }
+
+    fn pinner(
+        &mut self,
+        world: &World,
+        conv: &Conv,
+        pinned: bool,
+    ) -> Result<Option<Pinner>, OrtziError> {
+        self.accepts(world, conv)?;
+        lock(&self.sessions).pin_asked(&conv.id, conv.pinned);
+        // Sent as the call is taken, like a rename.
+        let (reply, answer) = std::sync::mpsc::channel();
+        let _ = self.orders.send(Order::Pin {
+            conversation_id: conv.id.clone(),
+            pinned,
+            reply,
+        });
+        let not_done = if pinned { NOT_PINNED } else { NOT_UNPINNED };
+        Ok(Some(Box::new(move || {
+            match answer.recv_timeout(PIN_PATIENCE) {
+                Ok(Ok(())) => Ok(()),
+                Ok(Err(Some(reason))) => Err(refused(format!("{not_done}: {reason}"))),
+                Ok(Err(None)) => Err(refused(not_done)),
+                // It may still take it: what shows stays until it answers.
+                Err(_) => Err(refused(NO_ANSWER_YET)),
             }
         })))
     }

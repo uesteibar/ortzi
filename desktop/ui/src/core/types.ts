@@ -24,6 +24,7 @@ export type { Request } from '@bindings/Request';
 export type { Roster } from '@bindings/Roster';
 export type { SessionCounts } from '@bindings/SessionCounts';
 export type { SessionRow } from '@bindings/SessionRow';
+export type { Pin } from '@bindings/Pin';
 export type { StatusLine } from '@bindings/StatusLine';
 export type { Task } from '@bindings/Task';
 export type { Step } from '@bindings/Step';

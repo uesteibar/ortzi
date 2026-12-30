@@ -51,6 +51,7 @@ impl Conversation {
             Change::RequestChanged { request } => self.request = request.clone(),
             Change::ComposerChanged { composer } => self.composer = composer.clone(),
             Change::ArchiveChanged { archive } => self.archive = archive.clone(),
+            Change::PinChanged { pin } => self.pin = *pin,
             Change::TitleChanged { title } => self.title = title.clone(),
             Change::TasksChanged { tasks } => self.tasks = tasks.clone(),
         }
@@ -180,5 +181,6 @@ pub(crate) fn changes(
         set(&mut shadow.archive, conv.archive_state())
             .map(|archive| Change::ArchiveChanged { archive }),
     );
+    changes.extend(set(&mut shadow.pin, conv.pin_state()).map(|pin| Change::PinChanged { pin }));
     Some(changes)
 }

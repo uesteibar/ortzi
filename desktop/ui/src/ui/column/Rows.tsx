@@ -1,15 +1,18 @@
 import { Archive } from 'lucide-react';
 import { memo, useCallback, useLayoutEffect, useRef, useState } from 'react';
-import type { BotChatRow, SessionRow } from '../../core/types';
+import type { BotChatRow, Face as FaceValue, SessionRow } from '../../core/types';
 import { archiveSession, arrive } from '../archive';
 import { useCore, useCoreStore } from '../core';
+import { Face } from '../Face';
 import { when } from '../format';
 import type { RowKind } from '../keymap';
 import { Mark, MARK_CLASS } from '../Mark';
 import { type At, Menu } from '../Menu';
+import { PinGlyph } from '../PinGlyph';
+import { pinItems } from '../pins';
 import { RenameField } from '../RenameField';
 import { RowKeys } from '../RowKeys';
-import { renamingRow, useForgetRename } from '../screen';
+import { renamingPinned, renamingRow, useForgetRename } from '../screen';
 import { useNow } from '../useNow';
 
 /** Room a sticky project header takes at the top of the list. */
@@ -65,14 +68,23 @@ export const BotChatEntry = memo(function BotChatEntry({ chat }: { chat: BotChat
   );
 });
 
-export const SessionEntry = memo(function SessionEntry({ row }: { row: SessionRow }) {
+interface SessionProps {
+  row: SessionRow;
+  /** Given among the pinned sessions: the row then shows whose session it is. */
+  face?: FaceValue;
+  /** Given in the rail's panel: the row has its time too, and a press closes the panel. */
+  onOpen?: () => void;
+}
+
+export const SessionEntry = memo(function SessionEntry({ row, face, onOpen }: SessionProps) {
   const store = useCoreStore();
   const { selected, element, props } = useRow(row.conversationId, 'session');
   const time = useNow((now) => when(row.timeMs, now));
   const [menu, setMenu] = useState<At | null>(null);
   const closeMenu = useCallback(() => setMenu(null), []);
-  const renaming = renamingRow.useIs(row.conversationId);
-  useForgetRename(renamingRow, row.conversationId);
+  const names = face ? renamingPinned : renamingRow;
+  const renaming = names.useIs(row.conversationId);
+  useForgetRename(names, row.conversationId);
   /** The field had the focus when it closed: the row takes it back. */
   const refocus = useRef(false);
   useLayoutEffect(() => {
@@ -82,10 +94,12 @@ export const SessionEntry = memo(function SessionEntry({ row }: { row: SessionRo
   }, [renaming, element]);
   const allowed = row.archive.allowed && !renaming;
   const className = `navrow srow${selected ? ' on' : ''}`;
+  /** Among the pinned sessions the mark stands at the end, as in "Needs you". */
+  const endMark = face && row.mark !== 'none' && <Mark mark={row.mark} />;
   return (
     <div
       className={`srw${allowed ? ' can' : ''}`}
-      ref={(box) => arrive(box, row.conversationId)}
+      ref={face ? undefined : (box) => arrive(box, row.conversationId)}
       onContextMenu={(e) => {
         // In the field, the menu is the system's own, to copy and paste.
         if (renaming) return;
@@ -94,14 +108,14 @@ export const SessionEntry = memo(function SessionEntry({ row }: { row: SessionRo
       }}
     >
       {renaming ? (
-        <div className={className} data-mark={MARK_CLASS[row.mark]}>
-          <Mark mark={row.mark} />
+        <div className={face ? `${className} srow-pinned` : className} data-mark={MARK_CLASS[row.mark]}>
+          {face ? <Face face={face} size={22} /> : <Mark mark={row.mark} />}
           <RenameField
             conversationId={row.conversationId}
             title={row.title}
             onDone={(focused) => {
               refocus.current = focused;
-              renamingRow.set(null);
+              names.set(null);
             }}
           />
         </div>
@@ -111,12 +125,19 @@ export const SessionEntry = memo(function SessionEntry({ row }: { row: SessionRo
           className={className}
           data-mark={MARK_CLASS[row.mark]}
           data-session={row.conversationId}
-          onClick={() => store.open(row.conversationId)}
+          data-pinned={face ? '' : undefined}
+          onClick={() => {
+            onOpen?.();
+            store.open(row.conversationId);
+          }}
         >
-          <Mark mark={row.mark} />
+          {face ? <Face face={face} size={22} /> : <Mark mark={row.mark} />}
           <span className="st cut">{row.title}</span>
-          <span className="sat">{time}</span>
+          {!face && row.pin.pinned && <PinGlyph />}
+          {onOpen && endMark}
+          {(!face || onOpen) && <span className="sat">{time}</span>}
           <RowKeys kind="session" archivable={row.archive.allowed} />
+          {!onOpen && endMark}
         </button>
       )}
       {menu && (
@@ -124,7 +145,8 @@ export const SessionEntry = memo(function SessionEntry({ row }: { row: SessionRo
           at={menu}
           onClose={closeMenu}
           items={[
-            { label: 'Rename', run: () => renamingRow.set(row.conversationId) },
+            ...pinItems(store, row.conversationId, row.pin),
+            { label: 'Rename', run: () => names.set(row.conversationId) },
             // Offered always: where it is not allowed, it says why, as `E` does.
             { label: 'Archive', run: () => void archiveSession(store, row.conversationId) },
           ]}

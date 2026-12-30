@@ -29,6 +29,8 @@ Decided on 2026-12-30 while building the three, within what the owner asked.
   press on a row would drag it. Tab out of the list closes it, as a popover.
 - **The phone's bottom sheet replaces the tray's sizing rule** (60 % of the room above the
   composer, in `task-full-command.md`). The sheet takes its height from its rows and scrolls.
+- **An archived chat keeps its running tasks in the header**, as every chat does. The line that
+  `sessions-pin-restore.md` kept above the archived foot is gone with the others.
 - **An opened command is sunk grey on the white sheet**, as on the desktop. On the grey tray it was
   white.
 
