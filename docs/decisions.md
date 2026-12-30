@@ -385,3 +385,13 @@ Choices made while building, where the documents did not decide. One line of rea
 - **A queued message counts as not sent.** The core keeps the queue in memory, and a restart loses it.
 - **"What's new" at the first start compares with the last version that ran; a first install shows nothing.** It has nothing to be new against.
 - **The phone's release APK is not minified.** The debug build is not either, and UniFFI and JNA would need keep rules.
+
+## I1 · core 14: stopping a task, the finder, silent replies
+
+- **`stopTask` of a task that is gone succeeds.** What he wanted is true.
+- **A sub-agent has `canStop` true until the gateway refuses once.** The gateway lists no word on who may stop it.
+- **The finder matches a row's title, place and preview as separate texts, and `places` ranks by the same rule.** A chain across two of them would be chance. The model search is as before.
+- **A silent reply is judged per stored row, or per stretch of the live reply.** A marker row of the gateway's own after a real reply then adds nothing.
+- **A reply with words and a closing marker line is silent, as the brief says.** The gateway's own chats show the words.
+- **The bracketed-prefix and damaged-marker forms of scheduled jobs are not taken.** Ortzi lists no scheduled sessions.
+- **The gateway's unread mark is dropped when only markers are newer than the read time.** For that the unread sessions are read at the first listing.
