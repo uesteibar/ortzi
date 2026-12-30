@@ -1,0 +1,93 @@
+# A signed release APK on a GitHub Release. The tag is the version name: android-v1.2.3 makes
+# 1.2.3. The version code is the count of commits. For the owner: docs/release.md.
+#
+# The release is never "Latest": that one is the Mac's, and its updater reads it.
+name: release android
+
+on:
+  push:
+    tags: ["android-*"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-android
+  cancel-in-progress: false
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          # The version code counts every commit.
+          fetch-depth: 0
+          # The build runs third-party code; it gets no token that can write.
+          persist-credentials: false
+      # A tag that is not a version, or has no changelog, stops here.
+      - name: Read the version from the tag
+        run: desktop/release/release.sh plan android "$GITHUB_REF_NAME" >> "$GITHUB_ENV"
+      - name: Check that every secret is set
+        # Only whether each one is there: this step never holds a value.
+        env:
+          ANDROID_KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_B64 != '' && 'set' || '' }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD != '' && 'set' || '' }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS != '' && 'set' || '' }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD != '' && 'set' || '' }}
+        run: |
+          desktop/release/release.sh require ANDROID_KEYSTORE_B64 ANDROID_KEYSTORE_PASSWORD \
+            ANDROID_KEY_ALIAS ANDROID_KEY_PASSWORD
+      - name: Install the Rust of rust-toolchain.toml
+        run: rustup toolchain install
+      - uses: Swatinem/rust-cache@v2
+      - uses: extractions/setup-just@v3
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Install the NDK of the justfile and cargo-ndk
+        run: |
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "ndk;27.1.12297006" > /dev/null
+          cargo install cargo-ndk --version 4.1.2 --locked
+      # No secrets here: this is the step that compiles the Rust dependencies.
+      - name: Build the core
+        run: ANDROID_NDK_HOME="$ANDROID_HOME/ndk/27.1.12297006" just android-lib
+      - name: Write the keystore
+        env:
+          ANDROID_KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_B64 }}
+        run: printf '%s' "$ANDROID_KEYSTORE_B64" | base64 --decode > "$RUNNER_TEMP/release.jks"
+      - name: Build and sign the APK
+        working-directory: android
+        env:
+          ANDROID_KEYSTORE_PATH: ${{ runner.temp }}/release.jks
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        # No configuration cache: it would keep the passwords on the disk.
+        run: ./gradlew assembleRelease --no-configuration-cache -PortziVersion="$VERSION"
+      # An APK without a signature is named app-release-unsigned.apk, so this also fails for one.
+      - name: Check the signature, and gather the files
+        run: |
+          apk=android/app/build/outputs/apk/release/app-release.apk
+          tools="$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -n 1)"
+          "$tools/apksigner" verify --verbose "$apk"
+          "$tools/aapt2" dump badging "$apk" | grep -q "^package: name='com.uesteibar.ortzi' .*versionName='$VERSION' "
+          mkdir "$RUNNER_TEMP/assets"
+          cp "$apk" "$RUNNER_TEMP/assets/$APK"
+          cp changelog.json "$RUNNER_TEMP/assets/changelog.json"
+          desktop/release/release.sh notes android "$VERSION" > "$RUNNER_TEMP/notes.md"
+      # gh uploads into a draft and publishes it only when every file is there.
+      - name: Publish the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" \
+            "$RUNNER_TEMP/assets/$APK" \
+            "$RUNNER_TEMP/assets/changelog.json" \
+            --verify-tag --latest=false --title "Ortzi for Android $VERSION" \
+            --notes-file "$RUNNER_TEMP/notes.md"

@@ -397,6 +397,28 @@ body:has(.toast) .jump { display: none; }
 .connect-swap:hover:enabled { color: var(--ink2); text-decoration: underline; }
 .connect .btn:disabled { cursor: default; }
 .connect .btn-p .mk-work::before { border-color: rgba(255, 255, 255, .35); border-top-color: #fff; }
+/* The foot of the column of bots: the line of an update, and the gateway. */
+.c1foot { flex: none; margin-top: auto; display: flex; flex-direction: column; gap: 4px; }
+/* While there is an update the foot stays in sight over a long list, down to the column's edge. */
+.c1foot:has(.updateline) { position: sticky; bottom: -16px; margin-bottom: -16px; padding: 6px 0 16px; background: var(--sunk); }
+.updateline { flex: none; align-self: center; }
+button.updateline:not(.ib) { height: 26px; padding: 0 8px; border-radius: var(--r1); color: var(--ink2); font-size: 12px; white-space: nowrap; }
+.bots-list .updateline { align-self: flex-start; }
+/* The panel of an update, and "What's new". */
+.sheet { width: min(440px, calc(100vw - 48px)); max-height: min(560px, calc(100vh - 96px)); margin: auto; padding: 0; border: 0; border-radius: var(--r4); background: var(--bg); color: var(--ink); box-shadow: var(--sh-pop), 0 0 0 1px var(--sel); }
+.sheet[open] { display: flex; flex-direction: column; }
+.sheet::backdrop { background: rgba(20, 20, 20, .14); }
+.sheet h2 { flex: none; margin: 0; padding: 18px 20px 4px; font-size: 15px; font-weight: 640; }
+.sheet > p { flex: none; margin: 0; padding: 8px 20px 0; font-size: 13.5px; overflow-wrap: anywhere; }
+.sheet .sheet-warn { color: var(--ink2); }
+.notes { flex: 1 1 auto; min-height: 0; overflow-y: auto; padding: 0 20px; font-size: 13.5px; }
+.notes h3 { margin: 12px 0 0; color: var(--ink3); font-size: 11.5px; font-weight: 560; }
+.notes ul { margin: 0; padding: 0; list-style: none; }
+.notes li { margin-top: 8px; color: var(--ink2); }
+.notes b { color: var(--ink); font-weight: 560; }
+.sheet-f { flex: none; display: flex; align-items: center; justify-content: flex-end; gap: 8px; padding: 16px 20px; color: var(--ink2); font-size: 13px; }
+.sheet-f progress { flex: 1 1 auto; height: 4px; accent-color: var(--ink); }
+.sheet-f .btn:disabled { opacity: .5; cursor: default; }
 .ortzibtn { flex: none; align-self: center; margin-top: auto; height: 26px; padding: 0 8px; border-radius: var(--r1); color: var(--ink3); font-size: 11.5px; font-weight: 560; }
 .bots-list .ortzibtn { align-self: flex-start; }
 .leavepop { transform-origin: bottom left; }

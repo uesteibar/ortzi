@@ -12,6 +12,7 @@ import { placeOf } from '../roster';
 import { finder, type Finder as Opened } from '../screen';
 import { useAnswer } from '../useAnswer';
 import { useEscape } from '../useEscape';
+import { showNews, updates } from '../../update/store';
 
 /** A row that ↑ ↓ can reach. */
 interface Choice {
@@ -97,6 +98,22 @@ function placeGroups(store: CoreStore, { recent, all }: Places, query: string): 
   ];
 }
 
+const WHATS_NEW = 'What’s new';
+
+const letters = (text: string) => text.toLowerCase().replace(/[^a-z]/g, '');
+
+/** A release build can say what it got. The row is there when the search could mean it. */
+function newsGroups(query: string): Group[] {
+  if (!updates.get().version || !letters(WHATS_NEW).includes(letters(query))) return [];
+  if (query && !letters(query)) return [];
+  const row = {
+    key: 'news',
+    content: <span className="f-t cut">{WHATS_NEW}</span>,
+    pick: showNews,
+  };
+  return [{ label: 'Ortzi', rows: [row] }];
+}
+
 function More({ rows, now }: { rows: FoundMore[]; now: number }) {
   if (!rows.length) return null;
   return (
@@ -149,7 +166,7 @@ function Panel({ opened }: { opened: Opened }) {
     if (!result) return [];
     return 'all' in result
       ? placeGroups(store, result, asked)
-      : searchGroups(store, result, now);
+      : [...searchGroups(store, result, now), ...newsGroups(asked)];
   };
   const groups = groupsOf(answer.result, answer.query ?? '');
   const rows = groups.flatMap((group) => group.rows);

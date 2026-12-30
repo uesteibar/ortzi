@@ -7,6 +7,7 @@ import { chord, shiftChord } from '../keys';
 import { LeavingContext } from '../leaving';
 import { setPrefs, usePrefs } from '../prefs';
 import { finder } from '../screen';
+import { UpdateLine } from '../update/UpdateLine';
 import { BotRow } from './BotRow';
 import { NeedsYou } from './NeedsYou';
 import { OrtziMark } from './OrtziMark';
@@ -67,7 +68,10 @@ export function BotColumn() {
           <BotRow key={bot.id} bot={bot} index={index} rail={rail} card={handlers} />
         ))}
       </section>
-      {leaving && <OrtziMark leaving={leaving} />}
+      <div className="c1foot">
+        <UpdateLine rail={rail} />
+        {leaving && <OrtziMark leaving={leaving} />}
+      </div>
       {rail && card && <RailCard card={card} />}
     </nav>
   );

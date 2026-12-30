@@ -187,6 +187,17 @@ Entry points on desktop:
 - A swipe is never the only way: a long press opens a sheet with Open, Mark unread and Archive.
 - **Desktop:** on hover or keyboard focus of an idle session row, the time gives its place to an Archive button. `E` archives the focused row. A toast shows "Archived", the title and Undo for 5 seconds. ⌘Z also undoes it.
 
+## Updates on the Mac
+
+Only a release build looks for updates: at start, every six hours, and from "Check for updates…" in the app menu. White and grey only: an update is not "needs you".
+
+- **The line:** "Update available · 1.2.3", small grey text at the foot of the bots column, in sight also over a long list. In the rail it is a small grey arrow with the same words on hover.
+- **The panel:** a centred panel with the notes of every version after his, newest first, then "Later" and "Update and restart". "Later" hides the line until the next start.
+- **Not sent:** when there is typed text, a file, a voice note or a queued message, a grey sentence above the actions says that the restart loses it.
+- **Download:** a thin bar and the percent take the place of the actions, and the panel cannot be closed. A failure says why in the panel, and the app stays as it was.
+- **"What's new":** the same panel, once at the first start after an update, with the new notes. It is also a row in the finder, with the whole changelog.
+- **"Check for updates…"** opens the panel with what came of it, also before a sign-in.
+
 ## Finder
 
 - Desktop: ⌘K opens a centred panel of about 640 px. Phone: the search icon in the top bar opens a full-screen search.

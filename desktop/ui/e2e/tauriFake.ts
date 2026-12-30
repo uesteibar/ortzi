@@ -13,6 +13,13 @@ export interface FakeApp {
   noBrowser?: string;
   /** A gateway that has not listed its models: drafts name none until `window.listModels()`. */
   modelsLater?: boolean;
+  /** A release build: its version, and the release that its updater finds. */
+  release?: { version: string; offer?: FakeOffer };
+}
+
+export interface FakeOffer {
+  version: string;
+  releases: { version: string; date: string; changes: { title: string; text: string }[] }[];
 }
 
 /** `session_connect` waits for `window.answerConnect()` when the address holds this. */
@@ -20,7 +27,7 @@ export const SLOW_HOST = 'slow.gateway.test';
 
 export function installTauri(page: Page, app: FakeApp) {
   return page.addInitScript(
-    ({ bridge, token: accepted, user, keychain, noBrowser, modelsLater, slow }) => {
+    ({ bridge, token: accepted, user, keychain, noBrowser, modelsLater, release, slow }) => {
       const KEY = 'fake.session';
       interface Kept {
         mode: 'connect' | 'demo' | 'gateway';
@@ -37,15 +44,25 @@ export function installTauri(page: Page, app: FakeApp) {
       };
 
       const callbacks = new Map<number, (event: Json) => void>();
-      const listeners: number[] = [];
+      // By the name of the event. `core` is what `core_call`'s side says.
+      const listeners = new Map<string, number[]>();
+      const CORE = 'core';
       const waiting = new Map<number, { done(result: Json): void; fail(error: Json): void }>();
       let lastId = 0;
       let socket: Promise<WebSocket> | null = null;
       let unlisted = !!modelsLater;
       let roster: Json = null;
-      const emit = (payload: Json) => {
-        for (const id of listeners) callbacks.get(id)!({ id, payload });
+      const emit = (payload: Json, event = CORE) => {
+        for (const id of listeners.get(event) ?? []) callbacks.get(id)!({ id, payload });
       };
+      // The updater: what it finds, and the install that the test ends.
+      const updater = {
+        offer: release?.offer ?? null,
+        fails: null as string | null,
+        checks: 0,
+        installs: 0,
+      };
+      let failInstall: (reason: string) => void = () => {};
       // The gateway's answer to its models: a roster, and drafts that name one.
       // The window goes into full screen or out of it, and says that its size changed.
       const resizers: number[] = [];
@@ -55,6 +72,13 @@ export function installTauri(page: Page, app: FakeApp) {
           unlisted = false;
           emit(roster);
         },
+        updater,
+        publish: (offer: Json) => {
+          updater.offer = offer;
+        },
+        chooseCheckForUpdates: () => emit(null, 'check-updates'),
+        downloaded: (percent: number) => emit(percent, 'update-progress'),
+        failInstall: (reason: string) => failInstall(reason),
         setFullScreen: (on: boolean) => {
           fullScreen = on;
           const payload = { width: innerWidth, height: innerHeight };
@@ -113,8 +137,23 @@ export function installTauri(page: Page, app: FakeApp) {
           (kept.opened ??= []).push(url);
           return null;
         },
+        app_about: () => ({ version: release?.version ?? '0.2.0', updates: !!release }),
+        update_check: () => {
+          updater.checks += 1;
+          if (updater.fails) throw updater.fails;
+          return updater.offer;
+        },
+        // It ends only when the test says so: a success restarts the app.
+        update_install: () => {
+          updater.installs += 1;
+          return new Promise((_done, fail) => (failInstall = fail));
+        },
         'plugin:event|listen': ({ event, handler }) => {
-          (event === 'tauri://resize' ? resizers : listeners).push(handler);
+          if (event === 'tauri://resize') resizers.push(handler);
+          else {
+            const name = event.startsWith('check-') || event.startsWith('update-') ? event : CORE;
+            listeners.set(name, [...(listeners.get(name) ?? []), handler]);
+          }
           return handler;
         },
         'plugin:window|is_fullscreen': () => fullScreen,

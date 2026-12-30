@@ -374,3 +374,14 @@ Choices made while building, where the documents did not decide. One line of rea
 - **The window buttons are at x 10, y 18, inside the 72 px rail; a 38 px strip under them stays while the bots scroll.** The mock has no numbers for it, and only a Mac shows where they land.
 - **A screen with no header (Connect, the empty start) has an unseen 38 px strip to drag by.** The window has no title bar to take its place.
 - **The window permissions are granted on macOS only, in a capability of their own.** No other system needs them.
+
+## I0 release 1: releases from a tag, updates on the Mac
+
+- **The updater is a cargo feature, `updater`, that only the release build turns on.** A hand-made build has no updater, no menu item and no "What's new".
+- **The notes of the panel come inside `latest.json`, a copy of the new `changelog.json`.** One file is fetched, and the two cannot differ.
+- **A phone release is never "Latest" on GitHub.** The Mac app reads its update from the latest release.
+- **In the rail the line is a small arrow with the words as its name and hover text.** 72 px cannot hold the words.
+- **While there is an update the foot of the bots column stays in sight over a long list.** At the end of the scroll he would not see it.
+- **A queued message counts as not sent.** The core keeps the queue in memory, and a restart loses it.
+- **"What's new" at the first start compares with the last version that ran; a first install shows nothing.** It has nothing to be new against.
+- **The phone's release APK is not minified.** The debug build is not either, and UniFFI and JNA would need keep rules.
