@@ -2,6 +2,7 @@
 import { draftKey } from '../../core/store';
 import { useCore } from '../core';
 import { Face } from '../Face';
+import { dragStrip } from '../frame';
 import { usePrefs } from '../prefs';
 import { hasColumn } from '../roster';
 import { Toggle } from './ChatHead';
@@ -28,7 +29,7 @@ export function DraftPane() {
   return (
     <main className="main">
       <ConnectionLine />
-      <header className="chead">
+      <header className="chead" {...dragStrip}>
         {has && <Toggle botId={botId} name={botName} off={closed} />}
         <span className={`hface${has ? '' : ' lone'}`}>
           <Face face={face} size={24} />

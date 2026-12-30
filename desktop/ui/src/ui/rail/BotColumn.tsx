@@ -2,6 +2,7 @@
 import { Menu, Plus, Search } from 'lucide-react';
 import { useContext } from 'react';
 import { useCore } from '../core';
+import { TopStrip } from '../frame';
 import { chord, shiftChord } from '../keys';
 import { LeavingContext } from '../leaving';
 import { setPrefs, usePrefs } from '../prefs';
@@ -22,6 +23,7 @@ export function BotColumn() {
 
   return (
     <nav className="col1" aria-label="Bots" data-column="bots">
+      <TopStrip className="winbar" />
       <div className="c1top">
         <button
           type="button"

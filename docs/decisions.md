@@ -371,3 +371,6 @@ Choices made while building, where the documents did not decide. One line of rea
 - **A voice note moves with the text and the files.** It belongs to the draft as they do.
 - **A bot row says how many projects the bot has, as on the mock; a menu under a word is never taller than the room below the word.** It scrolls instead of covering the word.
 - **`docs/design.md` now describes the sentence where it described the chip; the Android app is unchanged and still has the chip.** Its task is not this one.
+- **The window buttons are at x 10, y 18, inside the 72 px rail; a 38 px strip under them stays while the bots scroll.** The mock has no numbers for it, and only a Mac shows where they land.
+- **A screen with no header (Connect, the empty start) has an unseen 38 px strip to drag by.** The window has no title bar to take its place.
+- **The window permissions are granted on macOS only, in a capability of their own.** No other system needs them.
