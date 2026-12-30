@@ -10,6 +10,7 @@ import { App } from './ui/App';
 import { CoreContext } from './ui/core';
 import { draftHolds } from './ui/newSession';
 import { modelStore, pinnedBots } from './ui/prefs';
+import { showTextSize } from './ui/textSize';
 
 // The address of the core is configuration, never code.
 const bridge =
@@ -17,6 +18,7 @@ const bridge =
   (import.meta.env.VITE_ORTZI_BRIDGE as string | undefined);
 
 const root = createRoot(document.getElementById('root')!);
+showTextSize();
 
 // Inside the app the core is in the same process. A browser has the dev bridge.
 if (isTauri()) {

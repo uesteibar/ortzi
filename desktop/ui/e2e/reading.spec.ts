@@ -314,3 +314,111 @@ test.describe('a code block', () => {
     expect(await clipboard(page)).toBe('cd /srv\nmake publish');
   });
 });
+
+const reads = (page: Page) => main(page).locator('.body').last();
+const field = (page: Page) => page.getByRole('textbox', { name: 'Message' });
+/** Long enough to take more lines when its text grows. */
+const long = (i: number) => reply(`m${i}`, `Message ${i}. ${'and more words '.repeat(12)}`, noon(1) + i);
+/** How far the view is from the end of the conversation. */
+const toEnd = (view: Element) => view.scrollHeight - view.scrollTop - view.clientHeight;
+
+test.describe('the size of the text', () => {
+  test('⌘+ and ⌘− step the chat and the field, ⌘0 brings it back, and it is kept', async ({
+    page,
+    wire,
+  }) => {
+    await wire.open([reply('a', 'Words.\n\n```\ncode\n```')]);
+    const bot = botRow(page, 'Orbit');
+    const listed = await bot.evaluate((n) => getComputedStyle(n).fontSize);
+    await expect(reads(page)).toHaveCSS('font-size', '15px');
+
+    await page.keyboard.press('Meta+Equal');
+    await expect(reads(page)).toHaveCSS('font-size', '16px');
+    await expect(field(page)).toHaveCSS('font-size', '16px');
+    await page.keyboard.press('Meta+Shift+Equal');
+    await expect(reads(page)).toHaveCSS('font-size', '17px');
+    await page.keyboard.press('Meta+Minus');
+    await expect(reads(page)).toHaveCSS('font-size', '16px');
+    await page.keyboard.press('Meta+0');
+    await expect(reads(page)).toHaveCSS('font-size', '15px');
+    for (let i = 0; i < 9; i++) await page.keyboard.press('Meta+Equal');
+
+    await expect(reads(page)).toHaveCSS('font-size', '24px');
+    await expect(main(page).locator('pre')).toHaveCSS('font-size', /^(19\.9|20)/);
+    await expect(bot).toHaveCSS('font-size', listed);
+    await page.reload();
+    await expect(reads(page)).toHaveCSS('font-size', '24px');
+    for (let i = 0; i < 9; i++) await page.keyboard.press('Meta+Minus');
+    await expect(reads(page)).toHaveCSS('font-size', '13px');
+  });
+
+  test('changes while he types, and the field takes the height of its text', async ({
+    page,
+    wire,
+  }) => {
+    await wire.open([reply('a', 'Words.')]);
+    await field(page).fill('one\ntwo\nthree');
+    const before = (await field(page).boundingBox())!.height;
+
+    for (let i = 0; i < 4; i++) await page.keyboard.press('Meta+Equal');
+
+    await expect(field(page)).toHaveValue('one\ntwo\nthree');
+    await expect(field(page)).toBeFocused();
+    expect((await field(page).boundingBox())!.height).toBeGreaterThan(before);
+    expect(await field(page).evaluate((n) => n.scrollHeight - n.clientHeight)).toBeLessThanOrEqual(0);
+  });
+
+  test('keeps him at the end when he is at the end', async ({ page, wire }) => {
+    await wire.open(Array.from({ length: 60 }, (_, i) => long(i)));
+    const view = main(page).locator('.scroll');
+    await expect(main(page).getByText('Message 59.')).toBeInViewport();
+
+    for (const key of ['Equal', 'Equal', 'Equal', 'Equal', 'Minus', 'Equal', 'Equal', '0']) {
+      await page.keyboard.press(`Meta+${key}`);
+      await expect.poll(() => view.evaluate(toEnd)).toBeLessThan(1);
+    }
+  });
+
+  test('keeps the same message in view when he reads above the end', async ({ page, wire }) => {
+    await wire.open(Array.from({ length: 80 }, (_, i) => long(i)));
+    const view = main(page).locator('.scroll');
+    await expect(main(page).getByText('Message 79.')).toBeInViewport();
+    await view.hover();
+    await page.mouse.wheel(0, -2000);
+    await page.waitForTimeout(400);
+    // The first message whose top is in the view.
+    const read = await view.evaluate((n) => {
+      const top = n.getBoundingClientRect().top;
+      const words = [...n.querySelectorAll('.body p')];
+      const first = words
+        .map((p) => ({ text: p.textContent!.split('.')[0]!, y: p.getBoundingClientRect().top - top }))
+        .filter((p) => p.y >= 0)
+        .sort((a, b) => a.y - b.y)[0]!;
+      return first;
+    });
+    const stands = async () =>
+      (await main(page).getByText(`${read.text}.`).boundingBox())!.y -
+      (await view.boundingBox())!.y;
+
+    for (const key of ['Equal', 'Equal', 'Equal', 'Equal', 'Equal', 'Minus', '0']) {
+      await page.keyboard.press(`Meta+${key}`);
+      await page.waitForTimeout(100);
+      expect(Math.abs((await stands()) - read.y)).toBeLessThanOrEqual(1);
+    }
+  });
+
+  test('is in the finder and in the sheet of shortcuts', async ({ page, wire }) => {
+    await wire.open([reply('a', 'Words.')]);
+    await page.keyboard.press('Meta+k');
+    const finder = page.getByRole('dialog', { name: 'Search' });
+    await finder.getByRole('combobox').fill('larger text');
+    await finder.getByRole('option', { name: /Larger text/ }).click();
+    await expect(reads(page)).toHaveCSS('font-size', '16px');
+
+    await page.keyboard.press('Meta+Slash');
+    const sheet = page.getByRole('dialog', { name: 'Keyboard shortcuts' });
+    for (const label of ['Larger text', 'Smaller text', 'Usual text size']) {
+      await expect(sheet.getByText(label, { exact: true })).toBeVisible();
+    }
+  });
+});

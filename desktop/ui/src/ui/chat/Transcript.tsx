@@ -4,6 +4,8 @@ import { defaultRangeExtractor, useVirtualizer } from '@tanstack/react-virtual';
 import { ChevronDown } from 'lucide-react';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState } from 'react';
 import { useCore, useCoreStore } from '../core';
+import { usePrefs } from '../prefs';
+import { textSize } from '../textSize';
 import type { Item } from '../../core/types';
 import { Day } from './Day';
 import { linesOf, messageLines } from './lines';
@@ -54,7 +56,12 @@ export function Transcript() {
   /** Not yet put where he reads from: the end, or the first reply that he has not seen. */
   const opening = useRef(true);
   /** The rows of the last paint that reached into the view or below it, with where each stood. */
-  const stood = useRef<{ key: unknown; index: number; start: number }[]>([]);
+  const stood = useRef<{ key: unknown; index: number; start: number; size: number }[]>([]);
+  /** Where the view stood then. */
+  const stoodTop = useRef(0);
+  const size = usePrefs(textSize);
+  /** The size of the text in the last paint. */
+  const painted = useRef(size);
   /** The first row when older ones were last asked for. Until it changes, they are on their way. */
   const asked = useRef<string | undefined>(undefined);
   const [, redraw] = useReducer((n: number) => n + 1, 0);
@@ -94,9 +101,21 @@ export function Transcript() {
   // Rows came or went above the view. It has to move by as much, and the list has to know that
   // now, or it draws the rows of another place. The library can do this itself, but in WebKit it
   // waits for the wheel to rest, and shows those other rows until then.
-  /** The row he reads that changed its place in the list, and where it stood in the view. */
-  let keep: { at: number; inView: number } | undefined;
-  if (scroller.current) {
+  /** The row he reads, to be put where it stood in the view once the rows are measured. */
+  let keep: { at: number; inView: number; over?: number; grown?: number } | undefined;
+  if (scroller.current && painted.current !== size && !atTail.current) {
+    // Every height changed. He reads the first message that starts in the view, or the one that
+    // fills it, and there the same share of it stays above the view.
+    // `over` is what the view holds above the list: a row stands that much lower than it says.
+    const over =
+      sizer.current!.getBoundingClientRect().top -
+      scroller.current.getBoundingClientRect().top +
+      scroller.current.scrollTop;
+    const row =
+      stood.current.find((r) => over + r.start >= stoodTop.current) ?? stood.current[0];
+    const at = row ? lines.findIndex((l) => l.key === row.key) : -1;
+    if (at >= 0) keep = { at, over, inView: over + row!.start - stoodTop.current, grown: row!.size };
+  } else if (scroller.current) {
     for (const row of stood.current) {
       const at =
         lines[row.index]?.key === row.key ? row.index : lines.findIndex((l) => l.key === row.key);
@@ -110,7 +129,7 @@ export function Transcript() {
     }
   }
   const remember = () => {
-    const from = scroller.current!.scrollTop;
+    const from = (stoodTop.current = scroller.current!.scrollTop);
     stood.current = virtualizer
       .getVirtualItems()
       // A day moves up to older rows, so it says nothing about where he reads.
@@ -209,10 +228,14 @@ export function Transcript() {
     }
     if (keep) {
       // After the measuring: a new row can stand in the view, above the one he reads.
-      virtualizer.getTotalSize();
-      scroller.current!.scrollTop = virtualizer.measurementsCache[keep.at]!.start - keep.inView;
+      // The list takes its new height now, or the view cannot go as far as the row.
+      sizer.current!.style.height = `${virtualizer.getTotalSize()}px`;
+      const row = virtualizer.measurementsCache[keep.at]!;
+      const share = keep.grown && keep.inView < 0 ? row.size / keep.grown : 1;
+      scroller.current!.scrollTop = (keep.over ?? 0) + row.start - keep.inView * share;
       virtualizer.scrollOffset = lastTop.current = scroller.current!.scrollTop;
     }
+    painted.current = size;
     follow();
     if (opening.current && items.length > 0) settle();
     remember();

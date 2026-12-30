@@ -11,6 +11,7 @@ import { toggleBots } from './rail/BotColumn';
 import { togglePinnedSession } from './pins';
 import { botOf, hasColumn, placeOf, sessionRow, shownBot } from './roster';
 import { finder, help, renamingChat, renamingPinned, renamingRow } from './screen';
+import { stepText } from './textSize';
 
 export type GroupId = 'everywhere' | 'chat' | 'lists' | 'needsYou' | 'composer';
 
@@ -186,6 +187,18 @@ const travel = (id: string, label: string, direction: -1 | 1, combo: Combo): Com
   run: (store) => void store.go(direction),
 });
 
+/** ⌘+, ⌘− and ⌘0, in a field too. */
+const sized = (id: string, label: string, by: -1 | 0 | 1, cap: string, keys: string[]): Command => ({
+  id,
+  group: 'everywhere',
+  label,
+  keys: [[MOD, cap]],
+  combos: keys.map((key) => ({ key, mod: true })),
+  words: 'text size zoom font',
+  offered: always,
+  run: () => stepText(by),
+});
+
 export const COMMANDS: readonly Command[] = [
   {
     id: 'finder',
@@ -263,6 +276,10 @@ export const COMMANDS: readonly Command[] = [
     },
     run: toggleSessions,
   },
+  // Where Shift makes the plus, ⌘= is heard as well.
+  sized('largerText', 'Larger text', 1, '+', ['+', '=']),
+  sized('smallerText', 'Smaller text', -1, '−', ['-']),
+  sized('usualText', 'Usual text size', 0, '0', ['0']),
   {
     id: 'help',
     group: 'everywhere',
@@ -554,7 +571,7 @@ export const COMMANDS: readonly Command[] = [
 ];
 
 /** Punctuation takes Shift on some layouts and not on others. */
-const ANY_SHIFT = new Set(['?', '/', '.']);
+const ANY_SHIFT = new Set(['?', '/', '.', '+', '=', '-', '0']);
 
 /**
  * What a physical bracket key may type and still be another shortcut's: the text sizes, the help
