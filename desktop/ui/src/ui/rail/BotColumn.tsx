@@ -63,7 +63,7 @@ export function BotColumn() {
         </button>
       </div>
       <NeedsYou rail={rail} />
-      {!rail && <Pinned />}
+      <Pinned rail={rail} />
       <section className="sec" aria-label="Bots">
         {!rail && <h2 className="sec-h">Bots</h2>}
         {bots?.map((bot, index) => (

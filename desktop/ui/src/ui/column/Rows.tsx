@@ -70,11 +70,13 @@ export const BotChatEntry = memo(function BotChatEntry({ chat }: { chat: BotChat
 
 interface SessionProps {
   row: SessionRow;
-  /** Given in the Pinned section: the row then shows whose session it is, and no time. */
+  /** Given among the pinned sessions: the row then shows whose session it is. */
   face?: FaceValue;
+  /** Given in the rail's panel: the row has its time too, and a press closes the panel. */
+  onOpen?: () => void;
 }
 
-export const SessionEntry = memo(function SessionEntry({ row, face }: SessionProps) {
+export const SessionEntry = memo(function SessionEntry({ row, face, onOpen }: SessionProps) {
   const store = useCoreStore();
   const { selected, element, props } = useRow(row.conversationId, 'session');
   const time = useNow((now) => when(row.timeMs, now));
@@ -92,6 +94,8 @@ export const SessionEntry = memo(function SessionEntry({ row, face }: SessionPro
   }, [renaming, element]);
   const allowed = row.archive.allowed && !renaming;
   const className = `navrow srow${selected ? ' on' : ''}`;
+  /** Among the pinned sessions the mark stands at the end, as in "Needs you". */
+  const endMark = face && row.mark !== 'none' && <Mark mark={row.mark} />;
   return (
     <div
       className={`srw${allowed ? ' can' : ''}`}
@@ -122,15 +126,18 @@ export const SessionEntry = memo(function SessionEntry({ row, face }: SessionPro
           data-mark={MARK_CLASS[row.mark]}
           data-session={row.conversationId}
           data-pinned={face ? '' : undefined}
-          onClick={() => store.open(row.conversationId)}
+          onClick={() => {
+            onOpen?.();
+            store.open(row.conversationId);
+          }}
         >
           {face ? <Face face={face} size={22} /> : <Mark mark={row.mark} />}
           <span className="st cut">{row.title}</span>
           {!face && row.pin.pinned && <PinGlyph />}
-          {!face && <span className="sat">{time}</span>}
+          {onOpen && endMark}
+          {(!face || onOpen) && <span className="sat">{time}</span>}
           <RowKeys kind="session" archivable={row.archive.allowed} />
-          {/* In the Pinned section the mark ends the row, as in "Needs you". */}
-          {face && row.mark !== 'none' && <Mark mark={row.mark} />}
+          {!onOpen && endMark}
         </button>
       )}
       {menu && (
