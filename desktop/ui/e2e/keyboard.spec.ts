@@ -160,11 +160,14 @@ test.describe('in a chat', () => {
 
   test('⇧⌘M opens model and effort, ⌘U the file chooser', async ({ app }) => {
     await openSession(app, CONTRACT);
-    await app.keyboard.press('Control+Shift+M');
-    await expect(app.getByRole('dialog', { name: 'Model and effort' })).toBeVisible();
-    await app.keyboard.press('Escape');
-
+    // Listened for from here: a chooser that opens right after the listener is added can be missed.
     const chooser = app.waitForEvent('filechooser');
+    const picker = app.getByRole('dialog', { name: 'Model and effort' });
+    await app.keyboard.press('Control+Shift+M');
+    await expect(picker).toBeVisible();
+    await app.keyboard.press('Escape');
+    await expect(picker).toHaveCount(0);
+
     await app.keyboard.press('Control+u');
     await chooser;
   });
