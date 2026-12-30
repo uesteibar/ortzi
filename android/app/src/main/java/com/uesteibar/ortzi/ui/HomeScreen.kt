@@ -27,10 +27,12 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
@@ -64,6 +66,7 @@ import uniffi.ortzi_core.BotRow
 import uniffi.ortzi_core.ConnectionState
 import uniffi.ortzi_core.Mark
 import uniffi.ortzi_core.NeedsYouRow
+import uniffi.ortzi_core.PinnedRow
 import uniffi.ortzi_core.PlaceRef
 import uniffi.ortzi_core.ProjectRow
 import uniffi.ortzi_core.SessionCounts
@@ -112,7 +115,19 @@ fun HomeScreen(
                 )
             }
 
+            val listState = rememberLazyListState()
+            val hasPinned = roster?.pinned?.isNotEmpty() == true
+            // A list at its top holds on to its first row: "Pinned" would appear above it, out of sight.
+            // An effect, to run before this change is measured.
+            DisposableEffect(hasPinned) {
+                if (listState.firstVisibleItemIndex == 0 && listState.firstVisibleItemScrollOffset == 0) {
+                    listState.requestScrollToItem(0)
+                }
+                onDispose {}
+            }
+
             LazyColumn(
+                state = listState,
                 modifier = Modifier
                     .fillMaxSize()
                     .navigationBarsPadding()
@@ -132,6 +147,48 @@ fun HomeScreen(
                             nowMs = nowMs,
                             onClick = { onOpenConversation(row.conversationId) },
                         )
+                    }
+                }
+
+                if (roster != null && roster.pinned.isNotEmpty()) {
+                    item(key = "sec_pinned") {
+                        SectionHeading("Pinned")
+                    }
+                    items(
+                        items = roster.pinned,
+                        key = { "pin_${it.session.conversationId}" },
+                    ) { row ->
+                        val session = row.session
+                        SwipeableHomeRow(
+                            rowKey = "pin_${session.conversationId}",
+                            canArchive = session.archive.allowed,
+                            unread = session.unread,
+                            onArchiveCommit = { onResult ->
+                                state.archiveConversation(session.conversationId, session.title, onResult)
+                            },
+                            onArchiveRefused = {
+                                state.archiveConversation(session.conversationId, session.title)
+                            },
+                            onToggleUnread = {
+                                state.toggleUnread(session.conversationId, session.unread)
+                            },
+                            modifier = Modifier.animateItem(),
+                        ) {
+                            PinnedRowItem(
+                                row = row,
+                                onClick = { onOpenConversation(session.conversationId) },
+                                onLongPress = {
+                                    menuTarget = RowMenuTarget.Session(
+                                        conversationId = session.conversationId,
+                                        title = session.title,
+                                        face = row.face,
+                                        unread = session.unread,
+                                        archive = session.archive,
+                                        pin = session.pin,
+                                    )
+                                },
+                            )
+                        }
                     }
                 }
 
@@ -294,6 +351,7 @@ fun HomeScreen(
                                                         face = bot.face,
                                                         unread = session.unread,
                                                         archive = session.archive,
+                                                        pin = session.pin,
                                                     )
                                                 },
                                             )
@@ -340,6 +398,7 @@ fun HomeScreen(
                                                                 face = bot.face,
                                                                 unread = session.unread,
                                                                 archive = session.archive,
+                                                                pin = session.pin,
                                                             )
                                                         },
                                                     )
@@ -399,6 +458,7 @@ fun HomeScreen(
             onOpenConversation = onOpenConversation,
             onToggleUnread = { id, unread -> state.toggleUnread(id, unread) },
             onTogglePin = { botId -> state.togglePinBot(botId) },
+            onSetSessionPinned = { id, pinned -> state.setSessionPinned(id, pinned) },
             onRename = { id, title -> renameTarget = id to title },
             onArchive = { id, title -> state.archiveConversation(id, title) },
             onNewSession = onOpenDraft,
@@ -979,10 +1039,6 @@ private fun SessionRowItem(
     onClick: () -> Unit,
     onLongPress: () -> Unit,
 ) {
-    val parts = remember(session.title) { Formatting.splitSessionTitle(session.title) }
-    val active = session.mark != Mark.NONE
-    val titleColor = if (active) OrtziColors.Ink else OrtziColors.Ink2
-
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -997,24 +1053,22 @@ private fun SessionRowItem(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        Text(
-            text = buildAnnotatedString {
-                if (parts.key != null) {
-                    withStyle(SpanStyle(color = OrtziColors.Ink3)) {
-                        append(parts.key)
-                        append("  ")
-                    }
-                }
-                withStyle(SpanStyle(color = titleColor)) {
-                    append(parts.title)
-                }
-            },
-            fontSize = 15.sp,
-            lineHeight = 20.sp,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
+        Row(
             modifier = Modifier.weight(1f),
-        )
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            SessionTitle(session = session, modifier = Modifier.weight(1f, fill = false))
+            if (session.pin.pinned) {
+                OrtziIcon(
+                    resId = R.drawable.ic_pin,
+                    contentDescription = "Pinned",
+                    size = 13.dp,
+                    tint = OrtziColors.Ink3,
+                    modifier = Modifier.testTag("session_pin_${session.conversationId}"),
+                )
+            }
+        }
         if (session.mark != Mark.NONE) {
             Box(
                 modifier = Modifier.width(20.dp),
@@ -1023,6 +1077,75 @@ private fun SessionRowItem(
                 StatusMark(
                     mark = session.mark,
                     modifier = Modifier.testTag("session_mark_${session.conversationId}"),
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun SessionTitle(session: SessionRow, modifier: Modifier = Modifier) {
+    val parts = remember(session.title) { Formatting.splitSessionTitle(session.title) }
+    val titleColor = if (session.mark != Mark.NONE) OrtziColors.Ink else OrtziColors.Ink2
+    Text(
+        text = buildAnnotatedString {
+            if (parts.key != null) {
+                withStyle(SpanStyle(color = OrtziColors.Ink3)) {
+                    append(parts.key)
+                    append("  ")
+                }
+            }
+            withStyle(SpanStyle(color = titleColor)) {
+                append(parts.title)
+            }
+        },
+        fontSize = 15.sp,
+        lineHeight = 20.sp,
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis,
+        modifier = modifier,
+    )
+}
+
+/// A row of "Pinned": it stands outside its project, so the bot's face says whose it is.
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun PinnedRowItem(
+    row: PinnedRow,
+    onClick: () -> Unit,
+    onLongPress: () -> Unit,
+) {
+    val session = row.session
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(48.dp)
+            .combinedClickable(
+                role = Role.Button,
+                onClick = onClick,
+                onLongClick = onLongPress,
+            )
+            .padding(start = 16.dp, end = 20.dp)
+            .testTag("pin_${session.conversationId}"),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(
+            modifier = Modifier.width(48.dp),
+            contentAlignment = Alignment.Center,
+        ) {
+            BotFace(face = row.face, size = 22.dp)
+        }
+        Spacer(modifier = Modifier.width(12.dp))
+        SessionTitle(session = session, modifier = Modifier.weight(1f))
+        if (session.mark != Mark.NONE) {
+            Spacer(modifier = Modifier.width(12.dp))
+            Box(
+                modifier = Modifier.width(20.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                StatusMark(
+                    mark = session.mark,
+                    modifier = Modifier.testTag("pin_mark_${session.conversationId}"),
                 )
             }
         }

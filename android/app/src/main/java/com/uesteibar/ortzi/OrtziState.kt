@@ -911,6 +911,14 @@ class OrtziState(
         enqueueIntent { it.restore(id) }
     }
 
+    fun restoreSession(conversationId: String) {
+        enqueueIntent { it.restore(conversationId) }
+    }
+
+    fun setSessionPinned(conversationId: String, pinned: Boolean) {
+        enqueueIntent { it.setSessionPinned(conversationId, pinned) }
+    }
+
     fun renameSession(conversationId: String, title: String) {
         enqueueIntent { it.renameSession(conversationId, title) }
     }
@@ -1663,7 +1671,8 @@ class OrtziState(
         )
     }
 
-    private fun pauseVoiceRecording() {
+    /** Stops the microphone and keeps the note, when the recording bar is no longer on screen. */
+    fun pauseVoiceRecording() {
         voicePollToken += 1L
         voiceController.pauseToStopped()
         voiceRecording = voiceController.state
@@ -2284,13 +2293,13 @@ class OrtziState(
         activeListener?.conversationOpened(snapshot)
     }
 
+    internal fun deliverRosterAsCoreForTest(snapshot: Roster) {
+        activeListener?.rosterChanged(snapshot)
+    }
+
     internal fun wrapCoreForTest(wrapper: (CoreClient) -> CoreClient) {
         val current = core ?: return
         core = wrapper(current)
-    }
-
-    internal fun restoreForTest(conversationId: String) {
-        enqueueIntent { it.restore(conversationId) }
     }
 
     private fun ensureProjectVisible(botId: String, projectId: String?) {

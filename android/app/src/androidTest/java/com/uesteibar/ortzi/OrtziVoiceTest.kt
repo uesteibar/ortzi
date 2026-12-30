@@ -237,9 +237,6 @@ class OrtziVoiceTest {
         InstrumentationRegistry.getInstrumentation().runOnMainSync {
             val st = appState()
             st.setVoiceRecorderForTest(factory = fakeFactory, permissionGranted = true)
-            // Archive an idle session and open it: the fixture core refuses sends with "Restore it first"
-            st.archiveConversation("s_mer366", "MER-366")
-            st.dismissSnackbar()
             st.openConversation("s_mer366")
         }
         rule.waitUntil(5_000) {
@@ -252,14 +249,14 @@ class OrtziVoiceTest {
                 rule.onAllNodes(hasText("0:02")).fetchSemanticsNodes().isNotEmpty()
         }
 
-        // Send returns composer immediately; refusal shows reason + Try again + Discard under the row
-        rule.onNodeWithTag("voice_send").performClick()
+        // Refused on its way: the row shows the reason + Try again + Discard
+        sendIntoArchivedSession()
         rule.waitUntil(5_000) {
             rule.onAllNodes(hasText("Restore it first")).fetchSemanticsNodes().isNotEmpty() &&
                 rule.onAllNodes(hasText("Try again")).fetchSemanticsNodes().isNotEmpty() &&
                 rule.onAllNodes(hasText("Discard")).fetchSemanticsNodes().isNotEmpty()
         }
-        rule.onNodeWithTag("composer_box").assertIsDisplayed()
+        rule.onNodeWithTag("chat_archived").assertIsDisplayed()
         rule.onAllNodes(hasTestTag("voice_recording_bar")).assertCountEquals(0)
         rule.onAllNodes(hasText("Transcribing…")).assertCountEquals(0)
         val firstFile = fakeFactory.lastFile
@@ -289,24 +286,28 @@ class OrtziVoiceTest {
         rule.onAllNodes(hasText("Try again")).assertCountEquals(0)
         assertFalse("Expected temp file deleted after Discard", firstFile.exists())
 
-        // Record a second note on archived s_mer366, refuse it, restore s_mer366, then Try again succeeds
+        // A second note, refused the same way; after Restore, Try again succeeds
+        rule.onNodeWithTag("chat_restore").performClick()
+        rule.waitUntil(5_000) {
+            rule.onAllNodes(hasTestTag("composer_mic")).fetchSemanticsNodes().isNotEmpty()
+        }
         rule.onNodeWithTag("composer_mic").performClick()
         rule.waitUntil(5_000) {
             rule.onAllNodes(hasText("0:01")).fetchSemanticsNodes().isNotEmpty() ||
                 rule.onAllNodes(hasText("0:02")).fetchSemanticsNodes().isNotEmpty()
         }
-        rule.onNodeWithTag("voice_send").performClick()
-        rule.waitUntil(5_000) {
-            rule.onAllNodes(hasText("Restore it first")).fetchSemanticsNodes().isNotEmpty()
-        }
+        sendIntoArchivedSession()
         val secondFile = fakeFactory.lastFile
         assertNotNull(secondFile)
         assertTrue("Expected second temp file kept on refusal", secondFile!!.exists())
 
+        rule.onNodeWithTag("chat_restore").performClick()
+        rule.waitUntil(5_000) {
+            rule.onAllNodes(hasTestTag("composer_mic")).fetchSemanticsNodes().isNotEmpty()
+        }
         val retryGate = CountDownLatch(1)
         InstrumentationRegistry.getInstrumentation().runOnMainSync {
             val st = appState()
-            st.restoreForTest("s_mer366")
             st.voiceSendGateForTest = { retryGate.await(10, TimeUnit.SECONDS) }
         }
         rule.onNodeWithText("Try again").performClick()
@@ -322,6 +323,64 @@ class OrtziVoiceTest {
         rule.onAllNodes(hasText(FIXTURE_TRANSCRIPT)).assertCountEquals(1)
         rule.onAllNodes(hasText("Restore it first")).assertCountEquals(0)
         assertFalse("Expected temp file deleted after retry succeeds", secondFile.exists())
+    }
+
+    @Test
+    fun fakeRecorder_archivedWhileRecording_stopsTheMicrophoneAndKeepsTheNote() {
+        val fakeFactory = FakeTestRecorderFactory(voiceDir())
+        InstrumentationRegistry.getInstrumentation().runOnMainSync {
+            val st = appState()
+            st.setVoiceRecorderForTest(factory = fakeFactory, permissionGranted = true)
+            st.openConversation("s_mer366")
+        }
+        rule.waitUntil(5_000) {
+            rule.onAllNodes(hasTestTag("composer_mic")).fetchSemanticsNodes().isNotEmpty()
+        }
+        rule.onNodeWithTag("composer_mic").performClick()
+        rule.waitUntil(5_000) {
+            rule.onAllNodes(hasText("0:01")).fetchSemanticsNodes().isNotEmpty()
+        }
+
+        // As from another device
+        InstrumentationRegistry.getInstrumentation().runOnMainSync {
+            val st = appState()
+            st.archiveConversation("s_mer366", "MER-366")
+            st.dismissSnackbar()
+        }
+        rule.waitUntil(5_000) {
+            rule.onAllNodes(hasTestTag("chat_archived")).fetchSemanticsNodes().isNotEmpty()
+        }
+        rule.waitUntil(5_000) { fakeFactory.stops.get() == 1 }
+
+        rule.onNodeWithTag("chat_restore").performClick()
+        rule.waitUntil(5_000) {
+            rule.onAllNodes(hasTestTag("voice_recording_bar")).fetchSemanticsNodes().isNotEmpty()
+        }
+        rule.onNodeWithTag("voice_send").performClick()
+        rule.waitUntil(5_000) {
+            rule.onAllNodes(hasText(FIXTURE_TRANSCRIPT)).fetchSemanticsNodes().isNotEmpty()
+        }
+    }
+
+    /** Sends the recording and archives its session while the note is on its way. */
+    private fun sendIntoArchivedSession() {
+        val gate = CountDownLatch(1)
+        InstrumentationRegistry.getInstrumentation().runOnMainSync {
+            appState().voiceSendGateForTest = { gate.await(10, TimeUnit.SECONDS) }
+        }
+        rule.onNodeWithTag("voice_send").performClick()
+        InstrumentationRegistry.getInstrumentation().runOnMainSync {
+            val st = appState()
+            st.archiveConversation("s_mer366", "MER-366")
+            st.dismissSnackbar()
+        }
+        rule.waitUntil(5_000) {
+            rule.onAllNodes(hasTestTag("chat_archived")).fetchSemanticsNodes().isNotEmpty()
+        }
+        gate.countDown()
+        rule.waitUntil(5_000) {
+            rule.onAllNodes(hasText("Restore it first")).fetchSemanticsNodes().isNotEmpty()
+        }
     }
 
     @Test
