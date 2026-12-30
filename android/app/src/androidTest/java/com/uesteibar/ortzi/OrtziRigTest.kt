@@ -5,6 +5,7 @@ import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
@@ -21,6 +22,9 @@ import androidx.compose.ui.test.swipeLeft
 import androidx.test.espresso.Espresso
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import java.net.HttpURLConnection
+import java.net.URL
+import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -923,6 +927,129 @@ class OrtziRigTest {
     }
 
     @Test
+    fun model_pickInAChatShowsWhatTheGatewayTookAndTheKeptListSurvivesRestart() {
+        val (url, token) = rigArgs()
+        skipInStopPhase()
+        // A stock rig offers one model. A second one is added to alpha through the gateway's own
+        // config endpoint, and the config is put back afterwards.
+        val config = rigConfig(url, token)
+        writeRigConfig(url, token, config + secondProvider(config))
+        try {
+            connectToRig(url, token)
+            val sessionId = createAtlasSession(appState(), "[[say Ready.]]", expectedReply = "Ready.")
+
+            openModelSheet()
+            rule.onNodeWithTag("model_search_input").performTextInput(SECOND_MODEL)
+            val modelId = appState().let { state ->
+                state.models(SECOND_MODEL, conversationId = sessionId)
+                    .matches.single { it.name == SECOND_MODEL }.id
+            }
+            waitForTag("model_match_$modelId")
+            rule.onNodeWithTag("model_match_$modelId").performClick()
+            waitForChip(SECOND_MODEL)
+
+            // Take the rig's first model off the list. His use of it would bring it back after a
+            // restart, so only the stored preferences can keep it away.
+            val firstId = appState().models(FIRST_MODEL, conversationId = sessionId)
+                .matches.single { it.name == FIRST_MODEL && it.kept }.id
+            openModelSheet()
+            rule.onNodeWithTag("model_edit_list").performClick()
+            waitForTag("model_edit_$firstId")
+            rule.onNodeWithTag("model_edit_$firstId").assertIsOn().performClick()
+            waitUntilOrExplain(10_000, "$FIRST_MODEL to leave the list") {
+                appState().models("", conversationId = sessionId, all = true)
+                    .groups.flatMap { it.models }.any { it.id == firstId && !it.kept }
+            }
+            Espresso.pressBack()
+
+            // Allow session.mutate to settle on the gateway before full app restart
+            Thread.sleep(2_500L)
+            InstrumentationRegistry.getInstrumentation().runOnMainSync {
+                (rule.activity.application as OrtziApp).recreateStateForRestart()
+            }
+            rule.activityRule.scenario.recreate()
+            rule.waitForIdle()
+            waitUntilOrExplain(45_000, "home to reconnect after restart in model test") {
+                rule.onAllNodes(hasTestTag("bot_row_alpha")).fetchSemanticsNodes().isNotEmpty() &&
+                    rule.onAllNodes(hasTestTag("connection_bar")).fetchSemanticsNodes().isEmpty()
+            }
+            openAlphaOnHome(appState())
+            waitForTag("session_$sessionId")
+            rule.onNodeWithTag("session_$sessionId").performClick()
+
+            // The chip now comes from the gateway's session, not from the tap.
+            waitForChip(SECOND_MODEL)
+            openModelSheet()
+            waitForTag("model_opt_$modelId")
+            rule.onAllNodes(hasTestTag("model_opt_$firstId")).assertCountEquals(0)
+        } finally {
+            writeRigConfig(url, token, config)
+        }
+    }
+
+    private fun openModelSheet() {
+        waitForTag("model_chip")
+        rule.onNodeWithTag("model_chip").performClick()
+        waitForTag("model_sheet")
+    }
+
+    private fun waitForTag(tag: String) {
+        waitUntilOrExplain(30_000, tag) {
+            rule.onAllNodes(hasTestTag(tag)).fetchSemanticsNodes().isNotEmpty()
+        }
+    }
+
+    private fun waitForChip(modelName: String) {
+        waitUntilOrExplain(30_000, "model chip to show $modelName") {
+            rule.onAllNodes(hasTestTag("model_sheet")).fetchSemanticsNodes().isEmpty() &&
+                rule.onAllNodes(hasTestTag("model_chip") and hasText(modelName, substring = true))
+                    .fetchSemanticsNodes().isNotEmpty()
+        }
+    }
+
+    private fun rigConfig(url: String, token: String): String =
+        JSONObject(rigRequest("GET", "$url/api/config/raw?profile=alpha", token)).getString("yaml")
+
+    private fun writeRigConfig(url: String, token: String, yaml: String) {
+        val body = JSONObject().put("yaml_text", yaml).put("profile", "alpha")
+        rigRequest("PUT", "$url/api/config/raw", token, body.toString())
+    }
+
+    /** A second provider on the rig's own fake model, which answers to any model name. */
+    private fun secondProvider(config: String): String {
+        val baseUrl = Regex("base_url: (\\S+)").find(config)!!.groupValues[1]
+        return """
+            |
+            |custom_providers:
+            |- name: rig-second-provider
+            |  base_url: $baseUrl
+            |  api_key: fake
+            |  discover_models: false
+            |  models:
+            |    $SECOND_MODEL:
+            |      context_length: 131072
+            |
+        """.trimMargin()
+    }
+
+    private fun rigRequest(method: String, address: String, token: String, body: String? = null): String {
+        val connection = URL(address).openConnection() as HttpURLConnection
+        try {
+            connection.requestMethod = method
+            connection.setRequestProperty("X-Hermes-Session-Token", token)
+            if (body != null) {
+                connection.doOutput = true
+                connection.setRequestProperty("Content-Type", "application/json")
+                connection.outputStream.use { it.write(body.toByteArray()) }
+            }
+            assertEquals("$method on the rig config", 200, connection.responseCode)
+            return connection.inputStream.bufferedReader().use { it.readText() }
+        } finally {
+            connection.disconnect()
+        }
+    }
+
+    @Test
     fun wrongToken_showsMessageAndStaysOnConnect() {
         val (url, _) = rigArgs()
         assumeTrue(
@@ -1196,5 +1323,7 @@ class OrtziRigTest {
         const val ARG_STOP_PHASE = "ortzi_rig_stop_phase"
         const val LOG_TAG = "OrtziRigTest"
         const val READY_FOR_STOP = "READY_FOR_STOP"
+        private const val FIRST_MODEL = "fake-model"
+        private const val SECOND_MODEL = "rig-second"
     }
 }

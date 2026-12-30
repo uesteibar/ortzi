@@ -14,6 +14,7 @@ import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotSelected
+import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertWidthIsAtLeast
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasTestTag
@@ -463,7 +464,7 @@ class OrtziAttachmentTest {
     }
 
     @Test
-    fun modelSheet_showsNonStandardEffortByNameAlongsideThreeSegments() {
+    fun modelSheet_selectsTheLevelOfTheDraftAmongAllTheLevelsOfItsModel() {
         rule.onNodeWithTag("bot_toggle_orbit").performClick()
         rule.waitUntil(5_000) {
             rule.onAllNodes(hasTestTag("project_plus_orbit:p_meridian")).fetchSemanticsNodes().isNotEmpty()
@@ -478,17 +479,14 @@ class OrtziAttachmentTest {
         }
 
         rule.waitUntil(5_000) {
-            rule.onAllNodes(hasText("Extra high", substring = true)).fetchSemanticsNodes().isNotEmpty()
+            rule.onAllNodes(hasText("X-high", substring = true)).fetchSemanticsNodes().isNotEmpty()
         }
         rule.onNodeWithTag("model_chip").performClick()
         rule.waitUntil(5_000) {
             rule.onAllNodes(hasTestTag("model_sheet")).fetchSemanticsNodes().isNotEmpty()
         }
 
-        rule.onNodeWithTag("effort_other_current").assertIsDisplayed()
-        rule.onNodeWithText("Current: Extra high").assertIsDisplayed()
-        rule.onNodeWithTag("effort_low").assertIsDisplayed().assertIsNotSelected()
-        rule.onNodeWithTag("effort_medium").assertIsDisplayed().assertIsNotSelected()
+        rule.onNodeWithTag("effort_xhigh").assertIsDisplayed().assertIsSelected()
         rule.onNodeWithTag("effort_high").assertIsDisplayed().assertIsNotSelected()
     }
 }

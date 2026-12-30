@@ -56,7 +56,9 @@ internal interface CoreClient {
         query: String,
         botId: String? = null,
         conversationId: String? = null,
+        all: Boolean = false,
     ): ModelList
+    fun keepModel(modelId: String, kept: Boolean)
     fun draft(place: PlaceRef): Draft
     fun openConversation(conversationId: String)
     fun loadOlder(conversationId: String)
@@ -107,8 +109,9 @@ internal class RealCoreClient(
         query: String,
         botId: String?,
         conversationId: String?,
-        // The phone's picker lists every model, not only the ones that he keeps.
-    ): ModelList = raw.models(query, botId, conversationId, all = true)
+        all: Boolean,
+    ): ModelList = raw.models(query, botId, conversationId, all)
+    override fun keepModel(modelId: String, kept: Boolean) = raw.keepModel(modelId, kept)
     override fun draft(place: PlaceRef): Draft = raw.draft(place)
     override fun openConversation(conversationId: String) = raw.openConversation(conversationId)
     override fun loadOlder(conversationId: String) = raw.loadOlder(conversationId)

@@ -451,3 +451,12 @@ Choices made while building, where the documents did not decide. One line of rea
 - **A pick that the gateway takes to another provider shows that provider, with no notice.** The selector must not show a provider that is not in use.
 - **A pick of the model that runs sends no model change.** Asking again can move the session to another provider of the same model id.
 - **The demo's model preferences are not stored on the phone,** so its made-up models never replace his.
+
+## I3 · Android 20: the model and effort selector
+
+- **The demo's model preferences are now stored on the phone, under a key of their own.** This replaces the last line of core 15: the brief asks that a model taken off the fixture's list stay off after a restart, and his own list is still never touched.
+- **The strip uses short labels ("X-high") and scrolls sideways,** with a fade at the side that has more. Nine levels do not fit 360 dp; five do, with no scroll.
+- **The check is at the left of the name,** so that the right side holds only the remembered effort.
+- **"Edit list" hides the effort strip.** That screen is about the list.
+- **A refusal is one grey line in the sheet and above the composer's text field, for five seconds.** A tap on a model closes the sheet, so the sheet alone would not show it.
+- **The rig test adds a second model to a rig profile through `/api/config/raw` and puts the config back.** A stock rig offers one model, and `tools/` is not Android's.

@@ -76,6 +76,15 @@ object DraftRefreshPolicy {
             effort = nextEffort,
         )
     }
+
+    /** A picked model brings its own first level, which a later refresh must not replace. */
+    fun pick(current: ActiveDraft, model: ModelOption): ActiveDraft = current.copy(
+        modelId = model.id,
+        modelName = model.name,
+        effort = model.startEffort ?: current.effort,
+        modelPicked = true,
+        effortPicked = true,
+    )
 }
 
 data class SnackbarNotice(
@@ -133,6 +142,14 @@ class OrtziState(
         private set
 
     var activeDraft: ActiveDraft? by mutableStateOf(null)
+        private set
+
+    /** Moves when the models he keeps or the efforts they remember may have changed. */
+    var modelRevision: Long by mutableStateOf(0L)
+        private set
+
+    /** Why the last choice of a model or an effort was refused. */
+    var modelRefusal: String? by mutableStateOf(null)
         private set
 
     var showModelSheet: Boolean by mutableStateOf(false)
@@ -438,6 +455,7 @@ class OrtziState(
             if (pinnedBots.isNotEmpty()) {
                 created.setPinnedBots(pinnedBots)
             }
+            loadModelPrefs(KEY_DEMO_MODEL_PREFS)?.let { created.setModelPrefs(it) }
             val initial = created.roster()
             if (PatchApplier.shouldAcceptRoster(roster, initial)) {
                 roster = initial
@@ -530,9 +548,13 @@ class OrtziState(
 
         override fun modelPrefsChanged(prefs: ModelPrefs) {
             postMain {
-                // The demo's models are made up: they must not replace his.
-                if (generation != coreGeneration || sessionMode is SessionMode.Demo) return@postMain
-                saveModelPrefs(prefs)
+                if (generation != coreGeneration) return@postMain
+                // The demo's models are made up: they are kept apart and never replace his.
+                saveModelPrefs(
+                    if (sessionMode is SessionMode.Demo) KEY_DEMO_MODEL_PREFS else KEY_MODEL_PREFS,
+                    prefs,
+                )
+                modelRevision++
             }
         }
 
@@ -762,7 +784,12 @@ class OrtziState(
     }
 
     fun openModelSheet() {
+        modelRefusal = null
         showModelSheet = true
+    }
+
+    fun dismissModelRefusal() {
+        modelRefusal = null
     }
 
     fun closeModelSheet() {
@@ -773,32 +800,38 @@ class OrtziState(
         query: String,
         botId: String? = null,
         conversationId: String? = null,
+        all: Boolean = false,
     ): ModelList =
-        core?.models(query, botId, conversationId)
+        core?.models(query, botId, conversationId, all)
             ?: ModelList(emptyList(), emptyList(), emptyList())
 
     fun selectModel(model: ModelOption) {
         showModelSheet = false
+        modelRefusal = null
         val convId = openConversationId
         if (convId != null) {
-            enqueueIntent { it.setModel(convId, model.id) }
-        } else if (activeDraft != null) {
-            setDraftModel(model.id, model.name)
+            enqueueIntent(onRefused = { modelRefusal = it }) { it.setModel(convId, model.id) }
+        } else {
+            activeDraft = activeDraft?.let { DraftRefreshPolicy.pick(it, model) }
         }
     }
 
     fun selectEffort(effort: Effort) {
+        modelRefusal = null
         val convId = openConversationId
         if (convId != null) {
-            enqueueIntent(
-                onRefused = { reason ->
-                    showRefused(reason)
-                    showModelSheet = false
-                },
-            ) { it.setEffort(convId, effort) }
+            enqueueIntent(onRefused = { modelRefusal = it }) { it.setEffort(convId, effort) }
         } else if (activeDraft != null) {
             setDraftEffort(effort)
         }
+    }
+
+    fun keepModel(modelId: String, kept: Boolean) {
+        modelRefusal = null
+        enqueueIntent(
+            onSuccess = { modelRevision++ },
+            onRefused = { modelRefusal = it },
+        ) { it.keepModel(modelId, kept) }
     }
 
     fun dismissSnackbar() {
@@ -983,15 +1016,6 @@ class OrtziState(
 
     fun updateDraftForPlace(place: Place, text: String) {
         updateDraft(Formatting.draftPlaceKey(place.botId, place.projectId), text)
-    }
-
-    fun setDraftModel(modelId: String, modelName: String) {
-        val current = activeDraft ?: return
-        activeDraft = current.copy(
-            modelId = modelId,
-            modelName = modelName,
-            modelPicked = true,
-        )
     }
 
     fun setDraftEffort(effort: Effort) {
@@ -2342,15 +2366,16 @@ class OrtziState(
         prefs.edit().putString(key, PinnedBotsPolicy.encode(values)).apply()
     }
 
-    private fun loadModelPrefs(): ModelPrefs? =
-        ModelPrefsPolicy.decode(prefs.getString(KEY_MODEL_PREFS, null))
+    private fun loadModelPrefs(key: String = KEY_MODEL_PREFS): ModelPrefs? =
+        ModelPrefsPolicy.decode(prefs.getString(key, null))
 
-    private fun saveModelPrefs(value: ModelPrefs) {
-        prefs.edit().putString(KEY_MODEL_PREFS, ModelPrefsPolicy.encode(value)).apply()
+    private fun saveModelPrefs(key: String, value: ModelPrefs) {
+        prefs.edit().putString(key, ModelPrefsPolicy.encode(value)).apply()
     }
 
     companion object {
-        private const val PREFS_NAME = "ortzi_ui_state"
+        internal const val PREFS_NAME = "ortzi_ui_state"
+        internal const val KEY_DEMO_MODEL_PREFS = "demo_model_prefs"
         private const val KEY_OPEN_BOTS = "open_bots"
         private const val KEY_PINNED_BOTS = "pinned_bots"
         private const val KEY_MODEL_PREFS = "model_prefs"
