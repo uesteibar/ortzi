@@ -139,9 +139,7 @@ A new session is a **draft**: an empty chat for one place, with the cursor in th
 - A change of bot keeps the project when the new bot has one of that name, else it is no project. Typed text, attached files and a voice note go to the new place.
 - Keys: Tab reaches the two words, Enter or Space opens, arrows and Enter choose, Esc closes the menu first and leaves the draft second. A letter typed with no menu open goes to the composer.
 - After the first message, the conversation shows with his bubble and the status line. The session is first in its project and works. Back or Esc does not return to the empty draft.
-- Leaving an empty draft: Esc on desktop, Back on the phone. Typed text stays for that place during the visit.
-- The draft: on desktop, the face, the title "New session", the place as a quiet chip with a chevron ("Orbit › Meridian" or "Civic"), one grey line ("The session starts with your first message."), and the composer. On the phone, one big sentence in the middle ("Start a session with **<bot>** in **<project>**.", with the bot's face, quiet underlines and chevrons, reading "in no project." when none is chosen) above "The session starts with your first message." and the composer; tapping either selector word opens a monochrome bottom sheet ("Bots" in roster order with project counts, or "Projects of <bot>" including empty projects and "No project" last), and changing the bot keeps a same-named project or falls back to "no project".
-- After the first message, the conversation shows with his bubble and the status line. The session is first in its project and works. Back or Esc does not return to the empty draft.
+- On the phone the sentence is large (about 26 sp), each selector word has a quiet underline and a chevron, and a tap on it opens a bottom sheet in place of a menu: "Bots" in the roster's order with a quiet count of projects, or "Projects of <bot>" with every project, also the empty ones, and "No project" last.
 - Leaving an empty draft: Esc on desktop, Back on the phone. Typed text and attached files stay for that place during the visit, and survive changing bot or project.
 
 Entry points on the phone:
