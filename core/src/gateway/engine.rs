@@ -1245,7 +1245,7 @@ impl Engine {
         let signal = event.signal();
         self.mark(&conversation_id, &event);
         let ended = matches!(signal, Signal::Complete(_));
-        if ended || matches!(signal, Signal::ToolEnded | Signal::TasksStirred) {
+        if ended || matches!(signal, Signal::ToolEnded(_) | Signal::TasksStirred) {
             self.tasks.stirred(&conversation_id);
         }
         let (read, seen) = core.update(|world, is_open, now_ms| {
@@ -1952,6 +1952,7 @@ impl Engine {
                         return false;
                     };
                     conv.tasks = tasks::read(processes, subagents, &conv.tasks, now_ms);
+                    self.sessions().complete_tasks(&id, &mut conv.tasks);
                     !conv.tasks.is_empty()
                 });
                 self.tasks.answered(&id, running);

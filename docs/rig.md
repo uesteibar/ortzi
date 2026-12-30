@@ -98,6 +98,7 @@ markers run in order.
 | `[[stream N D]]` | Streams `N` chunks (`part1 `, `part2 `, …), `D` seconds apart. At most 400 chunks and 5 s. |
 | `[[tool SECONDS \| TEXT]]` | Says `TEXT`, then calls `terminal` with `sleep SECONDS` (at most 60). A steer can arrive meanwhile. |
 | `[[later SECONDS]]` | Calls `terminal` with a background `sleep SECONDS` that notifies. When it ends, the gateway writes its note into the conversation and the model answers it. |
+| `[[background COMMAND]]` | Calls `terminal` with `COMMAND` in the background, line breaks kept. It may hold no `]`. |
 | `[[run TAG \| TEXT]]` | Says `TEXT`, then runs `rm -rf ./ortzi-rig-scratch-TAG`, which makes Hermes ask for approval. The path does not exist. |
 | `[[ask QUESTION \| A \| B]]` | Calls `clarify` with a question and choices. |
 | `[[dm BOT \| TEXT]]` | Calls `message_agent` to send `TEXT` to the bot `BOT`. Only a bot chat has this tool. |
