@@ -86,6 +86,14 @@ const LAYERS: [string, (app: Page) => Promise<unknown>, (app: Page) => Promise<u
     (app) => expect(app.getByRole('menu')).toHaveCount(0),
   ],
   [
+    'the approvals popover',
+    async (app) => {
+      await app.keyboard.press('Control+Shift+A');
+      await expect(app.getByRole('menu')).toBeVisible();
+    },
+    (app) => expect(app.getByRole('menu')).toHaveCount(0),
+  ],
+  [
     'a title being renamed',
     async (app) => {
       await rest(app);

@@ -374,7 +374,7 @@ body:has(.toast) .jump { display: none; }
 /* ------------------------------------------------------------ the model picker */
 .chip[aria-expanded="true"] { background: var(--sel); }
 /* The effort is one short word: in a narrow window the model's name gives way first. */
-.chip[data-kind="effort"] { flex: none; margin-left: 0; }
+.chip[data-kind="effort"], .chip[data-kind="approvals"] { flex: none; margin-left: 0; }
 /* One size, with its list, without one and while it loads. */
 .pop[data-kind="model"] { width: 340px; height: 420px; max-height: calc(100vh - 150px); padding: 0; display: flex; flex-direction: column; overflow: hidden; animation: pop-model 140ms var(--out); }
 @keyframes pop-model { from { opacity: 0; transform: scale(.97) translateY(4px); } }
@@ -409,6 +409,15 @@ body:has(.toast) .jump { display: none; }
 .lv[aria-checked="false"] .lucide { visibility: hidden; }
 @media (hover: hover) { .lv:hover { background: var(--sel); } }
 .lv:focus { background: var(--sel); }
+
+/* ------------------------------------------------------------ the approval picker */
+.pop[data-kind="approvals"] { max-width: 300px; max-height: calc(100vh - 150px); overflow-y: auto; animation: pop-model 140ms var(--out); }
+.pop[data-kind="approvals"] .lv { align-items: flex-start; padding: 6px 8px; }
+.pop[data-kind="approvals"] .lv .lucide { margin-top: 2px; }
+.lv-two { display: flex; flex-direction: column; min-width: 0; }
+.lv-d { color: var(--ink3); font-size: 12px; }
+.lv:disabled { cursor: default; background: none; }
+.lv:disabled .lv-two > :first-child { color: var(--ink3); }
 
 /* ------------------------------------------------------------ inside the app: Connect, and leaving */
 .connect { height: 100%; display: grid; place-items: safe center; padding: 24px; overflow-y: auto; }

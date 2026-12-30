@@ -301,6 +301,16 @@ export const COMMANDS: readonly Command[] = [
     run: () => press('effort'),
   },
   {
+    id: 'approvals',
+    group: 'chat',
+    label: 'Change the approvals',
+    keys: [['⇧', MOD, 'A']],
+    combos: [{ key: 'a', mod: true, shift: true }],
+    // There is no chip until the settings are read.
+    offered: has('approvals'),
+    run: () => press('approvals'),
+  },
+  {
     id: 'attach',
     group: 'chat',
     label: 'Attach files',
