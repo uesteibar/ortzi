@@ -155,6 +155,64 @@ android-emulator avd="ortzi_pixel":
     until [ "$(adb -s emulator-5590 shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" = 1 ]; do sleep 1; done
     echo "emulator-5590 is up (log: $log)"
 
+# An emulator on port 5592 whose microphone hears a test sound, until Ctrl+C. See docs/rig.md.
+android-emu-audio avd="ortzi_pixel":
+    android/tools/audio-emulator.sh "{{avd}}"
+
+# The real recorder with real sound, on an emulator of its own, stopped at the end.
+android-audio-test avd="ortzi_pixel": android-lib
+    #!/usr/bin/env bash
+    set -euo pipefail
+    export ANDROID_HOME="${ANDROID_HOME:-$HOME/Android/Sdk}"
+    export JAVA_HOME="${JAVA_HOME:-$HOME/.gradle/jdks/eclipse_adoptium-17-amd64-linux.2}"
+    ADB="$ANDROID_HOME/platform-tools/adb"
+    SERIAL="emulator-5592"
+    SOURCE="ortzi_test_mic.monitor"
+
+    (cd android && ./gradlew assembleDebug assembleDebugAndroidTest)
+
+    up="$(mktemp)"
+    android/tools/audio-emulator.sh "{{avd}}" > "$up" &
+    emulator_pid=$!
+    watcher_pid=""
+    cleanup() {
+        if [ -n "$watcher_pid" ]; then kill -- "-$watcher_pid" >/dev/null 2>&1 || true; fi
+        kill "$emulator_pid" >/dev/null 2>&1 || true
+        wait "$emulator_pid" 2>/dev/null || true
+        rm -f "$up"
+    }
+    trap cleanup EXIT
+    until grep -q "is up" "$up"; do
+        kill -0 "$emulator_pid" 2>/dev/null || exit 1
+        sleep 1
+    done
+    cat "$up"
+
+    "$ADB" -s "$SERIAL" install -r -d android/app/build/outputs/apk/debug/app-debug.apk
+    "$ADB" -s "$SERIAL" install -r -d android/app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
+    "$ADB" -s "$SERIAL" shell pm clear com.uesteibar.ortzi.debug >/dev/null
+
+    # The test starts in silence and says when the sound must play.
+    pactl set-source-mute "$SOURCE" 1
+    "$ADB" -s "$SERIAL" logcat -c
+    setsid bash -c '
+        "$0" -s "$1" logcat -s OrtziRealMicTest:I | while IFS= read -r line; do
+            echo "$line"
+            case "$line" in
+                *SOUND_ON*) pactl set-source-mute "$2" 0 ;;
+                *SOUND_OFF*) pactl set-source-mute "$2" 1 ;;
+                *) continue ;;
+            esac
+            pactl get-source-mute "$2"
+        done' "$ADB" "$SERIAL" "$SOURCE" &
+    watcher_pid=$!
+
+    out="$("$ADB" -s "$SERIAL" shell am instrument -w -e class com.uesteibar.ortzi.OrtziRealMicTest \
+        -e ortzi_real_mic true com.uesteibar.ortzi.debug.test/androidx.test.runner.AndroidJUnitRunner 2>&1)"
+    sleep 1
+    echo "$out"
+    printf '%s\n' "$out" | grep -q '^OK (1 test)'
+
 # Install the debug APK on emulator-5590.
 android-install: android-build
     #!/usr/bin/env bash
