@@ -22,9 +22,9 @@ async function modelsArrive(page: Page, listModels: () => unknown) {
   await chip(page).click();
   const picker = page.getByRole('dialog', { name: 'Model and effort' });
   await picker.getByRole('option').filter({ hasText: 'Fable 5.2' }).click();
-  await expect(chip(page)).toHaveText('Fable 5.2 · Extra high');
+  await expect(chip(page)).toHaveText('Fable 5.2 · X-high');
   await listModels();
-  await expect(chip(page)).toHaveText('Fable 5.2 · Extra high');
+  await expect(chip(page)).toHaveText('Fable 5.2 · X-high');
   await expect(field(page)).toHaveValue('half a thought');
   await expect(page.getByRole('main').locator('.say')).toHaveText(
     'Start a session with Orbit in no project.',

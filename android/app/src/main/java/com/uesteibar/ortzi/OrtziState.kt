@@ -148,9 +148,12 @@ class OrtziState(
     var modelRevision: Long by mutableStateOf(0L)
         private set
 
-    /** Why the last choice of a model or an effort was refused. */
-    var modelRefusal: String? by mutableStateOf(null)
-        private set
+    /** Why the core turned down a choice of a model or an effort as it was made. */
+    private var turnedDown: String? by mutableStateOf(null)
+
+    /** The grey line of the selector: that, or what the conversation says of a choice not taken. */
+    val modelRefusal: String?
+        get() = turnedDown ?: conversation?.composer?.refused
 
     var showModelSheet: Boolean by mutableStateOf(false)
         private set
@@ -784,12 +787,12 @@ class OrtziState(
     }
 
     fun openModelSheet() {
-        modelRefusal = null
+        turnedDown = null
         showModelSheet = true
     }
 
     fun dismissModelRefusal() {
-        modelRefusal = null
+        turnedDown = null
     }
 
     fun closeModelSheet() {
@@ -802,35 +805,36 @@ class OrtziState(
         conversationId: String? = null,
         all: Boolean = false,
     ): ModelList =
-        core?.models(query, botId, conversationId, all)
+        // A draft has no conversation: the core lists its model when it is told which it holds.
+        core?.models(query, botId, conversationId, all, activeDraft?.modelId)
             ?: ModelList(emptyList(), emptyList(), emptyList())
 
     fun selectModel(model: ModelOption) {
         showModelSheet = false
-        modelRefusal = null
+        turnedDown = null
         val convId = openConversationId
         if (convId != null) {
-            enqueueIntent(onRefused = { modelRefusal = it }) { it.setModel(convId, model.id) }
+            enqueueIntent(onRefused = { turnedDown = it }) { it.setModel(convId, model.id) }
         } else {
             activeDraft = activeDraft?.let { DraftRefreshPolicy.pick(it, model) }
         }
     }
 
     fun selectEffort(effort: Effort) {
-        modelRefusal = null
+        turnedDown = null
         val convId = openConversationId
         if (convId != null) {
-            enqueueIntent(onRefused = { modelRefusal = it }) { it.setEffort(convId, effort) }
+            enqueueIntent(onRefused = { turnedDown = it }) { it.setEffort(convId, effort) }
         } else if (activeDraft != null) {
             setDraftEffort(effort)
         }
     }
 
     fun keepModel(modelId: String, kept: Boolean) {
-        modelRefusal = null
+        turnedDown = null
         enqueueIntent(
             onSuccess = { modelRevision++ },
-            onRefused = { modelRefusal = it },
+            onRefused = { turnedDown = it },
         ) { it.keepModel(modelId, kept) }
     }
 

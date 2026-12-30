@@ -487,9 +487,19 @@ Choices made while building, where the documents did not decide. One line of rea
 - **A refused model or level shows no reason.** No view model or listener carries a notice for it, and a new one needs both shells.
 - **A level stays remembered when the gateway refuses it.** He chose it for that model, and it is offered again with it.
 
-## I1 · core 18: why a pick does not seem to stay (facts from rigs, 1.0.5 and 1.1.2; no change made)
+## I1 · core 17: the loose ends of the model selector
+
+This replaces the last two points of core 16.
+
+- **A choice not taken is a field of the composer view, `composer.refused`,** so no shell needs a new listener. The first sentence stands until his next choice or message; the refusal of a choice that he has replaced is not said.
+- **A level is remembered when the gateway takes it, for the model that runs then.** After a refused model, a level that the old model takes is remembered for the old one. During a turn, a level for a model that does not run yet is remembered when it is sent again with the next message.
+- **Everything that makes or changes a message waits behind a change of the model or effort** (`send`, `queue`, `editQueued`, `removeQueued`), so no message overtakes a pick.
+- **The fixture refuses one model, "Nova Lite 2",** so a shell can draw a refusal.
+- **A draft's row of the model in use draws the draft's level on the desktop.** The phone's row is left as it is: its selector is being drawn again.
+- **On the phone the refusal line above the text field has two lines,** because the reason is at the end. The core's sentence stays until the core clears it; a refusal of the call itself still goes after five seconds.
+
+## I1 · core 18: why a pick does not seem to stay (facts from rigs, 1.0.5 and 1.1.2)
 
 - **The gateway keeps a session's model and level.** Both outlive leaving the session and a gateway restart when set by `session.mutate`; a model also when set at `session.create`.
-- **A guarded model change writes nothing and still answers with success:** `status: "confirmation_required"` and a `confirm` token, which a second `session.mutate` sends back in its payload. The core reads this as taken. Seen for a model with data-training terms and for a session over the context threshold. `session.create` asks nothing.
-- **`session.list` names the model that ran the last turn, `session.resume` the model that the session holds.** They differ after the gateway's `fallback_providers` took a turn. The core shows the list's model.
-- **What to do about either is the owner's choice,** so nothing was built: a confirmation is consent to a price or to terms, and a line about a fallback is new in both shells.
+- **A guarded model change writes nothing and still answers with success:** `status: "confirmation_required"` and a `confirm` token, which a second `session.mutate` sends back in its payload. Seen for a model with data-training terms and for a session over the context threshold. `session.create` asks nothing.
+- **`session.list` names the model that ran the last turn, `session.resume` the model that the session holds.** They differ after the gateway's `fallback_providers` took a turn.

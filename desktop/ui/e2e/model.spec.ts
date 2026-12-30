@@ -1,4 +1,4 @@
-// The model chip and its popover. On the fixture he keeps Fable 5.2 (which remembers Extra high),
+// The model chip and its popover. On the fixture he keeps Fable 5.2 (which remembers X-high),
 // Opus 5.6, GPT-6.2 Sol, GPT-5.6 Tera (two levels) and Gemma 4 27B (none). Not Sonnet 5.6.
 import type { Page } from '@playwright/test';
 import type { ModelList } from '../src/core/types';
@@ -21,7 +21,7 @@ const field = (app: Page) => app.getByRole('textbox', { name: 'Message' });
 const title = (app: Page) => app.getByRole('main').getByRole('heading', { level: 1 });
 const why = (app: Page) => app.locator('.composer').getByRole('status');
 
-const KEPT = ['Fable 5.2Extra high', 'Opus 5.6', 'GPT-6.2 Sol', 'GPT-5.6 Tera', 'Gemma 4 27B'];
+const KEPT = ['Fable 5.2X-high', 'Opus 5.6', 'GPT-6.2 Sol', 'GPT-5.6 Tera', 'Gemma 4 27B'];
 
 async function orbit(app: Page) {
   await botRow(app, 'Orbit').click();
@@ -78,7 +78,7 @@ test('a press on a model uses it with the effort that it remembers', async ({ ap
   await row(app, 'Fable 5.2').click();
 
   await expect(picker(app)).toBeHidden();
-  await expect(chip(app)).toHaveText('Fable 5.2 · Extra high');
+  await expect(chip(app)).toHaveText('Fable 5.2 · X-high');
   await expect(field(app)).toBeFocused();
 });
 
@@ -99,7 +99,7 @@ test('a press on a level is remembered for that model', async ({ app }) => {
   await openPicker(app);
   await expect(row(app, 'Opus 5.6')).toHaveText('Opus 5.6Low');
   await row(app, 'Fable 5.2').click();
-  await expect(chip(app)).toHaveText('Fable 5.2 · Extra high');
+  await expect(chip(app)).toHaveText('Fable 5.2 · X-high');
   await openPicker(app);
   await row(app, 'Opus 5.6').click();
   await expect(chip(app)).toHaveText('Opus 5.6 · Low');
@@ -126,13 +126,13 @@ test('the keys move through the rows and the levels, and nothing is sent before 
   await expect(pressed(app)).toHaveText('Medium');
   await app.keyboard.press('ArrowRight');
   await app.keyboard.press('ArrowRight');
-  await expect(pressed(app)).toHaveText('Extra high');
+  await expect(pressed(app)).toHaveText('X-high');
   await expect(chip(app)).toHaveText('Opus 5.6 · Medium');
   await expect(row(app, 'GPT-6.2 Sol')).toHaveText('GPT-6.2 Sol');
 
   await app.keyboard.press('Enter');
   await expect(picker(app)).toBeHidden();
-  await expect(chip(app)).toHaveText('GPT-6.2 Sol · Extra high');
+  await expect(chip(app)).toHaveText('GPT-6.2 Sol · X-high');
 
   await openPicker(app);
   await app.keyboard.press('ArrowUp');
@@ -243,7 +243,7 @@ test('Edit list takes a model off the short list, also after a reload', async ({
     await page.goto(`${site}/?bridge=${encodeURIComponent(fresh.address)}`);
     await orbit(app);
     await openPicker(app);
-    await expect(rows(app)).toHaveText(['Fable 5.2Extra high', 'Opus 5.6Low', ...KEPT.slice(2, 4)]);
+    await expect(rows(app)).toHaveText(['Fable 5.2X-high', 'Opus 5.6Low', ...KEPT.slice(2, 4)]);
   } finally {
     await fresh.stop();
   }
@@ -273,7 +273,7 @@ test('a draft carries its model and effort into the new session', async ({ app }
   await expect(title(app)).toHaveText('New session');
   await openPicker(app);
   await row(app, 'Fable 5.2').click();
-  await expect(chip(app)).toHaveText('Fable 5.2 · Extra high');
+  await expect(chip(app)).toHaveText('Fable 5.2 · X-high');
 
   await openPicker(app);
   await app.keyboard.type('son');
@@ -282,10 +282,12 @@ test('a draft carries its model and effort into the new session', async ({ app }
   // He does not keep it, and it is the one in use.
   await openPicker(app);
   await expect(row(app, 'Sonnet 5.6')).toHaveAttribute('aria-selected', 'true');
+  await expect(rows(app)).toHaveCount(KEPT.length + 1);
   await level(app, 'Max').click();
   await expect(chip(app)).toHaveText('Sonnet 5.6 · Max');
   // A press on the model in use keeps what he chose.
   await openPicker(app);
+  await expect(row(app, 'Sonnet 5.6')).toHaveText('Sonnet 5.6Max');
   await row(app, 'Sonnet 5.6').click();
   await expect(chip(app)).toHaveText('Sonnet 5.6 · Max');
 
@@ -293,6 +295,47 @@ test('a draft carries its model and effort into the new session', async ({ app }
   await field(app).press('Enter');
   await expect(title(app)).toHaveText('Count the open issues');
   await expect(chip(app)).toHaveText('Sonnet 5.6 · Max');
+});
+
+test('a draft shows its own level on the model in use, not the remembered one', async ({
+  app,
+}) => {
+  await orbit(app);
+  await app.keyboard.press('Alt+n');
+  await expect(title(app)).toHaveText('New session');
+  await openPicker(app);
+  await row(app, 'Fable 5.2').click();
+  await openPicker(app);
+  await level(app, 'Low').click();
+  await openPicker(app);
+  await expect(row(app, 'Fable 5.2')).toHaveText('Fable 5.2Low');
+});
+
+test('a model that is refused is said with the reason, until his next choice or message', async ({
+  app,
+}) => {
+  const said = 'The gateway refused the model Nova Lite 2: model_unavailable.';
+  const refused = async () => {
+    await openPicker(app);
+    await app.keyboard.type('nova lite');
+    await row(app, 'Nova Lite 2').click();
+    await expect(why(app)).toHaveText(said);
+  };
+  await orbit(app);
+
+  await refused();
+  await expect(chip(app)).toHaveText('Opus 5.6 · Medium');
+  await expect(app.locator('.toast')).toHaveCount(0);
+  // Opening the popover is no choice.
+  await openPicker(app);
+  await expect(why(app)).toHaveText(said);
+  await level(app, 'Low').click();
+  await expect(why(app)).toHaveCount(0);
+
+  await refused();
+  await field(app).fill('Count the open issues');
+  await field(app).press('Enter');
+  await expect(why(app)).toHaveCount(0);
 });
 
 /** A page whose core answers one method with what the test says, in place of the core. */

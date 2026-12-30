@@ -62,7 +62,13 @@ function conversation(id: string, items: Item[], revision = 1): Conversation {
     status: null,
     queue: { held: false, messages: [] },
     request: null,
-    composer: { modelId: 'm', modelName: 'Model', effort: 'high', turnRunning: false },
+    composer: {
+      modelId: 'm',
+      modelName: 'Model',
+      effort: 'high',
+      turnRunning: false,
+      refused: null,
+    },
     archive: { archived: false, allowed: false, reason: null },
     tasks: [],
   };
@@ -273,7 +279,13 @@ describe('a new session', () => {
       face: { shape: 'circle', color: '#7a5af5', paths: [], image: null },
       label: 'Orbit › Meridian',
     },
-    composer: { modelId: 'm', modelName: 'Model', effort: 'high', turnRunning: false },
+    composer: {
+      modelId: 'm',
+      modelName: 'Model',
+      effort: 'high',
+      turnRunning: false,
+      refused: null,
+    },
   };
 
   async function drafting() {

@@ -167,13 +167,14 @@ On the desktop, in place of the picker of mock round 3 (the owner chose this lat
 
 - A search field at the top, "Search models". It has the focus.
 - The models that he keeps, in groups by provider: a check on the one in use, the name, and at the right in grey the effort that the model remembers.
-- The effort strip under the list: "Effort · " and the model's name, then one segment for each level that the model really has; many levels wrap onto a second row. A model with none shows one line, "Kimi K3 has no effort levels.".
+- The effort strip under the list: "Effort · " and the model's name, then one segment for each level that the model really has, "X-high" for extra high; many levels wrap onto a second row. A model with none shows one line, "Kimi K3 has no effort levels.".
+- In a new-session draft the row of the model in use shows the draft's level, as the strip does.
 - A foot: "Edit list", and the keys.
 - A press on a model uses it, with its remembered effort, and closes. A press on a level uses the strip's model with that level and closes.
 - Keys: ↑ ↓ move, and the strip follows the row; ← → change that row's level, not yet sent; ↵ uses the row with the level shown; Esc closes and sends nothing. With text in the search field ← → move in the text.
 - Search reaches every model, to use one once without keeping it; a match shows its provider at the right. No match: "No model matches.".
 - "Edit list" turns the popover into all the models, each with a checkbox; search filters it; "Done" or Esc goes back. No strip here.
-- When the gateway refuses a model or a level, the chip keeps the old value and one grey line under the composer says why.
+- When the gateway refuses a model or a level, the chip keeps the old value and one grey line under the composer says why, with the gateway's reason, until his next choice or message in that conversation.
 
 Phone, until its own task: a sheet of about 70 % of the screen, search without focus, the providers, and an effort control of three levels below the list.
 
@@ -184,7 +185,7 @@ On the phone these lines take the place of the ones above about what the picker 
 - "Edit list": every model with a checkbox, the search field filters, "Done" goes back.
 - The effort strip is pinned at the foot, above the system bar, and is not shown in "Edit list": "Effort · <model>" and one segment for each level that the model has, "X-high" for extra high. Levels that do not fit scroll sideways, and the side that has more fades. A model with no levels has one grey line in its place.
 - A tap on a model uses it and closes the sheet; a tap on a level sets it and leaves the sheet open.
-- A refusal is one quiet grey line, in the sheet and above the composer's text field, for five seconds.
+- A refusal is one quiet grey line, in the sheet and above the composer's text field (two lines there at most). A choice that the gateway did not take is said with its reason until his next choice or message; any other refusal goes after five seconds.
 - The composer's chip reads "Opus 5.6 · X-high", or only the name for a model with no effort setting.
 
 ## Projects collapse

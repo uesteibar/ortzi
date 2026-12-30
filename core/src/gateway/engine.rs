@@ -218,7 +218,8 @@ enum Note {
     Changed {
         conversation_id: String,
         change: Change,
-        done: bool,
+        /// Taken, or not, with the reason when the gateway gave one.
+        outcome: Result<(), Option<String>>,
         /// When the gateway answered it.
         answered: Instant,
         /// What the session runs with, asked for after that.
@@ -1024,8 +1025,9 @@ pub(crate) struct Engine {
     /// The conversations that are being taken up, with the events that arrived meanwhile and
     /// when each did.
     joining: HashMap<String, Vec<(Instant, Event)>>,
-    /// The last change of a setting that was sent for each conversation.
-    changes: HashMap<String, JoinHandle<()>>,
+    /// The last ask of each conversation that the next one waits for: a change of a setting, or
+    /// a message behind one.
+    in_line: HashMap<String, JoinHandle<()>>,
     marks: HashMap<String, Mark>,
     /// When what runs for the conversations is read.
     tasks: tasks::Reads,
@@ -1056,7 +1058,7 @@ impl Engine {
             attached: HashMap::new(),
             followed: HashSet::new(),
             joining: HashMap::new(),
-            changes: HashMap::new(),
+            in_line: HashMap::new(),
             marks: HashMap::new(),
             tasks: tasks::Reads::default(),
             mark_asks: HashMap::new(),
@@ -1356,7 +1358,8 @@ impl Engine {
                 carried,
             } => match self.reach(gateway, &conversation_id) {
                 (Some(gateway), Some(profile)) => {
-                    tokio::spawn(async move {
+                    let id = conversation_id.clone();
+                    self.in_order(&id, false, async move {
                         gateway
                             .submit(&profile, &conversation_id, &submission_id, &text, &carried)
                             .await;
@@ -1391,7 +1394,8 @@ impl Engine {
                 generation,
             } => match self.reach(gateway, &conversation_id) {
                 (Some(gateway), Some(profile)) => {
-                    tokio::spawn(async move {
+                    let id = conversation_id.clone();
+                    self.in_order(&id, false, async move {
                         gateway
                             .steer(&profile, &conversation_id, submission_id, generation, text)
                             .await;
@@ -1410,7 +1414,8 @@ impl Engine {
                 carried,
             } => match self.reach(gateway, &conversation_id) {
                 (Some(gateway), Some(profile)) => {
-                    tokio::spawn(async move {
+                    let id = conversation_id.clone();
+                    self.in_order(&id, false, async move {
                         gateway
                             .queue(&profile, &conversation_id, &submission_id, &text, &carried)
                             .await;
@@ -1426,7 +1431,8 @@ impl Engine {
                 edits,
             } => match self.reach(gateway, &conversation_id) {
                 (Some(gateway), Some(profile)) => {
-                    tokio::spawn(async move {
+                    let id = conversation_id.clone();
+                    self.in_order(&id, false, async move {
                         gateway.replace(&profile, &conversation_id, edits).await;
                     });
                 }
@@ -1441,7 +1447,8 @@ impl Engine {
                 submission_id,
             } => match self.reach(gateway, &conversation_id) {
                 (Some(gateway), Some(profile)) => {
-                    tokio::spawn(async move {
+                    let id = conversation_id.clone();
+                    self.in_order(&id, false, async move {
                         gateway
                             .cancel(&profile, &conversation_id, &submission_id)
                             .await;
@@ -1480,15 +1487,13 @@ impl Engine {
                 change,
             } => match self.reach(gateway, &conversation_id) {
                 (Some(gateway), Some(profile)) => {
-                    // The changes of one conversation go out one after the other, so that the
-                    // gateway takes them in the order that he made them.
-                    let before = self.changes.remove(&conversation_id);
                     let id = conversation_id.clone();
-                    let sent = tokio::spawn(async move {
-                        if let Some(before) = before {
-                            let _ = before.await;
-                        }
-                        let done = gateway.mutate(&profile, &id, &change).await.is_ok();
+                    self.in_order(&conversation_id, true, async move {
+                        let outcome = gateway.mutate(&profile, &id, &change).await;
+                        let outcome = outcome.map_err(|error| match error {
+                            LinkError::Refused(reason) => Some(reason),
+                            _ => None,
+                        });
                         let answered = Instant::now();
                         // What runs now: the gateway does not say which provider a pick was taken
                         // to, nor what stayed after a refusal.
@@ -1507,17 +1512,16 @@ impl Engine {
                         gateway.note(Note::Changed {
                             conversation_id: id,
                             change,
-                            done,
+                            outcome,
                             answered,
                             read_back,
                         });
                     });
-                    self.changes.insert(conversation_id, sent);
                 }
                 _ => core.update(|world, _, _| {
                     let now = Instant::now();
                     self.sessions()
-                        .changed(world, &conversation_id, &change, false, now, None);
+                        .changed(world, &conversation_id, &change, Err(None), now, None);
                 }),
             },
             Order::StopTask {
@@ -1643,6 +1647,29 @@ impl Engine {
                 change,
             };
             self.order(core, Some(gateway), order);
+        }
+    }
+
+    /// Runs what he asked of a conversation. Changes of settings go one after the other, so
+    /// that the gateway takes them in the order that he made them, and what he sends after one
+    /// goes after it. `waited_for`: the next one waits for this one, whatever it is.
+    fn in_order(
+        &mut self,
+        conversation_id: &str,
+        waited_for: bool,
+        work: impl Future<Output = ()> + Send + 'static,
+    ) {
+        let before = self.in_line.remove(conversation_id);
+        let before = before.filter(|before| !before.is_finished());
+        let waited_for = waited_for || before.is_some();
+        let task = tokio::spawn(async move {
+            if let Some(before) = before {
+                let _ = before.await;
+            }
+            work.await;
+        });
+        if waited_for {
+            self.in_line.insert(conversation_id.to_string(), task);
         }
     }
 
@@ -1915,7 +1942,7 @@ impl Engine {
             Note::Changed {
                 conversation_id,
                 change,
-                done,
+                outcome,
                 answered,
                 read_back,
             } => {
@@ -1923,8 +1950,14 @@ impl Engine {
                 self.dirty |= change.operation == Change::ARCHIVE;
                 core.update(|world, _, _| {
                     let read = read_back.map(|read| *read);
-                    self.sessions()
-                        .changed(world, &conversation_id, &change, done, answered, read);
+                    self.sessions().changed(
+                        world,
+                        &conversation_id,
+                        &change,
+                        outcome,
+                        answered,
+                        read,
+                    );
                 });
             }
             Note::QueueFailed {

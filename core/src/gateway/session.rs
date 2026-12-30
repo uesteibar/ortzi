@@ -64,6 +64,8 @@ pub(crate) struct Listing {
 pub(crate) struct Change {
     pub operation: &'static str,
     pub payload: Value,
+    /// For a level that he chose: the model that the conversation showed when he did.
+    pub for_model: Option<String>,
 }
 
 impl Change {
@@ -81,6 +83,7 @@ impl Change {
         Change {
             operation: Self::RENAME,
             payload: json!({"title": title}),
+            for_model: None,
         }
     }
 
@@ -88,6 +91,7 @@ impl Change {
         Change {
             operation: Self::SIDEBAR,
             payload: json!({"unread": unread}),
+            for_model: None,
         }
     }
 
@@ -95,6 +99,7 @@ impl Change {
         Change {
             operation: Self::ARCHIVE,
             payload: json!({"archived": archived}),
+            for_model: None,
         }
     }
 
@@ -109,6 +114,7 @@ impl Change {
         Change {
             operation: Self::MODEL,
             payload,
+            for_model: None,
         }
     }
 
@@ -116,6 +122,34 @@ impl Change {
         Change {
             operation: Self::EFFORT,
             payload: json!({"effort": effort}),
+            for_model: None,
+        }
+    }
+
+    pub fn chosen_for(mut self, model_id: Option<String>) -> Self {
+        self.for_model = model_id.filter(|id| !id.is_empty());
+        self
+    }
+
+    /// The model or the level that he asked for, without what comes along with it.
+    fn choice(&self) -> Value {
+        match self.operation {
+            Self::MODEL => json!([self.payload["model"], self.payload["provider"]]),
+            _ => self.payload["effort"].clone(),
+        }
+    }
+
+    /// The level that a change of the level asks for.
+    fn level(&self) -> Option<Effort> {
+        serde_json::from_value(self.payload["effort"].clone()).ok()
+    }
+
+    /// What one sentence calls it: a model or a level.
+    fn called(&self) -> Option<String> {
+        match self.operation {
+            Self::MODEL => Some(format!("model {}", self.payload["model"].as_str()?)),
+            Self::EFFORT => Some(format!("effort {}", self.level()?.label())),
+            _ => None,
         }
     }
 }
@@ -203,6 +237,8 @@ struct Thread {
     read_back: bool,
     /// The choices that he made during a turn, to send again when it ends.
     held: Vec<Change>,
+    /// Operation → what he asked for last. The refusal of an older choice is not news.
+    chose: HashMap<&'static str, Value>,
     /// Bubble id → the seconds of the voice note that it was. The gateway stores the words only,
     /// so this core alone knows.
     voices: HashMap<String, u32>,
@@ -289,9 +325,14 @@ impl Thread {
     }
 
     /// The model that the gateway last named, if it named one.
+    fn runs(&self, models: &[Model]) -> Option<String> {
+        let model = self.heard_model.as_ref()?;
+        Some(listed(models, model, self.heard_provider.as_deref()))
+    }
+
     fn show_model(&self, models: &[Model], conv: &mut Conv) {
-        if let Some(model) = &self.heard_model {
-            conv.model_id = listed(models, model, self.heard_provider.as_deref());
+        if let Some(model) = self.runs(models) {
+            conv.model_id = model;
         }
     }
 }
@@ -1502,6 +1543,7 @@ impl Sessions {
     pub fn choose(&mut self, id: &str, change: &Change) {
         let thread = self.threads.entry(id.to_string()).or_default();
         thread.changing += 1;
+        thread.chose.insert(change.operation, change.choice());
         if let Some(archived) = change.payload["archived"].as_bool() {
             // A listing that still says what it was is from before this.
             thread.heard_archived = Some(!archived);
@@ -1541,7 +1583,8 @@ impl Sessions {
     }
 
     /// The gateway has answered a change, at `answered`. One that it refused is taken back.
-    /// `read`: what the session runs with, asked for after that.
+    /// `outcome`: taken, or not, with the reason when the gateway gave one. `read`: what the
+    /// session runs with, asked for after that.
     ///
     /// His last choice stands until the gateway has answered it. Then the conversation shows what
     /// the gateway runs, which can be another provider than the one asked for.
@@ -1550,7 +1593,7 @@ impl Sessions {
         world: &mut World,
         id: &str,
         change: &Change,
-        done: bool,
+        outcome: Result<(), Option<String>>,
         answered: Instant,
         read: Option<Reported>,
     ) {
@@ -1558,9 +1601,14 @@ impl Sessions {
             return;
         };
         thread.changing = thread.changing.saturating_sub(1);
-        if !done {
+        let done = outcome.is_ok();
+        if let Err(reason) = &outcome {
             // A choice that waits for the turn to end is not given up by the refusal of another.
             thread.held.retain(|held| held != change);
+            let last = thread.chose.get(change.operation) == Some(&change.choice());
+            if let Some(what) = change.called().filter(|_| last) {
+                world.say_not_taken(id, &what, reason.as_deref());
+            }
         }
         if change.operation == Change::MODEL || change.operation == Change::EFFORT {
             thread.answered = thread.answered.max(Some(answered));
@@ -1583,6 +1631,22 @@ impl Sessions {
                     state.provider.as_deref(),
                     state.reasoning_effort.as_deref(),
                 );
+            }
+        }
+        // A level is remembered once it is taken, for the model that runs with it. During a turn
+        // that is only known for the model that runs now; for another one, when it is sent again.
+        if done
+            && let Some(chosen) = &change.for_model
+            && let Some(level) = change.level()
+        {
+            let runs = thread.runs(&world.models);
+            let ran = match () {
+                _ if thread.busy => runs.filter(|runs| runs == chosen),
+                _ if thread.read_back => runs.or_else(|| Some(chosen.clone())),
+                _ => Some(chosen.clone()),
+            };
+            if let Some(ran) = ran {
+                world.prefs.efforts.insert(ran, level);
             }
         }
         let Some(conv) = world.convs.iter_mut().find(|c| c.id == id) else {

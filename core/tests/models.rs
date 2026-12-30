@@ -34,7 +34,7 @@ fn choosing(gateway: &FakeGateway) -> Harness {
 fn of_bot(harness: &Harness, bot: &str) -> ModelList {
     harness
         .core
-        .models(String::new(), Some(bot.to_string()), None, true)
+        .models(String::new(), Some(bot.to_string()), None, true, None)
 }
 
 fn names(list: &ModelList) -> Vec<&str> {
@@ -87,7 +87,7 @@ fn every_model_of_a_long_provider_is_listed_and_found() {
     let search = |query: &str| {
         let found = harness
             .core
-            .models(query.to_string(), Some("alpha".into()), None, false);
+            .models(query.to_string(), Some("alpha".into()), None, false, None);
         let found = found.matches.into_iter().map(|m| m.name);
         found.collect::<Vec<_>>()
     };
@@ -136,7 +136,7 @@ fn each_bot_has_the_models_of_its_own_profile() {
     // A conversation has the models of its bot, and the one that it uses itself.
     let list = harness
         .core
-        .models(String::new(), None, Some(SESSION.into()), false);
+        .models(String::new(), None, Some(SESSION.into()), false, None);
     assert_eq!(names(&list), ["for-alpha", "fake-model"]);
 }
 
@@ -155,11 +155,11 @@ fn the_list_of_a_session_holds_the_model_that_the_session_uses() {
 
     let of_session = harness
         .core
-        .models(String::new(), None, Some(SESSION.into()), false);
+        .models(String::new(), None, Some(SESSION.into()), false, None);
     assert_eq!(names(&of_session).last(), Some(&"m55"));
     let of_draft = harness
         .core
-        .models(String::new(), Some("alpha".into()), None, false);
+        .models(String::new(), Some("alpha".into()), None, false, None);
     assert!(!names(&of_draft).contains(&"m55"));
 }
 
@@ -214,7 +214,7 @@ fn two_providers() -> State {
 fn shown(harness: &Harness) -> Vec<String> {
     let list = harness
         .core
-        .models(String::new(), Some("alpha".into()), None, false);
+        .models(String::new(), Some("alpha".into()), None, false, None);
     names(&list).into_iter().map(String::from).collect()
 }
 
@@ -275,13 +275,13 @@ fn the_list_that_he_keeps_holds_those_and_the_model_of_the_conversation() {
         .unwrap();
 
     assert_eq!(shown(&harness), ["a5", "b4"]);
-    let of_session = core.models(String::new(), None, Some(SESSION.into()), false);
+    let of_session = core.models(String::new(), None, Some(SESSION.into()), false, None);
     assert_eq!(names(&of_session), ["a5", "b4", "fake-model"]);
     // Everything of this bot, and nothing of another.
     let all = of_bot(&harness, "alpha");
     let expected = ["a1", "a2", "a3", "a4", "a5", "b1", "b2", "b3", "b4", "b5"];
     assert_eq!(names(&all), expected);
-    let found = core.models("a2".into(), Some("alpha".into()), None, false);
+    let found = core.models("a2".into(), Some("alpha".into()), None, false, None);
     let found: Vec<_> = found.matches.iter().map(|m| (&*m.name, m.kept)).collect();
     assert_eq!(found, [("a2", false)]);
 }
@@ -643,6 +643,8 @@ fn a_refusal_of_an_older_pick_keeps_the_pick_that_waits_for_the_turn_to_end() {
 
     let again = gateway.called("session.mutate");
     assert_eq!(again["payload"]["model"], "fake-model");
+    // The refusal of the pick that he replaced is not news.
+    assert_eq!(refusal(&harness), None);
 }
 
 #[test]
@@ -662,12 +664,155 @@ fn the_provider_in_use_shows_when_the_level_was_chosen_right_after_the_pick() {
     wait_for_model(&harness, "second/fake-model");
 }
 
+/// The gateway refuses this kind of change from now on.
+fn refuse(gateway: &FakeGateway, operation: &str, reason: &str) {
+    let mut state = gateway.state.lock().unwrap();
+    let key = format!("session.mutate/{operation}");
+    state.refusals.insert(key, reason.into());
+}
+
+fn refusal(harness: &Harness) -> Option<String> {
+    harness.conversation(SESSION).composer.refused
+}
+
+fn wait_for_refusal(harness: &Harness, sentence: &str) {
+    wait_for(sentence, || refusal(harness).as_deref() == Some(sentence));
+}
+
+#[test]
+fn a_refused_model_says_why_until_his_next_choice_or_message() {
+    let gateway = FakeGateway::start(state(SESSION));
+    let harness = switching(&gateway);
+    let core = &harness.core;
+    refuse(&gateway, "model", "model_unavailable");
+    let pick = || {
+        core.set_model(SESSION.into(), "custom/other-model".into())
+            .unwrap();
+        let sentence = "The gateway refused the model other-model: model_unavailable.";
+        wait_for_refusal(&harness, sentence);
+    };
+
+    pick();
+    core.set_effort(SESSION.into(), Effort::Low).unwrap();
+    assert_eq!(refusal(&harness), None);
+
+    pick();
+    core.send(SESSION.into(), "Go.".into(), None).unwrap();
+    assert_eq!(refusal(&harness), None);
+}
+
+#[test]
+fn a_refused_level_is_not_remembered() {
+    let gateway = FakeGateway::start(state(SESSION));
+    let harness = switching(&gateway);
+    let core = &harness.core;
+    let taken = remembering(&[("custom/fake-model", Effort::Low)]);
+    core.set_effort(SESSION.into(), Effort::Low).unwrap();
+    wait_for("the level to store", || {
+        harness.stored_prefs().as_ref() == Some(&taken)
+    });
+
+    refuse(&gateway, "reasoning", "invalid_params");
+    core.set_effort(SESSION.into(), Effort::Max).unwrap();
+
+    wait_for_refusal(
+        &harness,
+        "The gateway refused the effort Max: invalid_params.",
+    );
+    assert_eq!(harness.stored_prefs(), Some(taken));
+}
+
+#[test]
+fn a_level_is_remembered_for_the_model_that_runs() {
+    // The gateway takes the pick and runs `second` all the same.
+    let gateway = FakeGateway::start(running(shared(), "second"));
+    let harness = switching(&gateway);
+    wait_for_model(&harness, "second/fake-model");
+    let core = &harness.core;
+
+    core.set_model(SESSION.into(), "custom/only-default".into())
+        .unwrap();
+    core.set_effort(SESSION.into(), Effort::Max).unwrap();
+
+    let efforts = remembering(&[("second/fake-model", Effort::Max)]);
+    wait_for("the level of the model that runs", || {
+        harness.stored_prefs().as_ref() == Some(&efforts)
+    });
+}
+
+#[test]
+fn a_level_chosen_during_a_turn_is_remembered_once_the_model_that_takes_it_is_known() {
+    let gateway = FakeGateway::start(state(SESSION));
+    let harness = switching(&gateway);
+    let core = &harness.core;
+    let info = |payload| gateway.event(Some(SESSION), "session.info", payload);
+    info(json!({"running": true, "reasoning_effort": "medium"}));
+    wait_for("the turn", || {
+        harness.conversation(SESSION).composer.effort == Effort::Medium
+    });
+    // A gateway keeps a pick for the next turn, and names what runs until then.
+    let during = running(state(SESSION), "custom").answers;
+    gateway.state.lock().unwrap().answers.extend(during);
+
+    core.set_model(SESSION.into(), "custom/other-model".into())
+        .unwrap();
+    core.set_effort(SESSION.into(), Effort::Max).unwrap();
+    gateway.called("session.mutate");
+    gateway.called("session.mutate");
+    sleep(Duration::from_millis(200));
+    assert_eq!(harness.stored_prefs(), None);
+
+    gateway
+        .state
+        .lock()
+        .unwrap()
+        .answers
+        .remove("session.resume");
+    info(json!({"running": false}));
+
+    let efforts = remembering(&[("custom/other-model", Effort::Max)]);
+    wait_for("the level to store", || {
+        harness.stored_prefs().as_ref() == Some(&efforts)
+    });
+}
+
+#[test]
+fn a_message_sent_right_after_a_pick_reaches_the_gateway_after_it() {
+    let gateway = FakeGateway::start(state(SESSION));
+    let harness = switching(&gateway);
+    let core = &harness.core;
+    gateway.state.lock().unwrap().holding = vec!["session.mutate".into()];
+
+    core.set_model(SESSION.into(), "custom/other-model".into())
+        .unwrap();
+    core.send(SESSION.into(), "Go.".into(), None).unwrap();
+    gateway.called("session.mutate");
+    sleep(Duration::from_millis(300));
+    assert_eq!(gateway.calls("prompt.submit"), 0);
+    gateway.release();
+
+    gateway.called("prompt.submit");
+}
+
+#[test]
+fn the_short_list_of_a_draft_holds_the_model_that_the_draft_holds() {
+    let gateway = FakeGateway::start(two_providers());
+    let harness = choosing(&gateway);
+    let core = &harness.core;
+    core.set_model_prefs(keeping(&["zed/a5"])).unwrap();
+
+    let in_use = Some("amp/b4".into());
+    let list = core.models(String::new(), Some("alpha".into()), None, false, in_use);
+
+    assert_eq!(names(&list), ["a5", "b4"]);
+}
+
 fn switching(gateway: &FakeGateway) -> Harness {
     let harness = opened(gateway, SESSION);
     wait_for("the models", || {
         !harness
             .core
-            .models(String::new(), None, None, false)
+            .models(String::new(), None, None, false, None)
             .groups
             .is_empty()
     });

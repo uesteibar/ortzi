@@ -201,6 +201,8 @@ pub(crate) struct World {
     /// The model of the conversation that the models were last listed for. It is part of the list
     /// that the core makes, so his first edit takes it along.
     pub listed_in_use: Option<String>,
+    /// Conversation id → the sentence on his choice there that was not taken.
+    pub refused: HashMap<String, String>,
     pub default_model_id: String,
     /// The bots whose default is not `default_model_id`.
     pub bot_model_ids: HashMap<String, String>,
@@ -319,6 +321,18 @@ impl World {
         let effort = *self.prefs.efforts.get(model_id)?;
         let model = self.model(model_id)?;
         model.efforts.contains(&effort).then_some(effort)
+    }
+
+    /// Says that a choice of his in a conversation was not taken. `what`: "model x", "effort Max".
+    /// The sentence that is there stands until his next choice or message.
+    pub fn say_not_taken(&mut self, conversation_id: &str, what: &str, reason: Option<&str>) {
+        let sentence = match reason {
+            Some(reason) => format!("The gateway refused the {what}: {reason}."),
+            None => format!("The {what} was not changed."),
+        };
+        self.refused
+            .entry(conversation_id.to_string())
+            .or_insert(sentence);
     }
 
     /// The effort that a new session with a model starts with. `None` without an effort setting.
