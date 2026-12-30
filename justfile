@@ -328,6 +328,7 @@ android-rig-test ref="": android-lib android-emulator
     run_rig_case "question_typedAnswerInCardIsAcceptedAndShowsReceipt" "false"
     run_rig_case "archive_swipeIdleArchivesAndUndoRestores_workingRefusesWithReason" "false"
     run_rig_case "effort_modelSheetChangesEffortAndSurvivesAppRestart" "false"
+    run_rig_case "model_pickInAChatShowsWhatTheGatewayTookAndTheKeptListSurvivesRestart" "false"
     run_rig_case "wrongToken_showsMessageAndStaysOnConnect" "false"
 
     "$ADB" -s "$SERIAL" logcat -c

@@ -185,7 +185,7 @@ class AttachmentTest {
     }
 
     @Test
-    fun formatting_coversAllEffortLevelsAndStandardCheck() {
+    fun formatting_coversAllEffortLevels() {
         val labels = Effort.entries.map { Formatting.effortLabel(it) }
         assertEquals(9, labels.size)
         assertTrue(labels.all { it.isNotBlank() })
@@ -194,17 +194,10 @@ class AttachmentTest {
         assertEquals("Low", Formatting.effortLabel(Effort.LOW))
         assertEquals("Medium", Formatting.effortLabel(Effort.MEDIUM))
         assertEquals("High", Formatting.effortLabel(Effort.HIGH))
-        assertEquals("Extra high", Formatting.effortLabel(Effort.XHIGH))
+        assertEquals("X-high", Formatting.effortLabel(Effort.XHIGH))
         assertEquals("Max", Formatting.effortLabel(Effort.MAX))
         assertEquals("Ultra", Formatting.effortLabel(Effort.ULTRA))
         assertEquals("Persistent", Formatting.effortLabel(Effort.PERSISTENT))
-
-        assertTrue(Formatting.isStandardEffort(Effort.LOW))
-        assertTrue(Formatting.isStandardEffort(Effort.MEDIUM))
-        assertTrue(Formatting.isStandardEffort(Effort.HIGH))
-        assertFalse(Formatting.isStandardEffort(Effort.NONE))
-        assertFalse(Formatting.isStandardEffort(Effort.XHIGH))
-        assertFalse(Formatting.isStandardEffort(Effort.MAX))
     }
 
     @Test

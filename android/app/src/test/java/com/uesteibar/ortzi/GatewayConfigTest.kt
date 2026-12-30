@@ -8,6 +8,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.nio.ByteBuffer
 import java.nio.charset.StandardCharsets
+import java.util.Base64
 import javax.crypto.KeyGenerator
 
 class GatewayConfigTest {
@@ -114,8 +115,11 @@ class GatewayConfigTest {
         assertNotEquals(encryptedPass, encryptedPass2)
 
         // Tampering with ciphertext fails authentication
-        val lastChar = if (encryptedPass.last() == 'A') 'B' else 'A'
-        val tampered = encryptedPass.dropLast(1) + lastChar
+        // A byte of the data changes, not a Base64 character: the last one can carry unused bits.
+        val (iv, data) = encryptedPass.split('.')
+        val bytes = Base64.getDecoder().decode(data)
+        bytes[bytes.lastIndex] = (bytes.last().toInt() xor 1).toByte()
+        val tampered = iv + "." + Base64.getEncoder().withoutPadding().encodeToString(bytes)
         assertNull(GatewayCrypto.decrypt(tampered, key))
 
         // Token payload round-trip

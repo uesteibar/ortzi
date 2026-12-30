@@ -2,6 +2,8 @@ package com.uesteibar.ortzi
 
 import uniffi.ortzi_core.BotRow
 import uniffi.ortzi_core.Effort
+import uniffi.ortzi_core.ModelList
+import uniffi.ortzi_core.ModelOption
 import uniffi.ortzi_core.ModelPrefs
 import uniffi.ortzi_core.PlaceRef
 import uniffi.ortzi_core.Places
@@ -46,14 +48,11 @@ object Formatting {
         Effort.LOW -> "Low"
         Effort.MEDIUM -> "Medium"
         Effort.HIGH -> "High"
-        Effort.XHIGH -> "Extra high"
+        Effort.XHIGH -> "X-high"
         Effort.MAX -> "Max"
         Effort.ULTRA -> "Ultra"
         Effort.PERSISTENT -> "Persistent"
     }
-
-    fun isStandardEffort(effort: Effort): Boolean =
-        effort == Effort.LOW || effort == Effort.MEDIUM || effort == Effort.HIGH
 
     fun formatClock(timeMs: Long, zoneId: ZoneId = ZoneId.systemDefault()): String =
         Instant.ofEpochMilli(timeMs).atZone(zoneId).format(clockFormatter)
@@ -124,6 +123,19 @@ object PinnedBotsPolicy {
             .filter { it.isNotEmpty() }
             .distinct()
             .toList()
+}
+
+/** What the screen reads off the core's model list. The rules of the list are the core's. */
+object ModelSelector {
+    fun find(list: ModelList, modelId: String): ModelOption? =
+        list.groups.firstNotNullOfOrNull { group -> group.models.find { it.id == modelId } }
+
+    /** [option] is null while the models are not listed: then nothing says a model has no effort. */
+    fun chipLabel(modelName: String, effort: Effort, option: ModelOption?): String = when {
+        modelName.isBlank() -> Formatting.effortLabel(effort)
+        option != null && option.efforts.isEmpty() -> modelName
+        else -> "$modelName · ${Formatting.effortLabel(effort)}"
+    }
 }
 
 /** The core's model preferences as one string: one entry per line, its fields split by tabs. */

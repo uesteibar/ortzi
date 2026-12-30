@@ -107,6 +107,7 @@ import com.uesteibar.ortzi.AttachmentPolicy
 import com.uesteibar.ortzi.ComposerActionMode
 import com.uesteibar.ortzi.ComposerPolicy
 import com.uesteibar.ortzi.Formatting
+import com.uesteibar.ortzi.ModelSelector
 import com.uesteibar.ortzi.OrtziState
 import com.uesteibar.ortzi.PendingSend
 import com.uesteibar.ortzi.PendingSendPayload
@@ -142,6 +143,7 @@ import uniffi.ortzi_core.ItemBody
 import java.util.Base64
 import java.util.Locale
 import uniffi.ortzi_core.Mark
+import uniffi.ortzi_core.ModelOption
 import uniffi.ortzi_core.PlaceRef
 import uniffi.ortzi_core.Queue
 import uniffi.ortzi_core.Request
@@ -744,6 +746,12 @@ fun ChatScreen(
             ComposerBox(
                 botName = conversation.botName,
                 composer = conversation.composer,
+                modelOption = rememberModelOption(
+                    state,
+                    conversation.composer.modelId,
+                    conversationId = conversation.id,
+                ),
+                modelRefusal = state.modelRefusal,
                 request = conversation.request,
                 draft = state.draftFor(conversation.id),
                 isEditingQueued = state.editingQueuedId != null,
@@ -2262,6 +2270,8 @@ internal fun ComposerBox(
     attachmentError: String? = null,
     onAttachClick: () -> Unit = {},
     onRemoveAttachment: (String) -> Unit = {},
+    modelOption: ModelOption? = null,
+    modelRefusal: String? = null,
     modifier: Modifier = Modifier,
 ) {
     if (voiceRecording != null) {
@@ -2319,6 +2329,21 @@ internal fun ComposerBox(
                         .fillMaxWidth()
                         .padding(start = 16.dp, end = 16.dp, top = 8.dp)
                         .testTag("composer_attachment_error"),
+                )
+            }
+
+            if (modelRefusal != null) {
+                Text(
+                    text = modelRefusal,
+                    fontSize = 13.sp,
+                    lineHeight = 18.sp,
+                    color = OrtziColors.Ink3,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(start = 16.dp, end = 16.dp, top = 8.dp)
+                        .testTag("composer_model_refusal"),
                 )
             }
 
@@ -2388,13 +2413,8 @@ internal fun ComposerBox(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(5.dp),
                     ) {
-                        val chipLabel = if (composer.modelName.isNotBlank()) {
-                            "${composer.modelName} · ${Formatting.effortLabel(composer.effort)}"
-                        } else {
-                            Formatting.effortLabel(composer.effort)
-                        }
                         Text(
-                            text = chipLabel,
+                            text = ModelSelector.chipLabel(composer.modelName, composer.effort, modelOption),
                             fontSize = 14.sp,
                             fontWeight = OrtziWeights.Medium,
                             color = OrtziColors.Ink2,
@@ -2813,7 +2833,7 @@ private fun ComposerActionButton(
 }
 
 @Composable
-private fun QuietButton(
+internal fun QuietButton(
     label: String,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
