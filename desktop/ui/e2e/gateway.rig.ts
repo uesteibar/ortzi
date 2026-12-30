@@ -170,8 +170,9 @@ test('a new session starts in the project that it was asked for', async ({ live:
     await borealis.locator('.srow .st').first().innerText(),
   );
   await page.keyboard.press('Control+n');
-  const startsIn = new RegExp(`^Starts in ${named.alpha} › Borealis`);
-  await expect(main(page).getByRole('button', { name: startsIn })).toBeVisible();
+  await expect(main(page).locator('.say')).toHaveText(
+    `Start a session with ${named.alpha} in Borealis.`,
+  );
   await type(page, '[[say Made from the keyboard.]]');
   await expect(said(page, 'Made from the keyboard.')).toBeVisible(TURN);
   await expect(openRow(borealis)).toBeVisible();
