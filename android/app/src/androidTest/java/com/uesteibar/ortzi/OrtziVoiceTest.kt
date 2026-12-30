@@ -2,6 +2,7 @@ package com.uesteibar.ortzi
 
 import android.Manifest
 import android.graphics.Bitmap
+import android.os.Looper
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
@@ -25,6 +26,7 @@ import org.junit.runner.RunWith
 import java.io.File
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 
 @RunWith(AndroidJUnit4::class)
@@ -418,6 +420,56 @@ class OrtziVoiceTest {
         // Verify the recorded file was deleted after sending
         val remaining = voiceDir().listFiles().orEmpty()
         assertTrue("Expected voice_notes dir empty after send, found: ${remaining.map { it.name }}", remaining.isEmpty())
+    }
+
+    @Test
+    fun liveWaveform_pollsChangingLevelsOffMainThreadAndUpdatesState() {
+        val samples = floatArrayOf(0f, 0.20f, 0.85f, 0.35f, 0.95f)
+        val pollCount = AtomicInteger(0)
+        val polledOnMainThread = AtomicBoolean(false)
+        val changingFactory = VoiceRecorderFactory {
+            object : VoiceRecorderSession {
+                override fun pollAmplitude(): Float {
+                    if (Looper.myLooper() == Looper.getMainLooper()) {
+                        polledOnMainThread.set(true)
+                    }
+                    val i = pollCount.getAndIncrement()
+                    return samples[i % samples.size]
+                }
+
+                override fun stop(): RecordedVoiceFile = RecordedVoiceFile(rawBytes = byteArrayOf(1, 2, 3))
+                override fun cancel() = Unit
+            }
+        }
+
+        InstrumentationRegistry.getInstrumentation().runOnMainSync {
+            appState().setVoiceRecorderForTest(factory = changingFactory, permissionGranted = true)
+        }
+
+        openBotChat("civic")
+        rule.onNodeWithTag("composer_mic").performClick()
+        rule.waitUntil(5_000) {
+            rule.onAllNodes(hasTestTag("voice_waveform")).fetchSemanticsNodes().isNotEmpty()
+        }
+
+        // Wait for several off-main-thread amplitude samples to reach the drawn waveform state
+        rule.waitUntil(5_000) {
+            val levels = appState().voiceRecording?.levels.orEmpty()
+            pollCount.get() >= samples.size &&
+                levels.any { it >= 0.80f } &&
+                levels.distinct().size >= 3
+        }
+
+        val currentLevels = appState().voiceRecording?.levels.orEmpty()
+        assertFalse("Recorder amplitude must be read off the main thread", polledOnMainThread.get())
+        assertTrue("Expected silence bars preserved alongside live levels", currentLevels.any { it == 0f })
+        assertTrue("Expected high speech peak in drawn levels: $currentLevels", currentLevels.any { it >= 0.80f })
+        rule.onNodeWithTag("voice_waveform").assertIsDisplayed()
+
+        rule.onNodeWithTag("voice_discard").performClick()
+        rule.waitUntil(5_000) {
+            rule.onAllNodes(hasTestTag("voice_recording_bar")).fetchSemanticsNodes().isEmpty()
+        }
     }
 
     companion object {

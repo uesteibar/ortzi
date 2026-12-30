@@ -103,26 +103,26 @@ class OrtziAndroid15Test {
         rule.waitUntil(5_000) {
             rule.onAllNodes(hasTestTag("draft_screen")).fetchSemanticsNodes().isNotEmpty()
         }
-        rule.onNodeWithContentDescription("New session in Orbit › Atlas. Change the place").assertIsDisplayed()
+        rule.onNodeWithContentDescription("Bot: Orbit. Change").assertIsDisplayed()
+        rule.onNodeWithContentDescription("Project: Atlas. Change").assertIsDisplayed()
 
-        // Back to home, open PlaceSheet -> Atlas also shows in the place picker
+        // Back to home, tap top-bar "+", open Projects sheet -> Atlas is also pickable there
         rule.onNodeWithTag("draft_up").performClick()
         rule.waitUntil(5_000) {
             rule.onAllNodes(hasTestTag("home_list")).fetchSemanticsNodes().isNotEmpty()
         }
         rule.onNodeWithTag("home_plus").performClick()
         rule.waitUntil(5_000) {
-            rule.onAllNodes(hasTestTag("place_sheet")).fetchSemanticsNodes().isNotEmpty()
+            rule.onAllNodes(hasTestTag("draft_project_selector")).fetchSemanticsNodes().isNotEmpty()
         }
-        rule.onNodeWithTag("place_search_input").performTextInput("atlas")
+        Espresso.closeSoftKeyboard()
+        rule.onNodeWithTag("draft_project_selector").performClick()
         rule.waitUntil(5_000) {
-            rule.onAllNodes(hasTestTag("place_match_orbit_p_atlas")).fetchSemanticsNodes().isNotEmpty()
+            rule.onAllNodes(hasTestTag("draft_project_option_p_atlas")).fetchSemanticsNodes().isNotEmpty()
         }
-        rule.onNodeWithTag("place_match_orbit_p_atlas").performClick()
-        rule.waitUntil(5_000) {
-            rule.onAllNodes(hasTestTag("draft_screen")).fetchSemanticsNodes().isNotEmpty()
-        }
-        rule.onNodeWithContentDescription("New session in Orbit › Atlas. Change the place").assertIsDisplayed()
+        rule.onNodeWithTag("draft_project_option_p_atlas").performClick()
+        rule.onNodeWithContentDescription("Bot: Orbit. Change").assertIsDisplayed()
+        rule.onNodeWithContentDescription("Project: Atlas. Change").assertIsDisplayed()
     }
 
     @Test

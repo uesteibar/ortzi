@@ -28,6 +28,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -52,6 +53,7 @@ import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
+import com.uesteibar.ortzi.AttachmentPolicy
 import com.uesteibar.ortzi.Formatting
 import com.uesteibar.ortzi.OrtziState
 import com.uesteibar.ortzi.R
@@ -74,7 +76,7 @@ fun HomeScreen(
     onOpenConversation: (String) -> Unit,
     onOpenSearch: () -> Unit,
     onOpenDraft: (PlaceRef) -> Unit,
-    onOpenPlaceSheet: () -> Unit = {},
+    onOpenNewDraft: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val roster = state.roster
@@ -98,10 +100,17 @@ fun HomeScreen(
         Column(modifier = Modifier.fillMaxSize()) {
             HomeTopBar(
                 onOpenSearch = onOpenSearch,
-                onOpenPlaceSheet = onOpenPlaceSheet,
+                onOpenNewDraft = onOpenNewDraft,
                 onTitleLongPress = { showGatewaySheet = true },
             )
             ConnectionBanner(connection = roster?.connection)
+            if (state.sharedIncomingFiles.isNotEmpty() || state.sharedIncomingError != null) {
+                SharedFilesBanner(
+                    count = state.sharedIncomingFiles.size,
+                    error = state.sharedIncomingError,
+                    onDiscard = { state.discardSharedFiles() },
+                )
+            }
 
             LazyColumn(
                 modifier = Modifier
@@ -396,7 +405,7 @@ fun HomeScreen(
 @Composable
 private fun HomeTopBar(
     onOpenSearch: () -> Unit,
-    onOpenPlaceSheet: () -> Unit,
+    onOpenNewDraft: () -> Unit,
     onTitleLongPress: () -> Unit,
 ) {
     Row(
@@ -440,11 +449,81 @@ private fun HomeTopBar(
         OrtziIconButton(
             resId = R.drawable.ic_plus,
             contentDescription = "New session",
-            onClick = onOpenPlaceSheet,
+            onClick = onOpenNewDraft,
             iconSize = 22.dp,
             tint = OrtziColors.Ink,
             modifier = Modifier.testTag("home_plus"),
         )
+    }
+}
+
+@Composable
+private fun SharedFilesBanner(
+    count: Int,
+    error: String?,
+    onDiscard: () -> Unit,
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(OrtziColors.Sunk)
+            .testTag("share_banner"),
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(min = 48.dp)
+                .padding(start = 16.dp, end = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Column(
+                modifier = Modifier
+                    .weight(1f)
+                    .padding(vertical = 10.dp),
+                verticalArrangement = Arrangement.spacedBy(2.dp),
+            ) {
+                if (count > 0) {
+                    Text(
+                        text = AttachmentPolicy.shareBannerLabel(count),
+                        fontSize = 14.sp,
+                        lineHeight = 19.sp,
+                        fontWeight = OrtziWeights.Medium,
+                        color = OrtziColors.Ink2,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                if (error != null) {
+                    Text(
+                        text = error,
+                        fontSize = 13.sp,
+                        lineHeight = 18.sp,
+                        color = OrtziColors.Bad,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.testTag("share_banner_error"),
+                    )
+                }
+            }
+            Box(
+                contentAlignment = Alignment.Center,
+                modifier = Modifier
+                    .height(48.dp)
+                    .clickable(role = Role.Button, onClick = onDiscard)
+                    .padding(horizontal = 14.dp)
+                    .testTag("share_discard"),
+            ) {
+                Text(
+                    text = "Discard",
+                    fontSize = 14.sp,
+                    fontWeight = OrtziWeights.MediumStrong,
+                    color = OrtziColors.Ink2,
+                    maxLines = 1,
+                )
+            }
+        }
+        HorizontalDivider(thickness = 1.dp, color = OrtziColors.Line2)
     }
 }
 

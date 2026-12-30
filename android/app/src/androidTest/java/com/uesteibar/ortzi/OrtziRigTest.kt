@@ -308,7 +308,10 @@ class OrtziRigTest {
         waitUntilOrExplain(5_000, "draft screen to open for Atlas") {
             rule.onAllNodes(hasTestTag("draft_screen")).fetchSemanticsNodes().isNotEmpty()
         }
-        rule.onNodeWithContentDescription("New session in $alphaName › Atlas. Change the place")
+        rule.onNodeWithTag("draft_sentence").assertIsDisplayed()
+        rule.onNodeWithContentDescription(DraftPlacePolicy.botAccessibilityLabel(alphaName))
+            .assertIsDisplayed()
+        rule.onNodeWithContentDescription(DraftPlacePolicy.projectAccessibilityLabel("Atlas"))
             .assertIsDisplayed()
 
         val prompt = "[[say Started from Atlas draft.]]"
@@ -380,6 +383,12 @@ class OrtziRigTest {
         waitUntilOrExplain(10_000, "draft_screen to appear") {
             rule.onAllNodes(hasTestTag("draft_screen")).fetchSemanticsNodes().isNotEmpty()
         }
+        val alphaName = botName(appState, "alpha")
+        rule.onNodeWithTag("draft_sentence").assertIsDisplayed()
+        rule.onNodeWithContentDescription(DraftPlacePolicy.botAccessibilityLabel(alphaName))
+            .assertIsDisplayed()
+        rule.onNodeWithContentDescription(DraftPlacePolicy.projectAccessibilityLabel(null))
+            .assertIsDisplayed()
         rule.onNodeWithText(typedText).assertIsDisplayed()
 
         // Wait without leaving the draft: the model chip learns the model name and typed text stays

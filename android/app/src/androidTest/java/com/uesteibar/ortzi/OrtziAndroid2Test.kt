@@ -92,13 +92,13 @@ class OrtziAndroid2Test {
             rule.onAllNodes(hasTestTag("new_session_orbit")).fetchSemanticsNodes().isNotEmpty()
         }
         rule.onNodeWithTag("new_session_orbit").performClick()
-        assertDraftPlace("New session in Orbit. Change the place")
+        assertDraftPlace("Orbit", null)
         rule.onNodeWithTag("draft_up").performClick()
         waitForHome()
 
         // 2. "+" on a project header -> Orbit › Meridian
         rule.onNodeWithTag("project_plus_orbit:p_meridian").performClick()
-        assertDraftPlace("New session in Orbit › Meridian. Change the place")
+        assertDraftPlace("Orbit", "Meridian")
         rule.onNodeWithTag("draft_up").performClick()
         waitForHome()
 
@@ -108,7 +108,7 @@ class OrtziAndroid2Test {
             rule.onAllNodes(hasTestTag("chat_plus")).fetchSemanticsNodes().isNotEmpty()
         }
         rule.onNodeWithTag("chat_plus").performClick()
-        assertDraftPlace("New session in Orbit › Meridian. Change the place")
+        assertDraftPlace("Orbit", "Meridian")
         // Back on empty draft returns to the chat, then Up returns home
         rule.onNodeWithTag("draft_up").performClick()
         rule.waitUntil(5_000) {
@@ -117,24 +117,20 @@ class OrtziAndroid2Test {
         rule.onNodeWithTag("chat_up").performClick()
         waitForHome()
 
-        // 4. "+" in the top bar of home -> place sheet -> Orbit › Ortzi
+        // 4. "+" in the top bar of home -> opens draft directly with most recent place (Orbit › Meridian)
         rule.onNodeWithTag("home_plus").performClick()
-        rule.waitUntil(5_000) {
-            rule.onAllNodes(hasTestTag("place_sheet")).fetchSemanticsNodes().isNotEmpty()
-        }
-        rule.onNodeWithTag("place_recent_orbit_p_ortzi").performClick()
-        assertDraftPlace("New session in Orbit › Ortzi. Change the place")
+        assertDraftPlace("Orbit", "Meridian")
         rule.onNodeWithTag("draft_up").performClick()
         waitForHome()
 
-        // 5. "New session" in the long-press sheet of a bot row -> Juno
+        // 5. "New session" in the long-press sheet of a bot row -> Juno (no project)
         rule.onNodeWithTag("home_list").performScrollToNode(hasTestTag("bot_row_juno"))
         rule.onNodeWithTag("bot_hit_juno").performTouchInput { longClick() }
         rule.waitUntil(5_000) {
             rule.onAllNodes(hasTestTag("menu_new_session")).fetchSemanticsNodes().isNotEmpty()
         }
         rule.onNodeWithTag("menu_new_session").performClick()
-        assertDraftPlace("New session in Juno. Change the place")
+        assertDraftPlace("Juno", null)
         rule.onNodeWithTag("draft_up").performClick()
         waitForHome()
 
@@ -147,7 +143,7 @@ class OrtziAndroid2Test {
         Espresso.closeSoftKeyboard()
         rule.onNodeWithTag("search_list").performScrollToNode(hasTestTag("search_new_orbit_p_meridian"))
         rule.onNodeWithTag("search_new_orbit_p_meridian").performClick()
-        assertDraftPlace("New session in Orbit › Meridian. Change the place")
+        assertDraftPlace("Orbit", "Meridian")
     }
 
     @Test
@@ -159,7 +155,7 @@ class OrtziAndroid2Test {
         rule.onNodeWithText("41").assertIsDisplayed()
 
         rule.onNodeWithTag("project_plus_orbit:p_meridian").performClick()
-        assertDraftPlace("New session in Orbit › Meridian. Change the place")
+        assertDraftPlace("Orbit", "Meridian")
 
         val prompt = "Check the rollout checklist"
         rule.onNodeWithTag("composer_input").performTextInput(prompt)
@@ -198,40 +194,20 @@ class OrtziAndroid2Test {
     }
 
     @Test
-    fun placeSheet_recentFirstQueryFiltersPickOpensDraftAndTypedTextSurvivesPlaceChange() {
+    fun draftSentence_topBarOpensDraftAndTypedTextSurvivesPlaceChange() {
         rule.onNodeWithTag("home_plus").performClick()
-        rule.waitUntil(5_000) {
-            rule.onAllNodes(hasTestTag("place_sheet")).fetchSemanticsNodes().isNotEmpty()
-        }
+        assertDraftPlace("Orbit", "Meridian")
 
-        // Recent section sits above All section
-        val recentTop = rule.onNodeWithText("Recent").fetchSemanticsNode().boundsInRoot.top
-        val allTop = rule.onNodeWithText("All").fetchSemanticsNode().boundsInRoot.top
-        val firstRecentTop = rule.onNodeWithTag("place_recent_orbit_p_meridian")
-            .fetchSemanticsNode().boundsInRoot.top
-        assertTrue("Expected Recent ($recentTop) < firstRecent ($firstRecentTop) < All ($allTop)",
-            recentTop < firstRecentTop && firstRecentTop < allTop)
-
-        // Query filters the list
-        rule.onNodeWithTag("place_search_input").performTextInput("ortzi")
-        rule.waitUntil(5_000) {
-            rule.onAllNodes(hasTestTag("place_match_orbit_p_ortzi")).fetchSemanticsNodes().isNotEmpty()
-        }
-        rule.onAllNodes(hasTestTag("place_recent_orbit_p_meridian")).assertCountEquals(0)
-
-        // Pick opens draft for Orbit › Ortzi
-        rule.onNodeWithTag("place_match_orbit_p_ortzi").performClick()
-        assertDraftPlace("New session in Orbit › Ortzi. Change the place")
-
-        // Type text, change place via the chip, and verify text survives
+        // Type text, change project via the sentence selector, and verify text survives
         val draftText = "Keep this message across places"
         rule.onNodeWithTag("composer_input").performTextInput(draftText)
-        rule.onNodeWithTag("draft_place_chip").performClick()
+        Espresso.closeSoftKeyboard()
+        rule.onNodeWithTag("draft_project_selector").performClick()
         rule.waitUntil(5_000) {
-            rule.onAllNodes(hasTestTag("place_sheet")).fetchSemanticsNodes().isNotEmpty()
+            rule.onAllNodes(hasTestTag("draft_projects_sheet")).fetchSemanticsNodes().isNotEmpty()
         }
-        rule.onNodeWithTag("place_recent_orbit_p_meridian").performClick()
-        assertDraftPlace("New session in Orbit › Meridian. Change the place")
+        rule.onNodeWithTag("draft_project_option_p_ortzi").performClick()
+        assertDraftPlace("Orbit", "Ortzi")
         rule.onNodeWithText(draftText).assertIsDisplayed()
     }
 
@@ -244,7 +220,7 @@ class OrtziAndroid2Test {
             rule.onAllNodes(hasTestTag("new_session_civic")).fetchSemanticsNodes().isNotEmpty()
         }
         rule.onNodeWithTag("new_session_civic").performClick()
-        assertDraftPlace("New session in Civic. Change the place")
+        assertDraftPlace("Civic", null)
 
         val prompt = "Draft the Q1 slide deck"
         rule.onNodeWithTag("composer_input").performTextInput(prompt)
@@ -460,11 +436,14 @@ class OrtziAndroid2Test {
         }
     }
 
-    private fun assertDraftPlace(expectedDescription: String) {
+    private fun assertDraftPlace(botName: String, projectName: String?) {
         rule.waitUntil(5_000) {
             rule.onAllNodes(hasTestTag("draft_screen")).fetchSemanticsNodes().isNotEmpty()
         }
-        rule.onNodeWithContentDescription(expectedDescription).assertIsDisplayed()
+        rule.onNodeWithContentDescription(DraftPlacePolicy.botAccessibilityLabel(botName))
+            .assertIsDisplayed()
+        rule.onNodeWithContentDescription(DraftPlacePolicy.projectAccessibilityLabel(projectName))
+            .assertIsDisplayed()
     }
 
     private fun waitForHome() {

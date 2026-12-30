@@ -21,6 +21,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
+import uniffi.ortzi_core.Attachment
 import uniffi.ortzi_core.Effort
 import uniffi.ortzi_core.OrtziException
 import uniffi.ortzi_core.PlaceRef
@@ -55,6 +56,7 @@ class OrtziAsyncCoreTest {
                         modelId: String?,
                         effort: Effort?,
                         voice: VoiceNote?,
+                        attachments: List<Attachment>,
                     ): String {
                         if (Looper.myLooper() == Looper.getMainLooper()) {
                             ranOnMainThread.set(true)
@@ -64,7 +66,7 @@ class OrtziAsyncCoreTest {
                         if (shouldRefuse.get()) {
                             throw OrtziException.Refused("The gateway did not answer")
                         }
-                        return delegate.createSession(place, text, modelId, effort, voice)
+                        return delegate.createSession(place, text, modelId, effort, voice, attachments)
                     }
                 }
             }
@@ -144,7 +146,12 @@ class OrtziAsyncCoreTest {
         InstrumentationRegistry.getInstrumentation().runOnMainSync {
             appState().wrapCoreForTest { delegate ->
                 object : CoreClient by delegate {
-                    override fun send(conversationId: String, text: String, voice: VoiceNote?) {
+                    override fun send(
+                        conversationId: String,
+                        text: String,
+                        voice: VoiceNote?,
+                        attachments: List<Attachment>,
+                    ) {
                         if (Looper.myLooper() == Looper.getMainLooper()) {
                             anyOnMain.set(true)
                         }
@@ -153,7 +160,7 @@ class OrtziAsyncCoreTest {
                             releaseFirst.await(10, TimeUnit.SECONDS)
                         }
                         received.add(text)
-                        delegate.send(conversationId, text, voice)
+                        delegate.send(conversationId, text, voice, attachments)
                         allSent.countDown()
                     }
                 }

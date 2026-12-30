@@ -37,7 +37,7 @@ class PatchApplierTest {
         id: String = "s_mer378",
         revision: ULong = 5UL,
         items: List<Item> = listOf(
-            Item("i1", 1000L, ItemBody.User("Hello", steer = false, voiceSeconds = null)),
+            Item("i1", 1000L, ItemBody.User("Hello", steer = false, voiceSeconds = null, files = emptyList())),
             Item("i2", 2000L, ItemBody.Reply("Working on ", streaming = true, to = null)),
         ),
     ): Conversation = Conversation(
@@ -106,7 +106,7 @@ class PatchApplierTest {
         ) as PatchResult.Applied
         assertEquals(closed, replaced.conversation.items[1])
 
-        val steer = Item("i3", 3000L, ItemBody.User("Change plan", steer = true, voiceSeconds = null))
+        val steer = Item("i3", 3000L, ItemBody.User("Change plan", steer = true, voiceSeconds = null, files = emptyList()))
         val added = PatchApplier.apply(
             replaced.conversation,
             ConversationPatch(conv0.id, 8UL, Change.ItemAdded(steer)),
@@ -160,7 +160,7 @@ class PatchApplierTest {
     fun appliesItemsInsertedAndOlderChangedAndDetectsMissingAnchor() {
         val conv0 = sampleConversation(revision = 5UL)
         val olderPage = listOf(
-            Item("old_1", 100L, ItemBody.User("Older 1", steer = false, voiceSeconds = null)),
+            Item("old_1", 100L, ItemBody.User("Older 1", steer = false, voiceSeconds = null, files = emptyList())),
             Item("old_2", 200L, ItemBody.Reply("Older reply 1", streaming = false, to = null)),
         )
         val prepended = PatchApplier.apply(
@@ -177,7 +177,7 @@ class PatchApplierTest {
         assertEquals(listOf("old_1", "old_2", "i1", "mid_1", "i2"), insertedMid.conversation.items.map { it.id })
 
         val tail = listOf(
-            Item("new_1", 3000L, ItemBody.User("Tail 1", steer = false, voiceSeconds = null)),
+            Item("new_1", 3000L, ItemBody.User("Tail 1", steer = false, voiceSeconds = null, files = emptyList())),
             Item("new_2", 4000L, ItemBody.Reply("Tail 2", streaming = false, to = null)),
         )
         val appended = PatchApplier.apply(
@@ -237,7 +237,7 @@ class PatchApplierTest {
                 conv0.id,
                 rev,
                 Change.ItemsInserted(
-                    listOf(Item("m_0", 0L, ItemBody.User("Earliest", steer = false, voiceSeconds = null))),
+                    listOf(Item("m_0", 0L, ItemBody.User("Earliest", steer = false, voiceSeconds = null, files = emptyList()))),
                     beforeItemId = "m_1",
                 ),
             ),

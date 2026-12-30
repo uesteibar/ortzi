@@ -1,9 +1,11 @@
 package com.uesteibar.ortzi.ui
 
 import android.Manifest
+import android.graphics.BitmapFactory
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
@@ -11,11 +13,15 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.scrollBy
-import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -64,6 +70,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
@@ -72,8 +79,13 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.Placeable
 import androidx.compose.ui.platform.LocalDensity
@@ -91,17 +103,21 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
+import com.uesteibar.ortzi.AttachmentPolicy
 import com.uesteibar.ortzi.ComposerActionMode
 import com.uesteibar.ortzi.ComposerPolicy
 import com.uesteibar.ortzi.Formatting
 import com.uesteibar.ortzi.OrtziState
-import com.uesteibar.ortzi.PendingVoiceNote
-import com.uesteibar.ortzi.PendingVoiceStatus
+import com.uesteibar.ortzi.PendingSend
+import com.uesteibar.ortzi.PendingSendPayload
+import com.uesteibar.ortzi.PendingSendStatus
+import com.uesteibar.ortzi.PickedAttachment
 import com.uesteibar.ortzi.R
 import com.uesteibar.ortzi.SessionMode
 import com.uesteibar.ortzi.TranscriptEmptyPolicy
 import com.uesteibar.ortzi.TranscriptEmptyState
 import com.uesteibar.ortzi.TranscriptScrollPolicy
+import com.uesteibar.ortzi.TranscriptTimeDragMath
 import com.uesteibar.ortzi.VoiceRecordingMath
 import com.uesteibar.ortzi.VoiceRecordingPhase
 import com.uesteibar.ortzi.VoiceRecordingUiState
@@ -119,8 +135,12 @@ import uniffi.ortzi_core.Composer
 import uniffi.ortzi_core.ConnectionState
 import uniffi.ortzi_core.Conversation
 import uniffi.ortzi_core.ConversationKind
+import uniffi.ortzi_core.FileKind
+import uniffi.ortzi_core.FileRef
 import uniffi.ortzi_core.Item
 import uniffi.ortzi_core.ItemBody
+import java.util.Base64
+import java.util.Locale
 import uniffi.ortzi_core.Mark
 import uniffi.ortzi_core.PlaceRef
 import uniffi.ortzi_core.Queue
@@ -138,16 +158,6 @@ fun ChatScreen(
     onOpenModelSheet: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
-    var shownTimeIds by remember(conversation.id) { mutableStateOf(emptySet<String>()) }
-    val onToggleTime = remember(conversation.id) {
-        { itemId: String ->
-            shownTimeIds = if (itemId in shownTimeIds) {
-                shownTimeIds - itemId
-            } else {
-                shownTimeIds + itemId
-            }
-        }
-    }
     var openPeerIds by remember(conversation.id) { mutableStateOf(emptySet<String>()) }
     val onTogglePeer = remember(conversation.id) {
         { itemId: String ->
@@ -160,7 +170,7 @@ fun ChatScreen(
     }
 
     val status = conversation.status
-    val pendingVoices = state.pendingVoicesForConversation(conversation.id)
+    val pendingSends = state.pendingSendsForConversation(conversation.id)
     val loadingOlder = state.loadingOlderConversationId == conversation.id
     val isGateway = state.sessionMode is SessionMode.Gateway
     val isOnline = state.roster?.connection?.state == null ||
@@ -172,14 +182,14 @@ fun ChatScreen(
         isGateway,
         isOnline,
         conversation.items.isEmpty(),
-        pendingVoices.isEmpty(),
+        pendingSends.isEmpty(),
         status == null,
     ) {
         if (isGateway &&
             !conversation.id.startsWith("chat:") &&
             isOnline &&
             conversation.items.isEmpty() &&
-            pendingVoices.isEmpty() &&
+            pendingSends.isEmpty() &&
             status == null
         ) {
             delay(TranscriptEmptyPolicy.SETTLE_DELAY_MS)
@@ -190,7 +200,7 @@ fun ChatScreen(
     }
 
     val emptyState = TranscriptEmptyPolicy.resolve(
-        itemCount = conversation.items.size + pendingVoices.size,
+        itemCount = conversation.items.size + pendingSends.size,
         hasStatus = status != null,
         isGateway = isGateway,
         conversationId = conversation.id,
@@ -199,6 +209,13 @@ fun ChatScreen(
 
     val density = LocalDensity.current
     val atBottomSlopPx = with(density) { TranscriptScrollPolicy.AT_BOTTOM_SLOP_DP.dp.roundToPx() }
+    val maxTimeRevealPx = with(density) { TranscriptTimeDragMath.MAX_REVEAL_DP.dp.toPx() }
+    val timeEdgeGuardPx = with(density) { TranscriptTimeDragMath.EDGE_GUARD_DP.dp.toPx() }
+    val timeSlopPx = with(density) { TranscriptTimeDragMath.DRAG_SLOP_DP.dp.toPx() }
+    val timeDragOffsetPx = remember(conversation.id) { Animatable(0f) }
+    val showTimeGutter by remember(conversation.id) {
+        derivedStateOf { timeDragOffsetPx.value < -1f }
+    }
     val listState = rememberSaveable(conversation.id, saver = LazyListState.Saver) {
         LazyListState(0, 0)
     }
@@ -212,7 +229,7 @@ fun ChatScreen(
     }
     val coroutineScope = rememberCoroutineScope()
 
-    val prefixCount = pendingVoices.size + if (status != null) 1 else 0
+    val prefixCount = pendingSends.size + if (status != null) 1 else 0
     val contentItemCount = if (emptyState != TranscriptEmptyState.NONE) {
         1
     } else {
@@ -220,7 +237,7 @@ fun ChatScreen(
     }
 
     val latestItems by rememberUpdatedState(conversation.items)
-    val latestPendingVoices by rememberUpdatedState(pendingVoices)
+    val latestPendingSends by rememberUpdatedState(pendingSends)
     val latestHasStatus by rememberUpdatedState(status != null)
     val latestEmptyState by rememberUpdatedState(emptyState)
     val latestHasOlder by rememberUpdatedState(conversation.hasOlder)
@@ -241,20 +258,20 @@ fun ChatScreen(
                 0
             }
             val emp = latestEmptyState
-            val pVoices = latestPendingVoices
+            val pSends = latestPendingSends
             val hasSt = latestHasStatus
             val items = latestItems
             val count = if (emp != TranscriptEmptyState.NONE) {
                 1
             } else {
-                pVoices.size + (if (hasSt) 1 else 0) + items.size
+                pSends.size + (if (hasSt) 1 else 0) + items.size
             }
             val distance = TranscriptScrollPolicy.distanceFromBottomPx(
                 firstVisibleItemIndex = listState.firstVisibleItemIndex,
                 firstVisibleItemScrollOffset = listState.firstVisibleItemScrollOffset,
                 itemCount = count,
                 keyAtLayoutIndex = { idx ->
-                    transcriptKeyAtLayoutIndex(idx, emp, pVoices, hasSt, items)
+                    transcriptKeyAtLayoutIndex(idx, emp, pSends, hasSt, items)
                 },
                 knownItemHeightsByKey = itemHeightsByKey,
                 averageVisibleItemHeightPx = avgHeight,
@@ -299,7 +316,7 @@ fun ChatScreen(
                 return@LaunchedEffect
             }
 
-            val currentPrefix = latestPendingVoices.size + if (latestHasStatus) 1 else 0
+            val currentPrefix = latestPendingSends.size + if (latestHasStatus) 1 else 0
             val targetLayoutIndex = currentPrefix + (items.lastIndex - targetItemIndex)
             listState.scrollToItem(targetLayoutIndex, 0)
             withFrameNanos { }
@@ -376,10 +393,10 @@ fun ChatScreen(
             }
             val viewportHeight = info.viewportEndOffset - info.viewportStartOffset
             val avgHeight = visible.sumOf { it.size } / visible.size
-            val pVoices = latestPendingVoices
+            val pSends = latestPendingSends
             val hasSt = latestHasStatus
             val items = latestItems
-            val lastContentIndex = pVoices.size + (if (hasSt) 1 else 0) + items.size - 1
+            val lastContentIndex = pSends.size + (if (hasSt) 1 else 0) + items.size - 1
             val lastContentVisible = visible.lastOrNull { it.key != "loading_older" }
                 ?: return@snapshotFlow false
             val distanceFromTop = TranscriptScrollPolicy.distanceFromTopPx(
@@ -389,7 +406,7 @@ fun ChatScreen(
                 viewportEndOffset = info.viewportEndOffset,
                 lastContentItemIndex = lastContentIndex,
                 keyAtLayoutIndex = { idx ->
-                    transcriptKeyAtLayoutIndex(idx, TranscriptEmptyState.NONE, pVoices, hasSt, items)
+                    transcriptKeyAtLayoutIndex(idx, TranscriptEmptyState.NONE, pSends, hasSt, items)
                 },
                 knownItemHeightsByKey = itemHeightsByKey,
                 averageVisibleItemHeightPx = avgHeight,
@@ -430,7 +447,7 @@ fun ChatScreen(
     var lastObservedTailId by remember(conversation.id) { mutableStateOf(tailItemId) }
     var lastObservedTailLength by remember(conversation.id) { mutableIntStateOf(tailTextLength) }
 
-    LaunchedEffect(conversation.id, tailItemId, tailTextLength, pendingVoices.size, status != null) {
+    LaunchedEffect(conversation.id, tailItemId, tailTextLength, pendingSends.size, status != null) {
         val grewAtTail = (tailItemId != null && tailItemId != lastObservedTailId) ||
             (tailItemId != null && tailItemId == lastObservedTailId && tailTextLength > lastObservedTailLength)
         lastObservedTailId = tailItemId
@@ -470,7 +487,69 @@ fun ChatScreen(
         Box(
             modifier = Modifier
                 .weight(1f)
-                .fillMaxWidth(),
+                .fillMaxWidth()
+                .clipToBounds()
+                .pointerInput(conversation.id) {
+                    val effectiveSlop = maxOf(timeSlopPx, viewConfiguration.touchSlop)
+                    awaitEachGesture {
+                        val down = awaitFirstDown(requireUnconsumed = false)
+                        if (TranscriptTimeDragMath.isInLeftEdgeGuard(down.position.x, timeEdgeGuardPx)) {
+                            return@awaitEachGesture
+                        }
+                        val downPos = down.position
+                        val pointerId = down.id
+                        var dragging = false
+
+                        while (true) {
+                            val event = awaitPointerEvent(PointerEventPass.Main)
+                            val change = event.changes.firstOrNull { it.id == pointerId } ?: break
+
+                            if (!change.pressed) {
+                                if (dragging) {
+                                    change.consume()
+                                }
+                                break
+                            }
+
+                            if (!dragging) {
+                                if (change.isConsumed) {
+                                    break
+                                }
+                                val dx = change.position.x - downPos.x
+                                val dy = change.position.y - downPos.y
+                                if (TranscriptTimeDragMath.shouldYieldToVerticalScroll(dx, dy, effectiveSlop)) {
+                                    break
+                                }
+                                if (dx > effectiveSlop && abs(dx) > abs(dy)) {
+                                    break
+                                }
+                                if (TranscriptTimeDragMath.shouldStartLeftDrag(dx, dy, effectiveSlop)) {
+                                    dragging = true
+                                    change.consume()
+                                    val tx = TranscriptTimeDragMath.computeTranslationX(dx, maxTimeRevealPx)
+                                    coroutineScope.launch { timeDragOffsetPx.snapTo(tx) }
+                                }
+                            } else {
+                                change.consume()
+                                val dx = change.position.x - downPos.x
+                                val tx = TranscriptTimeDragMath.computeTranslationX(dx, maxTimeRevealPx)
+                                coroutineScope.launch { timeDragOffsetPx.snapTo(tx) }
+                            }
+                        }
+
+                        if (dragging || timeDragOffsetPx.value != 0f) {
+                            coroutineScope.launch {
+                                timeDragOffsetPx.animateTo(
+                                    targetValue = 0f,
+                                    animationSpec = tween(
+                                        durationMillis = TranscriptTimeDragMath.RELEASE_ANIM_MS,
+                                        easing = FastOutSlowInEasing,
+                                    ),
+                                )
+                            }
+                        }
+                    }
+                },
         ) {
             LazyColumn(
                 state = listState,
@@ -480,14 +559,14 @@ fun ChatScreen(
                     .fillMaxSize()
                     .graphicsLayer { alpha = if (initialPositioned) 1f else 0f }
                     .testTag("transcript_list"),
-                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 24.dp),
+                contentPadding = PaddingValues(top = 4.dp, bottom = 24.dp),
             ) {
                 if (emptyState != TranscriptEmptyState.NONE) {
                     item(key = "empty", contentType = "empty") {
                         Box(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(top = 96.dp),
+                                .padding(start = 16.dp, end = 16.dp, top = 96.dp),
                             contentAlignment = Alignment.Center,
                         ) {
                             val isLoading = emptyState == TranscriptEmptyState.LOADING
@@ -501,21 +580,40 @@ fun ChatScreen(
                     }
                 } else {
                     items(
-                        count = pendingVoices.size,
-                        key = { idx -> "pending_voice_${pendingVoices[pendingVoices.lastIndex - idx].id}" },
-                        contentType = { "pending_voice" },
+                        count = pendingSends.size,
+                        key = { idx -> "pending_send_${pendingSends[pendingSends.lastIndex - idx].id}" },
+                        contentType = { idx ->
+                            when (pendingSends[pendingSends.lastIndex - idx].payload) {
+                                is PendingSendPayload.Voice -> "pending_voice"
+                                is PendingSendPayload.Files -> "pending_files"
+                            }
+                        },
                     ) { idx ->
-                        val note = pendingVoices[pendingVoices.lastIndex - idx]
-                        PendingVoiceRow(
-                            note = note,
-                            onRetry = { state.retryPendingVoice(note.id) },
-                            onDiscard = { state.discardPendingVoice(note.id) },
-                        )
+                        val item = pendingSends[pendingSends.lastIndex - idx]
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .graphicsLayer { translationX = timeDragOffsetPx.value }
+                                .padding(horizontal = 16.dp),
+                        ) {
+                            PendingSendRow(
+                                item = item,
+                                onRetry = { state.retryPendingSend(item.id) },
+                                onDiscard = { state.discardPendingSend(item.id) },
+                            )
+                        }
                     }
 
                     if (status != null) {
                         item(key = "status_line", contentType = "status_line") {
-                            StatusLineRow(status = status)
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .graphicsLayer { translationX = timeDragOffsetPx.value }
+                                    .padding(horizontal = 16.dp),
+                            ) {
+                                StatusLineRow(status = status)
+                            }
                         }
                     }
 
@@ -534,8 +632,9 @@ fun ChatScreen(
                         val item = conversation.items[conversation.items.lastIndex - idx]
                         TranscriptRow(
                             item = item,
-                            showTime = item.id in shownTimeIds,
-                            onToggleTime = onToggleTime,
+                            revealOffsetPx = { timeDragOffsetPx.value },
+                            maxRevealPx = maxTimeRevealPx,
+                            showTimeGutter = showTimeGutter,
                             peerOpen = item.id in openPeerIds,
                             onTogglePeer = onTogglePeer,
                         )
@@ -546,7 +645,7 @@ fun ChatScreen(
                             Box(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .padding(vertical = 14.dp)
+                                    .padding(horizontal = 16.dp, vertical = 14.dp)
                                     .testTag("loading_older"),
                                 contentAlignment = Alignment.Center,
                             ) {
@@ -635,6 +734,9 @@ fun ChatScreen(
             val startVoiceRecording = rememberVoiceMicStarter(state = state) {
                 state.startVoiceRecordingForConversation(conversation.id)
             }
+            val pickFiles = rememberFilePickerLauncher(state = state) { uris ->
+                state.attachUrisForConversation(conversation.id, uris)
+            }
 
             ComposerBox(
                 botName = conversation.botName,
@@ -651,6 +753,10 @@ fun ChatScreen(
                 onMicClick = startVoiceRecording,
                 onVoiceDiscard = { state.discardVoiceRecording() },
                 onVoiceSend = { state.sendVoiceRecording() },
+                attachments = state.attachedFilesFor(conversation.id),
+                attachmentError = state.attachmentErrorFor(conversation.id),
+                onAttachClick = pickFiles,
+                onRemoveAttachment = { id -> state.removeAttachedFile(conversation.id, id) },
                 modifier = Modifier.zIndex(1f),
             )
         }
@@ -660,16 +766,16 @@ fun ChatScreen(
 private fun transcriptKeyAtLayoutIndex(
     idx: Int,
     emptyState: TranscriptEmptyState,
-    pendingVoices: List<PendingVoiceNote>,
+    pendingSends: List<PendingSend>,
     hasStatus: Boolean,
     items: List<Item>,
 ): Any? {
     if (emptyState != TranscriptEmptyState.NONE) {
         return if (idx == 0) "empty" else null
     }
-    val pCount = pendingVoices.size
+    val pCount = pendingSends.size
     if (idx < pCount) {
-        return "pending_voice_${pendingVoices[pCount - 1 - idx].id}"
+        return "pending_send_${pendingSends[pCount - 1 - idx].id}"
     }
     var cursor = idx - pCount
     if (hasStatus) {
@@ -759,186 +865,218 @@ private fun ChatTopBar(
 @Composable
 private fun TranscriptRow(
     item: Item,
-    showTime: Boolean,
-    onToggleTime: (String) -> Unit,
+    revealOffsetPx: () -> Float,
+    maxRevealPx: Float,
+    showTimeGutter: Boolean,
     peerOpen: Boolean,
     onTogglePeer: (String) -> Unit,
 ) {
     when (val body = item.body) {
         is ItemBody.Receipt -> {
             val isNotSent = body.text.equals("Not sent", ignoreCase = true)
-            if (isNotSent) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(top = 6.dp, end = 6.dp)
-                        .testTag("receipt_${item.id}"),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(5.dp, Alignment.End),
-                ) {
-                    Text(
-                        text = body.text,
-                        fontSize = 12.5.sp,
-                        lineHeight = 18.sp,
-                        fontWeight = OrtziWeights.Medium,
-                        color = OrtziColors.Bad,
-                    )
-                }
-            } else {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(top = 18.dp)
-                        .testTag("receipt_${item.id}"),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(7.dp),
-                ) {
-                    OrtziIcon(
-                        resId = R.drawable.ic_check,
-                        contentDescription = null,
-                        size = 14.dp,
-                        tint = OrtziColors.Ink3,
-                    )
-                    Text(
-                        text = "${body.text} · ${Formatting.formatClock(item.timeMs)}",
-                        fontSize = 12.5.sp,
-                        lineHeight = 18.sp,
-                        color = OrtziColors.Ink3,
-                    )
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .graphicsLayer { translationX = revealOffsetPx() }
+                    .padding(horizontal = 16.dp),
+            ) {
+                if (isNotSent) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(top = 6.dp, end = 6.dp)
+                            .testTag("receipt_${item.id}"),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(5.dp, Alignment.End),
+                    ) {
+                        Text(
+                            text = body.text,
+                            fontSize = 12.5.sp,
+                            lineHeight = 18.sp,
+                            fontWeight = OrtziWeights.Medium,
+                            color = OrtziColors.Bad,
+                        )
+                    }
+                } else {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(top = 18.dp)
+                            .testTag("receipt_${item.id}"),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(7.dp),
+                    ) {
+                        OrtziIcon(
+                            resId = R.drawable.ic_check,
+                            contentDescription = null,
+                            size = 14.dp,
+                            tint = OrtziColors.Ink3,
+                        )
+                        Text(
+                            text = "${body.text} · ${Formatting.formatClock(item.timeMs)}",
+                            fontSize = 12.5.sp,
+                            lineHeight = 18.sp,
+                            color = OrtziColors.Ink3,
+                        )
+                    }
                 }
             }
         }
 
         is ItemBody.User -> {
-            val interaction = remember { MutableInteractionSource() }
-            Column(
+            val clockText = remember(item.timeMs) { Formatting.formatClock(item.timeMs) }
+            Box(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(top = 20.dp)
                     .heightIn(min = 48.dp)
-                    .clickable(
-                        interactionSource = interaction,
-                        indication = null,
-                        onClick = { onToggleTime(item.id) },
-                    )
+                    .semantics { stateDescription = clockText }
                     .testTag("msg_${item.id}"),
-                horizontalAlignment = Alignment.End,
-                verticalArrangement = Arrangement.Center,
+                contentAlignment = Alignment.CenterEnd,
             ) {
-                BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
+                BoxWithConstraints(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .graphicsLayer { translationX = revealOffsetPx() }
+                        .padding(horizontal = 16.dp),
+                ) {
                     val bubbleMaxWidth = maxWidth * 0.86f
-                    Row(
+                    val voiceSeconds = body.voiceSeconds
+                    val hasFiles = body.files.isNotEmpty()
+                    val showTextBubble = voiceSeconds != null || body.text.isNotEmpty() || !hasFiles
+                    Column(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.End,
-                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalAlignment = Alignment.End,
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
-                        if (body.steer) {
-                            Row(
-                                modifier = Modifier
-                                    .padding(end = 10.dp)
-                                    .testTag("steer_tag_${item.id}"),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(4.dp),
-                            ) {
-                                OrtziIcon(
-                                    resId = R.drawable.ic_corner_down_right,
-                                    contentDescription = null,
-                                    size = 13.dp,
-                                    tint = OrtziColors.Ink3,
-                                )
-                                Text(
-                                    text = "Steer",
-                                    fontSize = 11.5.sp,
-                                    fontWeight = OrtziWeights.MediumStrong,
-                                    color = OrtziColors.Ink3,
-                                )
-                            }
+                        if (hasFiles) {
+                            TranscriptUserFiles(
+                                itemId = item.id,
+                                files = body.files,
+                                maxWidth = bubbleMaxWidth,
+                            )
                         }
-                        val voiceSeconds = body.voiceSeconds
-                        Box(
-                            modifier = Modifier
-                                .weight(1f, fill = false)
-                                .widthIn(max = bubbleMaxWidth)
-                                .clip(RoundedCornerShape(20.dp))
-                                .background(OrtziColors.Sunk)
-                                .padding(horizontal = 14.dp, vertical = 10.dp)
-                                .then(
-                                    if (voiceSeconds != null) {
-                                        Modifier.testTag("voice_bubble_${item.id}")
-                                    } else {
-                                        Modifier.testTag("user_bubble_${item.id}")
-                                    },
-                                ),
-                        ) {
-                            if (voiceSeconds != null) {
-                                VoiceBubbleContent(
-                                    itemId = item.id,
-                                    seconds = voiceSeconds.toInt(),
-                                    transcript = body.text,
-                                )
-                            } else {
-                                val formatted = remember(body.text) {
-                                    cachedInlineMarkdown(body.text, OrtziColors.BubbleInlineCodeBg)
+                        if (showTextBubble || body.steer) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.End,
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                if (body.steer) {
+                                    Row(
+                                        modifier = Modifier
+                                            .padding(end = 10.dp)
+                                            .testTag("steer_tag_${item.id}"),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                    ) {
+                                        OrtziIcon(
+                                            resId = R.drawable.ic_corner_down_right,
+                                            contentDescription = null,
+                                            size = 13.dp,
+                                            tint = OrtziColors.Ink3,
+                                        )
+                                        Text(
+                                            text = "Steer",
+                                            fontSize = 11.5.sp,
+                                            fontWeight = OrtziWeights.MediumStrong,
+                                            color = OrtziColors.Ink3,
+                                        )
+                                    }
                                 }
-                                SelectionContainer {
-                                    Text(
-                                        text = formatted,
-                                        fontFamily = AlloChatFontFamily,
-                                        fontSize = 16.sp,
-                                        lineHeight = 24.sp,
-                                        color = OrtziColors.Ink,
-                                    )
+                                if (showTextBubble) {
+                                    Box(
+                                        modifier = Modifier
+                                            .weight(1f, fill = false)
+                                            .widthIn(max = bubbleMaxWidth)
+                                            .clip(RoundedCornerShape(20.dp))
+                                            .background(OrtziColors.Sunk)
+                                            .padding(horizontal = 14.dp, vertical = 10.dp)
+                                            .then(
+                                                if (voiceSeconds != null) {
+                                                    Modifier.testTag("voice_bubble_${item.id}")
+                                                } else {
+                                                    Modifier.testTag("user_bubble_${item.id}")
+                                                },
+                                            ),
+                                    ) {
+                                        if (voiceSeconds != null) {
+                                            VoiceBubbleContent(
+                                                itemId = item.id,
+                                                seconds = voiceSeconds.toInt(),
+                                                transcript = body.text,
+                                            )
+                                        } else {
+                                            val formatted = remember(body.text) {
+                                                cachedInlineMarkdown(body.text, OrtziColors.BubbleInlineCodeBg)
+                                            }
+                                            SelectionContainer {
+                                                Text(
+                                                    text = formatted,
+                                                    fontFamily = AlloChatFontFamily,
+                                                    fontSize = 16.sp,
+                                                    lineHeight = 24.sp,
+                                                    color = OrtziColors.Ink,
+                                                )
+                                            }
+                                        }
+                                    }
                                 }
                             }
                         }
                     }
                 }
-                if (showTime) {
-                    Text(
-                        text = Formatting.formatClock(item.timeMs),
-                        fontSize = 12.sp,
-                        lineHeight = 14.sp,
-                        color = OrtziColors.Ink3,
-                        modifier = Modifier.padding(top = 5.dp, end = 6.dp),
+                if (showTimeGutter) {
+                    MessageGutterTime(
+                        itemId = item.id,
+                        clockText = clockText,
+                        revealOffsetPx = revealOffsetPx,
+                        maxRevealPx = maxRevealPx,
+                        modifier = Modifier.align(Alignment.CenterEnd),
                     )
                 }
             }
         }
 
         is ItemBody.Reply -> {
-            val interaction = remember { MutableInteractionSource() }
-            Column(
+            val clockText = remember(item.timeMs) { Formatting.formatClock(item.timeMs) }
+            Box(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(top = 20.dp)
                     .heightIn(min = 48.dp)
-                    .clickable(
-                        interactionSource = interaction,
-                        indication = null,
-                        onClick = { onToggleTime(item.id) },
-                    )
+                    .semantics { stateDescription = clockText }
                     .testTag("msg_${item.id}"),
             ) {
-                val replyTo = body.to?.takeIf { it.isNotBlank() }
-                if (replyTo != null) {
-                    Text(
-                        text = "Replied to $replyTo",
-                        fontSize = 12.5.sp,
-                        lineHeight = 18.sp,
-                        color = OrtziColors.Ink3,
-                        modifier = Modifier
-                            .padding(bottom = 4.dp)
-                            .testTag("reply_to_${item.id}"),
-                    )
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .graphicsLayer { translationX = revealOffsetPx() }
+                        .padding(horizontal = 16.dp),
+                ) {
+                    val replyTo = body.to?.takeIf { it.isNotBlank() }
+                    if (replyTo != null) {
+                        Text(
+                            text = "Replied to $replyTo",
+                            fontSize = 12.5.sp,
+                            lineHeight = 18.sp,
+                            color = OrtziColors.Ink3,
+                            modifier = Modifier
+                                .padding(bottom = 4.dp)
+                                .testTag("reply_to_${item.id}"),
+                        )
+                    }
+                    MarkdownReply(markdown = body.markdown)
                 }
-                MarkdownReply(markdown = body.markdown)
-                if (showTime) {
-                    Text(
-                        text = Formatting.formatClock(item.timeMs),
-                        fontSize = 12.sp,
-                        lineHeight = 14.sp,
-                        color = OrtziColors.Ink3,
-                        modifier = Modifier.padding(top = 5.dp),
+                if (showTimeGutter) {
+                    MessageGutterTime(
+                        itemId = item.id,
+                        clockText = clockText,
+                        revealOffsetPx = revealOffsetPx,
+                        maxRevealPx = maxRevealPx,
+                        modifier = Modifier
+                            .align(Alignment.TopEnd)
+                            .padding(top = 4.dp),
                     )
                 }
             }
@@ -953,7 +1091,8 @@ private fun TranscriptRow(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(top = 18.dp)
+                    .graphicsLayer { translationX = revealOffsetPx() }
+                    .padding(start = 16.dp, end = 16.dp, top = 18.dp)
                     .testTag("peer_${item.id}"),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
@@ -999,6 +1138,33 @@ private fun TranscriptRow(
             }
         }
     }
+}
+
+@Composable
+private fun MessageGutterTime(
+    itemId: String,
+    clockText: String,
+    revealOffsetPx: () -> Float,
+    maxRevealPx: Float,
+    modifier: Modifier = Modifier,
+) {
+    val gutterSlidePx = with(LocalDensity.current) { 46.dp.toPx() }
+    Text(
+        text = clockText,
+        fontSize = 12.sp,
+        lineHeight = 16.sp,
+        color = OrtziColors.Ink3,
+        maxLines = 1,
+        modifier = modifier
+            .padding(end = 12.dp)
+            .graphicsLayer {
+                val off = revealOffsetPx()
+                val revealed = (-off).coerceIn(0f, maxRevealPx)
+                translationX = (gutterSlidePx - revealed).coerceAtLeast(0f)
+                alpha = TranscriptTimeDragMath.revealAlpha(off, maxRevealPx)
+            }
+            .testTag("msg_time_$itemId"),
+    )
 }
 
 @Composable
@@ -1537,6 +1703,167 @@ private fun QueueTray(
     }
 }
 
+private val transcriptImageCacheLock = Any()
+private val transcriptImageCache = object : LinkedHashMap<String, ImageBitmap?>(32, 0.75f, true) {
+    override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, ImageBitmap?>?): Boolean =
+        size > 32
+}
+
+private fun decodeTranscriptImageBitmap(dataUrl: String): ImageBitmap? {
+    synchronized(transcriptImageCacheLock) {
+        if (transcriptImageCache.containsKey(dataUrl)) {
+            return transcriptImageCache[dataUrl]
+        }
+    }
+    val decoded = decodeAnyImageDataUrl(dataUrl)
+    synchronized(transcriptImageCacheLock) {
+        transcriptImageCache[dataUrl] = decoded
+    }
+    return decoded
+}
+
+private fun decodeAnyImageDataUrl(dataUrl: String): ImageBitmap? {
+    if (!dataUrl.startsWith("data:", ignoreCase = true)) return null
+    val comma = dataUrl.indexOf(',')
+    if (comma <= 5 || comma == dataUrl.lastIndex) return null
+    val header = dataUrl.substring(5, comma).lowercase(Locale.US)
+    val parts = header.split(';')
+    val mime = parts.firstOrNull()?.trim().orEmpty()
+    if (!mime.startsWith("image/")) return null
+    if (parts.none { it.trim() == "base64" }) return null
+    val payload = dataUrl.substring(comma + 1)
+    val bytes = try {
+        Base64.getMimeDecoder().decode(payload)
+    } catch (_: IllegalArgumentException) {
+        return null
+    }
+    if (bytes.isEmpty()) return null
+    return try {
+        BitmapFactory.decodeByteArray(bytes, 0, bytes.size)?.asImageBitmap()
+    } catch (_: Throwable) {
+        null
+    }
+}
+
+private fun fitTranscriptImageSize(
+    pixelWidth: Int,
+    pixelHeight: Int,
+    maxWidth: Dp,
+    maxHeight: Dp = 320.dp,
+    minWidth: Dp = 120.dp,
+): Pair<Dp, Dp> {
+    val wPx = pixelWidth.coerceAtLeast(1).toFloat()
+    val hPx = pixelHeight.coerceAtLeast(1).toFloat()
+    val aspect = wPx / hPx
+    var width = wPx.dp.coerceAtLeast(minWidth).coerceAtMost(maxWidth)
+    var height = width / aspect
+    if (height > maxHeight) {
+        height = maxHeight
+        width = (height * aspect).coerceAtMost(maxWidth)
+    }
+    return width to height
+}
+
+@Composable
+private fun TranscriptUserFiles(
+    itemId: String,
+    files: List<FileRef>,
+    maxWidth: Dp,
+) {
+    val imageMaxWidth = if (maxWidth < 240.dp) maxWidth else 240.dp
+    Column(
+        horizontalAlignment = Alignment.End,
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+        modifier = Modifier.testTag("transcript_files_$itemId"),
+    ) {
+        files.forEachIndexed { index, file ->
+            val imageUrl = file.image
+            val bitmap = if (file.kind == FileKind.IMAGE && !imageUrl.isNullOrBlank()) {
+                remember(imageUrl) { decodeTranscriptImageBitmap(imageUrl) }
+            } else {
+                null
+            }
+            if (bitmap != null) {
+                val (drawW, drawH) = remember(bitmap.width, bitmap.height, imageMaxWidth) {
+                    fitTranscriptImageSize(
+                        pixelWidth = bitmap.width,
+                        pixelHeight = bitmap.height,
+                        maxWidth = imageMaxWidth,
+                    )
+                }
+                val shape = RoundedCornerShape(20.dp)
+                Image(
+                    bitmap = bitmap,
+                    contentDescription = file.name,
+                    contentScale = ContentScale.Fit,
+                    modifier = Modifier
+                        .size(width = drawW, height = drawH)
+                        .clip(shape)
+                        .background(OrtziColors.Sunk)
+                        .border(1.dp, OrtziColors.Line, shape)
+                        .testTag("transcript_file_image_${itemId}_$index"),
+                )
+            } else {
+                TranscriptFileChip(
+                    name = file.name,
+                    sizeBytes = file.sizeBytes?.toLong(),
+                    isImage = file.kind == FileKind.IMAGE,
+                    maxWidth = maxWidth,
+                    modifier = Modifier.testTag("transcript_file_chip_${itemId}_$index"),
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun TranscriptFileChip(
+    name: String,
+    sizeBytes: Long?,
+    isImage: Boolean,
+    maxWidth: Dp,
+    modifier: Modifier = Modifier,
+) {
+    val shape = RoundedCornerShape(14.dp)
+    Row(
+        modifier = modifier
+            .widthIn(max = maxWidth)
+            .clip(shape)
+            .background(OrtziColors.Sunk)
+            .border(1.dp, OrtziColors.Line, shape)
+            .padding(horizontal = 12.dp, vertical = 9.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(9.dp),
+    ) {
+        OrtziIcon(
+            resId = if (isImage) R.drawable.ic_image else R.drawable.ic_file_text,
+            contentDescription = null,
+            size = 18.dp,
+            tint = OrtziColors.Ink2,
+        )
+        Column(modifier = Modifier.weight(1f, fill = false)) {
+            Text(
+                text = name,
+                fontSize = 14.sp,
+                lineHeight = 19.sp,
+                fontWeight = OrtziWeights.Medium,
+                color = OrtziColors.Ink,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            if (sizeBytes != null) {
+                Text(
+                    text = AttachmentPolicy.formatFileSize(sizeBytes),
+                    fontSize = 12.sp,
+                    lineHeight = 16.sp,
+                    color = OrtziColors.Ink3,
+                    maxLines = 1,
+                )
+            }
+        }
+    }
+}
+
 @Composable
 internal fun rememberVoiceMicStarter(
     state: OrtziState,
@@ -1561,77 +1888,222 @@ internal fun rememberVoiceMicStarter(
 }
 
 @Composable
-internal fun PendingVoiceRow(
-    note: PendingVoiceNote,
+internal fun rememberFilePickerLauncher(
+    state: OrtziState,
+    onPicked: (List<String>) -> Unit,
+): () -> Unit {
+    val launcher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenMultipleDocuments(),
+    ) { uris ->
+        if (uris.isNotEmpty()) {
+            onPicked(uris.map { it.toString() })
+        }
+    }
+    return {
+        val override = state.filePickerOverrideForTest
+        if (override != null) {
+            val picked = override()
+            if (picked.isNotEmpty()) {
+                onPicked(picked)
+            }
+        } else {
+            launcher.launch(arrayOf("*/*"))
+        }
+    }
+}
+
+@Composable
+internal fun PendingSendRow(
+    item: PendingSend,
     onRetry: () -> Unit,
     onDiscard: () -> Unit,
 ) {
-    val failed = note.status as? PendingVoiceStatus.Failed
-    val isTranscribing = failed == null
+    val failed = item.status as? PendingSendStatus.Failed
+    val isInFlight = failed == null
 
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(top = 20.dp)
-            .testTag("pending_voice_${note.id}"),
-        horizontalAlignment = Alignment.End,
-    ) {
-        BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
-            val bubbleMaxWidth = maxWidth * 0.86f
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.End,
-                verticalAlignment = Alignment.CenterVertically,
+    when (val payload = item.payload) {
+        is PendingSendPayload.Voice -> {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 20.dp)
+                    .testTag("pending_voice_${item.id}"),
+                horizontalAlignment = Alignment.End,
             ) {
-                Box(
-                    modifier = Modifier
-                        .weight(1f, fill = false)
-                        .widthIn(max = bubbleMaxWidth)
-                        .clip(RoundedCornerShape(20.dp))
-                        .background(OrtziColors.Sunk)
-                        .padding(horizontal = 14.dp, vertical = 10.dp)
-                        .then(if (isTranscribing) Modifier.alpha(0.55f) else Modifier)
-                        .testTag("pending_voice_bubble_${note.id}"),
-                ) {
-                    VoiceBubbleContent(
-                        itemId = note.id,
-                        seconds = note.seconds,
-                        transcript = if (isTranscribing) "Transcribing…" else "",
-                        transcriptColor = if (isTranscribing) OrtziColors.Ink2 else OrtziColors.Ink,
-                        transcriptFontFamily = AlloFontFamily,
+                BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
+                    val bubbleMaxWidth = maxWidth * 0.86f
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.End,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .weight(1f, fill = false)
+                                .widthIn(max = bubbleMaxWidth)
+                                .clip(RoundedCornerShape(20.dp))
+                                .background(OrtziColors.Sunk)
+                                .padding(horizontal = 14.dp, vertical = 10.dp)
+                                .then(if (isInFlight) Modifier.alpha(0.55f) else Modifier)
+                                .testTag("pending_voice_bubble_${item.id}"),
+                        ) {
+                            VoiceBubbleContent(
+                                itemId = item.id,
+                                seconds = payload.seconds,
+                                transcript = if (isInFlight) "Transcribing…" else "",
+                                transcriptColor = if (isInFlight) OrtziColors.Ink2 else OrtziColors.Ink,
+                                transcriptFontFamily = AlloFontFamily,
+                            )
+                        }
+                    }
+                }
+
+                if (failed != null) {
+                    Text(
+                        text = failed.reason,
+                        fontSize = 13.sp,
+                        lineHeight = 18.sp,
+                        color = OrtziColors.Ink3,
+                        textAlign = TextAlign.End,
+                        modifier = Modifier
+                            .padding(top = 6.dp, end = 6.dp)
+                            .testTag("pending_voice_error_${item.id}"),
                     )
+                    Row(
+                        modifier = Modifier.padding(top = 2.dp),
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        QuietButton(
+                            label = "Try again",
+                            onClick = onRetry,
+                            horizontalPadding = 12.dp,
+                            modifier = Modifier.testTag("pending_voice_retry_${item.id}"),
+                        )
+                        QuietButton(
+                            label = "Discard",
+                            onClick = onDiscard,
+                            horizontalPadding = 12.dp,
+                            modifier = Modifier.testTag("pending_voice_discard_${item.id}"),
+                        )
+                    }
                 }
             }
         }
 
-        if (failed != null) {
-            Text(
-                text = failed.reason,
-                fontSize = 13.sp,
-                lineHeight = 18.sp,
-                color = OrtziColors.Ink3,
-                textAlign = TextAlign.End,
+        is PendingSendPayload.Files -> {
+            Column(
                 modifier = Modifier
-                    .padding(top = 6.dp, end = 6.dp)
-                    .testTag("pending_voice_error_${note.id}"),
-            )
-            Row(
-                modifier = Modifier.padding(top = 2.dp),
-                horizontalArrangement = Arrangement.spacedBy(4.dp),
-                verticalAlignment = Alignment.CenterVertically,
+                    .fillMaxWidth()
+                    .padding(top = 20.dp)
+                    .testTag("pending_files_${item.id}"),
+                horizontalAlignment = Alignment.End,
             ) {
-                QuietButton(
-                    label = "Try again",
-                    onClick = onRetry,
-                    horizontalPadding = 12.dp,
-                    modifier = Modifier.testTag("pending_voice_retry_${note.id}"),
-                )
-                QuietButton(
-                    label = "Discard",
-                    onClick = onDiscard,
-                    horizontalPadding = 12.dp,
-                    modifier = Modifier.testTag("pending_voice_discard_${note.id}"),
-                )
+                BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
+                    val bubbleMaxWidth = maxWidth * 0.86f
+                    val imageMaxWidth = if (bubbleMaxWidth < 240.dp) bubbleMaxWidth else 240.dp
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .then(if (isInFlight) Modifier.alpha(0.55f) else Modifier)
+                            .testTag("pending_files_bubble_${item.id}"),
+                        horizontalAlignment = Alignment.End,
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        payload.files.forEach { file ->
+                            val thumb = file.thumbnail
+                            if (file.isImage && thumb != null) {
+                                val (drawW, drawH) = remember(thumb.width, thumb.height, imageMaxWidth) {
+                                    fitTranscriptImageSize(
+                                        pixelWidth = thumb.width,
+                                        pixelHeight = thumb.height,
+                                        maxWidth = imageMaxWidth,
+                                    )
+                                }
+                                val shape = RoundedCornerShape(20.dp)
+                                Image(
+                                    bitmap = thumb,
+                                    contentDescription = file.name,
+                                    contentScale = ContentScale.Fit,
+                                    modifier = Modifier
+                                        .size(width = drawW, height = drawH)
+                                        .clip(shape)
+                                        .background(OrtziColors.Sunk)
+                                        .border(1.dp, OrtziColors.Line, shape),
+                                )
+                            } else {
+                                TranscriptFileChip(
+                                    name = file.name,
+                                    sizeBytes = file.sizeBytes,
+                                    isImage = file.isImage,
+                                    maxWidth = bubbleMaxWidth,
+                                )
+                            }
+                        }
+
+                        if (payload.text.isNotBlank()) {
+                            Box(
+                                modifier = Modifier
+                                    .widthIn(max = bubbleMaxWidth)
+                                    .clip(RoundedCornerShape(20.dp))
+                                    .background(OrtziColors.Sunk)
+                                    .padding(horizontal = 14.dp, vertical = 10.dp),
+                            ) {
+                                Text(
+                                    text = payload.text,
+                                    fontFamily = AlloChatFontFamily,
+                                    fontSize = 16.sp,
+                                    lineHeight = 24.sp,
+                                    color = OrtziColors.Ink,
+                                )
+                            }
+                        }
+                    }
+                }
+
+                if (isInFlight) {
+                    Text(
+                        text = "Sending…",
+                        fontSize = 13.sp,
+                        lineHeight = 18.sp,
+                        color = OrtziColors.Ink3,
+                        textAlign = TextAlign.End,
+                        modifier = Modifier
+                            .padding(top = 5.dp, end = 6.dp)
+                            .testTag("pending_files_status_${item.id}"),
+                    )
+                }
+
+                if (failed != null) {
+                    Text(
+                        text = failed.reason,
+                        fontSize = 13.sp,
+                        lineHeight = 18.sp,
+                        color = OrtziColors.Ink3,
+                        textAlign = TextAlign.End,
+                        modifier = Modifier
+                            .padding(top = 6.dp, end = 6.dp)
+                            .testTag("pending_files_error_${item.id}"),
+                    )
+                    Row(
+                        modifier = Modifier.padding(top = 2.dp),
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        QuietButton(
+                            label = "Try again",
+                            onClick = onRetry,
+                            horizontalPadding = 12.dp,
+                            modifier = Modifier.testTag("pending_files_retry_${item.id}"),
+                        )
+                        QuietButton(
+                            label = "Discard",
+                            onClick = onDiscard,
+                            horizontalPadding = 12.dp,
+                            modifier = Modifier.testTag("pending_files_discard_${item.id}"),
+                        )
+                    }
+                }
             }
         }
     }
@@ -1718,6 +2190,10 @@ internal fun ComposerBox(
     onMicClick: () -> Unit = {},
     onVoiceDiscard: () -> Unit = {},
     onVoiceSend: () -> Unit = {},
+    attachments: List<PickedAttachment> = emptyList(),
+    attachmentError: String? = null,
+    onAttachClick: () -> Unit = {},
+    onRemoveAttachment: (String) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     if (voiceRecording != null) {
@@ -1732,12 +2208,14 @@ internal fun ComposerBox(
 
     var focused by remember { mutableStateOf(false) }
     val hasText = draft.trim().isNotEmpty()
+    val hasAttachments = attachments.isNotEmpty()
     val ui = ComposerPolicy.resolve(
         botName = botName,
         turnRunning = composer.turnRunning,
         request = request,
         isEditingQueued = isEditingQueued,
         hasText = hasText,
+        hasAttachments = hasAttachments,
         submitting = submitting,
     )
 
@@ -1754,6 +2232,28 @@ internal fun ComposerBox(
                 .fillMaxWidth()
                 .padding(top = 2.dp),
         ) {
+            if (hasAttachments) {
+                ComposerAttachmentStrip(
+                    attachments = attachments,
+                    onRemove = onRemoveAttachment,
+                )
+            }
+
+            if (attachmentError != null) {
+                Text(
+                    text = attachmentError,
+                    fontSize = 13.sp,
+                    lineHeight = 18.sp,
+                    color = OrtziColors.Bad,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(start = 16.dp, end = 16.dp, top = 8.dp)
+                        .testTag("composer_attachment_error"),
+                )
+            }
+
             BasicTextField(
                 value = draft,
                 onValueChange = onDraftChange,
@@ -1799,9 +2299,10 @@ internal fun ComposerBox(
                 OrtziIconButton(
                     resId = R.drawable.ic_paperclip,
                     contentDescription = "Attach a file",
-                    onClick = {},
+                    onClick = { if (!isEditingQueued) onAttachClick() },
                     iconSize = 18.dp,
-                    tint = OrtziColors.Ink,
+                    tint = if (isEditingQueued) OrtziColors.Ink4 else OrtziColors.Ink,
+                    modifier = Modifier.testTag("composer_attach"),
                 )
 
                 Box(
@@ -1872,6 +2373,140 @@ internal fun ComposerBox(
                         enabled = ui.actionEnabled,
                         submitting = submitting,
                         onClick = onSubmit,
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ComposerAttachmentStrip(
+    attachments: List<PickedAttachment>,
+    onRemove: (String) -> Unit,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .horizontalScroll(rememberScrollState())
+            .padding(start = 12.dp, end = 12.dp, top = 8.dp, bottom = 2.dp)
+            .testTag("composer_attachments"),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalAlignment = Alignment.Bottom,
+    ) {
+        attachments.forEach { file ->
+            if (file.isImage) {
+                Box(
+                    modifier = Modifier
+                        .size(68.dp)
+                        .testTag("composer_attachment_${file.id}"),
+                ) {
+                    val thumbShape = RoundedCornerShape(10.dp)
+                    Box(
+                        modifier = Modifier
+                            .align(Alignment.BottomStart)
+                            .size(56.dp)
+                            .clip(thumbShape)
+                            .background(OrtziColors.Sunk)
+                            .border(1.dp, OrtziColors.Line, thumbShape),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        val thumb = file.thumbnail
+                        if (thumb != null) {
+                            Image(
+                                bitmap = thumb,
+                                contentDescription = file.name,
+                                contentScale = ContentScale.Crop,
+                                modifier = Modifier.fillMaxSize(),
+                            )
+                        } else {
+                            OrtziIcon(
+                                resId = R.drawable.ic_image,
+                                contentDescription = file.name,
+                                size = 20.dp,
+                                tint = OrtziColors.Ink3,
+                            )
+                        }
+                    }
+                    Box(
+                        contentAlignment = Alignment.TopEnd,
+                        modifier = Modifier
+                            .align(Alignment.TopEnd)
+                            .size(48.dp)
+                            .clickable(role = Role.Button, onClick = { onRemove(file.id) })
+                            .semantics { contentDescription = "Remove ${file.name}" }
+                            .testTag("composer_attachment_remove_${file.id}"),
+                    ) {
+                        Box(
+                            contentAlignment = Alignment.Center,
+                            modifier = Modifier
+                                .padding(top = 2.dp, end = 2.dp)
+                                .size(20.dp)
+                                .clip(CircleShape)
+                                .background(OrtziColors.Ink)
+                                .border(1.5.dp, OrtziColors.Bg, CircleShape),
+                        ) {
+                            OrtziIcon(
+                                resId = R.drawable.ic_x,
+                                contentDescription = null,
+                                size = 11.dp,
+                                tint = OrtziColors.Bg,
+                            )
+                        }
+                    }
+                }
+            } else {
+                val chipShape = RoundedCornerShape(10.dp)
+                Row(
+                    modifier = Modifier
+                        .height(56.dp)
+                        .widthIn(min = 128.dp, max = 224.dp)
+                        .clip(chipShape)
+                        .background(OrtziColors.Sunk)
+                        .border(1.dp, OrtziColors.Line, chipShape)
+                        .padding(start = 10.dp)
+                        .testTag("composer_attachment_${file.id}"),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    OrtziIcon(
+                        resId = R.drawable.ic_file_text,
+                        contentDescription = null,
+                        size = 18.dp,
+                        tint = OrtziColors.Ink2,
+                    )
+                    Column(
+                        modifier = Modifier
+                            .weight(1f, fill = false)
+                            .padding(start = 8.dp),
+                        verticalArrangement = Arrangement.spacedBy(1.dp),
+                    ) {
+                        Text(
+                            text = file.name,
+                            fontSize = 13.5.sp,
+                            lineHeight = 18.sp,
+                            fontWeight = OrtziWeights.Medium,
+                            color = OrtziColors.Ink,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        val sizeBytes = file.sizeBytes
+                        if (sizeBytes != null) {
+                            Text(
+                                text = AttachmentPolicy.formatFileSize(sizeBytes),
+                                fontSize = 12.sp,
+                                lineHeight = 16.sp,
+                                color = OrtziColors.Ink3,
+                                maxLines = 1,
+                            )
+                        }
+                    }
+                    OrtziIconButton(
+                        resId = R.drawable.ic_x,
+                        contentDescription = "Remove ${file.name}",
+                        onClick = { onRemove(file.id) },
+                        iconSize = 15.dp,
+                        tint = OrtziColors.Ink3,
+                        modifier = Modifier.testTag("composer_attachment_remove_${file.id}"),
                     )
                 }
             }
@@ -1982,28 +2617,31 @@ private fun VoiceRecordingBar(
             Canvas(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(34.dp)
-                    .padding(start = 16.dp, end = 16.dp, top = 2.dp, bottom = 10.dp)
+                    .padding(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 10.dp)
+                    .height(30.dp)
                     .testTag("voice_waveform"),
             ) {
                 val levels = recording.levels
                 if (levels.isEmpty()) return@Canvas
                 val barW = 2.dp.toPx()
-                val minH = 2.dp.toPx()
+                val minH = 3.dp.toPx()
                 val maxH = size.height.coerceAtLeast(minH)
                 val radius = CornerRadius(1.dp.toPx(), 1.dp.toPx())
-                val color = OrtziColors.Ink.copy(alpha = 0.82f)
                 val step = if (levels.size > 1) {
                     (size.width - barW) / (levels.size - 1).toFloat()
                 } else {
                     0f
                 }
-                levels.forEachIndexed { idx, level ->
-                    val h = minH + (maxH - minH) * level.coerceIn(0f, 1f)
+                val fadeEnd = (levels.size * 0.35f).coerceAtLeast(1f)
+                levels.forEachIndexed { idx, rawLevel ->
+                    val level = rawLevel.coerceIn(0f, 1f)
+                    val h = minH + (maxH - minH) * level
                     val x = idx * step
                     val y = (size.height - h) / 2f
+                    val edgeFade = (idx / fadeEnd).coerceIn(0.32f, 1f)
+                    val baseColor = if (level <= 0.01f) OrtziColors.Ink4 else OrtziColors.Ink2
                     drawRoundRect(
-                        color = color,
+                        color = baseColor.copy(alpha = baseColor.alpha * edgeFade),
                         topLeft = Offset(x, y),
                         size = Size(barW, h),
                         cornerRadius = radius,
