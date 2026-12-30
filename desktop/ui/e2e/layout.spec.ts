@@ -60,7 +60,10 @@ for (const size of [
 
     await app.keyboard.press('Alt+n');
     await inside('.chead');
-    await app.getByTitle('Model and effort').click();
+    await app.getByTitle('Model', { exact: true }).click();
+    await inside('.pop');
+    await app.keyboard.press('Escape');
+    await app.getByTitle('Effort', { exact: true }).click();
     await inside('.pop');
     await app.keyboard.press('Escape');
     await app.keyboard.press('Escape');

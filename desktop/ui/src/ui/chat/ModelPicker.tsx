@@ -1,6 +1,5 @@
-// The popover of the model chip: the models that he keeps with the effort strip under them, and
-// with "Edit list" every model with a checkbox. Which models, levels and efforts there are is the
-// core's to say.
+// The popover of the model chip: the models that he keeps, and with "Edit list" every model with a
+// checkbox. Which models there are, and what each remembers, is the core's to say.
 import { Check, Search } from 'lucide-react';
 import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
@@ -9,8 +8,7 @@ import { useCoreStore } from '../core';
 import { useAnswer } from '../useAnswer';
 import { useEscape } from '../useEscape';
 import { EFFORT_LABEL } from './effort';
-
-const HEADER_PX = 56;
+import { useByChip } from './useByChip';
 
 interface Props {
   anchor: HTMLElement;
@@ -20,8 +18,7 @@ interface Props {
   /** The model in use and its effort. */
   modelId: string;
   effort: Effort;
-  /** Without a `level` the model comes with the effort that the core gives it. */
-  onUse(model: ModelOption, level?: Effort): void;
+  onUse(model: ModelOption): void;
   onClose(): void;
 }
 
@@ -37,8 +34,6 @@ export function ModelPicker(props: Props) {
   const [editing, setEditing] = useState(false);
   /** The row that the keys chose. `null`: the model in use, or the first match of a search. */
   const [moved, setMoved] = useState<string | null>(null);
-  /** The levels that ← → chose, by model. Nothing is told of them before it is used. */
-  const [pending, setPending] = useState<Record<string, Effort>>({});
   const query = typed.trim();
   const draft = conversationId === null;
   // A new session is no conversation: it names its bot and the model that it holds.
@@ -63,12 +58,8 @@ export function ModelPicker(props: Props) {
   const groups = groupsOf(answer.result, answer.query ?? '');
   const rows = groups.flatMap((group) => group.models);
   const highlighted = highlightIn(rows, answer.query ?? '');
-  const strip = editing ? undefined : highlighted;
 
-  const levelOf = (model: ModelOption) =>
-    pending[model.id] ?? (model.id === modelId ? effort : (model.startEffort ?? undefined));
-
-  const element = useRef<HTMLDivElement>(null);
+  const element = useByChip(anchor);
   const input = useRef<HTMLInputElement>(null);
   const list = useRef<HTMLDivElement>(null);
 
@@ -86,28 +77,16 @@ export function ModelPicker(props: Props) {
 
   useEffect(() => input.current!.focus(), []);
 
-  // Above the chip when there is room, else below it.
-  useLayoutEffect(() => {
-    const node = element.current!;
-    const chip = anchor.getBoundingClientRect();
-    const above = chip.top - node.offsetHeight - 8 > HEADER_PX;
-    node.style.left = `${Math.max(12, Math.min(chip.left, window.innerWidth - node.offsetWidth - 12))}px`;
-    node.style.top = above ? '' : `${chip.bottom + 6}px`;
-    node.style.bottom = above ? `${window.innerHeight - chip.top + 6}px` : '';
-    node.style.transformOrigin = above ? '0 100%' : '0 0';
-  });
-
   useLayoutEffect(() => {
     list.current!.scrollTop = 0;
   }, [answer.query, editing]);
-  // Also when the strip changes its height under the list.
   useEffect(() => {
     list.current!.querySelector('.pm.sel')?.scrollIntoView({ block: 'nearest' });
-  }, [highlighted?.id, strip?.efforts.length]);
+  }, [highlighted?.id]);
 
-  const choose = (model: ModelOption, level?: Effort) => {
+  const choose = (model: ModelOption) => {
     onClose();
-    onUse(model, level);
+    onUse(model);
   };
   const keep = (model: ModelOption) =>
     void store.send({ method: 'keepModel', params: { modelId: model.id, kept: !model.kept } });
@@ -117,12 +96,6 @@ export function ModelPicker(props: Props) {
     const next = rows[Math.max(0, Math.min(rows.length - 1, at + step))];
     if (next) setMoved(next.id);
   };
-  const moveLevel = (model: ModelOption, step: number) => {
-    const level = levelOf(model);
-    const at = level ? model.efforts.indexOf(level) : -1;
-    const next = model.efforts[Math.max(0, Math.min(model.efforts.length - 1, at + step))]!;
-    setPending((all) => ({ ...all, [model.id]: next }));
-  };
 
   /** ↵ uses what is in the field now, not what an older answer showed. */
   const enter = async () => {
@@ -130,9 +103,7 @@ export function ModelPicker(props: Props) {
     const model = highlightIn(now, query);
     if (!model) return;
     if (editing) return keep(model);
-    // The model in use keeps its effort unless he moved it.
-    if (model.id === modelId) return choose(model, pending[model.id]);
-    choose(model, model.efforts.length ? levelOf(model) : undefined);
+    choose(model);
   };
 
   const onKeyDown = (event: React.KeyboardEvent) => {
@@ -140,11 +111,6 @@ export function ModelPicker(props: Props) {
     if (key === 'ArrowDown' || key === 'ArrowUp') {
       event.preventDefault();
       move(key === 'ArrowDown' ? 1 : -1);
-    } else if (key === 'ArrowLeft' || key === 'ArrowRight') {
-      // With text in the field they move its caret.
-      if (typed || !strip?.efforts.length) return;
-      event.preventDefault();
-      moveLevel(strip, key === 'ArrowRight' ? 1 : -1);
     } else if (key === 'Enter' && !event.nativeEvent.isComposing) {
       event.preventDefault();
       void enter();
@@ -205,7 +171,7 @@ export function ModelPicker(props: Props) {
         data-kind="model"
         ref={element}
         role="dialog"
-        aria-label="Model and effort"
+        aria-label="Model"
       >
         <label className="pm-search">
           <Search size={15} />
@@ -242,38 +208,6 @@ export function ModelPicker(props: Props) {
             <p className="pm-empty">{answer.query ? 'No model matches.' : 'No model in the list.'}</p>
           )}
         </div>
-        {strip && (
-          <div className="pm-effort">
-            {strip.efforts.length ? (
-              <>
-                <div className="pm-effort-h">
-                  <span className="cut">Effort · {strip.name}</span>
-                  {!typed && (
-                    <span aria-hidden="true">
-                      <kbd>←</kbd> <kbd>→</kbd>
-                    </span>
-                  )}
-                </div>
-                <div className="seg" role="group" aria-label="Effort">
-                  {strip.efforts.map((level) => (
-                    <button
-                      type="button"
-                      tabIndex={-1}
-                      key={level}
-                      aria-pressed={level === levelOf(strip)}
-                      onMouseDown={stay}
-                      onClick={() => choose(strip, level)}
-                    >
-                      {EFFORT_LABEL[level]}
-                    </button>
-                  ))}
-                </div>
-              </>
-            ) : (
-              <p className="pm-none">{strip.name} has no effort levels.</p>
-            )}
-          </div>
-        )}
         <div className="pm-foot">
           <span className="grow">
             {editing ? (

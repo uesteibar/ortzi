@@ -361,6 +361,8 @@ body:has(.toast) .jump { display: none; }
 
 /* ------------------------------------------------------------ the model picker */
 .chip[aria-expanded="true"] { background: var(--sel); }
+/* The effort is one short word: in a narrow window the model's name gives way first. */
+.chip[data-kind="effort"] { flex: none; margin-left: 0; }
 /* One size, with its list, without one and while it loads. */
 .pop[data-kind="model"] { width: 340px; height: 420px; max-height: calc(100vh - 150px); padding: 0; display: flex; flex-direction: column; overflow: hidden; animation: pop-model 140ms var(--out); }
 @keyframes pop-model { from { opacity: 0; transform: scale(.97) translateY(4px); } }
@@ -382,17 +384,19 @@ body:has(.toast) .jump { display: none; }
 .pm-box { flex: none; width: 15px; height: 15px; display: grid; place-items: center; border: 1px solid var(--ink4); border-radius: 4px; }
 .pm[aria-checked="true"] .pm-box { border-color: var(--ink); background: var(--ink); color: #fff; }
 .pm[aria-checked="false"] .pmn { color: var(--ink3); }
-.pm-effort { flex: none; padding: 10px 12px 12px; border-top: 1px solid var(--line2); }
-.pm-effort-h { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 18px; margin-bottom: 6px; color: var(--ink3); font-size: 11.5px; }
-.pm-none { display: flex; align-items: center; min-height: 32px; color: var(--ink3); font-size: 12.5px; }
 .pm-foot { flex: none; display: flex; align-items: center; gap: 8px; min-height: 38px; padding: 0 12px; border-top: 1px solid var(--line2); color: var(--ink3); font-size: 12.5px; }
 .pm-foot button { height: 28px; margin: 0 -6px; padding: 0 6px; border-radius: var(--r1); color: var(--ink2); }
 @media (hover: hover) { .pm-foot button:hover { background: var(--sel); color: var(--ink); } }
-.pm-foot kbd, .pm-effort-h kbd { display: inline-block; min-width: 18px; padding: 2px 4px; border: 1px solid var(--line); border-radius: 5px; text-align: center; }
-/* A model can have nine levels: they wrap. */
-.seg { display: flex; flex-wrap: wrap; gap: 2px; padding: 2px; border-radius: 9px; background: var(--sunk); }
-.seg button { flex: 1 0 auto; height: 28px; padding: 0 8px; border-radius: 7px; text-align: center; color: var(--ink2); font-size: 12.5px; transition: background-color var(--t1), color var(--t1); }
-.seg button[aria-pressed="true"] { background: #fff; color: var(--ink); box-shadow: 0 0 0 1px var(--line); }
+.pm-foot kbd { display: inline-block; min-width: 18px; padding: 2px 4px; border: 1px solid var(--line); border-radius: 5px; text-align: center; }
+
+/* ------------------------------------------------------------ the effort picker */
+/* As small as its levels, and it scrolls in a window too low for nine of them. */
+.pop[data-kind="effort"] { min-width: 184px; max-width: 280px; max-height: calc(100vh - 150px); overflow-y: auto; animation: pop-model 140ms var(--out); }
+.lv { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 32px; padding: 0 8px; border-radius: 8px; font-size: 13.5px; text-align: left; }
+.lv .lucide { flex: none; }
+.lv[aria-checked="false"] .lucide { visibility: hidden; }
+@media (hover: hover) { .lv:hover { background: var(--sel); } }
+.lv:focus { background: var(--sel); }
 
 /* ------------------------------------------------------------ inside the app: Connect, and leaving */
 .connect { height: 100%; display: grid; place-items: safe center; padding: 24px; overflow-y: auto; }

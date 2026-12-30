@@ -74,8 +74,10 @@ const project = (page: Page, name: string) => sessions(page).getByRole('region',
 /** The row of the conversation on screen. */
 const openRow = (within: Locator) => within.locator('.srow[aria-current="page"]');
 const said = (page: Page, text: string) => main(page).getByText(text, { exact: true });
-const chip = (page: Page) => main(page).getByTitle('Model and effort');
-const modelPicker = (page: Page) => page.getByRole('dialog', { name: 'Model and effort' });
+const chip = (page: Page) => main(page).getByTitle('Model', { exact: true });
+const effortChip = (page: Page) => main(page).getByTitle('Effort', { exact: true });
+const modelPicker = (page: Page) => page.getByRole('dialog', { name: 'Model', exact: true });
+const effortPicker = (page: Page) => page.getByRole('dialog', { name: 'Effort', exact: true });
 const stopButton = (page: Page) => main(page).getByRole('button', { name: 'Stop', exact: true });
 const needsButton = (page: Page) => page.getByRole('button', { name: /^Needs you:/ });
 /** A gateway may take a while to end a turn that has said its last word. */
@@ -332,15 +334,16 @@ test('an idle session can be archived and brought back', async ({ live: page }) 
 
 test('a change of effort is kept', async ({ live: page }) => {
   await newSession(page, 'Atlas', 'Ready to think.');
-  await expect(chip(page)).toHaveText('fake-model · High');
-  await chip(page).click();
-  await modelPicker(page).getByRole('button', { name: 'Low' }).click();
-  await expect(modelPicker(page)).toBeHidden();
-  await expect(chip(page)).toHaveText('fake-model · Low');
+  await expect(chip(page)).toHaveText('fake-model');
+  await expect(effortChip(page)).toHaveText('High');
+  await effortChip(page).click();
+  await effortPicker(page).getByRole('menuitemradio', { name: 'Low' }).click();
+  await expect(effortPicker(page)).toBeHidden();
+  await expect(effortChip(page)).toHaveText('Low');
 
   await page.reload();
   await expect(said(page, 'Ready to think.')).toBeVisible();
-  await expect(chip(page)).toHaveText('fake-model · Low');
+  await expect(effortChip(page)).toHaveText('Low');
 });
 
 /**
@@ -376,11 +379,12 @@ test.describe('with a second model on the gateway', () => {
     site,
   }) => {
     await newSession(page, 'Atlas', 'Ready to switch.');
-    await expect(chip(page)).toHaveText('fake-model · High');
+    await expect(chip(page)).toHaveText('fake-model');
     await chip(page).click();
     await page.keyboard.type('other');
     await modelPicker(page).getByRole('option', { name: /fake-other/ }).click();
-    await expect(chip(page)).toHaveText('fake-other · High');
+    await expect(chip(page)).toHaveText('fake-other');
+    await expect(effortChip(page)).toHaveText('High');
 
     // A core that never heard of the choice reads it from the gateway.
     const id = await openRow(project(page, 'Atlas')).getAttribute('data-session');
@@ -390,7 +394,8 @@ test.describe('with a second model on the gateway', () => {
       await botRow(page, named.alpha).click();
       await project(page, 'Atlas').locator(`.srow[data-session="${id}"]`).click();
       await expect(said(page, 'Ready to switch.')).toBeVisible(TURN);
-      await expect(chip(page)).toHaveText('fake-other · High');
+      await expect(chip(page)).toHaveText('fake-other');
+      await expect(effortChip(page)).toHaveText('High');
     } finally {
       await fresh.stop();
     }

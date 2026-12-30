@@ -497,3 +497,13 @@ This replaces the last two points of core 16.
 - **The fixture refuses one model, "Nova Lite 2",** so a shell can draw a refusal.
 - **A draft's row of the model in use draws the draft's level on the desktop.** The phone's row is left as it is: its selector is being drawn again.
 - **On the phone the refusal line above the text field has two lines,** because the reason is at the end. The core's sentence stays until the core clears it; a refusal of the call itself still goes after five seconds.
+
+## I2 · desktop 21: a model chip and an effort chip
+
+- **The effort chip shows the core's level,** so a chat that takes a model with no remembered level keeps its own or the nearest one, and only a draft takes the model's usual level. The core does not change.
+- **There is no effort chip until the list of models has said the model's levels,** so none in a draft that has no model yet.
+- **A model chip with no model to name reads "Model".**
+- **The levels are a menu,** so no letter behind them acts as a command (`a` would allow a request). Tab closes it, and `⇧⌘M` and `⇧⌘E` swap one popover for the other.
+- **The level in use can be taken again,** which sends it again and so remembers it for the model.
+- **A chat names its model in use when it asks for the models,** so a model that its bot no longer offers still has its levels.
+- **The command "Model and effort" is now "Change the model",** next to "Change the effort".
