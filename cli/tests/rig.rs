@@ -8,7 +8,7 @@ use std::path::PathBuf;
 use std::process::{Child, Command, Stdio};
 use std::sync::mpsc::{self, Receiver};
 use std::thread;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use ortzi_core::{
     BotRow, Change, Conversation, FileRef, ItemBody, Mark, ProjectRow, Push, Roster, SessionRow,
@@ -451,6 +451,84 @@ async fn the_note_of_a_background_process_is_no_message_of_his_on_a_rig_gateway(
     );
     assert!(live[3].starts_with("reply: rig: done."), "{}", live[3]);
     assert_eq!(support::shell::lines(&rig.conversation(&id)), live);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "needs a rig: just core-rig-test"]
+async fn a_background_process_of_a_rig_gateway_is_stopped_from_the_chat() {
+    let rig = Rig::up();
+    let mut shell = Shell::start(&rig.url, &rig.token).await;
+    let place = json!({"botId": "alpha", "projectId": null});
+    // It runs for longer than the shell waits for anything.
+    let id = shell
+        .new_session(&place, "[[later 60]] [[say Started.]]")
+        .await;
+    shell
+        .until("the process as a task", |s| {
+            !s.conversation(&id).tasks.is_empty() && over(s.conversation(&id))
+        })
+        .await;
+    let task = shell.conversation(&id).tasks[0].clone();
+    println!("task: {task:?}");
+    assert!(task.can_stop);
+
+    let asked = Instant::now();
+    shell
+        .intent("stopTask", &id, json!({"taskId": task.id}))
+        .await;
+    shell
+        .until("the task leaves", |s| s.conversation(&id).tasks.is_empty())
+        .await;
+    println!("stopped and gone after {} ms", asked.elapsed().as_millis());
+    assert!(asked.elapsed() < Duration::from_secs(30));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "needs a rig: just core-rig-test"]
+async fn a_silent_reply_of_a_rig_gateway_leaves_a_quiet_line_and_no_unread_mark() {
+    let rig = Rig::up();
+    let mut shell = Shell::start(&rig.url, &rig.token).await;
+    let place = json!({"botId": "alpha", "projectId": null});
+    // The tool gives him the time to leave the conversation before the answer.
+    let text = "[[tool 5]] [[say NO_REPLY]]";
+    let id = shell.new_session(&place, text).await;
+    shell.intent("closeConversation", &id, json!({})).await;
+    let listed = |s: &Shell| {
+        let projects = &s.bot("alpha").projects;
+        let mut rows = projects.iter().flat_map(|p| &p.sessions);
+        rows.find(|row| row.conversation_id == id).cloned()
+    };
+    shell
+        .until("the turn that runs", |s| {
+            listed(s).is_some_and(|row| row.mark == Mark::Working)
+        })
+        .await;
+    shell
+        .until("the end of the turn", |s| {
+            listed(s).is_some_and(|row| row.mark != Mark::Working)
+        })
+        .await;
+    // What the gateway still has to say about it.
+    shell.listen(Duration::from_secs(8)).await;
+    let row = listed(&shell).expect("the session");
+    println!("row: {row:?}");
+    assert!(!row.unread);
+
+    shell.open(&id).await;
+    shell
+        .until("the quiet line", |s| {
+            s.lines(&id)
+                .last()
+                .is_some_and(|l| l.starts_with("receipt"))
+        })
+        .await;
+    let lines = shell.lines(&id);
+    println!("lines: {lines:?}");
+    assert_eq!(
+        lines,
+        [format!("user: {text}"), "receipt: Stayed silent".into()]
+    );
+    assert_eq!(support::shell::lines(&rig.conversation(&id)), lines);
 }
 
 #[tokio::test(flavor = "multi_thread")]
