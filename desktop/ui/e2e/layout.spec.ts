@@ -74,3 +74,19 @@ for (const size of [
     await inside('.toast');
   });
 }
+
+test('in the smallest window the composer keeps its buttons and the model name while a turn runs', async ({
+  app,
+}) => {
+  await app.setViewportSize({ width: 900, height: 600 }); // `minWidth` and `minHeight` of the app
+  await botRow(app, 'Orbit').click();
+  await app.getByRole('complementary').getByRole('button', { name: /MER-378/ }).click();
+  await expect(app.getByRole('main').getByRole('heading', { level: 1 })).toContainText('MER-378');
+  await app.getByRole('textbox', { name: 'Message' }).fill('Also check the old links');
+  await expect(app.locator('.qbtn')).toBeEnabled();
+
+  const row = app.locator('.crow');
+  expect(await row.evaluate((node) => node.scrollWidth - node.clientWidth)).toBeLessThanOrEqual(0);
+  const model = row.locator('.chip .cut');
+  expect(await model.evaluate((node) => node.scrollWidth - node.clientWidth)).toBeLessThanOrEqual(0);
+});

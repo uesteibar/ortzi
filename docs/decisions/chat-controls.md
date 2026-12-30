@@ -17,6 +17,8 @@ Decided on 2026-12-30 while building the three, within what the owner asked.
   choice of the chat it would keep the chat from asking after the bot asks again, and nothing would
   have said so.
 - **An Off chosen for a draft does not go along to another bot.** He chose it for the first one.
+- **In a narrow window the composer drops its key hint.** With a third chip the row no longer fits in
+  the smallest window while he types into a running turn. The buttons beside the hint do the same.
 - **Desktop key: `⇧⌘A`.** It was free. The effort chip's popover moved into `ChipMenu`, which both
   use, so they take the same keys.
 - **`just rig-restart <name>`** restarts a rig's gateway on its home, for the test of the switch
