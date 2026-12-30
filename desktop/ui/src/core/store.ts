@@ -8,6 +8,7 @@ import type {
   Composer,
   Conversation,
   Draft,
+  ModelPrefs,
   PlaceRef,
   Push,
   Roster,
@@ -25,6 +26,14 @@ export interface CoreState {
   draft: Draft | null;
   /** The drafts whose session is being made, by `draftKey`. */
   making: ReadonlySet<string>;
+  /** What the core last said of his models: lists that hang on it are asked for again. */
+  modelPrefs: ModelPrefs | null;
+}
+
+/** What this device stores of his models, whole and as the core said it. It is never edited here. */
+export interface ModelStore {
+  stored(): ModelPrefs | undefined;
+  store(prefs: ModelPrefs): void;
 }
 
 export type CoreStore = ReturnType<typeof createCoreStore>;
@@ -34,14 +43,22 @@ type Choice = Partial<Pick<Composer, 'modelId' | 'modelName' | 'effort'>>;
 
 export const draftKey = ({ botId, projectId }: PlaceRef) => `new|${botId}|${projectId ?? ''}`;
 
-/** `pinned`: the bots that this screen keeps pinned, in his order. The core is told them. */
-export function createCoreStore(transport: CoreTransport, pinned?: () => readonly string[]) {
+/**
+ * `pinned`: the bots that this screen keeps pinned, in his order. The core is told them, and what
+ * `models` stores.
+ */
+export function createCoreStore(
+  transport: CoreTransport,
+  pinned?: () => readonly string[],
+  models?: ModelStore,
+) {
   let state: CoreState = {
     roster: null,
     conversation: null,
     openId: null,
     draft: null,
     making: new Set(),
+    modelPrefs: null,
   };
   let online = false;
   let rosterRevision = -1;
@@ -174,7 +191,11 @@ export function createCoreStore(transport: CoreTransport, pinned?: () => readonl
         const next = applyPatch(state.conversation, push.payload);
         if (next === 'gap') openCall(push.payload.conversationId);
         else if (next !== 'ignore') setSoon({ conversation: next });
+        return;
       }
+      case 'modelPrefsChanged':
+        models?.store(push.payload);
+        set({ modelPrefs: push.payload });
     }
   }
 
@@ -183,6 +204,8 @@ export function createCoreStore(transport: CoreTransport, pinned?: () => readonl
     connected: () => {
       online = true;
       tellPins();
+      const prefs = models?.stored();
+      if (prefs) void send({ method: 'setModelPrefs', params: { prefs } });
       if (state.openId !== null) openCall(state.openId);
     },
     disconnected: () => {

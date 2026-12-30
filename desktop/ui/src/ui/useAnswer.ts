@@ -1,4 +1,5 @@
-// What the core answers to a query. It is asked again when the query or the roster changes.
+// What the core answers to a query. It is asked again when the query, the roster or what he keeps
+// of his models changes.
 import { useEffect, useState } from 'react';
 import { useCore, useCoreStore } from './core';
 
@@ -10,24 +11,28 @@ export function useAnswer<T>(
 ) {
   const store = useCoreStore();
   const revision = useCore((s) => s.roster?.revision);
-  const [answer, setAnswer] = useState<{ query: string; result: T } | null>(null);
+  const modelPrefs = useCore((s) => s.modelPrefs);
+  const [answer, setAnswer] = useState<{ query: string; all?: boolean; result: T } | null>(null);
+  // The short list of models is not an answer for the whole one, nor the other way round.
+  const all = (more as { all?: boolean } | undefined)?.all;
+  const held = answer && answer.all === all ? answer : null;
 
   useEffect(() => {
     let late = false;
     void store.ask<T>({ method, params: { query, ...more } }).then((got) => {
-      if (got && !late) setAnswer({ query, result: got.result });
+      if (got && !late) setAnswer({ query, all, result: got.result });
     });
     return () => void (late = true);
-  }, [store, method, query, more, revision]);
+  }, [store, method, query, more, all, revision, modelPrefs]);
 
   return {
     /** The last answer. While he types it can be the one of the query before. */
-    result: answer?.result,
-    query: answer?.query,
+    result: held?.result,
+    query: held?.query,
     /** The answer to what is in the field now. A key that picks must not use an older one. */
     current: async () =>
-      answer?.query === query
-        ? answer.result
+      held?.query === query
+        ? held.result
         : (await store.ask<T>({ method, params: { query, ...more } }))?.result,
   };
 }

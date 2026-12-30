@@ -1,9 +1,19 @@
 import { describe, expect, it, vi } from 'vitest';
-import { createCoreStore } from './store';
+import { createCoreStore, type ModelStore } from './store';
 import type { CoreHandlers, CoreTransport } from './transport';
-import type { BotRow, Call, Change, Conversation, Draft, Item, Push, Roster } from './types';
+import type {
+  BotRow,
+  Call,
+  Change,
+  Conversation,
+  Draft,
+  Item,
+  ModelPrefs,
+  Push,
+  Roster,
+} from './types';
 
-function fakeCore(pins?: () => readonly string[]) {
+function fakeCore(pins?: () => readonly string[], models?: ModelStore) {
   const calls: Call[] = [];
   const answers: Partial<Record<Call['method'], unknown>> = {};
   let handlers!: CoreHandlers;
@@ -16,7 +26,7 @@ function fakeCore(pins?: () => readonly string[]) {
       return Promise.resolve(answers[call.method] ?? null);
     },
   };
-  const store = createCoreStore(transport, pins);
+  const store = createCoreStore(transport, pins, models);
   return {
     store,
     calls,
@@ -212,6 +222,44 @@ describe('the pinned bots', () => {
     core.connect();
 
     expect(told()).toEqual([['orbit'], ['orbit', 'juno'], []]);
+  });
+});
+
+describe('the prefs of his models', () => {
+  const kept: ModelPrefs = { kept: ['opus'], efforts: { opus: 'max' } };
+
+  function withStorage(first?: ModelPrefs) {
+    let stored = first;
+    const core = fakeCore(undefined, {
+      stored: () => stored,
+      store: (prefs) => void (stored = prefs),
+    });
+    const told = () =>
+      core.calls.flatMap((c) => (c.method === 'setModelPrefs' ? [c.params.prefs] : []));
+    return { ...core, told, stored: () => stored };
+  }
+
+  it('are told to the core after each connect, once there are any', () => {
+    const core = withStorage();
+
+    core.connect();
+    expect(core.told()).toEqual([]);
+
+    core.push({ event: 'modelPrefsChanged', payload: kept });
+    core.disconnect();
+    core.connect();
+
+    expect(core.told()).toEqual([kept]);
+  });
+
+  it('are stored whole as the core says them, and shown to the screen', () => {
+    const core = withStorage({ kept: null, efforts: {} });
+    core.connect();
+
+    core.push({ event: 'modelPrefsChanged', payload: kept });
+
+    expect(core.stored()).toEqual(kept);
+    expect(core.store.getState().modelPrefs).toEqual(kept);
   });
 });
 

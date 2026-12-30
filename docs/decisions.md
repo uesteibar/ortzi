@@ -423,6 +423,25 @@ Choices made while building, where the documents did not decide. One line of rea
 - **The bracketed-prefix and damaged-marker forms of scheduled jobs are not taken.** Ortzi lists no scheduled sessions.
 - **The gateway's unread mark is dropped when only markers are newer than the read time.** For that the unread sessions are read at the first listing.
 
+## I1 · core 15: the models that he keeps
+
+- **A model with no remembered effort takes the conversation's, else the offered level fewest steps of the scale away, the lower of two.** The lower one costs less.
+- **A model that only did errands is not one that he used.** The gateway lists title and compression models with tokens and no average per session; the first list leaves them out.
+- **`createSession` remembers an effort only with a `modelId` beside it,** and only once the session is made: a model that the gateway refuses leaves nothing behind.
+- **`setModelPrefs` with nothing stored changes nothing,** so the fixture keeps its own list and remembered effort.
+- **A choice of effort made during a turn also replaces the effort of the model change that is held,** so the older one cannot come back when both are sent again.
+
+## I2 desktop 20: the model and effort selector
+
+- **The effort labels stay the app's** ("Extra high", not the mock's "X-high"), so one level has one name everywhere.
+- **The popover has one size, 340 by 420,** also while it loads or finds nothing; nine levels wrap onto a second row.
+- **A draft's short list is cut in the shell** (`all: true`, then kept or in use): the core has no conversation to keep the draft's model in.
+- **`⇧⌘M` a second time closes the popover,** as a second press on the chip does.
+- **`main` is merged into this branch,** beyond the core branch that it stands on: the keymap of desktop 18 replaced the shortcut table that the selector's key was in.
+- **The pointer does not move the highlight;** only the keys and the search do, so the strip does not change on the way to it.
+- **The grey refusal line goes when the popover opens again.**
+- **The demo and a gateway share the stored model prefs,** as they share the pinned bots.
+
 ## I2 desktop 18: keyboard first, the finder, stop a task
 
 - **Typing with nothing focused writes in the composer only in a new session.** Everywhere else a letter is a command.

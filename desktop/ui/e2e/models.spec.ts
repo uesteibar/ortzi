@@ -14,15 +14,17 @@ async function modelsArrive(page: Page, listModels: () => unknown) {
   await page.keyboard.press('Alt+n');
   await expect(chip(page)).toHaveText('High');
   await field(page).fill('half a thought');
-  await chip(page).click();
-  const picker = page.getByRole('dialog', { name: 'Model and effort' });
-  await picker.getByRole('button', { name: 'Low' }).click();
-  await page.keyboard.press('Escape');
-  await expect(chip(page)).toHaveText('Low');
 
   await listModels();
 
-  await expect(chip(page)).toHaveText(/^.+ · Low$/);
+  await expect(chip(page)).toHaveText(/^.+ · High$/);
+  // What he picks then stays, over what the core offers for the draft.
+  await chip(page).click();
+  const picker = page.getByRole('dialog', { name: 'Model and effort' });
+  await picker.getByRole('option').filter({ hasText: 'Fable 5.2' }).click();
+  await expect(chip(page)).toHaveText('Fable 5.2 · Extra high');
+  await listModels();
+  await expect(chip(page)).toHaveText('Fable 5.2 · Extra high');
   await expect(field(page)).toHaveValue('half a thought');
   await expect(page.getByRole('main').locator('.say')).toHaveText(
     'Start a session with Orbit in no project.',
