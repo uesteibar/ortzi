@@ -4,16 +4,19 @@ import type { BotChatRow, SessionRow } from '../../core/types';
 import { archiveSession, arrive } from '../archive';
 import { useCore, useCoreStore } from '../core';
 import { when } from '../format';
+import type { RowKind } from '../keymap';
 import { Mark, MARK_CLASS } from '../Mark';
 import { type At, Menu } from '../Menu';
 import { RenameField } from '../RenameField';
+import { RowKeys } from '../RowKeys';
+import { renamingRow, useForgetRename } from '../screen';
 import { useNow } from '../useNow';
 
 /** Room a sticky project header takes at the top of the list. */
 const HEADER_PX = 30;
 
 /** Selection, and bringing the selected row into sight when it is out of it. */
-function useRow(conversationId: string) {
+function useRow(conversationId: string, kind: RowKind) {
   const selected = useCore((s) => s.openId === conversationId);
   const element = useRef<HTMLButtonElement>(null);
   useLayoutEffect(() => {
@@ -30,7 +33,7 @@ function useRow(conversationId: string) {
     props: {
       type: 'button' as const,
       ref: element,
-      'data-row': '',
+      'data-row': kind,
       'aria-current': selected ? ('page' as const) : undefined,
     },
   };
@@ -39,13 +42,14 @@ function useRow(conversationId: string) {
 /** The pinned bot chat: two lines, because the rail shows no preview. */
 export const BotChatEntry = memo(function BotChatEntry({ chat }: { chat: BotChatRow }) {
   const store = useCoreStore();
-  const { selected, props } = useRow(chat.conversationId);
+  const { selected, props } = useRow(chat.conversationId, 'botChat');
   const time = useNow((now) => when(chat.timeMs, now));
   return (
     <button
       {...props}
       className={`navrow srow bcrow${selected ? ' on' : ''}`}
       data-mark={MARK_CLASS[chat.mark]}
+      data-conversation={chat.conversationId}
       onClick={() => store.open(chat.conversationId)}
     >
       <Mark mark={chat.mark} />
@@ -53,6 +57,7 @@ export const BotChatEntry = memo(function BotChatEntry({ chat }: { chat: BotChat
         <span className="b1">
           <span className="st cut">Bot chat</span>
           <span className="sat">{time}</span>
+          <RowKeys kind="botChat" />
         </span>
         <span className="bc-p cut">{chat.preview}</span>
       </span>
@@ -62,11 +67,12 @@ export const BotChatEntry = memo(function BotChatEntry({ chat }: { chat: BotChat
 
 export const SessionEntry = memo(function SessionEntry({ row }: { row: SessionRow }) {
   const store = useCoreStore();
-  const { selected, element, props } = useRow(row.conversationId);
+  const { selected, element, props } = useRow(row.conversationId, 'session');
   const time = useNow((now) => when(row.timeMs, now));
   const [menu, setMenu] = useState<At | null>(null);
   const closeMenu = useCallback(() => setMenu(null), []);
-  const [renaming, setRenaming] = useState(false);
+  const renaming = renamingRow.useIs(row.conversationId);
+  useForgetRename(renamingRow, row.conversationId);
   /** The field had the focus when it closed: the row takes it back. */
   const refocus = useRef(false);
   useLayoutEffect(() => {
@@ -95,7 +101,7 @@ export const SessionEntry = memo(function SessionEntry({ row }: { row: SessionRo
             title={row.title}
             onDone={(focused) => {
               refocus.current = focused;
-              setRenaming(false);
+              renamingRow.set(null);
             }}
           />
         </div>
@@ -110,6 +116,7 @@ export const SessionEntry = memo(function SessionEntry({ row }: { row: SessionRo
           <Mark mark={row.mark} />
           <span className="st cut">{row.title}</span>
           <span className="sat">{time}</span>
+          <RowKeys kind="session" archivable={row.archive.allowed} />
         </button>
       )}
       {menu && (
@@ -117,7 +124,7 @@ export const SessionEntry = memo(function SessionEntry({ row }: { row: SessionRo
           at={menu}
           onClose={closeMenu}
           items={[
-            { label: 'Rename', run: () => setRenaming(true) },
+            { label: 'Rename', run: () => renamingRow.set(row.conversationId) },
             // Offered always: where it is not allowed, it says why, as `E` does.
             { label: 'Archive', run: () => void archiveSession(store, row.conversationId) },
           ]}

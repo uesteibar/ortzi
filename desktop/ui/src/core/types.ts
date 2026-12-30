@@ -36,5 +36,6 @@ export type { ModelOption } from '@bindings/ModelOption';
 export type { Place } from '@bindings/Place';
 export type { PlaceRef } from '@bindings/PlaceRef';
 export type { Places } from '@bindings/Places';
+export type { SearchCommand } from '@bindings/SearchCommand';
 export type { SearchResults } from '@bindings/SearchResults';
 export type { VoiceNote } from '@bindings/VoiceNote';

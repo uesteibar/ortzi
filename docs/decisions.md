@@ -431,7 +431,26 @@ Choices made while building, where the documents did not decide. One line of rea
 - **The effort labels stay the app's** ("Extra high", not the mock's "X-high"), so one level has one name everywhere.
 - **The popover has one size, 340 by 420,** also while it loads or finds nothing; nine levels wrap onto a second row.
 - **A draft's short list is cut in the shell** (`all: true`, then kept or in use): the core has no conversation to keep the draft's model in.
-- **`⇧⌘M` presses the composer's chip,** so it opens and closes the popover, and does nothing with no chip on screen.
+- **`⇧⌘M` a second time closes the popover,** as a second press on the chip does.
+- **`main` is merged into this branch,** beyond the core branch that it stands on: the keymap of desktop 18 replaced the shortcut table that the selector's key was in.
 - **The pointer does not move the highlight;** only the keys and the search do, so the strip does not change on the way to it.
 - **The grey refusal line goes when the popover opens again.**
 - **The demo and a gateway share the stored model prefs,** as they share the pinned bots.
+
+## I2 desktop 18: keyboard first, the finder, stop a task
+
+- **Typing with nothing focused writes in the composer only in a new session.** Everywhere else a letter is a command.
+- **A filter with text in it clears on Esc before it is left.** The text is the layer of that field.
+- **In the composer Esc leaves the field before it cancels the edit of a queued message.** A field is left first.
+- **Alt+N and Alt+Shift+N stay.** The browser owns ⌘N.
+- **⌘1 to ⌘9 open bots.** The map has nine; before it was eight.
+- **A command from the finder runs where he was before the finder, with the focus back there.** The row's commands then act on the open chat or the shown bot.
+- **The finder's commands are those that can be done when it opens.** A command that would do nothing is not offered.
+- **"Stopping…" stays until the task leaves or the gateway refuses.** An answer alone does not say that it ended.
+- **A focused task that ends passes its focus to the row beside it.** The focus must show.
+- **The test of the picker's scope gives one bot a model of its own at the wire.** The fixture offers every model to every bot.
+
+## I2 desktop 19: the finder puts the latest active first
+
+- **Every row under "More" follows the new order,** also one that is not an archived session: it is one list with one rule.
+- **In the fixture "Gift ideas" is ten minutes old instead of three hours.** So "Recent" shows more than one bot.

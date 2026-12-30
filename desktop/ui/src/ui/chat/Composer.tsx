@@ -3,12 +3,20 @@
 // core then queues the text, or takes it as the answer to a question. Files are never a steer:
 // during a turn the core queues them.
 import { ArrowUp, ChevronDown, ListPlus, Mic, Paperclip, Square } from 'lucide-react';
-import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
+import {
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from 'react';
 import { createPortal } from 'react-dom';
 import { draftKey } from '../../core/store';
 import type { Call, Effort, ModelList, ModelOption, QueuedMessage } from '../../core/types';
 import { showToast } from '../archive';
 import { useCore, useCoreStore } from '../core';
+import { press } from '../keymap';
 import { chord } from '../keys';
 import { useAnswer } from '../useAnswer';
 import { useEscape } from '../useEscape';
@@ -59,10 +67,11 @@ export function Composer({ conversationId, editing, onEdited }: Props) {
   const [refusal, setRefusal] = useState<{ key: string; reason: string } | null>(null);
   const botId = place?.botId;
   // The composer does not say whether its model has an effort setting: the list does.
-  const offered = useAnswer<ModelList>('models', '', {
-    ...(conversationId ? { conversationId } : { botId }),
-    all: true,
-  });
+  const everyModel = useMemo(
+    () => ({ ...(conversationId ? { conversationId } : { botId }), all: true }),
+    [conversationId, botId],
+  );
+  const offered = useAnswer<ModelList>('models', '', everyModel);
   const levelless =
     offered.result?.groups.flatMap((group) => group.models).find((m) => m.id === modelId)?.efforts
       .length === 0;
@@ -271,6 +280,12 @@ export function Composer({ conversationId, editing, onEdited }: Props) {
             e.preventDefault();
             return remove(files.at(-1)!.id);
           }
+          // ↑ in an empty field edits the last queued message.
+          const bare = !e.shiftKey && !e.metaKey && !e.ctrlKey && !e.altKey;
+          if (e.key === 'ArrowUp' && bare && !text && !editing) {
+            if (press('edit-queued')) e.preventDefault();
+            return;
+          }
           if (e.key !== 'Enter' || e.shiftKey || e.nativeEvent.isComposing) return;
           e.preventDefault();
           if (!(e.metaKey || e.ctrlKey) || files.length) void submit();
@@ -293,6 +308,7 @@ export function Composer({ conversationId, editing, onEdited }: Props) {
           type="button"
           className="ib"
           aria-label="Attach a file"
+          data-act="attach"
           title="Attach a file"
           disabled={!!editing}
           onClick={() => picking.current!.click()}
@@ -305,6 +321,7 @@ export function Composer({ conversationId, editing, onEdited }: Props) {
             type="button"
             className="ib"
             aria-label="Record a voice note"
+            data-act="voice"
             title="Record a voice note"
             disabled={!!editing}
             onClick={() => void record()}
@@ -316,7 +333,7 @@ export function Composer({ conversationId, editing, onEdited }: Props) {
           type="button"
           className="chip"
           title="Model and effort"
-          data-model-chip=""
+          data-act="model"
           aria-haspopup="dialog"
           aria-expanded={picker !== null}
           onClick={(e) => {

@@ -42,12 +42,13 @@ test('hover shows Archive, and Undo puts the row back', async ({ app }) => {
 });
 
 test('E archives the focused row and Ctrl+Z restores it', async ({ app }) => {
-  const { count, row, button, counted } = await setUp(app);
+  const { count, row, counted } = await setUp(app);
   await row.focus();
   await app.keyboard.press('Shift+Tab');
   await app.keyboard.press('Tab');
   await expect(row).toBeFocused();
-  await expect(button).toBeVisible();
+  // Its letters stand in place of its time.
+  await expect(row.locator('.rkeys kbd:visible', { hasText: 'E' })).toHaveCount(1);
 
   await app.keyboard.press('e');
   await expect(row).toHaveCount(0);

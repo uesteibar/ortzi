@@ -2,7 +2,7 @@
 // with "Edit list" every model with a checkbox. Which models, levels and efforts there are is the
 // core's to say.
 import { Check, Search } from 'lucide-react';
-import { Fragment, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import type { Effort, ModelList, ModelOption } from '../../core/types';
 import { useCoreStore } from '../core';
@@ -42,10 +42,11 @@ export function ModelPicker(props: Props) {
   const query = typed.trim();
   // A new session is no conversation: the core can not keep its model in the short list.
   const draft = conversationId === null;
-  const answer = useAnswer<ModelList>('models', query, {
-    ...(draft ? { botId } : { conversationId }),
-    all: draft || editing,
-  });
+  const scope = useMemo(
+    () => ({ ...(draft ? { botId } : { conversationId }), all: draft || editing }),
+    [draft, botId, conversationId, editing],
+  );
+  const answer = useAnswer<ModelList>('models', query, scope);
 
   const groupsOf = (list: ModelList | undefined, searched: string): Group[] => {
     if (!list) return [];
@@ -84,6 +85,8 @@ export function ModelPicker(props: Props) {
   const edit = (on: boolean) => {
     setEditing(on);
     write('');
+    // The keys are heard in the field: Tab may have taken the focus to the foot.
+    input.current!.focus();
   };
   useEscape(true, () => (editing ? edit(false) : onClose()));
 
@@ -229,6 +232,9 @@ export function ModelPicker(props: Props) {
           id="pm-list"
           role={editing ? 'group' : 'listbox'}
           aria-label="Models"
+          // A list that scrolls would take the focus of Tab. The keys reach its rows from the field.
+          tabIndex={-1}
+          onMouseDown={stay}
           ref={list}
         >
           {groups.map((group) => (

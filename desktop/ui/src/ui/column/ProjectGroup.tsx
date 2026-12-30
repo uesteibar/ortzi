@@ -5,6 +5,7 @@ import { useCore, useCoreStore } from '../core';
 import { Mark } from '../Mark';
 import { newSessionTip } from '../newSession';
 import { foldKey, setPrefs, usePrefs } from '../prefs';
+import { RowKeys } from '../RowKeys';
 import { SessionEntry } from './Rows';
 
 const FOLD_MS = 180;
@@ -67,7 +68,7 @@ export const ProjectGroup = memo(function ProjectGroup({ botId, botName, project
         <button
           type="button"
           className="gh"
-          data-row=""
+          data-row="project"
           aria-expanded={!shut}
           onClick={() => {
             if (!query) setPrefs((p) => ({ folded: { ...p.folded, [key]: !folded } }));
@@ -77,6 +78,7 @@ export const ProjectGroup = memo(function ProjectGroup({ botId, botName, project
           <span className="gname cut">{project.name}</span>
           <span className="gcount">{project.count}</span>
           {shut && project.mark !== 'none' && <Mark mark={project.mark} />}
+          <RowKeys kind="project" />
         </button>
         <button
           type="button"

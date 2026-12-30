@@ -1,6 +1,7 @@
 // The model chip and its popover. On the fixture he keeps Fable 5.2 (which remembers Extra high),
 // Opus 5.6, GPT-6.2 Sol, GPT-5.6 Tera (two levels) and Gemma 4 27B (none). Not Sonnet 5.6.
 import type { Page } from '@playwright/test';
+import type { ModelList } from '../src/core/types';
 import { botRow, expect, startCore, test } from './harness';
 
 const chip = (app: Page) => app.getByTitle('Model and effort');
@@ -196,6 +197,25 @@ test('search finds a model that he does not keep, to use it once', async ({ app 
   await expect(picker(app).getByText('No model matches.')).toBeVisible();
 });
 
+test('Edit list and Done pressed with the keyboard leave the keys working', async ({ app }) => {
+  await orbit(app);
+  await openPicker(app);
+
+  await app.keyboard.press('Tab');
+  await expect(picker(app).getByRole('button', { name: 'Edit list' })).toBeFocused();
+  await app.keyboard.press('Enter');
+  await expect(search(app)).toBeFocused();
+  await expect(box(app, 'Fable 5.2')).toBeChecked();
+  await app.keyboard.press('ArrowDown');
+  await app.keyboard.press('Enter');
+  await expect(box(app, 'Fable 5.2')).not.toBeChecked();
+
+  await app.keyboard.press('Tab');
+  await app.keyboard.press('Enter');
+  await expect(search(app)).toBeFocused();
+  await expect(rows(app).first()).toHaveText('Opus 5.6');
+});
+
 test('Edit list takes a model off the short list, also after a reload', async ({
   app,
   page,
@@ -350,4 +370,57 @@ test('the popover has one size, with its list, without one and while it loads', 
   await expect(picker(page).getByText('No model in the list.')).toBeVisible();
   await expect(picker(page).getByRole('button', { name: 'Edit list' })).toBeVisible();
   await expect.poll(size).toEqual({ width: 340, height: 420 });
+});
+
+const BORROWED = 'Only of Juno';
+
+interface ListCall {
+  id: number;
+  method: string;
+  params?: { botId?: string; conversationId?: string };
+}
+
+test('the picker of one bot does not list what only another bot has', async ({ app, core }) => {
+  // The fixture offers every model to every bot. This stands in for a gateway where Juno has one of
+  // its own: the list of Juno, and the list of every bot, have it.
+  await app.routeWebSocket(core, (socket) => {
+    const server = socket.connectToServer();
+    const withIt = new Set<number>();
+    socket.onMessage((message) => {
+      const { id, method, params } = JSON.parse(String(message)) as ListCall;
+      const { botId, conversationId } = params ?? {};
+      const juno = botId === 'juno' || conversationId === 'c_juno';
+      if (method === 'models' && (juno || (!botId && !conversationId))) withIt.add(id);
+      server.send(message);
+    });
+    server.onMessage((message) => {
+      const answer = JSON.parse(String(message)) as { id: number; result: ModelList };
+      if (withIt.has(answer.id)) {
+        const [group] = answer.result.groups;
+        group!.models.push({ ...group!.models[0]!, id: 'own-of-juno', name: BORROWED });
+      }
+      socket.send(JSON.stringify(answer));
+    });
+  });
+  await app.reload();
+  const options = picker(app).getByRole('option');
+  const borrowed = options.filter({ hasText: BORROWED });
+
+  await botRow(app, 'Juno').click();
+  await chip(app).click();
+  await expect(borrowed).toHaveCount(1);
+  await app.keyboard.press('Escape');
+
+  await orbit(app);
+  await chip(app).click();
+  await expect(options.first()).toBeVisible();
+  await expect(borrowed).toHaveCount(0);
+  await app.keyboard.press('Escape');
+
+  // A draft has no conversation yet: its bot says whose list it is.
+  await app.keyboard.press('Alt+n');
+  await expect(app.getByRole('main').locator('.say')).toContainText('Orbit');
+  await chip(app).click();
+  await expect(options.first()).toBeVisible();
+  await expect(borrowed).toHaveCount(0);
 });

@@ -645,11 +645,16 @@ pub struct ModelList {
     pub efforts: Vec<Effort>,
 }
 
-/// The finder's groups, in the order they show.
+/// The finder's groups, in the order they show. With a query, a session, a bot chat or an archived
+/// row that was active later comes before one that matches as well: see `Kind` in `finder.rs`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS, uniffi::Record)]
 #[serde(rename_all = "camelCase")]
 pub struct SearchResults {
+    /// The five sessions that were active last, over all bots, the latest first. Only without a
+    /// query.
+    pub recent: Vec<FoundConversation>,
     pub bot_chats: Vec<FoundConversation>,
+    /// The sessions that match. Empty without a query.
     pub sessions: Vec<FoundConversation>,
     /// "New session in …" for places that match, at most three.
     pub new_session: Vec<Place>,
