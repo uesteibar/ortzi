@@ -797,6 +797,11 @@ pub(super) fn world(now_ms: i64) -> World {
         title: "Orbit wants to run a command".to_string(),
         command: "git push --force-with-lease origin mer-377".to_string(),
         reason: "The branch is rebased. The remote still has the old commits.".to_string(),
+        choices: vec![
+            ApprovalDecision::Deny,
+            ApprovalDecision::AllowSession,
+            ApprovalDecision::AllowOnce,
+        ],
         since_ms: now_ms - 4 * MINUTE,
     });
     world
@@ -809,6 +814,8 @@ pub(super) fn world(now_ms: i64) -> World {
             "Thu 31 Dec, 10:30".to_string(),
             "Fri 8 Jan, 12:00".to_string(),
         ],
+        multi_select: false,
+        step: None,
         since_ms: now_ms - 6 * MINUTE,
     });
 

@@ -233,6 +233,9 @@ impl Backend for FixtureBackend {
             ),
             Command::AnswerQuestion {
                 conversation_id, ..
+            }
+            | Command::AnswerSecret {
+                conversation_id, ..
             } => self.after_answer(conversation_id, now_ms, "Continuing", ANSWERED_REPLY),
             // The core keeps the queue of the fixture, and runs it.
             Command::ResumeQueue { conversation_id } => {

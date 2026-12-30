@@ -25,6 +25,8 @@ pub const USERNAME: &str = "test-user";
 pub const PASSWORD: &str = "test-password";
 const SIGN_IN_COOKIE: &str = "hermes_session_pkce=pending";
 const CODE: &str = "one-code";
+/// The name under which `called` gives the answers of the client to the gateway's own requests.
+pub const ANSWER: &str = "(answer)";
 /// The id of the session that the gateway creates.
 pub const NEW_SESSION: &str = "new-1";
 
@@ -38,6 +40,8 @@ pub struct State {
     /// Profile → rows of `session.active_list`.
     pub active: HashMap<String, Vec<Value>>,
     pub prompts: Vec<Value>,
+    /// The requests of the gateway's own that wait for an answer: `{id, method, params}`.
+    pub open_requests: Vec<Value>,
     /// Session id → transcript rows.
     pub rows: HashMap<String, Value>,
     /// How many connections are refused with "still starting".
@@ -230,6 +234,30 @@ impl FakeGateway {
             "method": "event",
             "params": {"type": kind, "session_id": session_id, "payload": payload},
         }));
+    }
+
+    /// Asks the clients something, as the real gateway does: a frame with an id of its own, which
+    /// a client that comes later finds in `session.resume`.
+    pub fn ask(&self, session_id: &str, id: &str, method: &str, mut params: Value) {
+        params["session_id"] = json!(session_id);
+        let request = json!({"id": id, "method": method, "params": params});
+        self.state
+            .lock()
+            .unwrap()
+            .open_requests
+            .push(request.clone());
+        let mut frame = request;
+        frame["jsonrpc"] = json!("2.0");
+        self.emit(&frame);
+    }
+
+    /// The gateway stops waiting for the answer to a request of its own.
+    pub fn withdraw(&self, session_id: &str, id: &str, method: &str) {
+        let mut state = self.state.lock().unwrap();
+        state.open_requests.retain(|open| open["id"] != id);
+        drop(state);
+        let payload = json!({"id": id, "method": method, "reason": "timeout"});
+        self.event(Some(session_id), "request.cancel", payload);
     }
 
     /// Sends the answers that were held, and holds no more.
@@ -584,6 +612,7 @@ fn answer(state: &State, method: &str, params: &Value) -> Value {
         "session.resume" => json!({
             "session_id": session,
             "prompts": state.prompts,
+            "open_requests": state.open_requests,
             "revision": 1,
             "execution_generation": 1,
             "info": runs(state, session),
@@ -673,6 +702,12 @@ async fn socket(
                 let Some(Ok(message)) = message else { return };
                 let Message::Text(text) = message else { continue };
                 let frame: Value = serde_json::from_str(&text).unwrap();
+                if frame.get("method").is_none() {
+                    let id = &frame["id"];
+                    state.lock().unwrap().open_requests.retain(|open| open["id"] != *id);
+                    let _ = seen.send((ANSWER.to_string(), frame));
+                    continue;
+                }
                 let method = frame["method"].as_str().unwrap_or_default().to_string();
                 let result = answer(&state.lock().unwrap(), &method, &frame["params"]);
                 let unanswered = state.lock().unwrap().unanswered.contains(&method);

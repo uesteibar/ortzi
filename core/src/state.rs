@@ -248,6 +248,13 @@ pub(crate) fn remember<T: PartialEq>(recent: &mut Vec<T>, value: T) {
 }
 
 impl World {
+    /// The name of the bot whose conversation this is.
+    pub fn bot_name(&self, conversation_id: &str) -> String {
+        let bot_id = self.conv(conversation_id).map(|c| &c.bot_id);
+        let bot = self.bots.iter().find(|b| Some(&b.id) == bot_id);
+        bot.map(|b| b.name.clone()).unwrap_or_default()
+    }
+
     pub fn mint(&mut self, prefix: &str) -> String {
         self.next_id += 1;
         format!("{prefix}{}", self.next_id)

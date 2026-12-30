@@ -4,8 +4,9 @@
 use std::collections::HashMap;
 
 use serde::{Deserialize, Deserializer};
-use serde_json::Value;
+use serde_json::{Value, json};
 
+use super::asked::{Asked, OpenRequest};
 use super::dm;
 use super::session::Change;
 
@@ -30,6 +31,7 @@ pub(crate) enum Method {
     Interrupt,
     ApprovalRespond,
     ClarifyRespond,
+    ClarifyLock,
     Create,
     Mutate,
     ModelOptions,
@@ -43,7 +45,7 @@ pub(crate) enum Method {
 
 impl Method {
     #[cfg(test)]
-    pub const ALL: [Method; 24] = [
+    pub const ALL: [Method; 25] = [
         Method::Hello,
         Method::Capabilities,
         Method::Profiles,
@@ -59,6 +61,7 @@ impl Method {
         Method::Interrupt,
         Method::ApprovalRespond,
         Method::ClarifyRespond,
+        Method::ClarifyLock,
         Method::Create,
         Method::Mutate,
         Method::ModelOptions,
@@ -87,6 +90,7 @@ impl Method {
             Method::Interrupt => "session.interrupt",
             Method::ApprovalRespond => "approval.respond",
             Method::ClarifyRespond => "clarify.respond",
+            Method::ClarifyLock => "clarify.lock",
             Method::Create => "session.create",
             Method::Mutate => "session.mutate",
             Method::ModelOptions => "model.options",
@@ -117,6 +121,9 @@ pub(crate) struct RpcError {
 }
 
 pub(crate) const EVENT: &str = "event";
+/// The kind of the event that the core makes of a request of the gateway's own, so that it takes its
+/// place among the events of the session.
+const REQUEST: &str = "(request)";
 
 #[derive(Debug, Clone, Deserialize)]
 pub(crate) struct Event {
@@ -149,8 +156,8 @@ pub(crate) enum Signal {
         name: String,
     },
     ToolEnded,
-    /// The turn waits for him: an approval or a question.
-    Asked(PendingPrompt),
+    /// The turn waits for him.
+    Asked(Box<Asked>),
     /// Somebody settled it, or the gateway gave up waiting.
     Settled(String),
     Complete(Complete),
@@ -312,6 +319,18 @@ pub(crate) struct Guarded {
 }
 
 impl Event {
+    /// A request of the gateway's own, as an event of its session.
+    pub fn of_request(id: String, method: String, params: Value) -> Self {
+        Self {
+            kind: REQUEST.to_string(),
+            session_id: params["session_id"].as_str().map(str::to_string),
+            admission_id: None,
+            seq: None,
+            replay_epoch: None,
+            payload: json!({"id": id, "method": method, "params": params}),
+        }
+    }
+
     pub fn signal(&self) -> Signal {
         fn read<T: for<'de> Deserialize<'de> + Default>(payload: &Value) -> T {
             T::deserialize(payload).unwrap_or_default()
@@ -366,7 +385,11 @@ impl Event {
                 }
             }
             "session.info" => Signal::Info(read(&self.payload)),
-            "approval.request" | "clarify.request" => Signal::Asked(read(&self.payload)),
+            "approval.request" | "clarify.request" => {
+                Signal::Asked(Box::new(Asked::by_prompt(read(&self.payload))))
+            }
+            REQUEST => Signal::Asked(Box::new(Asked::by_request(read(&self.payload)))),
+            "request.cancel" => Signal::Settled(read::<OpenRequest>(&self.payload).id),
             "approval.settled" | "clarify.settled" => {
                 Signal::Settled(read::<PendingPrompt>(&self.payload).prompt_id)
             }
@@ -435,6 +458,8 @@ pub(crate) struct Resumed {
     pub session_id: String,
     #[serde(default)]
     pub prompts: Vec<PendingPrompt>,
+    #[serde(default)]
+    pub open_requests: Vec<OpenRequest>,
     pub info: Option<SessionInfo>,
     /// The epoch of the event numbers. It changes when the gateway starts anew.
     pub replay_epoch: Option<String>,
@@ -457,6 +482,14 @@ pub(crate) struct SessionInfo {
 }
 
 impl Resumed {
+    /// Everything that the session waits for him with.
+    pub fn asked(&mut self) -> Vec<Asked> {
+        let prompts = std::mem::take(&mut self.prompts).into_iter();
+        let requests = std::mem::take(&mut self.open_requests).into_iter();
+        let prompts = prompts.map(Asked::by_prompt);
+        prompts.chain(requests.map(Asked::by_request)).collect()
+    }
+
     /// The state of the session, with what the answer says about it in `info`.
     pub fn whole_state(&self) -> Info {
         let mut state = self.state.clone();
@@ -545,6 +578,48 @@ pub(crate) struct PendingPrompt {
     pub description: Option<String>,
     pub question: Option<String>,
     pub choices: Option<Vec<String>>,
+    pub multi_select: bool,
+    /// What an approval is for, when it is not a command.
+    pub approval_kind: Option<String>,
+    /// The change of a file that waits for him: both texts, or the difference between them.
+    pub edit: Option<FileEdit>,
+    pub file_diff: Option<FileDiff>,
+    /// The jobs that an approval is about. To allow them is to name them.
+    pub jobs: Vec<Job>,
+}
+
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(default)]
+pub(crate) struct FileEdit {
+    pub path: String,
+    pub old_text: Option<String>,
+    pub new_text: Option<String>,
+}
+
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(default)]
+pub(crate) struct FileDiff {
+    pub path: String,
+    pub diff: String,
+}
+
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(default)]
+pub(crate) struct Job {
+    pub index: u64,
+    pub name: String,
+    pub summary: String,
+}
+
+/// One of the questions of a request of the gateway's own.
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+pub(crate) struct Question {
+    pub qid: String,
+    pub question: String,
+    #[serde(default)]
+    pub choices: Option<Vec<String>>,
+    #[serde(default)]
+    pub multi_select: bool,
 }
 
 #[derive(Debug, Deserialize)]

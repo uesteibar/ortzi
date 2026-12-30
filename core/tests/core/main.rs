@@ -17,6 +17,7 @@ mod password;
 mod peer;
 mod pictures;
 mod rename;
+mod requests;
 mod roster;
 mod silent;
 mod support;

@@ -14,6 +14,8 @@ use tokio::task::JoinHandle;
 use tokio::time::{interval, sleep};
 use uuid::Uuid;
 
+use super::DENY;
+use super::asked::Way;
 use super::attach::{self, Upload};
 use super::link::{self, Address, Incoming, LinkError, Rest, Rpc};
 use super::map;
@@ -28,7 +30,7 @@ use super::wire::{
     Transcript, UsedModel,
 };
 use crate::OrtziCore;
-use crate::backend::{Attached, Carried};
+use crate::backend::{Attached, Carried, Secret};
 use crate::view::{Connection, ConnectionState, FileKind, TaskKind, VoiceNote};
 
 /// An upload is given this long on top of a call, by its size: a slow phone line.
@@ -158,6 +160,7 @@ pub(crate) enum Order {
         /// The item that says what he answered.
         receipt_id: String,
         answer: Answer,
+        way: Way,
         generation: Option<u64>,
     },
 }
@@ -166,6 +169,17 @@ pub(crate) enum Order {
 pub(crate) enum Answer {
     Approval(&'static str),
     Question(String),
+    Value(Secret),
+}
+
+impl Answer {
+    fn text(&self) -> &str {
+        match self {
+            Answer::Approval(choice) => choice,
+            Answer::Question(text) => text,
+            Answer::Value(value) => value.reveal(),
+        }
+    }
 }
 
 /// The reason with which the gateway refuses to steer a turn that is over.
@@ -767,21 +781,47 @@ impl Gateway {
         id: &str,
         request_id: &str,
         answer: &Answer,
+        way: &Way,
         generation: Option<u64>,
     ) -> bool {
         let _turn = self.turnstile.lock().await;
         let sent = async {
             let resumed = self.attach(profile, id).await?;
-            let mut params = json!({
-                "profile": profile, "session_id": resumed.session_id,
-                "execution_generation": resumed.state.execution_generation.or(generation),
-                "prompt_id": request_id,
-            });
-            let (method, key, value) = match answer {
-                Answer::Approval(choice) => (Method::ApprovalRespond, "choice", *choice),
-                Answer::Question(text) => (Method::ClarifyRespond, "answer", text.as_str()),
+            let mut params = json!({"profile": profile, "session_id": resumed.session_id});
+            let jobs = match way {
+                Way::Prompt { jobs } => jobs,
+                Way::Lock {
+                    request_id,
+                    question_id,
+                } => {
+                    params["request_id"] = json!(request_id);
+                    params["question_id"] = json!(question_id);
+                    params["answer"] = json!(answer.text());
+                    return self.rpc.call::<Value>(Method::ClarifyLock, params).await;
+                }
+                Way::Response => {
+                    let result = json!({"value": answer.text()});
+                    self.rpc.answer(request_id, result)?;
+                    // Nothing comes back for it: the gateway took it when it asks no longer.
+                    let after = self.resume(profile, id).await?;
+                    let mut open = after.open_requests.iter();
+                    return match open.any(|open| open.id == request_id) {
+                        true => Err(LinkError::Failed),
+                        false => Ok(Value::Null),
+                    };
+                }
             };
-            params[key] = value.into();
+            params["execution_generation"] =
+                json!(resumed.state.execution_generation.or(generation));
+            params["prompt_id"] = json!(request_id);
+            let (method, key) = match answer {
+                Answer::Approval(_) => (Method::ApprovalRespond, "choice"),
+                _ => (Method::ClarifyRespond, "answer"),
+            };
+            params[key] = json!(answer.text());
+            if !jobs.is_empty() && !matches!(answer, Answer::Approval(DENY)) {
+                params["include"] = json!(jobs);
+            }
             self.rpc.call::<Value>(method, params).await
         };
         sent.await.is_ok()
@@ -893,17 +933,17 @@ impl Gateway {
         .collect();
         let statuses = self.statuses(&names).await?;
 
-        let mut prompts = HashMap::new();
+        let mut asked = HashMap::new();
         let mut held = HashSet::new();
         for (key, status) in &statuses {
             if status != WAITING && status != ABOUT_TO_START {
                 continue;
             }
             if let Some((profile, id)) = owner(key, &profiles, &sessions)
-                && let Ok(resumed) = self.attach(&profile, &id).await
+                && let Ok(mut resumed) = self.attach(&profile, &id).await
             {
                 if status == WAITING {
-                    prompts.insert(id, resumed.prompts);
+                    asked.insert(id, resumed.asked());
                 } else if resumed.state.queue_held == Some(true) {
                     held.insert(id);
                 }
@@ -926,7 +966,7 @@ impl Gateway {
             sessions: sessions.sessions,
             trees,
             statuses,
-            prompts,
+            asked,
             held,
             pages,
             started,
@@ -1625,12 +1665,20 @@ impl Engine {
                 request_id,
                 receipt_id,
                 answer,
+                way,
                 generation,
             } => match self.reach(gateway, &conversation_id) {
                 (Some(gateway), Some(profile)) => {
                     tokio::spawn(async move {
                         let sent = gateway
-                            .respond(&profile, &conversation_id, &request_id, &answer, generation)
+                            .respond(
+                                &profile,
+                                &conversation_id,
+                                &request_id,
+                                &answer,
+                                &way,
+                                generation,
+                            )
                             .await;
                         if !sent {
                             gateway.note(Note::AnswerFailed {

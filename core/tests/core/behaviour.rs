@@ -221,6 +221,7 @@ fn a_waiting_chat_has_a_running_turn_and_its_status_line_returns_with_the_answer
             Request::Question { id: request, .. } => {
                 h.core.answer_question(id.into(), request, "Friday".into())
             }
+            other => panic!("not of the fixture: {other:?}"),
         }
         .unwrap();
 
