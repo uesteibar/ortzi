@@ -4,11 +4,12 @@
 // The tests share one rig and run in the order of this file. Each works in a session of its own
 // where it can, and the last one stops the rig.
 import { execFileSync } from 'node:child_process';
-import { appendFileSync, readFileSync } from 'node:fs';
+import { appendFileSync, existsSync, readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import type { Locator, Page } from '@playwright/test';
 import type { Push } from '../src/core/types';
 import { botRow, expect, expectCalm, expectSteering, startCore, test as base } from './harness';
+import { sendAsAnother } from './other';
 
 const ROOT = fileURLToPath(new URL('../../..', import.meta.url));
 /** Longer than a scripted turn with a tool call takes. */
@@ -307,6 +308,117 @@ test('a typed answer answers a question', async ({ live: page }) => {
   // The gateway took it: the tool hands it to the model, which says it back.
   await expect(main(page).getByText(/rig: done\..*green/)).toBeVisible(TURN);
   await turnOver(page);
+});
+
+/** Made up. The gateway side is asked whether it came, never for what it is. */
+const VALUE = 'made-up-7f3a';
+const rigHome = (path: string) => `${ROOT}.rig/homes/${fromRecipe('ORTZI_RIG')}/${path}`;
+const waiting = (page: Page) => main(page).getByRole('group', { name: /waiting for you$/ });
+const lastReceipt = (page: Page) => main(page).locator('.row.receipt').last();
+
+/** Types to where the cursor is, which is the masked field of the card, and presses Enter. */
+async function giveSecret(page: Page, label: string) {
+  const masked = waiting(page).getByLabel(label, { exact: true });
+  await expect(masked).toHaveAttribute('type', 'password', TURN);
+  await expect(masked).toBeFocused();
+  await page.keyboard.type(VALUE);
+  await picture(page, label.toLowerCase().replaceAll(' ', '-'));
+  await page.keyboard.press('Enter');
+}
+
+/** The turn went on with what he gave, and no page shows it. */
+async function wentOn(page: Page, receipt: string, result: string | RegExp) {
+  await expect(lastReceipt(page)).toContainText(receipt, TURN);
+  await expect(main(page).getByText(/rig: done\./).last()).toContainText(result, TURN);
+  await turnOver(page);
+  expect(await page.content()).not.toContain(VALUE);
+}
+
+test('a key goes to the gateway, or he skips it', async ({ live: page }) => {
+  await newSession(page, 'Atlas', 'Ready for a key.');
+  const stored = (number: number) =>
+    existsSync(rigHome('profiles/alpha/.env')) &&
+    new RegExp(`^RIG_EXAMPLE_API_KEY_${number}=.`, 'm').test(
+      readFileSync(rigHome('profiles/alpha/.env'), 'utf8'),
+    );
+  await type(page, '[[key 1]]');
+  await expect(waiting(page)).toContainText('RIG_EXAMPLE_API_KEY_1', TURN);
+  await giveSecret(page, 'Value');
+  await wentOn(page, 'Key sent', '"success": true');
+  expect(stored(1)).toBe(true);
+
+  await type(page, '[[key 2]]');
+  await waiting(page).getByRole('button', { name: 'Skip' }).click(TURN);
+  await wentOn(page, 'Skipped', '"success": true');
+  expect(stored(2)).toBe(false);
+});
+
+test('a sudo password reaches the command that waits for it', async ({ live: page }) => {
+  await newSession(page, 'Atlas', 'Ready for sudo.');
+  // The stand-in is the one that runs, before the first command with it.
+  await type(page, '[[sudo]]');
+  await expect(main(page).getByText(/tools\/rig\/bin\/sudo/)).toBeVisible(TURN);
+  await turnOver(page);
+  await type(page, '[[sudo desk]]');
+  await expect(waiting(page)).toContainText('sudo cat /etc/rig-desk.conf', TURN);
+  await giveSecret(page, 'Password');
+  await wentOn(page, 'Password sent', 'rig-sudo: a password came');
+});
+
+test('a password manager, a login and a code get what they need', async ({ live: page }) => {
+  await newSession(page, 'Atlas', 'Ready for a vault.');
+  await type(page, '[[vault unlock]]');
+  await giveSecret(page, 'Master password');
+  await wentOn(page, 'Password sent', '"success": true');
+  expect(existsSync(rigHome('os/home/rig-vault-unlocked'))).toBe(true);
+
+  await type(page, '[[page login]] [[vault save_login]]');
+  await expect(waiting(page).getByRole('heading')).toContainText('wants to save a login', TURN);
+  await waiting(page).getByLabel('Email or user name').fill('someone@example.com');
+  await waiting(page).getByLabel('Password').click();
+  await page.keyboard.type(VALUE);
+  await picture(page, 'login');
+  await waiting(page).getByRole('button', { name: 'Save login' }).click();
+  await wentOn(page, 'Login sent', '"identifier": "someone@example.com"');
+
+  await type(page, '[[page code]] [[vault enter_code]]');
+  await giveSecret(page, 'Code');
+  await wentOn(page, 'Code sent', '"filled_fields": 1');
+});
+
+test('several choices go together, and a guarded file asks each time', async ({ live: page }) => {
+  await newSession(page, 'Atlas', 'Ready to pick.');
+  await type(page, '[[pick Which ones? | Android | macOS | Linux]]');
+  const card = waiting(page);
+  await card.getByRole('checkbox', { name: 'macOS' }).click(TURN);
+  await card.getByRole('checkbox', { name: 'Linux' }).click();
+  await picture(page, 'many');
+  await card.getByRole('button', { name: 'Send' }).click();
+  await wentOn(page, 'Answered: macOS, Linux', /"macOS", "Linux"/);
+
+  await type(page, '[[write AGENTS.md | A rule.]]');
+  await expect(card.getByRole('heading')).toContainText('wants to edit a file', TURN);
+  await expect(card).toContainText('AGENTS.md');
+  await expect(card.getByRole('button')).toHaveText([/^Deny/, /^Allow once/]);
+  await picture(page, 'edit');
+  await card.getByRole('button', { name: 'Deny' }).click();
+  await wentOn(page, 'Denied', 'denied by the user');
+});
+
+test('questions that another client asked for come one after another', async ({ live: page }) => {
+  await newSession(page, 'Atlas', 'Ready for three.');
+  const id = await openRow(sessions(page)).getAttribute('data-session');
+  const leave = await sendAsAnother(id!, 'alpha', '[[ask First? | a | b || Second? || Third? | x | y]]');
+  const card = waiting(page);
+  await expect(card).toContainText('1 of 3', TURN);
+  await picture(page, 'three');
+  await card.getByRole('button', { name: 'b', exact: true }).click();
+  await expect(card).toContainText('2 of 3', TURN);
+  await type(page, 'Words');
+  await expect(card).toContainText('3 of 3', TURN);
+  await card.getByRole('button', { name: 'y', exact: true }).click();
+  await wentOn(page, 'Answered: y', '"user_response": "Words"');
+  leave();
 });
 
 test('an idle session can be archived and brought back', async ({ live: page }) => {

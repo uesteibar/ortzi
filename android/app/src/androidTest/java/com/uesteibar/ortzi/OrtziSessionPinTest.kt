@@ -6,6 +6,7 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.longClick
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -13,6 +14,7 @@ import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeLeft
+import androidx.test.espresso.Espresso
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -107,6 +109,36 @@ class OrtziSessionPinTest {
         // The session stays in its project too, with the pin beside its title.
         rule.onNodeWithTag("home_list").performScrollToNode(hasTestTag("session_s_mer366"))
         assertTrue(exists("session_pin_s_mer366"))
+    }
+
+    private fun askForKey() {
+        await("composer_input")
+        rule.onNodeWithTag("composer_input").performTextInput("ask key")
+        rule.onNodeWithContentDescription("Send").performClick()
+        await("request_card")
+        Espresso.closeSoftKeyboard()
+    }
+
+    @Test
+    fun pinnedSession_thatWaitsForHim_showsItsCard() {
+        await("pin_s_trip")
+        rule.onNodeWithTag("pin_s_trip").performClick()
+        askForKey()
+
+        rule.onNodeWithTag("chat_up").performClick()
+        await("pin_s_trip")
+        rule.onNodeWithTag("pin_s_trip").performClick()
+        await("request_card")
+        rule.onNodeWithTag("secret_input").assertIsDisplayed()
+    }
+
+    @Test
+    fun archivedSession_onceRestored_showsACard() {
+        openArchivedFromSearch()
+        await("chat_archived")
+        rule.onNodeWithTag("chat_restore").performClick()
+        askForKey()
+        rule.onNodeWithTag("secret_input").assertIsDisplayed()
     }
 
     @Test

@@ -5,6 +5,7 @@ import { botRow, bots, expect, test } from './harness';
 const main = (app: Page) => app.getByRole('main');
 const title = (app: Page) => main(app).getByRole('heading', { level: 1 });
 const composer = (app: Page) => main(app).getByRole('textbox', { name: 'Message' });
+const card = (app: Page) => main(app).getByRole('group', { name: 'Request waiting for you' });
 const sessions = (app: Page) => app.getByRole('complementary', { name: 'Sessions' });
 const meridian = (app: Page) => sessions(app).getByRole('region', { name: 'Meridian' });
 const section = (app: Page) => bots(app).getByRole('region', { name: 'Pinned' });
@@ -137,6 +138,36 @@ test('the finder opens an archived session, and Restore gives it back', async ({
   await expect(meridian(app).locator('.srow', { hasText: 'MER-90' })).toBeVisible();
   // It was pinned before it was archived.
   await expect(section(app).locator('.srow', { hasText: 'MER-90' })).toBeVisible();
+});
+
+async function askForKey(app: Page) {
+  await composer(app).click();
+  await app.keyboard.type('ask key');
+  await app.keyboard.press('Enter');
+  await expect(card(app)).toBeVisible();
+}
+
+test('a pinned session that waits for him shows its card', async ({ app }) => {
+  await asList(app);
+  const row = section(app).locator('.srow', { hasText: 'Weekend in Lisbon' });
+  await row.click();
+  await expect(title(app)).toHaveText('Weekend in Lisbon');
+  await askForKey(app);
+
+  await botRow(app, 'Civic').click();
+  await expect(title(app)).toHaveText('Civic');
+  await expect(card(app)).toHaveCount(0);
+  await row.click();
+  await expect(title(app)).toHaveText('Weekend in Lisbon');
+  await expect(card(app)).toContainText('needs an API key');
+});
+
+test('an archived session shows a card again once it is restored', async ({ app }) => {
+  await app.keyboard.press('Control+k');
+  await app.keyboard.type('MER-90');
+  await finder(app).getByRole('option', { name: /Push notifications.*Archived/ }).click();
+  await main(app).getByRole('button', { name: 'Restore' }).click();
+  await askForKey(app);
 });
 
 test('↵ in the finder opens an archived session', async ({ app }) => {

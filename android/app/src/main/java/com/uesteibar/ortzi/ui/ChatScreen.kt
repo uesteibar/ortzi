@@ -51,8 +51,6 @@ import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
-import androidx.compose.foundation.text.KeyboardActions
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Surface
@@ -92,8 +90,6 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.layout.Layout
-import androidx.compose.ui.layout.Placeable
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
@@ -101,10 +97,8 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontFamily
-import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.max
@@ -138,7 +132,6 @@ import com.uesteibar.ortzi.theme.OrtziWeights
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlin.math.abs
-import uniffi.ortzi_core.ApprovalDecision
 import uniffi.ortzi_core.Composer
 import uniffi.ortzi_core.ConnectionState
 import uniffi.ortzi_core.Conversation
@@ -149,7 +142,6 @@ import uniffi.ortzi_core.Item
 import uniffi.ortzi_core.ItemBody
 import java.util.Base64
 import java.util.Locale
-import uniffi.ortzi_core.Mark
 import uniffi.ortzi_core.ModelOption
 import uniffi.ortzi_core.PlaceRef
 import uniffi.ortzi_core.Queue
@@ -701,40 +693,50 @@ fun ChatScreen(
         ) {
             // An archived session takes no input until it is restored.
             val archived = conversation.archive.archived
-            val request = conversation.request
-            if (request != null && !archived) {
-                RequestCard(
-                    request = request,
-                    onApprovalDecision = { decision ->
-                        state.answerApproval(conversation.id, request.idOrEmpty(), decision)
-                    },
-                    onQuestionAnswer = { answer ->
-                        state.answerQuestion(conversation.id, request.idOrEmpty(), answer)
-                    },
-                )
-                Spacer(modifier = Modifier.height(10.dp))
+            val shownRequest = conversation.request.takeIf { !archived }
+            val chatVoiceRecording = state.voiceRecording?.takeIf {
+                it.target == VoiceTarget.Conversation(conversation.id)
             }
-
+            val cursors = rememberChatCursors(
+                conversationId = conversation.id,
+                request = shownRequest,
+                composerHolds = chatVoiceRecording != null ||
+                    state.draftFor(conversation.id).isNotBlank() ||
+                    state.attachedFilesFor(conversation.id).isNotEmpty(),
+                composerShown = chatVoiceRecording == null && !archived,
+            )
             val hasQueue = conversation.queue.messages.isNotEmpty() && !archived
-            if (conversation.tasks.isNotEmpty()) {
-                TasksTray(
-                    conversationId = conversation.id,
-                    tasks = conversation.tasks,
-                    dockedToComposer = !hasQueue && !archived,
-                    isStopping = { taskId -> state.isTaskStopping(conversation.id, taskId) },
-                    stopError = { taskId -> state.taskStopError(conversation.id, taskId) },
-                    onStopTask = { taskId -> state.stopTask(conversation.id, taskId) },
-                    // Measured after what is below it, so a tall list never pushes the composer out.
-                    modifier = Modifier
-                        .weight(1f, fill = false)
-                        .then(
-                            if (hasQueue || archived) {
-                                Modifier.padding(bottom = 6.dp)
-                            } else {
-                                Modifier.offset(y = 1.dp)
-                            },
-                        ),
-                )
+            // Measured after what is below it, so neither a tall card nor a tall list pushes the
+            // composer out. The list takes its height first, and the card has the rest.
+            Column(modifier = Modifier.weight(1f, fill = false)) {
+                if (shownRequest != null) {
+                    OpensNoKeyboard(cursors.card) {
+                        RequestCard(
+                            state = state,
+                            conversationId = conversation.id,
+                            request = shownRequest,
+                            cursor = cursors.card,
+                            modifier = Modifier.weight(1f, fill = false),
+                        )
+                    }
+                    Spacer(modifier = Modifier.height(10.dp))
+                }
+
+                if (conversation.tasks.isNotEmpty()) {
+                    TasksTray(
+                        conversationId = conversation.id,
+                        tasks = conversation.tasks,
+                        dockedToComposer = !hasQueue && !archived,
+                        isStopping = { taskId -> state.isTaskStopping(conversation.id, taskId) },
+                        stopError = { taskId -> state.taskStopError(conversation.id, taskId) },
+                        onStopTask = { taskId -> state.stopTask(conversation.id, taskId) },
+                        modifier = if (hasQueue || archived) {
+                            Modifier.padding(bottom = 6.dp)
+                        } else {
+                            Modifier.offset(y = 1.dp)
+                        },
+                    )
+                }
             }
 
             if (hasQueue) {
@@ -751,10 +753,7 @@ fun ChatScreen(
                 // The composer is gone, so nothing on screen could stop a recording.
                 LaunchedEffect(Unit) { state.pauseVoiceRecording() }
                 ArchivedFoot(onRestore = { state.restoreSession(conversation.id) })
-            } else {
-                val chatVoiceRecording = state.voiceRecording?.takeIf {
-                    it.target == VoiceTarget.Conversation(conversation.id)
-                }
+            } else OpensNoKeyboard(cursors.composer) {
                 val startVoiceRecording = rememberVoiceMicStarter(state = state) {
                     state.startVoiceRecordingForConversation(conversation.id)
                 }
@@ -789,6 +788,7 @@ fun ChatScreen(
                     attachmentError = state.attachmentErrorFor(conversation.id),
                     onAttachClick = pickFiles,
                     onRemoveAttachment = { id -> state.removeAttachedFile(conversation.id, id) },
+                    cursor = cursors.composer,
                     modifier = Modifier.zIndex(1f),
                 )
             }
@@ -842,11 +842,6 @@ private fun transcriptKeyAtLayoutIndex(
     }
     val itemIdx = items.lastIndex - cursor
     return if (itemIdx in items.indices) items[itemIdx].id else null
-}
-
-private fun Request.idOrEmpty(): String = when (this) {
-    is Request.Approval -> id
-    is Request.Question -> id
 }
 
 @Composable
@@ -1322,226 +1317,6 @@ private fun StatusLineRow(
             color = OrtziColors.Ink3,
             maxLines = 1,
         )
-    }
-}
-
-@Composable
-private fun RequestCard(
-    request: Request,
-    onApprovalDecision: (ApprovalDecision) -> Unit,
-    onQuestionAnswer: (String) -> Boolean,
-) {
-    var nowMs by remember { mutableLongStateOf(System.currentTimeMillis()) }
-    LaunchedEffect(request) {
-        while (true) {
-            delay(30_000L)
-            nowMs = System.currentTimeMillis()
-        }
-    }
-    val title = when (request) {
-        is Request.Approval -> request.title
-        is Request.Question -> request.title
-    }
-    val sinceMs = when (request) {
-        is Request.Approval -> request.sinceMs
-        is Request.Question -> request.sinceMs
-    }
-
-    Surface(
-        modifier = Modifier
-            .fillMaxWidth()
-            .testTag("request_card"),
-        shape = RoundedCornerShape(14.dp),
-        color = OrtziColors.Bg,
-        border = BorderStroke(1.dp, OrtziColors.AttLine),
-    ) {
-        Column(modifier = Modifier.padding(14.dp)) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(9.dp),
-            ) {
-                StatusMark(mark = Mark.NEEDS_YOU)
-                Text(
-                    text = title,
-                    fontSize = 16.sp,
-                    lineHeight = 22.sp,
-                    fontWeight = OrtziWeights.SemiBold,
-                    color = OrtziColors.Ink,
-                    modifier = Modifier.weight(1f),
-                )
-                Text(
-                    text = Formatting.formatWaiting(sinceMs, nowMs),
-                    fontSize = 12.sp,
-                    color = OrtziColors.Ink3,
-                )
-            }
-
-            when (request) {
-                is Request.Approval -> {
-                    Box(
-                        modifier = Modifier
-                            .padding(top = 10.dp)
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(10.dp))
-                            .background(OrtziColors.Sunk)
-                            .padding(horizontal = 12.dp, vertical = 9.dp),
-                    ) {
-                        Text(
-                            text = request.command,
-                            fontFamily = FontFamily.Monospace,
-                            fontSize = 13.sp,
-                            lineHeight = 20.sp,
-                            color = OrtziColors.Ink,
-                        )
-                    }
-                    if (request.reason.isNotBlank()) {
-                        Text(
-                            text = request.reason,
-                            fontSize = 15.sp,
-                            lineHeight = 22.sp,
-                            color = OrtziColors.Ink2,
-                            modifier = Modifier.padding(top = 10.dp),
-                        )
-                    }
-                    Spacer(modifier = Modifier.height(12.dp))
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        QuietButton(
-                            label = "Deny",
-                            onClick = { onApprovalDecision(ApprovalDecision.DENY) },
-                        )
-                        SecondaryButton(
-                            label = "Always in this session",
-                            onClick = { onApprovalDecision(ApprovalDecision.ALLOW_SESSION) },
-                            modifier = Modifier.weight(1f),
-                        )
-                    }
-                    Spacer(modifier = Modifier.height(8.dp))
-                    PrimaryButton(
-                        label = "Allow once",
-                        onClick = { onApprovalDecision(ApprovalDecision.ALLOW_ONCE) },
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                }
-
-                is Request.Question -> {
-                    var freeAnswer by remember(request.id) { mutableStateOf("") }
-                    if (request.choices.isNotEmpty()) {
-                        Spacer(modifier = Modifier.height(12.dp))
-                        FlexWrapButtons(
-                            horizontalGap = 8.dp,
-                            verticalGap = 8.dp,
-                            modifier = Modifier.fillMaxWidth(),
-                        ) {
-                            request.choices.forEach { choice ->
-                                SecondaryButton(
-                                    label = choice,
-                                    onClick = {
-                                        onQuestionAnswer(choice).let {}
-                                    },
-                                )
-                            }
-                        }
-                    }
-
-                    Spacer(modifier = Modifier.height(8.dp))
-                    var inputFocused by remember { mutableStateOf(false) }
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(50.dp)
-                            .clip(RoundedCornerShape(12.dp))
-                            .border(
-                                width = 1.dp,
-                                color = if (inputFocused) OrtziColors.Ink4 else OrtziColors.Line,
-                                shape = RoundedCornerShape(12.dp),
-                            )
-                            .padding(start = 14.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        BasicTextField(
-                            value = freeAnswer,
-                            onValueChange = { freeAnswer = it },
-                            singleLine = true,
-                            textStyle = OrtziBaseTextStyle.copy(
-                                fontSize = 16.sp,
-                                color = OrtziColors.Ink,
-                            ),
-                            cursorBrush = SolidColor(OrtziColors.Ink),
-                            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
-                            keyboardActions = KeyboardActions(
-                                onSend = {
-                                    if (freeAnswer.isNotBlank()) {
-                                        val text = freeAnswer
-                                        if (onQuestionAnswer(text)) {
-                                            freeAnswer = ""
-                                        }
-                                    }
-                                },
-                            ),
-                            decorationBox = { innerTextField ->
-                                Box(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .heightIn(min = 48.dp),
-                                    contentAlignment = Alignment.CenterStart,
-                                ) {
-                                    if (freeAnswer.isEmpty()) {
-                                        Text(
-                                            text = "Another answer",
-                                            fontSize = 16.sp,
-                                            color = OrtziColors.Ink3,
-                                        )
-                                    }
-                                    innerTextField()
-                                }
-                            },
-                            modifier = Modifier
-                                .weight(1f)
-                                .heightIn(min = 48.dp)
-                                .onFocusChanged { inputFocused = it.isFocused }
-                                .testTag("question_input"),
-                        )
-                        Box(
-                            contentAlignment = Alignment.Center,
-                            modifier = Modifier
-                                .size(48.dp)
-                                .clip(CircleShape)
-                                .clickable(
-                                    role = Role.Button,
-                                    onClick = {
-                                        if (freeAnswer.isNotBlank()) {
-                                            val text = freeAnswer
-                                            if (onQuestionAnswer(text)) {
-                                                freeAnswer = ""
-                                            }
-                                        }
-                                    },
-                                )
-                                .semantics { contentDescription = "Send the answer" },
-                        ) {
-                            Box(
-                                contentAlignment = Alignment.Center,
-                                modifier = Modifier
-                                    .size(36.dp)
-                                    .clip(CircleShape)
-                                    .background(OrtziColors.Ink),
-                            ) {
-                                OrtziIcon(
-                                    resId = R.drawable.ic_arrow_up,
-                                    contentDescription = null,
-                                    size = 15.dp,
-                                    tint = OrtziColors.Bg,
-                                )
-                            }
-                        }
-                    }
-                }
-            }
-        }
     }
 }
 
@@ -2427,6 +2202,7 @@ internal fun ComposerBox(
     modelOption: ModelOption? = null,
     modelRefusal: String? = null,
     onUseModel: () -> Unit = {},
+    cursor: Cursor? = null,
     modifier: Modifier = Modifier,
 ) {
     if (voiceRecording != null) {
@@ -2537,6 +2313,7 @@ internal fun ComposerBox(
                     .fillMaxWidth()
                     .heightIn(min = 48.dp, max = 168.dp)
                     .then(if (focusRequester != null) Modifier.focusRequester(focusRequester) else Modifier)
+                    .then(if (cursor != null) Modifier.takes(cursor).holds(cursor) else Modifier)
                     .onFocusChanged { focused = it.isFocused }
                     .testTag("composer_input"),
             )
@@ -3049,7 +2826,7 @@ internal fun QuietButton(
 }
 
 @Composable
-private fun SecondaryButton(
+internal fun SecondaryButton(
     label: String,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
@@ -3074,102 +2851,6 @@ private fun SecondaryButton(
             color = OrtziColors.Ink,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
-        )
-    }
-}
-
-@Composable
-private fun FlexWrapButtons(
-    horizontalGap: Dp,
-    verticalGap: Dp,
-    modifier: Modifier = Modifier,
-    content: @Composable () -> Unit,
-) {
-    Layout(content = content, modifier = modifier) { measurables, constraints ->
-        val hGap = horizontalGap.roundToPx()
-        val vGap = verticalGap.roundToPx()
-        val maxWidth = constraints.maxWidth
-        val naturalConstraints = constraints.copy(minWidth = 0, minHeight = 0)
-        val naturalWidths = measurables.map { it.maxIntrinsicWidth(constraints.maxHeight).coerceAtMost(maxWidth) }
-
-        val rows = mutableListOf<MutableList<Int>>()
-        var currentRow = mutableListOf<Int>()
-        var currentWidth = 0
-        for (i in measurables.indices) {
-            val w = naturalWidths[i]
-            val needed = if (currentRow.isEmpty()) w else currentWidth + hGap + w
-            if (currentRow.isNotEmpty() && needed > maxWidth) {
-                rows.add(currentRow)
-                currentRow = mutableListOf(i)
-                currentWidth = w
-            } else {
-                currentRow.add(i)
-                currentWidth = needed
-            }
-        }
-        if (currentRow.isNotEmpty()) {
-            rows.add(currentRow)
-        }
-
-        val placedRows = rows.map { rowIndices ->
-            val totalGap = hGap * (rowIndices.size - 1)
-            val baseSum = rowIndices.sumOf { naturalWidths[it] }
-            val extra = (maxWidth - totalGap - baseSum).coerceAtLeast(0)
-            val perItem = extra / rowIndices.size
-            val remainder = extra % rowIndices.size
-            rowIndices.mapIndexed { idx, i ->
-                val targetWidth = (naturalWidths[i] + perItem + if (idx < remainder) 1 else 0)
-                    .coerceAtMost(maxWidth)
-                measurables[i].measure(
-                    Constraints(
-                        minWidth = targetWidth,
-                        maxWidth = targetWidth,
-                        minHeight = naturalConstraints.minHeight,
-                        maxHeight = naturalConstraints.maxHeight,
-                    ),
-                )
-            }
-        }
-
-        val rowHeights = placedRows.map { row -> row.maxOfOrNull(Placeable::height) ?: 0 }
-        val totalHeight = rowHeights.sum() + vGap * (placedRows.size - 1).coerceAtLeast(0)
-
-        layout(maxWidth, totalHeight) {
-            var y = 0
-            placedRows.forEachIndexed { rowIdx, row ->
-                var x = 0
-                row.forEach { placeable ->
-                    placeable.placeRelative(x, y)
-                    x += placeable.width + hGap
-                }
-                y += rowHeights[rowIdx] + vGap
-            }
-        }
-    }
-}
-
-@Composable
-private fun PrimaryButton(
-    label: String,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    Box(
-        contentAlignment = Alignment.Center,
-        modifier = modifier
-            .height(48.dp)
-            .widthIn(min = 48.dp)
-            .clip(RoundedCornerShape(12.dp))
-            .background(OrtziColors.Ink)
-            .clickable(role = Role.Button, onClick = onClick)
-            .padding(horizontal = 16.dp),
-    ) {
-        Text(
-            text = label,
-            fontSize = 15.sp,
-            fontWeight = OrtziWeights.MediumStrong,
-            color = OrtziColors.Bg,
-            maxLines = 1,
         )
     }
 }

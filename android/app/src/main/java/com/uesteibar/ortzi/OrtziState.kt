@@ -1662,6 +1662,23 @@ class OrtziState(
         return true
     }
 
+    fun answerChoices(conversationId: String, requestId: String, choices: List<String>) {
+        enqueueIntent { it.answerChoices(conversationId, requestId, choices) }
+    }
+
+    /** The value goes to the core as he typed it. It is not kept here. */
+    fun answerSecret(conversationId: String, requestId: String, value: String) {
+        enqueueIntent { it.answerSecret(conversationId, requestId, value) }
+    }
+
+    fun answerLogin(conversationId: String, requestId: String, identifier: String, password: String) {
+        enqueueIntent { it.answerLogin(conversationId, requestId, identifier, password) }
+    }
+
+    fun skipRequest(conversationId: String, requestId: String) {
+        enqueueIntent { it.skipRequest(conversationId, requestId) }
+    }
+
     private fun restoreDraftText(conversationId: String, previousText: String) {
         val current = draftFor(conversationId)
         val restored = if (current.isEmpty()) previousText else "$previousText\n$current"

@@ -18,6 +18,7 @@ mod peer;
 mod pictures;
 mod pin;
 mod rename;
+mod requests;
 mod roster;
 mod short_list;
 mod silent;

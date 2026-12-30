@@ -106,6 +106,9 @@ desktop-rig-e2e ref="": desktop-deps
     (cd desktop/ui && npm run build -- --logLevel error)
     name="desktop-rig-$$"
     trap 'just rig-down "$name" >/dev/null 2>&1 || true' EXIT
+    # A login to save and a one-time code need a browser on the rig: the one of these tests.
+    ORTZI_RIG_BROWSER="${ORTZI_RIG_BROWSER:-$(cd desktop/ui && node -p 'require("@playwright/test").chromium.executablePath()')}"
+    export ORTZI_RIG_BROWSER
     rig="$(just rig-up "$name" "{{ref}}" | tail -n 1)"
     # The rig's token goes to the tests through the environment, never to the screen.
     field() {
@@ -333,6 +336,18 @@ android-rig-test ref="": android-lib android-emulator
     run_rig_case "approvalDeny_turnContinuesAndComposerReturnsToSteer" "false"
     run_rig_case "question_showsChoicesTapBlueAnswersAndShowsReceipt" "false"
     run_rig_case "question_typedAnswerInCardIsAcceptedAndShowsReceipt" "false"
+    run_rig_case "request_aKeyGoesToTheGatewayOrIsSkipped" "false"
+    keys=".rig/homes/$name/profiles/alpha/.env"
+    grep -q '^RIG_EXAMPLE_API_KEY_1=.' "$keys" && ! grep -q '^RIG_EXAMPLE_API_KEY_2=.' "$keys" \
+        || { echo "FAILED: the gateway does not have the key that he sent, or has the one that he skipped"; exit 1; }
+    run_rig_case "request_passwordsReachSudoAndTheVault" "false"
+    test -e ".rig/homes/$name/os/home/rig-vault-unlocked"
+    if [ -n "${ORTZI_RIG_BROWSER:-}" ]; then
+        run_rig_case "request_aLoginAndACodeGoToTheirPage" "false"
+    else
+        echo "not run: request_aLoginAndACodeGoToTheirPage needs ORTZI_RIG_BROWSER (docs/rig.md)"
+    fi
+    run_rig_case "request_severalChoicesGoTogetherAndAGuardedFileIsAnEdit" "false"
     run_rig_case "archive_swipeIdleArchivesAndUndoRestores_workingRefusesWithReason" "false"
     run_rig_case "effort_modelSheetChangesEffortAndSurvivesAppRestart" "false"
     run_rig_case "model_pickInAChatShowsWhatTheGatewayTookAndTheKeptListSurvivesRestart" "false"

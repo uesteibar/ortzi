@@ -142,10 +142,16 @@ Take every value from `mocks/r3/shared/tokens.css`. The main ones:
 
 ## Requests
 
-- **Approval:** a card docked directly above the composer, so it cannot scroll away. It shows the title, the full command in mono and the one-line reason. Actions in this order: Deny (quiet), Always in this session (secondary), Allow once (primary). On desktop ⌘↵ allows once.
-- **Question:** the same dock, with the question, the choices as buttons and a text field for another answer.
+- **Approval:** a card docked directly above the composer, so it cannot scroll away. It shows the title, the full command in mono and the one-line reason. Actions in this order: Deny (quiet), Always in this session (secondary), Allow once (primary). On desktop ⌘↵ allows once. Only what the gateway takes is offered. The title says what it is for: a command, the edit of a file (its path and the changed lines), or a scheduled job.
+- **Question:** the same dock, with the question, the choices as buttons and a text field for another answer. On desktop that field is the composer below. The text of a choice wraps and is never cut. Short choices stand side by side.
+- **More than one answer:** each choice is a row with a checkbox, and Send (primary) answers with those that are picked.
+- **Questions that belong together** come one at a time, with their place before the time ("1 of 3").
+- **A key, the sudo password, a master password, a one-time code:** what it is for in mono, one masked field with a round send button, and Skip (quiet). A key also says "Saved on the gateway. The bot does not see it."
+- **A login to save:** the site in mono, a field for the name, a masked field for the password, Save login (primary) and Skip.
+- **Anything else:** "<bot> is waiting for you" and "Ortzi cannot show this request. Answer it in the official app." It has no actions.
+- A tall card scrolls inside itself and leaves the composer in sight.
 - Magenta marks the card with an edge or a mark. It never fills the card.
-- After an answer, the card becomes a one-line receipt in the transcript, such as "Allowed once · 23:41".
+- After an answer, the card becomes a one-line receipt in the transcript, such as "Allowed once · 23:41". What he typed into a masked field is never in it: "Key sent", "Password sent", "Code sent", "Login sent" or "Skipped".
 
 ## New session
 
@@ -307,7 +313,6 @@ The mocks do not cover these. When the build reaches one, propose the smallest d
 - Connection states: offline, reconnecting, the gateway is down, a send failed, a quota error with its reset time.
 - Empty states: no bots, a bot chat with no messages.
 - Content in messages: code blocks, tables, images, files, long output. What the attach button offers.
-- Sudo and secret prompts from the gateway, which are a different kind of request.
 - A line `::preview{file=…}` in a reply. The gateway may send it, and Ortzi does not render HTML UI.
 - How unread state and the recent lists stay equal on two devices.
 - A narrow desktop window.

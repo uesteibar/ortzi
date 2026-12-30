@@ -288,6 +288,70 @@ def question(run):
     return f"arrived as event clarify.request; answer -> {reply.get('status')}; payload keys {sorted(payload)}"
 
 
+# Made up. The record holds `<value>` in its place.
+VALUE = "made-up-7f3a"
+LOGIN = json.dumps({"identifier": "someone@example.com", "password": VALUE})
+# What the bot does, the request that this puts to him, his answer, and what the tool then says.
+REQUESTS = [("[[key 3]]", "secret", {"value": VALUE}, '"success": true'),
+            ("[[key 4]]", "secret", {"value": ""}, '"success": true'),
+            ("[[sudo smoke]]", "sudo", {"value": VALUE}, "rig-sudo: a password came"),
+            ("[[vault unlock]]", "vault.unlock_prompt", {"value": VALUE}, '"success": true'),
+            ("[[page login]] [[vault save_login]]", "vault.save_login", {"value": LOGIN}, '"success": true'),
+            ("[[page code]] [[vault enter_code]]", "vault.code", {"value": VALUE}, '"success": true')]
+
+
+def requests(run):
+    """What the gateway asks with a request of its own, which `session.resume` lists while it is open."""
+    gateway = run.connect()
+    gateway.answers_requests = True
+    seen = []
+
+    def asked(sid, method):
+        request = gateway.wait(lambda: next(iter(gateway.requests), None), 40, f"{method} request")
+        assert request["method"] == method, request
+        gateway.requests.clear()
+        opened = call(gateway, "session.resume", sid, omit_messages=True)["open_requests"]
+        assert [r["id"] for r in opened] == [request["id"]], opened
+        return request
+
+    def said(sid, index, expected):
+        _, done = complete(gateway, sid, index)
+        assert expected in done["payload"]["text"], done["payload"]["text"][:300]
+
+    for text, method, result, expected in REQUESTS:
+        sid = new_session(gateway)
+        index, _ = start_turn(gateway, sid, text)
+        request = asked(sid, method)
+        gateway.answer(request, result)
+        said(sid, index, expected)
+        seen.append(method)
+
+    # A client that takes a whole set of questions gets them in one request, and locks each answer.
+    sid = new_session(gateway)
+    index = len(gateway.events)
+    submit(gateway, sid, "[[ask First? | a | b || Second?]]", clarify_batch=True)
+    request = asked(sid, "clarify")
+    for question, answer in zip(request["params"]["questions"], ("b", "Words")):
+        locked = call(gateway, "clarify.lock", request_id=request["id"], question_id=question["qid"], answer=answer)
+    assert locked == {"status": "ok", "remaining": []}, locked
+    said(sid, index, "Words")
+
+    # More than one choice, and a guarded file.
+    sid = new_session(gateway)
+    index, request = ask(gateway, sid, "[[pick Which ones? | Android | macOS | Linux]]", "clarify")
+    assert request["payload"]["multi_select"], request
+    call(gateway, "clarify.respond", sid, execution_generation=request["execution_generation"],
+         prompt_id=request["payload"]["prompt_id"], answer=json.dumps(["macOS", "Linux"]))
+    said(sid, index, "Linux")
+    sid = new_session(gateway)
+    index, request = ask(gateway, sid, "[[write AGENTS.md | A rule.]]", "approval")
+    call(gateway, "approval.respond", sid, execution_generation=request["execution_generation"],
+         prompt_id=request["payload"]["prompt_id"], choice="deny")
+    said(sid, index, "denied by the user")
+    assert request["payload"]["choices"] == ["once", "deny"], request
+    return f"{', '.join(seen)} and clarify arrived as requests, open in session.resume until answered"
+
+
 def two_viewers(run):
     first = run.connect("a")
     sid = new_session(first)
@@ -383,7 +447,8 @@ def rebuild(events):
 SCENARIOS = [("a", "sign-in", sign_in), ("b", "plain-turn", plain_turn), ("c", "steer", steer),
              ("d", "queue", queue), ("e", "held-queue", held_queue), ("f", "approval", approval),
              ("g", "question", question), ("h", "two-viewers", two_viewers),
-             ("i", "working-state", working_state), ("j", "reconnect", reconnect)]
+             ("i", "working-state", working_state), ("j", "reconnect", reconnect),
+             ("k", "requests", requests)]
 
 
 # --- runner ---------------------------------------------------------------------------------

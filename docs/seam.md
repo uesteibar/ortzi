@@ -17,12 +17,16 @@ One handle, `OrtziCore`, and one listener, `CoreListener`.
 | `conversation(id)` | `Conversation`, without opening it |
 | `openConversation(id)` / `closeConversation(id)` | starts or stops the snapshot and patches |
 | `loadOlder(id)` | adds the messages before the first one that shows. See "A long conversation" |
-| `send(id, text, voice?, attachments?)` | message when idle, steer while a turn runs, answer to an open question, queued while an approval waits. With files, see "Attached files" |
+| `send(id, text, voice?, attachments?)` | message when idle, steer while a turn runs, answer to an open question, queued while any other request waits. With files, see "Attached files" |
 | `queue(id, text)` | a message for after this turn |
 | `editQueued(id, messageId, text)` / `removeQueued(id, messageId)` | |
 | `stop(id)` / `resumeQueue(id)` | stop holds the queue |
 | `answerApproval(id, requestId, decision)` | `deny`, `allowSession`, `allowOnce` |
-| `answerQuestion(id, requestId, answer)` | |
+| `answerQuestion(id, requestId, answer)` | one choice, or his own words |
+| `answerChoices(id, requestId, choices)` | the choices that he picked, for a question with `multiSelect` |
+| `answerSecret(id, requestId, value)` | what he typed into the masked field of a `secret`. Never empty |
+| `answerLogin(id, requestId, identifier, password)` | for a `login` |
+| `skipRequest(id, requestId)` | goes on without what a `secret` or a `login` asks for |
 | `setModel(id, modelId)` / `setEffort(id, effort)` | |
 | `confirmModel(id)` | his yes to `composer.confirm`. Without a question it does nothing |
 | `renameSession(id, title)` | a new name for a session. See "A rename" for when it is refused |
@@ -199,6 +203,20 @@ timer runs for it.
 While a request waits, `status` is null and `composer.turnRunning` stays true: the turn does run.
 A shell looks at `request` before `turnRunning`, and shows neither "Steer" nor Stop next to the
 card. The status line returns when the request is answered or settled.
+
+`request` has one of five types:
+
+| `type` | What it is | Answered with |
+| --- | --- | --- |
+| `approval` | `command` is what he allows, in lines. `choices` are the decisions that the gateway takes, in the order to draw | `answerApproval` |
+| `question` | `choices` may be empty. With `multiSelect` he can pick several. `step` is its place among questions that belong together | `answerQuestion`, `answerChoices` or `send` |
+| `secret` | `kind` is `key`, `sudo`, `unlock` or `code`. `detail` is what it is for, as code. `detail` and `prompt` may be empty | `answerSecret` or `skipRequest` |
+| `login` | a name and a password to save for `site` | `answerLogin` or `skipRequest` |
+| `unsupported` | something that Ortzi cannot show. Another client can answer it | nothing |
+
+**A value that he types** for a `secret` or a `login` goes into the call and nowhere else. A shell keeps
+it in the field, not in a draft or in saved state, and does not log the call. The bridge does not
+repeat it in an error. When the gateway did not take an answer, the same request comes back.
 
 A bot's `name` is the one the official apps show: the title of the bot, else the display name of its
 profile, else `Hermes` for the `default` profile and the profile's name with capitals for another.

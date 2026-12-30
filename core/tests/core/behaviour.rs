@@ -221,12 +221,43 @@ fn a_waiting_chat_has_a_running_turn_and_its_status_line_returns_with_the_answer
             Request::Question { id: request, .. } => {
                 h.core.answer_question(id.into(), request, "Friday".into())
             }
+            other => panic!("not of the fixture: {other:?}"),
         }
         .unwrap();
 
         let status = h.conversation(id).status.expect("it works again");
         assert_eq!(status.text, after);
     }
+}
+
+#[test]
+fn a_message_that_asks_for_a_card_brings_it_and_its_answer_goes_on() {
+    let h = harness();
+    let id = "c_civic";
+    let ask = |what: &str| {
+        h.core.send(id.into(), what.into(), None).unwrap();
+        h.conversation(id).request.expect("a card")
+    };
+    h.open(id);
+    let key = ask("ask key").id().to_string();
+    h.core.skip_request(id.into(), key).unwrap();
+    assert!(h.conversation(id).status.is_some(), "it works again");
+    h.settle();
+
+    // Three questions, one after another.
+    let mut seen = vec![ask("ask three")];
+    for _ in 0..2 {
+        let last = seen.last().unwrap().id().to_string();
+        h.core
+            .answer_question(id.into(), last, "Words".into())
+            .unwrap();
+        seen.push(h.conversation(id).request.expect("the next one"));
+    }
+    let steps = seen.iter().map(|request| match request {
+        Request::Question { step, .. } => step.expect("a place").number,
+        other => panic!("not a question: {other:?}"),
+    });
+    assert_eq!(steps.collect::<Vec<_>>(), [1, 2, 3]);
 }
 
 #[test]

@@ -1,6 +1,7 @@
 //! The backend of a real gateway. `engine` runs on a thread of its own and talks to the gateway.
 //! What it hears goes into the state through `OrtziCore::update`, where `session` applies it.
 
+mod asked;
 mod attach;
 mod auth;
 mod catalog;
@@ -110,13 +111,14 @@ impl GatewayBackend {
             return;
         };
         let receipt_id = receipt.id.clone();
-        let generation =
+        let (generation, way) =
             lock(&self.sessions).answered(world, &conversation_id, &request_id, receipt);
         let _ = self.orders.send(Order::Respond {
             conversation_id,
             request_id,
             receipt_id,
             answer,
+            way,
             generation,
         });
     }
@@ -354,6 +356,13 @@ impl Backend for GatewayBackend {
                 answer,
             } => {
                 self.answer(world, conversation_id, request_id, Answer::Question(answer));
+            }
+            Command::AnswerSecret {
+                conversation_id,
+                request_id,
+                value,
+            } => {
+                self.answer(world, conversation_id, request_id, Answer::Value(value));
             }
             Command::ResumeQueue { conversation_id } => {
                 lock(&self.sessions).resume_queue(world, &conversation_id);
