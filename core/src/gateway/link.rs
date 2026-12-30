@@ -150,7 +150,7 @@ impl Rest {
 
     /// A call with the bearer. A bearer that has ended is replaced, and the call made again.
     async fn ask(&self, method: Verb, path: &str) -> Result<reqwest::Response, LinkError> {
-        self.call(method, self.url(path)?, None).await
+        self.call(method, self.url(path)?, None, TIMEOUT).await
     }
 
     fn url(&self, path: &str) -> Result<Url, LinkError> {
@@ -163,9 +163,11 @@ impl Rest {
         method: Verb,
         url: Url,
         json: Option<String>,
+        patience: Duration,
     ) -> Result<reqwest::Response, LinkError> {
         let send = async |bearer: &str| {
             let mut request = self.client.request(method.clone(), url.clone());
+            request = request.timeout(patience);
             if let Some(json) = &json {
                 request = request.header(CONTENT_TYPE, auth::JSON).body(json.clone());
             }
@@ -234,16 +236,29 @@ impl Rest {
         answer
     }
 
-    /// Posts JSON. `path` has no query of its own.
+    /// Reads `path`, which has no query of its own.
+    pub async fn get_with<T: DeserializeOwned>(
+        &self,
+        path: &str,
+        query: &[(&str, &str)],
+    ) -> Result<T, LinkError> {
+        let mut url = self.url(path)?;
+        url.query_pairs_mut().extend_pairs(query);
+        auth::read(self.call(Verb::GET, url, None, TIMEOUT).await?).await
+    }
+
+    /// Posts JSON. `path` has no query of its own. A large body is given longer than `TIMEOUT`.
     pub async fn post<T: DeserializeOwned>(
         &self,
         path: &str,
         query: &[(&str, &str)],
         body: &Value,
+        patience: Duration,
     ) -> Result<T, LinkError> {
         let mut url = self.url(path)?;
         url.query_pairs_mut().extend_pairs(query);
-        auth::read(self.call(Verb::POST, url, Some(body.to_string())).await?).await
+        let body = Some(body.to_string());
+        auth::read(self.call(Verb::POST, url, body, patience).await?).await
     }
 }
 
@@ -261,6 +276,16 @@ impl Rpc {
         method: Method,
         params: Value,
     ) -> Result<T, LinkError> {
+        self.call_within(method, params, TIMEOUT).await
+    }
+
+    /// As `call`, for a call that may take longer than the others.
+    pub async fn call_within<T: DeserializeOwned>(
+        &self,
+        method: Method,
+        params: Value,
+        patience: Duration,
+    ) -> Result<T, LinkError> {
         let id = self.next_id.fetch_add(1, Ordering::Relaxed);
         let (answer, response) = oneshot::channel();
         self.waiting
@@ -273,7 +298,7 @@ impl Rpc {
         self.frames
             .send(request(id, method, params))
             .map_err(|_| LinkError::Unreachable)?;
-        let answer = timeout(TIMEOUT, response)
+        let answer = timeout(patience, response)
             .await
             .map_err(|_| LinkError::Failed)?
             .map_err(|_| LinkError::Unreachable)?;

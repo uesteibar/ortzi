@@ -27,6 +27,47 @@ impl std::fmt::Debug for VoiceNote {
     }
 }
 
+/// A file that he attaches to a message, for `send` and `createSession`.
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize, TS, uniffi::Record)]
+#[serde(rename_all = "camelCase")]
+pub struct Attachment {
+    pub name: String,
+    /// Such as `image/png` or `text/plain`.
+    pub mime_type: String,
+    /// The content, in standard base64.
+    pub data_base64: String,
+}
+
+/// The content is never printed, so that it reaches no log.
+impl std::fmt::Debug for Attachment {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Attachment")
+            .field("mime_type", &self.mime_type)
+            .finish_non_exhaustive()
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS, uniffi::Enum)]
+#[serde(rename_all = "camelCase")]
+pub enum FileKind {
+    Image,
+    File,
+}
+
+/// A file of a message of his.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS, uniffi::Record)]
+#[serde(rename_all = "camelCase")]
+pub struct FileRef {
+    pub name: String,
+    pub mime_type: String,
+    pub kind: FileKind,
+    /// Not known for every file that was sent from elsewhere.
+    #[ts(type = "number | null")]
+    pub size_bytes: Option<u64>,
+    /// A `data:` URL of the picture, when the core can give it. Without one, show the name.
+    pub image: Option<String>,
+}
+
 /// The one mark of a row: the strongest of needs you, working and unread.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS, uniffi::Enum)]
 #[serde(rename_all = "camelCase")]
@@ -273,6 +314,9 @@ pub enum ItemBody {
         steer: bool,
         /// Set for a voice note: its length. `text` is then the transcript.
         voice_seconds: Option<u32>,
+        /// The files that he attached, in his order. `text` is empty when the message is only
+        /// files.
+        files: Vec<FileRef>,
     },
     /// The bot's reply.
     Reply {
@@ -373,12 +417,55 @@ pub enum ApprovalDecision {
     AllowOnce,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS, uniffi::Enum)]
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize, TS, uniffi::Enum,
+)]
 #[serde(rename_all = "camelCase")]
 pub enum Effort {
+    /// Thinking is off.
+    None,
+    Minimal,
     Low,
     Medium,
     High,
+    Xhigh,
+    Max,
+    Ultra,
+    Persistent,
+}
+
+impl Effort {
+    /// Every level a client of the gateway can set, from the least to the most.
+    pub const ALL: [Effort; 9] = [
+        Effort::None,
+        Effort::Minimal,
+        Effort::Low,
+        Effort::Medium,
+        Effort::High,
+        Effort::Xhigh,
+        Effort::Max,
+        Effort::Ultra,
+        Effort::Persistent,
+    ];
+
+    /// The name of the level, the same in the views and on the gateway.
+    pub(crate) fn word(self) -> &'static str {
+        match self {
+            Effort::None => "none",
+            Effort::Minimal => "minimal",
+            Effort::Low => "low",
+            Effort::Medium => "medium",
+            Effort::High => "high",
+            Effort::Xhigh => "xhigh",
+            Effort::Max => "max",
+            Effort::Ultra => "ultra",
+            Effort::Persistent => "persistent",
+        }
+    }
+
+    pub(crate) fn named(word: &str) -> Option<Effort> {
+        Effort::ALL.into_iter().find(|effort| effort.word() == word)
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS, uniffi::Record)]
@@ -497,11 +584,28 @@ pub struct ModelOption {
     pub name: String,
     pub provider: String,
     pub recent: bool,
+    /// The effort levels that the model offers, from the least to the most. Empty when it has no
+    /// effort setting.
+    pub efforts: Vec<Effort>,
+    /// Null when the gateway does not say.
+    pub price: Option<ModelPrice>,
+}
+
+/// What a model costs for a million tokens, as the gateway writes it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS, uniffi::Record)]
+#[serde(rename_all = "camelCase")]
+pub struct ModelPrice {
+    pub input: String,
+    pub output: String,
+    pub free: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS, uniffi::Record)]
 #[serde(rename_all = "camelCase")]
 pub struct ModelGroup {
+    /// Stays the same from one list to the next.
+    pub id: String,
+    /// The name to show.
     pub provider: String,
     pub models: Vec<ModelOption>,
 }
@@ -513,6 +617,8 @@ pub struct ModelList {
     pub recent: Vec<ModelOption>,
     pub groups: Vec<ModelGroup>,
     pub matches: Vec<ModelOption>,
+    /// Every effort level, from the least to the most: the columns of a selector.
+    pub efforts: Vec<Effort>,
 }
 
 /// The finder's groups, in the order they show.

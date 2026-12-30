@@ -2,6 +2,7 @@
 
 use std::cmp::Reverse;
 
+use crate::files;
 use crate::state::{Bot, Conv, Model, World};
 use crate::view::*;
 
@@ -31,12 +32,15 @@ fn preview(conv: &Conv) -> String {
     }
     let mut finished = items(conv).rev().filter(|i| !Conv::is_streaming(i));
     let last = finished.find_map(|item| match &item.body {
-        ItemBody::User { text, .. } => Some(text),
-        ItemBody::Reply { markdown, .. } => Some(markdown),
+        // A message of files only is its files.
+        ItemBody::User { text, files, .. } if text.is_empty() => Some(files::names(files)),
+        ItemBody::User { text, .. } => Some(text.clone()),
+        ItemBody::Reply { markdown, .. } => Some(markdown.clone()),
         // A message of another bot is not the last word: the answer to it is.
         ItemBody::Receipt { .. } | ItemBody::Peer { .. } => None,
     });
     let line = last
+        .as_deref()
         .and_then(|text| text.lines().find(|l| !l.trim().is_empty()))
         .unwrap_or_default();
     line.trim_start_matches(['#', '-', '>', ' '])
@@ -320,41 +324,51 @@ pub(crate) fn places(world: &World, query: &str) -> Places {
     }
 }
 
-pub(crate) fn models(world: &World, query: &str) -> ModelList {
+pub(crate) fn models(
+    world: &World,
+    query: &str,
+    bot_id: Option<&str>,
+    conversation_id: Option<&str>,
+) -> ModelList {
+    let conv = conversation_id.and_then(|id| world.conv(id));
+    let offered = world.offered(
+        conv.map(|c| c.bot_id.as_str()).or(bot_id),
+        conv.map(|c| c.model_id.as_str()),
+    );
     let option = |m: &Model| ModelOption {
         id: m.id.clone(),
         name: m.name.clone(),
         provider: m.provider.clone(),
         recent: world.recent_model_ids.contains(&m.id),
+        efforts: m.efforts.clone(),
+        price: m.price.clone(),
     };
     let mut list = ModelList {
         recent: Vec::new(),
         groups: Vec::new(),
         matches: Vec::new(),
+        efforts: Effort::ALL.to_vec(),
     };
     if !query.trim().is_empty() {
-        list.matches = world
-            .models
+        // A search finds those too that the groups leave out.
+        list.matches = offered
             .iter()
-            .filter(|m| matches(query, &format!("{} {}", m.name, m.provider)))
-            .map(option)
+            .filter(|(m, _)| matches(query, &format!("{} {}", m.name, m.provider)))
+            .map(|(m, _)| option(m))
             .collect();
         return list;
     }
     list.recent = world
         .recent_model_ids
         .iter()
-        .filter_map(|id| world.model(id))
-        .map(option)
+        .filter_map(|id| offered.iter().find(|(m, _)| &m.id == id))
+        .map(|(m, _)| option(m))
         .collect();
-    for model in &world.models {
-        match list
-            .groups
-            .iter_mut()
-            .find(|g| g.provider == model.provider)
-        {
+    for (model, _) in offered.iter().filter(|(_, shown)| *shown) {
+        match list.groups.iter_mut().find(|g| g.id == model.group) {
             Some(group) => group.models.push(option(model)),
             None => list.groups.push(ModelGroup {
+                id: model.group.clone(),
                 provider: model.provider.clone(),
                 models: vec![option(model)],
             }),

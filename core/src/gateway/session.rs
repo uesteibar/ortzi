@@ -6,18 +6,22 @@ use std::time::Instant;
 
 use serde_json::{Value, json};
 
+use super::attach;
+use super::catalog;
 use super::face::{self, face};
+use super::link::LinkError;
 use super::map::{self, Kept, WORKING, WRITING};
 use super::notes;
 use super::pictures::Pictures;
 use super::queue::{Replacement, Waiting};
 use super::turn::Turn;
 use super::wire::{
-    Complete, Info, ModelOptions, PendingInput, PendingPrompt, Profile, ReadState, Row, Signal,
-    StoredSession, TextPlace, Transcript, TreeProject,
+    Capability, Complete, Info, ModelOptions, PendingInput, PendingPrompt, Profile, ProviderModels,
+    ReadState, Row, Signal, StoredSession, TextPlace, Transcript, TreeProject,
 };
 use super::words::words;
-use crate::state::{Bot, Conv, Model, Project, World};
+use crate::backend::Attached;
+use crate::state::{Bot, Conv, Model, Offer, Project, World};
 use crate::view::*;
 
 /// The sessions that he starts himself. Cron, chat platforms and subagents stay out.
@@ -248,14 +252,54 @@ fn listed(models: &[Model], name: &str, provider: Option<&str>) -> String {
         .map_or_else(|| name.to_string(), |m| m.id.clone())
 }
 
+/// Keeps a model that the gateway named, unless it is known already.
+fn learn(world: &mut World, provider: &ProviderModels, name: &str) {
+    let id = model_id(&provider.slug, name);
+    if world.model(&id).is_some() {
+        return;
+    }
+    let price = provider.pricing.get(name).and_then(|price| {
+        Some(ModelPrice {
+            input: price.input.clone()?,
+            output: price.output.clone()?,
+            free: price.free,
+        })
+    });
+    world.models.push(Model {
+        id,
+        name: name.to_string(),
+        provider: provider.name.clone(),
+        group: provider.slug.clone(),
+        efforts: levels(provider.capabilities.get(name)),
+        price,
+    });
+}
+
+/// The levels that a model offers, from least to most, by what the gateway says about it.
+fn levels(said: Option<&Capability>) -> Vec<Effort> {
+    let Some(said) = said else {
+        return Effort::ALL.to_vec();
+    };
+    if said.reasoning == Some(false) {
+        return Vec::new();
+    }
+    let declared = said.reasoning_efforts.as_deref().unwrap_or_default();
+    Effort::ALL
+        .into_iter()
+        .filter(|level| match level {
+            // Thinking turned off. It is not one of the levels that a model declares.
+            Effort::None => said.can_disable_reasoning != Some(false),
+            // The gateway refuses it where it does not offer it.
+            Effort::Persistent => said.persistent_reasoning == Some(true),
+            level => declared.is_empty() || declared.iter().any(|word| word == level.word()),
+        })
+        .collect()
+}
+
 /// A session that names no effort has the one of its bot, which the gateway does not tell.
 fn effort_named(name: &str) -> Option<Effort> {
-    match name {
-        "" => None,
-        "none" | "minimal" | "low" => Some(Effort::Low),
-        "medium" => Some(Effort::Medium),
-        _ => Some(Effort::High),
-    }
+    // A level that a later gateway adds is shown as high.
+    (!name.is_empty()).then(|| Effort::named(name).unwrap_or(Effort::High))
 }
 
 impl Thread {
@@ -354,8 +398,11 @@ impl Thread {
         let at = match self.turns.iter().position(|t| t.submission_id == id) {
             Some(at) => at,
             None => {
-                let text = input.text.clone().or(queued).unwrap_or_default();
-                let bubble = map::user_item(map::bubble_id(&id), now_ms, &text, false);
+                let (typed, files) = queued.unzip();
+                let text = input.text.clone().or(typed).unwrap_or_default();
+                let mut bubble = map::user_item(map::bubble_id(&id), now_ms, &text, false);
+                // The text of a waiting input does not name its pictures.
+                map::show_files(&mut bubble, files.unwrap_or_default());
                 self.retire_the_over();
                 let mut turn = Turn::new(bubble, id.clone());
                 turn.unsaid = !notes::is_his(input);
@@ -449,7 +496,7 @@ fn one_line(text: &str) -> String {
 
 /// The first line of a preview or a name of the gateway, which it may have cut from a note.
 fn listed_line(text: Option<&str>) -> String {
-    let line = one_line(&words(text.unwrap_or_default()));
+    let line = one_line(&words(attach::listed(text.unwrap_or_default())));
     if notes::opens_note(&line) {
         String::new()
     } else {
@@ -578,9 +625,25 @@ impl Sessions {
         }
     }
 
-    pub fn queue(&mut self, world: &mut World, id: &str, message_id: String, text: String) {
+    /// Notes what his files show, under the names by which a stored copy of the message gives
+    /// them back.
+    pub fn files_sent(&mut self, id: &str, attached: &Attached) {
+        if !attached.files.is_empty() {
+            let thread = self.threads.entry(id.to_string()).or_default();
+            thread.kept.knows(attached);
+        }
+    }
+
+    pub fn queue(
+        &mut self,
+        world: &mut World,
+        id: &str,
+        message_id: String,
+        text: String,
+        attached: Attached,
+    ) {
         let thread = self.threads.entry(id.to_string()).or_default();
-        thread.queue.add(message_id, text);
+        thread.queue.add(message_id, text, attached);
         self.compose(world, id);
     }
 
@@ -669,10 +732,11 @@ impl Sessions {
         let Some(thread) = self.threads.get_mut(id) else {
             return;
         };
-        let Some(text) = thread.queue.take(submission_id) else {
+        let Some((text, files)) = thread.queue.take(submission_id) else {
             return;
         };
-        let bubble = map::user_item(map::bubble_id(submission_id), now_ms, &text, false);
+        let mut bubble = map::user_item(map::bubble_id(submission_id), now_ms, &text, false);
+        map::show_files(&mut bubble, files);
         let mut turn = Turn::new(bubble, submission_id.to_string());
         turn.over = true;
         turn.failed = true;
@@ -901,6 +965,39 @@ impl Sessions {
         let cursor = thread.older.clone()?;
         thread.reading_older = true;
         Some(cursor)
+    }
+
+    /// The pictures of his messages to ask the gateway for, with the bot whose they are.
+    pub fn wanted_pictures(&mut self, id: &str) -> Option<(String, Vec<String>)> {
+        let thread = self.threads.get_mut(id)?;
+        let paths = thread.kept.unseen_pictures(&thread.rows);
+        (!paths.is_empty()).then(|| (thread.profile.clone(), paths))
+    }
+
+    /// What came of asking for one of them. One that the gateway does not serve keeps its name.
+    pub fn picture_read(
+        &mut self,
+        world: &mut World,
+        id: &str,
+        path: &str,
+        answer: Result<String, LinkError>,
+    ) {
+        let Some(thread) = self.threads.get_mut(id) else {
+            return;
+        };
+        match answer {
+            Ok(data_url) => {
+                let Some(size) = attach::shown_picture(&data_url) else {
+                    return;
+                };
+                thread.kept.pictured(path, data_url, size);
+                self.compose(world, id);
+            }
+            Err(LinkError::Unreachable | LinkError::Starting | LinkError::Busy) => {
+                thread.kept.not_asked(path);
+            }
+            Err(_) => {}
+        }
     }
 
     /// The rows that were read from `cursor`. `None`: the read failed.
@@ -1245,17 +1342,26 @@ impl Sessions {
     pub fn apply_models(&mut self, world: &mut World, offered: Vec<(String, ModelOptions)>) {
         world.models_listed += 1;
         world.models.clear();
+        world.bot_offers.clear();
         world.bot_model_ids.clear();
         for (profile, options) in offered {
-            for provider in options.providers {
-                for name in provider.models {
-                    let id = model_id(&provider.slug, &name);
-                    if world.model(&id).is_none() {
-                        let provider = provider.name.clone();
-                        world.models.push(Model { id, name, provider });
-                    }
+            let mut offers = Vec::new();
+            for provider in &options.providers {
+                let current = options.model.as_deref().filter(|_| {
+                    provider.is_current || options.provider.as_deref() == Some(&provider.slug)
+                });
+                let picked = catalog::offered(provider, current);
+                // A session may use one that the picker leaves out, so all of them are known.
+                let listed = provider.models.iter().map(String::as_str);
+                for name in picked.iter().map(|o| o.name).chain(listed) {
+                    learn(world, provider, name);
                 }
+                offers.extend(picked.iter().map(|o| Offer {
+                    model_id: model_id(&provider.slug, o.name),
+                    shown: o.shown,
+                }));
             }
+            world.bot_offers.insert(profile.clone(), offers);
             if let Some(model) = options.model {
                 let id = listed(&world.models, &model, options.provider.as_deref());
                 world.bot_model_ids.insert(profile, id);

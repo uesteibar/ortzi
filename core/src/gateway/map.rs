@@ -3,13 +3,15 @@
 use std::collections::{BTreeMap, HashMap};
 use std::time::{Duration, Instant};
 
+use super::attach;
 use super::dm::{self, Asked};
 use super::notes::{self, Ends, Note, Peer, STEER};
 use super::turn::{Turn, not_sent};
 use super::wire::Row;
 use super::words::words;
+use crate::backend::Attached;
 use crate::state::Bot;
-use crate::view::{Item, ItemBody};
+use crate::view::{FileRef, Item, ItemBody};
 
 pub(crate) const WORKING: &str = "Working";
 pub(crate) const WRITING: &str = "Writing the reply";
@@ -120,16 +122,43 @@ pub(crate) fn paragraphs<'a>(parts: impl Iterator<Item = &'a str>) -> String {
     parts.join("\n\n")
 }
 
-/// His own bubble.
+/// His own bubble, from the text of a message as it is sent or stored.
 pub(crate) fn user_item(id: String, time_ms: i64, text: &str, steer: bool) -> Item {
+    named_item(id, time_ms, text, steer, &HashMap::new())
+}
+
+/// The same, with the files that the text names shown as this device knows them, else by what
+/// their paths tell.
+fn named_item(
+    id: String,
+    time_ms: i64,
+    text: &str,
+    steer: bool,
+    known: &HashMap<String, FileRef>,
+) -> Item {
+    let (typed, named) = attach::parts(text);
+    let files = named.iter().map(|file| {
+        let found = known.get(file.key()).cloned();
+        found.unwrap_or_else(|| file.file_ref())
+    });
     Item {
         id,
         time_ms,
         body: ItemBody::User {
-            text: words(text),
+            text: words(&typed),
             steer,
             voice_seconds: None,
+            files: files.collect(),
         },
+    }
+}
+
+/// Puts the files that are known into his bubble, in the place of what its text tells.
+pub(crate) fn show_files(item: &mut Item, known: Vec<FileRef>) {
+    if let ItemBody::User { files, .. } = &mut item.body
+        && !known.is_empty()
+    {
+        *files = known;
     }
 }
 
@@ -190,9 +219,50 @@ pub(crate) struct Kept {
     answered: HashMap<i64, String>,
     /// In row order.
     marks: Vec<Mark>,
+    /// What the files that were sent from here show, by the key that a stored copy of the
+    /// message gives them back under.
+    files: HashMap<String, FileRef>,
 }
 
 impl Kept {
+    pub fn knows(&mut self, attached: &Attached) {
+        let pictures = attached.carried.pictures.iter();
+        let pictures = pictures.map(|(path, _)| attach::key(path, true));
+        let others = attached.carried.references.iter();
+        let others = others.map(|r| attach::referred(r).unwrap_or(r));
+        let keys = pictures.chain(others).map(str::to_string);
+        self.files.extend(keys.zip(attached.files.iter().cloned()));
+    }
+
+    /// The pictures that the stored messages of `rows` name and that nothing is known of. Each
+    /// is given once: from now on it is known by what its path tells.
+    pub fn unseen_pictures(&mut self, rows: &BTreeMap<i64, Row>) -> Vec<String> {
+        let mut unseen = Vec::new();
+        for row in rows.values().filter(|row| row.role == USER) {
+            let (_, named) = attach::parts(row.text.as_deref().unwrap_or_default());
+            for file in named.into_iter().filter(|file| file.picture) {
+                if !self.files.contains_key(file.key()) {
+                    self.files.insert(file.key().to_string(), file.file_ref());
+                    unseen.push(file.path);
+                }
+            }
+        }
+        unseen
+    }
+
+    /// What the gateway served of one of them.
+    pub fn pictured(&mut self, path: &str, data_url: String, size_bytes: u64) {
+        if let Some(file) = self.files.get_mut(attach::key(path, true)) {
+            file.image = Some(data_url);
+            file.size_bytes = Some(size_bytes);
+        }
+    }
+
+    /// It could not be asked for: it is unseen again.
+    pub fn not_asked(&mut self, path: &str) {
+        self.files.remove(attach::key(path, true));
+    }
+
     fn mark(&mut self, after_row: i64, unstored: Option<Sent>, items: Vec<Item>) {
         self.marks.push(Mark {
             after_row,
@@ -421,7 +491,7 @@ pub(crate) fn items(
                     })
                     .unwrap_or_else(|| format!("r:{row_id}"));
                 last_user = Some(id.clone());
-                items.push(user_item(id, time_ms, text, steer));
+                items.push(named_item(id, time_ms, stored, steer, &kept.files));
             }
             ASSISTANT if is_said(row) => {
                 reply.get_or_insert_with(|| {

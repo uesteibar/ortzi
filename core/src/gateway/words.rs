@@ -45,13 +45,7 @@ pub(super) fn words(text: &str) -> String {
     if notes::note(None, text) == Some(Note::StartsTurn) {
         return text.to_string();
     }
-    let reading = read(text);
-    let dropped = added(text, &reading);
-    // A message that is nothing but an added block is a note of the gateway, and stays one.
-    let keeps = !without(text, &dropped).trim().is_empty();
-    let dropped = if keeps { dropped } else { Vec::new() };
-
-    let kept = without(text, &dropped);
+    let kept = without_added(text);
     let mut changed = String::new();
     let mut from = 0;
     let reading = read(&kept);
@@ -62,6 +56,28 @@ pub(super) fn words(text: &str) -> String {
     }
     changed.push_str(&kept[from..]);
     changed
+}
+
+/// A message without the blocks that were added to it, its references as they are written.
+pub(super) fn without_added(text: &str) -> String {
+    let reading = read(text);
+    let dropped = added(text, &reading);
+    // A message that is nothing but an added block is a note of the gateway, and stays one.
+    let keeps = !without(text, &dropped).trim().is_empty();
+    let dropped = if keeps { dropped } else { Vec::new() };
+    without(text, &dropped)
+}
+
+/// The path of a reference that is all of `line`, after its mark such as `@file:`.
+pub(super) fn whole_reference<'a>(line: &'a str, mark: &str) -> Option<&'a str> {
+    let value = line.strip_prefix(mark)?;
+    let (length, path) = value_of(value)?;
+    (length == value.len()).then_some(path)
+}
+
+/// How many bytes the value of a reference takes, at the start of `text`.
+pub(super) fn whole_value(text: &str) -> Option<usize> {
+    value_of(text).map(|(length, _)| length)
 }
 
 /// The text without these parts, the two sides of each a paragraph apart, or a space on one line.

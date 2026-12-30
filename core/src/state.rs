@@ -22,6 +22,28 @@ pub(crate) struct Model {
     pub id: String,
     pub name: String,
     pub provider: String,
+    /// The id of its provider as the gateway groups them.
+    pub group: String,
+    /// The levels it offers, from the least to the most. Empty: it has no effort setting.
+    pub efforts: Vec<Effort>,
+    pub price: Option<ModelPrice>,
+}
+
+/// A model that the picker of a bot offers.
+pub(crate) struct Offer {
+    pub model_id: String,
+    /// False: only a search finds it.
+    pub shown: bool,
+}
+
+impl Model {
+    /// The level a new session starts with: high where the model offers it, else the nearest
+    /// below it, else the least it offers.
+    pub fn usual_effort(&self) -> Effort {
+        let below = self.efforts.iter().rev().find(|e| **e <= Effort::High);
+        let nearest = below.or_else(|| self.efforts.first());
+        nearest.copied().unwrap_or(Effort::High)
+    }
 }
 
 /// A finder result outside the lists, such as a session archived long ago.
@@ -159,7 +181,10 @@ pub(crate) struct World {
     pub pinned: Vec<String>,
     pub projects: Vec<Project>,
     pub convs: Vec<Conv>,
+    /// Every model that is known by name.
     pub models: Vec<Model>,
+    /// What each bot offers, in its order. Empty: every bot offers all of `models`.
+    pub bot_offers: HashMap<String, Vec<Offer>>,
     /// Newest first, at most three.
     pub recent_model_ids: Vec<String>,
     pub default_model_id: String,
@@ -208,6 +233,36 @@ impl World {
 
     pub fn model(&self, id: &str) -> Option<&Model> {
         self.models.iter().find(|m| m.id == id)
+    }
+
+    /// The models that the picker of a bot offers, in its order, and whether each shows without a
+    /// search. With no bot, or one whose list is not known, those of every bot. The model
+    /// `in_use` shows too.
+    pub fn offered(&self, bot_id: Option<&str>, in_use: Option<&str>) -> Vec<(&Model, bool)> {
+        let mut offered: Vec<(&Model, bool)> = match bot_id.and_then(|b| self.bot_offers.get(b)) {
+            Some(offers) => offers
+                .iter()
+                .filter_map(|o| Some((self.model(&o.model_id)?, o.shown)))
+                .collect(),
+            None if self.bot_offers.is_empty() => self.models.iter().map(|m| (m, true)).collect(),
+            None => {
+                let mut shown = HashMap::new();
+                for offer in self.bot_offers.values().flatten() {
+                    *shown.entry(offer.model_id.as_str()).or_insert(false) |= offer.shown;
+                }
+                self.models
+                    .iter()
+                    .filter_map(|m| Some((m, *shown.get(m.id.as_str())?)))
+                    .collect()
+            }
+        };
+        if let Some(id) = in_use {
+            match offered.iter_mut().find(|(m, _)| m.id == id) {
+                Some(found) => found.1 = true,
+                None => offered.extend(self.model(id).map(|m| (m, true))),
+            }
+        }
+        offered
     }
 
     pub fn default_model(&self, bot_id: &str) -> &str {

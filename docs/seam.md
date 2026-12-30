@@ -17,7 +17,7 @@ One handle, `OrtziCore`, and one listener, `CoreListener`.
 | `conversation(id)` | `Conversation`, without opening it |
 | `openConversation(id)` / `closeConversation(id)` | starts or stops the snapshot and patches |
 | `loadOlder(id)` | adds the messages before the first one that shows. See "A long conversation" |
-| `send(id, text, voice?)` | message when idle, steer while a turn runs, answer to an open question, queued while an approval waits |
+| `send(id, text, voice?, attachments?)` | message when idle, steer while a turn runs, answer to an open question, queued while an approval waits. With files, see "Attached files" |
 | `queue(id, text)` | a message for after this turn |
 | `editQueued(id, messageId, text)` / `removeQueued(id, messageId)` | |
 | `stop(id)` / `resumeQueue(id)` | stop holds the queue |
@@ -28,10 +28,10 @@ One handle, `OrtziCore`, and one listener, `CoreListener`.
 | `archive(id)` / `restore(id)` | only an idle session can be archived |
 | `markUnread(id)` / `markRead(id)` | closing a conversation also marks it read |
 | `draft(place)` | `Draft`: the new session screen |
-| `createSession(place, text, modelId?, effort?, voice?)` | the new conversation's id; it is opened already |
+| `createSession(place, text, modelId?, effort?, voice?, attachments?)` | the new conversation's id; it is opened already |
 | `search(query)` | `SearchResults`, grouped |
 | `places(query)` | `Places` |
-| `models(query)` | `ModelList` |
+| `models(query, botId?, conversationId?)` | `ModelList` of the bot of the conversation, or of `botId` for a draft. With neither, of every bot |
 | `setPinnedBots(botIds)` | the bots pinned to the top, in order. The shell keeps the list and gives it after each connect and on each change. Unknown ids are ignored |
 
 The listener gets `rosterChanged(Roster)`, `conversationOpened(Conversation)` and
@@ -63,6 +63,43 @@ running turn is a steer.
 - The message's item has `voiceSeconds` and `text` holds the transcript. **This holds only on the
   device that sent the note, for as long as its core lives.** The gateway stores only the text:
   after a restart, and on another device, it is a normal message.
+
+## Attached files
+
+`send` and `createSession` take `attachments: Attachment[]`: `{ name, mimeType, dataBase64 }`.
+`text` may be empty. A message of his has `files: FileRef[]`, empty when none:
+`{ name, mimeType, kind: "image" | "file", sizeBytes, image }`. `image` is a `data:` URL.
+
+- **Kind.** A PNG, JPEG, GIF or WebP, told by its content, is a picture: the model sees it.
+  Anything else (also HEIC, audio and video) goes up as a document that the bot can read.
+- **Order.** Pictures come before documents, in `files` too.
+- **Sending** is like a voice note: the message shows at once, pending, and the call waits for the
+  gateway. A file that does not go up sends nothing: the intent gives `refused` with a reason, and
+  the shell keeps the files to try again or to discard.
+- **Limits:** 10 files, 25 MB a picture, 128 MB a message. Over them the call is refused at once.
+  A gateway may be set lower for a message, and refuses it then.
+- **While a turn runs** a message with files is queued: a steer takes words only. While a
+  question of the bot is open it is refused.
+- **`image`** is there for a picture of 8 MiB at most.
+- **Later, and on another device,** the gateway stores only paths. The core reads them back into
+  `files`. It asks the gateway for each picture of an open conversation once
+  (`GET /api/fs/read-data-url`), and a picture that the gateway serves has `image` and
+  `sizeBytes`. One that it no longer has keeps its name. A document is never fetched back:
+  `sizeBytes` is null and `image` is null.
+
+## Effort and the model list
+
+- `Effort` has every level that a client of the gateway can set, from least to most: `none`
+  (thinking turned off), `minimal`, `low`, `medium`, `high`, `xhigh`, `max`, `ultra` and
+  `persistent`.
+- `ModelList.efforts` is every level, in order. `ModelOption.efforts` is what that model offers, in
+  order; empty when the model has no effort setting. When the gateway says nothing about a model,
+  it is every level.
+- `ModelGroup` is one provider route of the gateway: `id` is stable, `provider` is the name to
+  show, and two groups can have the same name.
+- `setEffort` and `createSession` refuse a level that the model does not offer, with a reason such
+  as `plain has no effort setting`. `createSession` with a model that has no effort setting ignores
+  the effort.
 
 ## Applying a patch
 
@@ -155,6 +192,12 @@ profile, else `Hermes` for the `default` profile and the profile's name with cap
   `draft(place)` again on each roster.
 - A draft from before the models are listed has an empty `modelId`. `createSession` takes that as
   none, and the bot uses its own.
+- A bot's model list is what the model picker of the official app offers it, in the order of the
+  gateway: the providers that are set up; a fast, large or dated form of a listed model is left
+  out; of a long provider only the featured models, or the first 50. The model in use is always
+  there. With a query, `matches` also finds the ones that the groups leave out.
+- `ModelOption.price` is what the gateway says a million tokens cost, or null. The gateway may
+  learn prices after the first listing.
 - Every intent works. `search` and `places` work on what the core holds.
 - Unread and `firstNewItemId` rest on the gateway's read mark, so they survive a restart and are
   the same on every device. The core writes the mark when a conversation is closed, when a turn
@@ -241,4 +284,8 @@ moment it starts. Nothing is kept: a restart gives the same content again.
   then the turn ends. A steer closes the reply and a new one follows it.
 - Every scripted reply is the same sample text.
 - Every voice note is "transcribed" to `This is a sample voice note from the fixture backend.`
+- A message with attachments shows its files at once. A message of his in `s_ortzi_stack` has one
+  picture and one file.
+- The model list has three groups. `OpenRouter` is long, and some of its models offer every level,
+  some three and some none.
 - `s_long` (bot `sentinel`, 40 days old) holds 2,000 generated items, to try the speed of a shell.

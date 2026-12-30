@@ -4,7 +4,7 @@ mod support;
 
 use std::time::Duration;
 
-use ortzi_core::{ApprovalDecision, Composer, Effort, ItemBody, PlaceRef, Request};
+use ortzi_core::{ApprovalDecision, Composer, Effort, ItemBody, OrtziError, PlaceRef, Request};
 use serde_json::{Value, json};
 use support::fake_gateway::{FakeGateway, NEW_SESSION};
 use support::recording::Recording;
@@ -901,7 +901,11 @@ fn composer(harness: &Harness, id: &str) -> Composer {
 fn choosing(gateway: &FakeGateway) -> Harness {
     let harness = opened(gateway, "slow");
     wait_for("the models", || {
-        !harness.core.models(String::new()).groups.is_empty()
+        !harness
+            .core
+            .models(String::new(), None, None)
+            .groups
+            .is_empty()
     });
     harness
 }
@@ -927,7 +931,10 @@ fn the_model_and_the_effort_of_a_conversation_change_on_the_gateway() {
         json!({"model": "other-model", "provider": "custom"})
     );
     assert_eq!(sent["expected_revision"], 1);
-    assert_eq!(harness.core.models(String::new()).recent[0].id, OTHER);
+    assert_eq!(
+        harness.core.models(String::new(), None, None).recent[0].id,
+        OTHER
+    );
 
     harness.core.set_effort("slow".into(), Effort::Low).unwrap();
     let sent = gateway.called("session.mutate");
@@ -1001,6 +1008,112 @@ fn atlas() -> PlaceRef {
         bot_id: "alpha".into(),
         project_id: Some("p-atlas".into()),
     }
+}
+
+/// Two routes with one name, and a model for each thing that the gateway says about its levels.
+fn levels_state() -> support::fake_gateway::State {
+    let mut state = state("slow");
+    let options = json!({
+        "providers": [
+            {"slug": "custom", "name": "Custom",
+             "models": ["fake-model", "declared", "plain", "keeps-going", "unsaid"],
+             "capabilities": {
+                 "fake-model": {"reasoning": true, "can_disable_reasoning": true},
+                 "declared": {"reasoning": true, "reasoning_efforts": ["high", "low"],
+                              "can_disable_reasoning": false},
+                 "plain": {"reasoning": false},
+                 "keeps-going": {"reasoning": true, "persistent_reasoning": true},
+             }},
+            {"slug": "custom:second", "name": "Custom", "models": ["far-model"]},
+        ],
+        "model": "fake-model",
+        "provider": "custom",
+    });
+    state.answers.insert("model.options".into(), options);
+    state
+}
+
+#[test]
+fn each_model_offers_the_levels_that_the_gateway_says() {
+    use Effort::*;
+    let gateway = FakeGateway::start(levels_state());
+    let harness = choosing(&gateway);
+
+    // `None` is a level here.
+    let list = harness
+        .core
+        .models(String::new(), Option::None, Option::None);
+
+    let groups: Vec<_> = list.groups.iter().map(|g| g.id.as_str()).collect();
+    assert_eq!(groups, ["custom", "custom:second"]);
+    let offered = |name: &str| {
+        let models = list.groups.iter().flat_map(|g| &g.models);
+        let model = models.into_iter().find(|m| m.name == name).unwrap();
+        model.efforts.clone()
+    };
+    let without_persistent = [None, Minimal, Low, Medium, High, Xhigh, Max, Ultra];
+    assert_eq!(offered("fake-model"), without_persistent);
+    // What it declares, from least to most. It cannot turn thinking off.
+    assert_eq!(offered("declared"), [Low, High]);
+    assert_eq!(offered("plain"), []);
+    assert_eq!(offered("keeps-going"), Effort::ALL);
+    // Nothing is said about these.
+    assert_eq!(offered("unsaid"), Effort::ALL);
+    assert_eq!(offered("far-model"), Effort::ALL);
+}
+
+#[test]
+fn a_level_that_the_model_does_not_offer_is_refused_before_the_gateway() {
+    let gateway = FakeGateway::start(levels_state());
+    let harness = choosing(&gateway);
+    harness
+        .core
+        .set_model("slow".into(), "custom/declared".into())
+        .unwrap();
+    gateway.called("session.mutate");
+
+    let refused = harness.core.set_effort("slow".into(), Effort::Max);
+    let made = harness.core.create_session(
+        atlas(),
+        "Go.".into(),
+        Some("custom/declared".into()),
+        Some(Effort::Max),
+        Option::None,
+    );
+
+    let reason = "declared does not offer max effort".to_string();
+    assert_eq!(
+        refused,
+        Err(OrtziError::Refused {
+            reason: reason.clone()
+        })
+    );
+    assert_eq!(made, Err(OrtziError::Refused { reason }));
+    assert_eq!(gateway.calls("session.create"), 0);
+    harness.core.set_effort("slow".into(), Effort::Low).unwrap();
+    let sent = gateway.called("session.mutate");
+    assert_eq!(sent["payload"], json!({"effort": "low"}));
+}
+
+#[test]
+fn a_level_beyond_high_is_set_and_shown() {
+    let gateway = FakeGateway::start(levels_state());
+    let harness = choosing(&gateway);
+
+    harness
+        .core
+        .set_effort("slow".into(), Effort::Xhigh)
+        .unwrap();
+
+    assert_eq!(
+        gateway.called("session.mutate")["payload"],
+        json!({"effort": "xhigh"})
+    );
+    let info = json!({"reasoning_effort": "max"});
+    gateway.event(Some("slow"), "session.info", info);
+    wait_for("the effort that the session has", || {
+        composer(&harness, "slow").effort == Effort::Max
+    });
 }
 
 /// The sessions of a project, in the order of the roster.

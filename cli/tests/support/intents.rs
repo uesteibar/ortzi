@@ -456,17 +456,32 @@ fn fresh_until(rig: &Rig, id: &str, ready: impl Fn(&Conversation) -> bool) -> Co
     }
 }
 
-async fn model_and_effort(shell: &mut Shell, rig: &Rig, place: &Value) {
-    let id = a_session(shell, place).await;
+/// The models of the picker of `bot`.
+async fn picker(shell: &mut Shell, bot: &str) -> ModelList {
     let listed = shell
-        .ask("models", json!({"query": ""}))
+        .ask("models", json!({"query": "", "botId": bot}))
         .await
         .expect("models");
-    let models: ModelList = serde_json::from_value(listed).expect("a model list");
+    serde_json::from_value(listed).expect("a model list")
+}
+
+async fn model_and_effort(shell: &mut Shell, rig: &Rig, place: &Value) {
+    let id = a_session(shell, place).await;
+    let models = picker(shell, "alpha").await;
+    let names = |list: &ModelList| -> Vec<String> {
+        let groups = list.groups.iter().flat_map(|g| &g.models);
+        groups.map(|m| m.name.clone()).collect()
+    };
+    // Only alpha's config lists the second model.
+    let others = names(&picker(shell, "beta").await);
+    println!("picker: alpha {:?}, beta {others:?}", names(&models));
+    assert!(!others.iter().any(|name| name == SECOND_MODEL));
     let mut offered = models.groups.iter().flat_map(|g| &g.models);
     let second = offered
         .find(|m| m.name == SECOND_MODEL)
         .expect("the second model");
+    println!("levels of {SECOND_MODEL}: {:?}", second.efforts);
+    assert!(second.efforts.contains(&Effort::Ultra));
     let before = shell.conversation(&id).composer.clone();
     shell
         .intent("setModel", &id, json!({"modelId": second.id}))
@@ -490,6 +505,12 @@ async fn model_and_effort(shell: &mut Shell, rig: &Rig, place: &Value) {
         c.composer.model_name == SECOND_MODEL && c.composer.effort == Effort::Low
     });
     println!("model, fresh read: {:?}", fresh.composer);
+    // A level beyond high.
+    shell
+        .intent("setEffort", &id, json!({"effort": "ultra"}))
+        .await;
+    let fresh = fresh_until(rig, &id, |c| c.composer.effort == Effort::Ultra);
+    println!("effort, fresh read: {:?}", fresh.composer.effort);
     send(shell, &id, "[[say Still here.]]").await;
     ends(shell, &id, "reply: Still here.").await;
     assert_eq!(shell.conversation(&id).composer.model_name, SECOND_MODEL);

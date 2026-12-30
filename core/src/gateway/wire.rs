@@ -1,6 +1,8 @@
 //! The messages of the gateway that Ortzi uses, written by hand. Every type takes unknown fields
 //! and missing optional ones: the gateway grows.
 
+use std::collections::HashMap;
+
 use serde::{Deserialize, Deserializer};
 use serde_json::Value;
 
@@ -34,11 +36,12 @@ pub(crate) enum Method {
     EventsSince,
     Processes,
     Subagents,
+    FileAttach,
 }
 
 impl Method {
     #[cfg(test)]
-    pub const ALL: [Method; 21] = [
+    pub const ALL: [Method; 22] = [
         Method::Hello,
         Method::Capabilities,
         Method::Profiles,
@@ -60,6 +63,7 @@ impl Method {
         Method::EventsSince,
         Method::Processes,
         Method::Subagents,
+        Method::FileAttach,
     ];
 
     pub fn name(self) -> &'static str {
@@ -85,6 +89,7 @@ impl Method {
             Method::EventsSince => "session.events.since",
             Method::Processes => "process.list",
             Method::Subagents => "subagent.list",
+            Method::FileAttach => "file.attach",
         }
     }
 }
@@ -289,6 +294,13 @@ pub(crate) struct Asset {
     pub data: Option<String>,
 }
 
+/// A file that the gateway serves. Not `Debug`: it is never written to a log.
+#[derive(Deserialize)]
+pub(crate) struct ServedFile {
+    #[serde(rename = "dataUrl")]
+    pub data_url: String,
+}
+
 #[derive(Debug, Clone, Deserialize)]
 pub(crate) struct CanonicalSession {
     pub id: String,
@@ -366,6 +378,35 @@ pub(crate) struct ProviderModels {
     pub slug: String,
     pub name: String,
     pub models: Vec<String>,
+    /// Per model name. A model with no entry has nothing said about it.
+    pub capabilities: HashMap<String, Capability>,
+    /// The part that shows by default, of a provider that routes to many makers.
+    pub featured_models: Vec<String>,
+    /// He added it in his own settings.
+    pub is_user_defined: bool,
+    /// It is the provider of the bot's model.
+    pub is_current: bool,
+    /// Per model name.
+    pub pricing: HashMap<String, Price>,
+}
+
+#[derive(Debug, Default, Deserialize)]
+#[serde(default)]
+pub(crate) struct Price {
+    pub input: Option<String>,
+    pub output: Option<String>,
+    pub free: bool,
+}
+
+#[derive(Debug, Default, Deserialize)]
+#[serde(default)]
+pub(crate) struct Capability {
+    /// Whether it has an effort setting. Absent means it has.
+    pub reasoning: Option<bool>,
+    /// The levels that the model declares.
+    pub reasoning_efforts: Option<Vec<String>>,
+    pub persistent_reasoning: Option<bool>,
+    pub can_disable_reasoning: Option<bool>,
 }
 
 /// What a waiting session asks.

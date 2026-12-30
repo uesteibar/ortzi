@@ -9,12 +9,12 @@ use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use crate::backend::{Backend, Command, Event, Transcriber};
+use crate::backend::{Attached, Backend, Command, Event, Stager, Transcriber};
 use crate::clock::{Clock, ManualClock, SystemClock};
 use crate::fixture::FixtureBackend;
 use crate::state::{Conv, World, remember};
 use crate::view::*;
-use crate::{CoreListener, OrtziError, Push, patch, project};
+use crate::{CoreListener, OrtziError, Push, files, patch, project};
 
 const TICK: Duration = Duration::from_millis(20);
 const TITLE_CHARS: usize = 44;
@@ -23,6 +23,60 @@ const NO_ANSWER: &str = "The gateway did not answer";
 const NO_WORDS: &str = "The note has no words";
 const BOT_CHAT_UNNAMED: &str = "A bot chat has no name of its own";
 const EMPTY_TITLE: &str = "A session needs a name";
+const NO_FILE_ANSWER: &str = "Answer the question first: an answer takes no files";
+
+/// What he says in one message.
+struct Said {
+    text: String,
+    /// Set when `text` is the transcript of a voice note.
+    voice_seconds: Option<u32>,
+    attached: Attached,
+}
+
+impl Said {
+    fn typed(text: String) -> Self {
+        Said {
+            text,
+            voice_seconds: None,
+            attached: Attached::default(),
+        }
+    }
+
+    fn body(&self, steer: bool) -> ItemBody {
+        ItemBody::User {
+            text: self.text.clone(),
+            steer,
+            voice_seconds: self.voice_seconds,
+            files: self.attached.files.clone(),
+        }
+    }
+}
+
+/// What a queued message came with, besides the text that the queue shows.
+struct Extra {
+    voice_seconds: Option<u32>,
+    attached: Attached,
+    /// The queue shows the names of the files: there is no text of his.
+    only_files: bool,
+}
+
+/// Refuses a level that the model does not offer. A model that is not listed refuses nothing.
+fn offers(world: &World, model_id: &str, effort: Effort) -> Result<(), OrtziError> {
+    let Some(model) = world.model(model_id) else {
+        return Ok(());
+    };
+    if model.efforts.is_empty() {
+        return Err(refused(format!("{} has no effort setting", model.name)));
+    }
+    if !model.efforts.contains(&effort) {
+        let level = effort.word();
+        return Err(refused(format!(
+            "{} does not offer {level} effort",
+            model.name
+        )));
+    }
+    Ok(())
+}
 
 /// An open conversation.
 struct Open {
@@ -42,8 +96,8 @@ struct Inner {
     /// `World::models_listed` as of the last roster.
     models_listed: u64,
     created: u64,
-    /// Queued message id → the length of the voice note that it came from.
-    queued_voices: HashMap<String, u32>,
+    /// Queued message id → what it came with besides its text.
+    queued_extras: HashMap<String, Extra>,
     /// What waits behind a voice note that the gateway still transcribes, in the order of the
     /// calls. The front of a line is always a call: a message behind it goes when it leaves.
     lines: HashMap<Line, VecDeque<Waiting>>,
@@ -212,6 +266,7 @@ impl Inner {
                             text,
                             steer: true,
                             voice_seconds,
+                            files: Vec::new(),
                         },
                     );
                 }
@@ -290,7 +345,7 @@ impl Inner {
     fn begin_turn(
         &mut self,
         id: &str,
-        said: Option<(&str, Option<u32>)>,
+        said: Option<&Said>,
         bubble: Option<String>,
         now_ms: i64,
     ) -> String {
@@ -298,38 +353,24 @@ impl Inner {
         let Some(conv) = self.world.conv_mut(id) else {
             return item_id;
         };
-        if let Some((text, voice_seconds)) = said {
-            conv.push_item(
-                item_id.clone(),
-                now_ms,
-                ItemBody::User {
-                    text: text.to_string(),
-                    steer: false,
-                    voice_seconds,
-                },
-            );
+        if let Some(said) = said {
+            conv.push_item(item_id.clone(), now_ms, said.body(false));
         }
         conv.set_status(now_ms, "Starting");
         item_id
     }
 
-    fn prompt(
-        &mut self,
-        id: &str,
-        text: String,
-        voice_seconds: Option<u32>,
-        bubble: Option<String>,
-        now_ms: i64,
-    ) {
-        let item_id = self.begin_turn(id, Some((&text, voice_seconds)), bubble, now_ms);
+    fn prompt(&mut self, id: &str, said: Said, bubble: Option<String>, now_ms: i64) {
+        let item_id = self.begin_turn(id, Some(&said), bubble, now_ms);
         self.publish();
         let conversation_id = id.to_string();
         self.command(
             Command::Prompt {
                 conversation_id,
                 item_id,
-                text,
-                voice_seconds,
+                text: said.text,
+                voice_seconds: said.voice_seconds,
+                attached: said.attached,
             },
             now_ms,
         );
@@ -346,27 +387,42 @@ impl Inner {
         }
         let next = conv.queue.messages.remove(0);
         self.publish();
-        let voice_seconds = self.queued_voices.remove(&next.id);
-        self.prompt(id, next.text, voice_seconds, None, now_ms);
+        let said = match self.queued_extras.remove(&next.id) {
+            Some(extra) => Said {
+                text: if extra.only_files {
+                    String::new()
+                } else {
+                    next.text
+                },
+                voice_seconds: extra.voice_seconds,
+                attached: extra.attached,
+            },
+            None => Said::typed(next.text),
+        };
+        self.prompt(id, said, None, now_ms);
     }
 
     /// `shown` is the id that the message shows under in the queue already.
-    fn enqueue(
-        &mut self,
-        id: &str,
-        text: String,
-        voice_seconds: Option<u32>,
-        shown: Option<String>,
-        now_ms: i64,
-    ) {
+    fn enqueue(&mut self, id: &str, said: Said, shown: Option<String>, now_ms: i64) {
         let message_id = shown.unwrap_or_else(|| self.backend.queued_id(&mut self.world));
-        if let Some(seconds) = voice_seconds {
-            self.queued_voices.insert(message_id.clone(), seconds);
+        let only_files = said.text.is_empty() && !said.attached.files.is_empty();
+        let text = if only_files {
+            files::names(&said.attached.files)
+        } else {
+            said.text.clone()
+        };
+        if said.voice_seconds.is_some() || !said.attached.files.is_empty() {
+            let extra = Extra {
+                voice_seconds: said.voice_seconds,
+                attached: said.attached.clone(),
+                only_files,
+            };
+            self.queued_extras.insert(message_id.clone(), extra);
         }
         if let Some(conv) = self.world.conv_mut(id) {
             conv.queue.messages.push(QueuedMessage {
                 id: message_id.clone(),
-                text: text.clone(),
+                text,
             });
         }
         let conversation_id = id.to_string();
@@ -374,8 +430,9 @@ impl Inner {
             Command::Queue {
                 conversation_id,
                 message_id,
-                text,
-                voice_seconds,
+                text: said.text,
+                voice_seconds: said.voice_seconds,
+                attached: said.attached,
             },
             now_ms,
         );
@@ -391,21 +448,32 @@ impl Inner {
     /// The message of what he sends, if this conversation takes one now.
     fn taken(&mut self, id: &str, text: &str) -> Result<String, OrtziError> {
         let text = message(text)?;
-        live(&mut self.world, id)?;
-        let conv = self.world.conv(id).ok_or_else(|| not_found(id))?;
-        self.backend.accepts(&self.world, conv)?;
+        self.open_to_input(id)?;
         Ok(text)
     }
 
-    fn send(
-        &mut self,
-        id: &str,
-        text: &str,
-        voice_seconds: Option<u32>,
-        now_ms: i64,
-    ) -> Result<(), OrtziError> {
-        let text = self.taken(id, text)?;
-        self.put(id, text, voice_seconds, None, now_ms)
+    fn open_to_input(&mut self, id: &str) -> Result<&Conv, OrtziError> {
+        live(&mut self.world, id)?;
+        let conv = self.world.conv(id).ok_or_else(|| not_found(id))?;
+        self.backend.accepts(&self.world, conv)?;
+        Ok(conv)
+    }
+
+    fn send(&mut self, id: &str, said: Said, now_ms: i64) -> Result<(), OrtziError> {
+        self.open_to_input(id)?;
+        self.put(id, said, None, now_ms)
+    }
+
+    /// Readies the files of a message. It refuses first, so that nothing is uploaded for a
+    /// message that could not be sent.
+    fn file_stager(&mut self, id: &str, files: Vec<Attachment>) -> Result<Stager, OrtziError> {
+        let conv = self.open_to_input(id)?;
+        if matches!(conv.request, Some(Request::Question { .. })) {
+            return Err(refused(NO_FILE_ANSWER));
+        }
+        let bot_id = conv.bot_id.clone();
+        files::check(&files)?;
+        self.backend.stager(&bot_id, files)
     }
 
     /// Takes a typed message: at once, or behind the voice note that is before it, where it
@@ -427,7 +495,7 @@ impl Inner {
             self.put_later(id, text, None, now_ms);
             return Ok(());
         }
-        self.put(id, text, None, None, now_ms)
+        self.put(id, Said::typed(text), None, now_ms)
     }
 
     /// Shows a message that waits, and gives it its place in the line.
@@ -453,6 +521,7 @@ impl Inner {
                     text,
                     steer: conv.status.is_some(),
                     voice_seconds: None,
+                    files: Vec::new(),
                 },
             });
         }
@@ -482,7 +551,7 @@ impl Inner {
             && let ItemBody::User { text, .. } = conv.held.remove(at).body
         {
             // Refused only when he archived the conversation after sending it.
-            let _ = self.put(id, text, None, Some(message_id), now_ms);
+            let _ = self.put(id, Said::typed(text), Some(message_id), now_ms);
         }
     }
 
@@ -491,24 +560,29 @@ impl Inner {
     fn put(
         &mut self,
         id: &str,
-        text: String,
-        voice_seconds: Option<u32>,
+        said: Said,
         bubble: Option<String>,
         now_ms: i64,
     ) -> Result<(), OrtziError> {
         let conv = live(&mut self.world, id)?;
+        let has_files = !said.attached.files.is_empty();
         match &conv.request {
-            Some(Request::Question { id: request_id, .. }) => {
+            Some(Request::Question { id: request_id, .. }) if !has_files => {
                 let request_id = request_id.clone();
-                self.answer_question(id, &request_id, &text, now_ms)
+                self.answer_question(id, &request_id, &said.text, now_ms)
             }
-            // The turn waits for the approval: the message waits for the turn.
-            Some(Request::Approval { .. }) => {
-                self.enqueue(id, text, voice_seconds, None, now_ms);
+            // The turn waits for him: the message waits for the turn.
+            Some(_) => {
+                self.enqueue(id, said, None, now_ms);
                 Ok(())
             }
             None if self.backend.sends_to_queue(conv) => {
-                self.enqueue(id, text, voice_seconds, None, now_ms);
+                self.enqueue(id, said, None, now_ms);
+                Ok(())
+            }
+            // A steer is text only: files wait for the turn to end.
+            None if conv.status.is_some() && has_files => {
+                self.enqueue(id, said, None, now_ms);
                 Ok(())
             }
             None if conv.status.is_some() => {
@@ -518,15 +592,15 @@ impl Inner {
                     Command::Steer {
                         conversation_id,
                         item_id,
-                        text,
-                        voice_seconds,
+                        text: said.text,
+                        voice_seconds: said.voice_seconds,
                     },
                     now_ms,
                 );
                 Ok(())
             }
             None => {
-                self.prompt(id, text, voice_seconds, bubble, now_ms);
+                self.prompt(id, said, bubble, now_ms);
                 Ok(())
             }
         }
@@ -542,9 +616,9 @@ impl Inner {
             || conv.queue.held
             || self.backend.sends_to_queue(conv);
         if waits {
-            self.enqueue(id, text, None, shown, now_ms);
+            self.enqueue(id, Said::typed(text), shown, now_ms);
         } else {
-            self.prompt(id, text, None, None, now_ms);
+            self.prompt(id, Said::typed(text), None, now_ms);
         }
     }
 
@@ -755,7 +829,7 @@ impl OrtziCore {
                 roster,
                 models_listed: 0,
                 created: 0,
-                queued_voices: HashMap::new(),
+                queued_extras: HashMap::new(),
                 lines: HashMap::new(),
                 calls: 0,
                 pushes: Vec::new(),
@@ -996,8 +1070,19 @@ impl OrtziCore {
         self.run(|inner, _| project::places(&inner.world, &query))
     }
 
-    pub fn models(&self, query: String) -> ModelList {
-        self.run(|inner, _| project::models(&inner.world, &query))
+    /// What the model picker shows: the models of the bot of `conversation_id`, or of `bot_id`
+    /// for a draft. With neither, those of every bot.
+    #[uniffi::method(default(bot_id = None, conversation_id = None))]
+    pub fn models(
+        &self,
+        query: String,
+        bot_id: Option<String>,
+        conversation_id: Option<String>,
+    ) -> ModelList {
+        self.run(|inner, _| {
+            let (bot, conversation) = (bot_id.as_deref(), conversation_id.as_deref());
+            project::models(&inner.world, &query, bot, conversation)
+        })
     }
 
     /// The empty screen of a new session in a place.
@@ -1015,7 +1100,9 @@ impl OrtziCore {
                 composer: Composer {
                     model_id: model_id.to_string(),
                     model_name,
-                    effort: Effort::High,
+                    effort: world
+                        .model(model_id)
+                        .map_or(Effort::High, |m| m.usual_effort()),
                     turn_running: false,
                 },
             })
@@ -1078,17 +1165,21 @@ impl OrtziCore {
     /// A message when idle, a steer while a turn runs, the answer to an open question. With a
     /// voice note, `text` is ignored and the transcript is the message: the call then waits for
     /// the gateway, at most 30 seconds.
-    #[uniffi::method(default(voice = None))]
-    pub fn send(
+    ///
+    /// With attached files, `text` may be empty, and the call waits until the gateway has them.
+    /// `refused` means that nothing was sent.
+    #[uniffi::method(name = "send", default(voice = None, attachments = []))]
+    pub fn send_with_files(
         &self,
         conversation_id: String,
         text: String,
         voice: Option<VoiceNote>,
+        attachments: Vec<Attachment>,
     ) -> Result<(), OrtziError> {
-        let Some(voice) = voice else {
+        if voice.is_none() && attachments.is_empty() {
             return self.run(|inner, now_ms| inner.type_in(&conversation_id, &text, false, now_ms));
-        };
-        self.begin_voice(conversation_id, voice)?(self)
+        }
+        self.begin_send(conversation_id, text, voice, attachments)?(self)
     }
 
     /// A message for after this turn. When nothing runs it is sent at once.
@@ -1105,7 +1196,7 @@ impl OrtziCore {
         self.run(|inner, now_ms| {
             let text = message(&text)?;
             let conv = live(&mut inner.world, &conversation_id)?;
-            // One that waits behind a voice note is here only.
+            // One that waits behind another call is here only.
             if let Some(held) = conv.held_queued.iter_mut().find(|m| m.id == message_id) {
                 held.text = text;
                 return Ok(());
@@ -1118,7 +1209,10 @@ impl OrtziCore {
                 .ok_or_else(|| not_found(&message_id))?;
             queued.text = text.clone();
             // What he typed is no longer what he said.
-            inner.queued_voices.remove(&message_id);
+            if let Some(extra) = inner.queued_extras.get_mut(&message_id) {
+                extra.voice_seconds = None;
+                extra.only_files = false;
+            }
             inner.command(
                 Command::EditQueued {
                     conversation_id,
@@ -1149,6 +1243,7 @@ impl OrtziCore {
                 return Err(not_found(&message_id));
             }
             conv.queue.held &= !conv.queue.messages.is_empty();
+            inner.queued_extras.remove(&message_id);
             inner.command(
                 Command::RemoveQueued {
                     conversation_id,
@@ -1245,6 +1340,8 @@ impl OrtziCore {
 
     pub fn set_effort(&self, conversation_id: String, effort: Effort) -> Result<(), OrtziError> {
         self.run(|inner, now_ms| {
+            let model_id = inner.reachable(&conversation_id)?.model_id.clone();
+            offers(&inner.world, &model_id, effort)?;
             inner.reachable(&conversation_id)?.effort = effort;
             inner.command(
                 Command::SetEffort {
@@ -1334,7 +1431,31 @@ impl OrtziCore {
     ///
     /// It waits for the gateway to make the session, at most about 30 seconds, and a note adds up
     /// to 25: call it off the thread that draws. `refused` means that nothing was sent.
-    #[uniffi::method(default(voice = None))]
+    #[uniffi::method(name = "create_session", default(voice = None, attachments = []))]
+    pub fn create_session_with_files(
+        &self,
+        place: PlaceRef,
+        text: String,
+        model_id: Option<String>,
+        effort: Option<Effort>,
+        voice: Option<VoiceNote>,
+        attachments: Vec<Attachment>,
+    ) -> Result<String, OrtziError> {
+        self.begin_session(place, text, model_id, effort, voice, attachments)?(self)
+    }
+}
+
+/// The calls without files, for Rust.
+impl OrtziCore {
+    pub fn send(
+        &self,
+        conversation_id: String,
+        text: String,
+        voice: Option<VoiceNote>,
+    ) -> Result<(), OrtziError> {
+        self.send_with_files(conversation_id, text, voice, Vec::new())
+    }
+
     pub fn create_session(
         &self,
         place: PlaceRef,
@@ -1343,7 +1464,7 @@ impl OrtziCore {
         effort: Option<Effort>,
         voice: Option<VoiceNote>,
     ) -> Result<String, OrtziError> {
-        self.begin_session(place, text, model_id, effort, voice)?(self)
+        self.create_session_with_files(place, text, model_id, effort, voice, Vec::new())
     }
 }
 
@@ -1351,23 +1472,46 @@ impl OrtziCore {
 /// the order of the calls. The `Rest` that it gives may wait, and has to be run: a voice note
 /// holds its place in the line until then.
 impl OrtziCore {
-    pub(crate) fn begin_voice(
+    /// A send that waits for the gateway: a voice note, attached files or both.
+    pub(crate) fn begin_send(
         &self,
         conversation_id: String,
-        voice: VoiceNote,
+        text: String,
+        voice: Option<VoiceNote>,
+        attachments: Vec<Attachment>,
     ) -> Result<Rest<()>, OrtziError> {
-        let seconds = voice.seconds;
+        let voice_seconds = voice.as_ref().map(|v| v.seconds);
         // The place is taken in the same step as the call is accepted: the order of the calls.
-        let (transcribe, call) = self.run(|inner, _| {
-            let transcribe = inner.transcriber(&conversation_id, voice)?;
+        let (words, stage, call) = self.run(|inner, _| {
+            let words: Transcriber = match voice {
+                Some(voice) => {
+                    let transcribe = inner.transcriber(&conversation_id, voice)?;
+                    Box::new(move || transcript(transcribe))
+                }
+                None => {
+                    let text = text.trim().to_string();
+                    Box::new(move || Ok(text))
+                }
+            };
+            let stage = (!attachments.is_empty())
+                .then(|| inner.file_stager(&conversation_id, attachments))
+                .transpose()?;
             let line = Line::Conversation(conversation_id.clone());
-            Ok::<_, OrtziError>((transcribe, inner.line_up(line)))
+            Ok::<_, OrtziError>((words, stage, inner.line_up(line)))
         })?;
         Ok(Box::new(move |core| {
             let _turn = InLine { core, call };
-            let text = transcript(transcribe)?;
+            let text = words()?;
             core.wait_turn(call);
-            core.run(|inner, now_ms| inner.send(&conversation_id, &text, Some(seconds), now_ms))
+            // In its turn: the files are for the next message that the gateway takes.
+            let attached =
+                stage.map_or_else(|| Ok(Attached::default()), |stage| stage(&conversation_id))?;
+            let said = Said {
+                text,
+                voice_seconds,
+                attached,
+            };
+            core.run(|inner, now_ms| inner.send(&conversation_id, said, now_ms))
         }))
     }
 
@@ -1378,41 +1522,54 @@ impl OrtziCore {
         model_id: Option<String>,
         effort: Option<Effort>,
         voice: Option<VoiceNote>,
+        attachments: Vec<Attachment>,
     ) -> Result<Rest<String>, OrtziError> {
         // A draft made before the models were listed names none.
         let model_id = model_id.filter(|id| !id.is_empty());
         let draft = Line::Draft(place.clone());
-        let (words, voice_seconds, call): (Transcriber, _, _) = match voice {
-            None => {
-                // A note may be making this session: this then waits for it.
-                let call = self.run(|inner, _| {
-                    let waits = inner.lines.contains_key(&draft);
-                    waits.then(|| inner.line_up(draft.clone()))
-                });
-                (Box::new(move || Ok(text)), None, call)
-            }
-            Some(voice) => {
-                let seconds = voice.seconds;
-                let (transcribe, call) = self.run(|inner, _| {
-                    project::place(&inner.world, &place).ok_or_else(|| not_found(&place.bot_id))?;
+        let voice_seconds = voice.as_ref().map(|v| v.seconds);
+        let (words, stage, call) = self.run(|inner, _| {
+            let found = project::place(&inner.world, &place);
+            let gone = || not_found(&place.bot_id);
+            // A note or files may be making this session: this then waits for it.
+            let waits = voice.is_some() || !attachments.is_empty();
+            let words: Transcriber = match voice {
+                Some(voice) => {
+                    found.as_ref().ok_or_else(gone)?;
                     let transcribe = inner.backend.transcriber(&place.bot_id, voice)?;
-                    Ok::<_, OrtziError>((transcribe, inner.line_up(draft.clone())))
-                })?;
-                let words: Transcriber = Box::new(move || transcript(transcribe));
-                (words, Some(seconds), Some(call))
-            }
-        };
+                    Box::new(move || transcript(transcribe))
+                }
+                None => Box::new(move || Ok(text)),
+            };
+            let stage = if attachments.is_empty() {
+                None
+            } else {
+                found.as_ref().ok_or_else(gone)?;
+                files::check(&attachments)?;
+                Some(inner.backend.stager(&place.bot_id, attachments)?)
+            };
+            let waits = waits || inner.lines.contains_key(&draft);
+            let call = waits.then(|| inner.line_up(draft.clone()));
+            Ok::<_, OrtziError>((words, stage, call))
+        })?;
         Ok(Box::new(move |core| {
             let turn = call.map(|call| InLine { core, call });
             let text = words()?;
-            if let Some(turn) = &turn
-                && let Line::Conversation(id) = core.wait_turn(turn.call)
-            {
-                // The note before this one made the session: this goes into it.
-                core.run(|inner, now_ms| inner.send(&id, &text, voice_seconds, now_ms))?;
+            let line = turn.as_ref().map(|turn| core.wait_turn(turn.call));
+            let mut said = Said {
+                text,
+                voice_seconds,
+                attached: Attached::default(),
+            };
+            if let Some(Line::Conversation(id)) = line {
+                // The call before this one made the session: this goes into it.
+                if let Some(stage) = stage {
+                    said.attached = stage(&id)?;
+                }
+                core.run(|inner, now_ms| inner.send(&id, said, now_ms))?;
                 return Ok(id);
             }
-            core.make_session(place, text, model_id, effort, voice_seconds)
+            core.make_session(place, said, stage, model_id, effort)
         }))
     }
 
@@ -1450,30 +1607,53 @@ impl OrtziCore {
     fn make_session(
         &self,
         place: PlaceRef,
-        text: String,
+        mut said: Said,
+        stage: Option<Stager>,
         model_id: Option<String>,
         effort: Option<Effort>,
-        voice_seconds: Option<u32>,
     ) -> Result<String, OrtziError> {
-        let (text, maker) = self.run(|inner, _| {
-            let text = message(&text)?;
+        let (effort, maker) = self.run(|inner, _| {
+            said.text = if stage.is_none() {
+                message(&said.text)?
+            } else {
+                said.text.trim().to_string()
+            };
             project::place(&inner.world, &place).ok_or_else(|| not_found(&place.bot_id))?;
             if let Some(id) = &model_id
                 && inner.world.model(id).is_none()
             {
                 return Err(not_found(id));
             }
+            let chosen = model_id
+                .as_deref()
+                .unwrap_or_else(|| inner.world.default_model(&place.bot_id));
+            // A model without an effort setting takes none: a draft carries one all the same.
+            let model = inner.world.model(chosen);
+            let effort = effort.filter(|_| model.is_none_or(|m| !m.efforts.is_empty()));
+            if let Some(effort) = effort {
+                offers(&inner.world, chosen, effort)?;
+            }
             let maker =
                 inner
                     .backend
                     .session_maker(&inner.world, &place, model_id.as_deref(), effort)?;
-            Ok((text, maker))
+            Ok((effort, maker))
         })?;
         let made = maker.map(|make| make()).transpose()?;
+        // The files go to the session that was made, before its first message.
+        if let Some(stage) = stage {
+            said.attached = stage(made.as_deref().unwrap_or_default())?;
+        }
         self.run(|inner, now_ms| {
             let model_id =
                 model_id.unwrap_or_else(|| inner.world.default_model(&place.bot_id).to_string());
-            let effort = effort.unwrap_or(Effort::High);
+            let model = inner.world.model(&model_id);
+            let effort = effort.unwrap_or_else(|| model.map_or(Effort::High, |m| m.usual_effort()));
+            let title = if said.text.is_empty() {
+                files::names(&said.attached.files)
+            } else {
+                said.text.clone()
+            };
             let id = made.unwrap_or_else(|| inner.world.mint("s_new"));
             // The gateway may have listed it already.
             inner.world.convs.retain(|c| c.id != id);
@@ -1483,7 +1663,7 @@ impl OrtziCore {
                 bot_id: place.bot_id.clone(),
                 kind: ConversationKind::Session,
                 project_id: place.project_id.clone(),
-                title: session_title(&text),
+                title: session_title(&title),
                 updated_ms: now_ms,
                 items: Vec::new(),
                 status: None,
@@ -1507,17 +1687,18 @@ impl OrtziCore {
                 tasks: Vec::new(),
             });
             remember(&mut inner.world.recent_places, place.clone());
-            inner.begin_turn(&id, Some((&text, voice_seconds)), None, now_ms);
+            inner.begin_turn(&id, Some(&said), None, now_ms);
             inner.open(&id)?;
             inner.drafted(place.clone(), &id);
             inner.command(
                 Command::CreateSession {
                     conversation_id: id.clone(),
                     place,
-                    text,
+                    text: said.text,
                     model_id,
                     effort,
-                    voice_seconds,
+                    voice_seconds: said.voice_seconds,
+                    attached: said.attached,
                 },
                 now_ms,
             );

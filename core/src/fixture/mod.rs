@@ -2,10 +2,10 @@
 
 mod data;
 
-use crate::OrtziError;
-use crate::backend::{Backend, Command, Event, Transcriber};
+use crate::backend::{Attached, Backend, Command, Event, Stager, Transcriber};
 use crate::state::World;
-use crate::view::{ApprovalDecision, Item, VoiceNote};
+use crate::view::{ApprovalDecision, Attachment, Item, VoiceNote};
+use crate::{OrtziError, files};
 
 /// What the fixture "hears" in every voice note.
 const TRANSCRIPT: &str = "This is a sample voice note from the fixture backend.";
@@ -139,6 +139,23 @@ impl Backend for FixtureBackend {
 
     fn transcriber(&mut self, _bot_id: &str, _voice: VoiceNote) -> Result<Transcriber, OrtziError> {
         Ok(Box::new(|| Ok(TRANSCRIPT.to_string())))
+    }
+
+    fn stager(
+        &mut self,
+        _bot_id: &str,
+        attachments: Vec<Attachment>,
+    ) -> Result<Stager, OrtziError> {
+        Ok(Box::new(move |_| {
+            let shown = attachments.iter().map(|a| {
+                files::content(a).map(|content| files::file_ref(&a.name, &a.mime_type, &content))
+            });
+            let files = shown.collect::<Result<_, _>>()?;
+            Ok(Attached {
+                files,
+                ..Attached::default()
+            })
+        }))
     }
 
     fn command(&mut self, world: &mut World, command: Command, now_ms: i64) -> Vec<Event> {
