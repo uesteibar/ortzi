@@ -282,6 +282,9 @@ pub enum TaskKind {
     Subagent,
 }
 
+/// The receipt of a turn in which the bot chose to say nothing.
+pub(crate) const STAYED_SILENT: &str = "Stayed silent";
+
 /// A background process or a sub-agent that still runs.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS, uniffi::Record)]
 #[serde(rename_all = "camelCase")]
@@ -291,6 +294,8 @@ pub struct Task {
     /// One short line: the start of the command of a process, the goal or name of a sub-agent.
     pub title: String,
     pub started_ms: i64,
+    /// Whether `stopTask` can ask the gateway to stop it.
+    pub can_stop: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS, uniffi::Record)]
@@ -631,6 +636,19 @@ pub struct SearchResults {
     pub new_session: Vec<Place>,
     /// The dimmed "More" group.
     pub more: Vec<FoundMore>,
+    /// The ids of the shell's commands that match, the best first. Empty without a query.
+    pub commands: Vec<String>,
+}
+
+/// A command of a shell's own, such as "New session", for `search` to rank.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS, uniffi::Record)]
+#[serde(rename_all = "camelCase")]
+pub struct SearchCommand {
+    pub id: String,
+    pub label: String,
+    /// More words to match on.
+    #[uniffi(default = None)]
+    pub words: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS, uniffi::Record)]

@@ -768,6 +768,110 @@ fn a_chat_shows_what_runs_for_it_when_it_opens() {
     assert_eq!(started[1], delegated);
 }
 
+/// An open chat for which `proc-1` and `sub-1` run.
+fn running_both(gateway: &FakeGateway) -> Harness {
+    runs(
+        gateway,
+        vec![process("proc-1", "sleep 60", "running", 1)],
+        vec![subagent("sub-1", "Check the index", now_ms())],
+    );
+    let harness = opened(gateway);
+    wait_for("the tasks", || tasks(&harness).len() == 2);
+    harness
+}
+
+fn will_answer(gateway: &FakeGateway, method: &str, answer: Value) {
+    let mut state = gateway.state.lock().unwrap();
+    state.answers.insert(method.into(), answer);
+}
+
+fn stop(harness: &Harness, task_id: &str) -> Result<(), OrtziError> {
+    harness.core.stop_task(CHAT.into(), task_id.into())
+}
+
+#[test]
+fn he_stops_a_process_and_it_leaves_the_tasks() {
+    let gateway = FakeGateway::start(state("slow"));
+    let harness = running_both(&gateway);
+    assert!(harness.conversation(CHAT).tasks.iter().all(|t| t.can_stop));
+    will_answer(&gateway, "process.kill", json!({"status": "killed"}));
+
+    assert_eq!(stop(&harness, "proc-1"), Ok(()));
+
+    let asked = gateway.called("process.kill");
+    assert_eq!(asked["session_id"], CHAT);
+    assert_eq!(asked["process_id"], "proc-1");
+    runs(&gateway, Vec::new(), Vec::new());
+    wait_for("nothing runs", || tasks(&harness).is_empty());
+}
+
+#[test]
+fn he_stops_a_sub_agent() {
+    let gateway = FakeGateway::start(state("slow"));
+    let harness = running_both(&gateway);
+    will_answer(&gateway, "subagent.interrupt", json!({"found": true}));
+
+    assert_eq!(stop(&harness, "sub-1"), Ok(()));
+
+    let asked = gateway.called("subagent.interrupt");
+    assert_eq!(asked["session_id"], CHAT);
+    assert_eq!(asked["subagent_id"], "sub-1");
+}
+
+#[test]
+fn a_sub_agent_that_the_gateway_will_not_stop_says_so_from_then_on() {
+    let gateway = FakeGateway::start(state("slow"));
+    let harness = running_both(&gateway);
+    will_answer(&gateway, "subagent.interrupt", json!({"found": false}));
+
+    let refused = stop(&harness, "sub-1");
+
+    assert!(
+        matches!(refused, Err(OrtziError::Refused { .. })),
+        "{refused:?}"
+    );
+    let can_stop = || -> Vec<bool> {
+        let tasks = harness.conversation(CHAT).tasks;
+        tasks.iter().map(|t| t.can_stop).collect()
+    };
+    assert_eq!(can_stop(), [true, false]);
+    // And after the next reading.
+    gateway.event(Some(CHAT), "tool.complete", json!({"name": "terminal"}));
+    sleep(Duration::from_millis(1_200));
+    assert_eq!(can_stop(), [true, false]);
+}
+
+#[test]
+fn a_process_that_still_runs_after_a_failed_kill_is_refused() {
+    let gateway = FakeGateway::start(state("slow"));
+    let harness = running_both(&gateway);
+    will_answer(&gateway, "process.kill", json!({"status": "error"}));
+
+    let refused = stop(&harness, "proc-1");
+
+    assert!(
+        matches!(refused, Err(OrtziError::Refused { .. })),
+        "{refused:?}"
+    );
+}
+
+#[test]
+fn a_task_that_ended_meanwhile_is_stopped_already() {
+    let gateway = FakeGateway::start(state("slow"));
+    let harness = running_both(&gateway);
+    // The process is gone before the order arrives.
+    gateway
+        .state
+        .lock()
+        .unwrap()
+        .refusals
+        .insert("process.kill".into(), "no such process".into());
+    runs(&gateway, Vec::new(), Vec::new());
+
+    assert_eq!(stop(&harness, "proc-1"), Ok(()));
+    wait_for("nothing runs", || tasks(&harness).is_empty());
+}
+
 #[test]
 fn a_task_shows_when_a_tool_ends_and_leaves_when_the_gateway_drops_it() {
     let gateway = FakeGateway::start(state("slow"));

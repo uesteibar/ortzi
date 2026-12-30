@@ -22,6 +22,8 @@ serde_json.workspace = true
 thiserror = "2"
 ts-rs = "12"
 uniffi = "0.33"
+# Accents apart from their letters, for the finder. It is in the tree already, under `url`.
+icu_normalizer = { version = "2", default-features = false, features = ["compiled_data"] }
 # The gateway. TLS is rustls with ring and its own roots: it must build for Android too.
 base64 = "0.22"
 futures-util = { version = "0.3", features = ["sink"] }

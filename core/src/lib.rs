@@ -10,6 +10,7 @@ mod backend;
 pub mod bridge;
 mod clock;
 mod files;
+mod finder;
 mod fixture;
 mod gateway;
 mod handle;

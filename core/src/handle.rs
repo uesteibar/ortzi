@@ -24,6 +24,7 @@ const NO_WORDS: &str = "The note has no words";
 const BOT_CHAT_UNNAMED: &str = "A bot chat has no name of its own";
 const EMPTY_TITLE: &str = "A session needs a name";
 const NO_FILE_ANSWER: &str = "Answer the question first: an answer takes no files";
+const TASK_NOT_STOPPABLE: &str = "This task cannot be stopped";
 
 /// What he says in one message.
 struct Said {
@@ -1062,8 +1063,14 @@ impl OrtziCore {
         })
     }
 
-    pub fn search(&self, query: String) -> SearchResults {
-        self.run(|inner, _| project::search(&inner.world, &query))
+    /// What the finder shows. `commands` are those of the shell, to be ranked by the same rule.
+    #[uniffi::method(name = "search", default(commands = []))]
+    pub fn search_with_commands(
+        &self,
+        query: String,
+        commands: Vec<SearchCommand>,
+    ) -> SearchResults {
+        self.run(|inner, _| project::search(&inner.world, &query, &commands))
     }
 
     pub fn places(&self, query: String) -> Places {
@@ -1407,6 +1414,14 @@ impl OrtziCore {
         self.begin_rename(conversation_id, title)?(self)
     }
 
+    /// Asks the gateway to stop one of the running tasks of a conversation. It returns when the
+    /// gateway has taken the order: the task leaves `tasks` when it has ended. A task that is not
+    /// there any more has ended already. It waits for the gateway: call it off the thread that
+    /// draws.
+    pub fn stop_task(&self, conversation_id: String, task_id: String) -> Result<(), OrtziError> {
+        self.begin_stop_task(conversation_id, task_id)?(self)
+    }
+
     /// The bots that he pinned to the top, in this order. The shell keeps the list and gives it
     /// after each connect and on each change. An id of no bot here is ignored.
     pub fn set_pinned_bots(&self, bot_ids: Vec<String>) -> Result<(), OrtziError> {
@@ -1445,8 +1460,12 @@ impl OrtziCore {
     }
 }
 
-/// The calls without files, for Rust.
+/// The calls without files and without commands, for Rust.
 impl OrtziCore {
+    pub fn search(&self, query: String) -> SearchResults {
+        self.search_with_commands(query, Vec::new())
+    }
+
     pub fn send(
         &self,
         conversation_id: String,
@@ -1601,6 +1620,27 @@ impl OrtziCore {
                 Ok(())
             })
         }))
+    }
+
+    pub(crate) fn begin_stop_task(
+        &self,
+        conversation_id: String,
+        task_id: String,
+    ) -> Result<Rest<()>, OrtziError> {
+        let stop = self.run(|inner, now_ms| {
+            let conv = inner
+                .world
+                .conv(&conversation_id)
+                .ok_or_else(|| not_found(&conversation_id))?;
+            let Some(task) = conv.tasks.iter().find(|task| task.id == task_id) else {
+                return Ok(None);
+            };
+            if !task.can_stop {
+                return Err(refused(TASK_NOT_STOPPABLE));
+            }
+            inner.backend.stopper(conv, task, now_ms).map(Some)
+        })?;
+        Ok(Box::new(move |_| stop.map_or(Ok(()), |stop| stop())))
     }
 
     /// The session of a draft, once it is the turn of the call that makes it.
