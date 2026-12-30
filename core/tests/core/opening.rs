@@ -1,13 +1,11 @@
 //! Opening a long conversation: its newest messages first, older ones when they are asked for,
 //! and only what is new when it is opened again.
 
-mod support;
-
+use crate::support::fake_gateway::FakeGateway;
+use crate::support::scene::*;
+use crate::support::{Harness, transcript};
 use ortzi_core::Change;
 use serde_json::Value;
-use support::fake_gateway::FakeGateway;
-use support::scene::*;
-use support::{Harness, transcript};
 
 /// A session that no listing reads.
 const LONG: &str = "atlas-1";

@@ -1,16 +1,14 @@
 //! Signing in to a gateway with a username and a password.
 
-mod support;
-
 use std::sync::Arc;
 use std::thread::sleep;
 use std::time::Duration;
 
+use crate::support::fake_gateway::{FakeGateway, PASSWORD, State, USERNAME};
+use crate::support::scene::*;
+use crate::support::{Harness, Recorder};
 use ortzi_core::*;
 use serde_json::json;
-use support::fake_gateway::{FakeGateway, PASSWORD, State, USERNAME};
-use support::scene::*;
-use support::{Harness, Recorder};
 
 const REFUSED: &str = "The gateway refused the username or the password";
 /// Long enough for the first tries to connect again, had there been any.

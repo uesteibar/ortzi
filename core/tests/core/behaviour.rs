@@ -1,13 +1,11 @@
 //! The product rules, seen through the public handle on the fixture backend.
 
-mod support;
-
+use crate::support::{NOW, harness, transcript};
 use ortzi_core::*;
-use support::{NOW, harness, transcript};
 
 const MER378: &str = "s_mer378";
 
-fn needs(h: &support::Harness) -> Vec<String> {
+fn needs(h: &crate::support::Harness) -> Vec<String> {
     h.roster()
         .needs_you
         .into_iter()

@@ -1,16 +1,14 @@
 //! A change of model that the gateway guards: he is asked in its words, and nothing is changed
 //! until he says so.
 
-mod support;
-
 use std::thread::sleep;
 use std::time::Duration;
 
+use crate::support::Harness;
+use crate::support::fake_gateway::{FakeGateway, Guard};
+use crate::support::scene::*;
 use ortzi_core::{Confirm, Effort};
 use serde_json::{Value, json};
-use support::Harness;
-use support::fake_gateway::{FakeGateway, Guard};
-use support::scene::*;
 
 const SESSION: &str = "slow";
 const DEAR: &str = "custom/other-model";

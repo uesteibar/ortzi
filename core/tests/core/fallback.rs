@@ -1,15 +1,13 @@
 //! A turn that ran on another model than the one the session holds: the selector shows what ran,
 //! and one line says so.
 
-mod support;
-
 use std::thread::sleep;
 use std::time::Duration;
 
+use crate::support::Harness;
+use crate::support::fake_gateway::FakeGateway;
+use crate::support::scene::*;
 use serde_json::{Value, json};
-use support::Harness;
-use support::fake_gateway::FakeGateway;
-use support::scene::*;
 
 const SESSION: &str = "slow";
 const HELD: &str = "custom/other-model";

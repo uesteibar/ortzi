@@ -1,15 +1,13 @@
 //! An answer that was asked before something newer was heard does not undo it. Each test holds
 //! one answer of the fake gateway back, says something newer, and then lets the old answer in.
 
-mod support;
-
 use std::thread::sleep;
 use std::time::Duration;
 
+use crate::support::Harness;
+use crate::support::fake_gateway::FakeGateway;
+use crate::support::scene::*;
 use serde_json::{Value, json};
-use support::Harness;
-use support::fake_gateway::FakeGateway;
-use support::scene::*;
 
 const SESSION: &str = "slow";
 /// A title that only a listing asked after the change has.

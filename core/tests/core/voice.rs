@@ -1,12 +1,10 @@
 //! A voice note: the gateway transcribes it, and the words go as his message.
 
-mod support;
-
+use crate::support::fake_gateway::{FakeGateway, NEW_SESSION, State, TRANSCRIBE};
+use crate::support::scene::*;
+use crate::support::{Harness, transcript};
 use ortzi_core::{ItemBody, OrtziError, PlaceRef, VoiceNote};
 use serde_json::json;
-use support::fake_gateway::{FakeGateway, NEW_SESSION, State, TRANSCRIBE};
-use support::scene::*;
-use support::{Harness, transcript};
 
 const HEARD: &str = "Water the plants.";
 const NOT_TRANSCRIBED: &str = "The gateway could not transcribe the note";

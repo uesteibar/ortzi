@@ -3,13 +3,11 @@
 //! 1.1.2): stored with the display kind of an internal notification, live as an input of its own.
 //! What a bot answered to a message of this one comes as the end of a background process.
 
-mod support;
-
+use crate::support::fake_gateway::FakeGateway;
+use crate::support::scene::*;
+use crate::support::{Harness, transcript};
 use ortzi_core::*;
 use serde_json::{Value, json};
-use support::fake_gateway::FakeGateway;
-use support::scene::*;
-use support::{Harness, transcript};
 
 const SENT: &str = "Message from 🤖 Juno (@beta): Can the review move?";
 const SHOWN: &str = "peer Juno: Can the review move?";

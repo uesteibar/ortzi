@@ -1,13 +1,11 @@
 //! What he has seen: the first reply that he has not seen is named when he opens a
 //! conversation, by the gateway's read mark where a session has one.
 
-mod support;
-
+use crate::support::Harness;
+use crate::support::fake_gateway::{FakeGateway, READ_MARK};
+use crate::support::scene::*;
 use ortzi_core::ItemBody;
 use serde_json::{Value, json};
-use support::Harness;
-use support::fake_gateway::{FakeGateway, READ_MARK};
-use support::scene::*;
 
 /// A session in alpha's project.
 const SESSION: &str = "atlas-1";

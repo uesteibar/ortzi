@@ -1,16 +1,14 @@
 //! The model list: what the official picker of the gateway offers for a bot, in its order.
 
-mod support;
-
 use std::collections::HashMap;
 use std::thread::sleep;
 use std::time::Duration;
 
+use crate::support::Harness;
+use crate::support::fake_gateway::{FakeGateway, State, runs};
+use crate::support::scene::*;
 use ortzi_core::{Effort, ModelList, ModelPrefs, ModelPrice, PlaceRef};
 use serde_json::{Value, json};
-use support::Harness;
-use support::fake_gateway::{FakeGateway, State, runs};
-use support::scene::*;
 
 const SESSION: &str = "slow";
 

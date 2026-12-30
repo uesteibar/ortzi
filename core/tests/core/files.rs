@@ -1,14 +1,14 @@
 //! Files that he attaches to a message.
 
-mod support;
-
+use crate::support::fake_gateway::{
+    FakeGateway, IMAGE_UPLOAD, NEW_SESSION, READ_DATA_URL, kept_picture,
+};
+use crate::support::scene::*;
+use crate::support::{Harness, transcript};
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
 use ortzi_core::{Attachment, FileKind, FileRef, ItemBody, OrtziError, PlaceRef};
 use serde_json::{Value, json};
-use support::fake_gateway::{FakeGateway, IMAGE_UPLOAD, NEW_SESSION, READ_DATA_URL, kept_picture};
-use support::scene::*;
-use support::{Harness, transcript};
 
 const PNG: &[u8] = b"\x89PNG\r\n\x1a\nnot really a picture";
 const NOTES: &[u8] = b"One line of notes.\n";

@@ -1,17 +1,15 @@
 //! Each intent against a fake gateway that replays what both gateway versions sent.
 
-mod support;
-
 use std::time::Duration;
 
+use crate::support::fake_gateway::{FakeGateway, NEW_SESSION};
+use crate::support::recording::Recording;
+use crate::support::scene::*;
+use crate::support::{Harness, transcript};
 use ortzi_core::{
     ApprovalDecision, Composer, Effort, ItemBody, ModelPrefs, OrtziError, PlaceRef, Request,
 };
 use serde_json::{Value, json};
-use support::fake_gateway::{FakeGateway, NEW_SESSION};
-use support::recording::Recording;
-use support::scene::*;
-use support::{Harness, transcript};
 
 fn text<'a>(params: &'a Value, key: &str) -> &'a str {
     params[key].as_str().expect("a text")
@@ -1029,7 +1027,7 @@ fn atlas() -> PlaceRef {
 }
 
 /// Two routes with one name, and a model for each thing that the gateway says about its levels.
-fn levels_state() -> support::fake_gateway::State {
+fn levels_state() -> crate::support::fake_gateway::State {
     let mut state = state("slow");
     let options = json!({
         "providers": [

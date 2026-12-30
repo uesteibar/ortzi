@@ -1,12 +1,10 @@
 //! A bot has the name and the face that the official apps of the gateway give it: what he saved
 //! for it, else what they make from the name of its profile.
 
-mod support;
-
+use crate::support::fake_gateway::FakeGateway;
+use crate::support::scene::*;
 use ortzi_core::{Face, FaceShape};
 use serde_json::{Value, json};
-use support::fake_gateway::FakeGateway;
-use support::scene::*;
 
 /// A bot with what the official apps keep of its look.
 fn looks(name: &str, look: Value) -> Value {

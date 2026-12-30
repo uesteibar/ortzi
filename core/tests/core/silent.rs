@@ -2,13 +2,11 @@
 //! leaves one quiet line at its place. The gateway stores it as it is, and in a plain session
 //! streams it too (Hermes 1.0.5 and 1.1.2).
 
-mod support;
-
+use crate::support::fake_gateway::FakeGateway;
+use crate::support::scene::*;
+use crate::support::{Harness, transcript};
 use ortzi_core::*;
 use serde_json::{Value, json};
-use support::fake_gateway::FakeGateway;
-use support::scene::*;
-use support::{Harness, transcript};
 
 const QUIET: &str = "receipt: Stayed silent";
 const BEFORE: [&str; 2] = ["user: Hello.", "reply: Hi, how can I help?"];

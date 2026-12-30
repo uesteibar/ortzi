@@ -1,16 +1,14 @@
 //! The gateway backend against a fake gateway, through the public handle. The turns are the
 //! recorded ones of both gateway versions.
 
-mod support;
-
 use std::sync::Arc;
 use std::thread::sleep;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
+use crate::support::fake_gateway::{FakeGateway, State, TOKEN};
+use crate::support::{Harness, Recorder, transcript};
 use ortzi_core::*;
 use serde_json::{Value, json};
-use support::fake_gateway::{FakeGateway, State, TOKEN};
-use support::{Harness, Recorder, transcript};
 
 const VERSIONS: [&str; 2] = ["1.0.5", "1.1.2"];
 const PATIENCE: Duration = Duration::from_secs(10);

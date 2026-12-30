@@ -1,13 +1,11 @@
 //! The finder's rule of matching, through `search`. The cases are data, so that a port of the
 //! rule can use the same list.
 
-mod support;
-
+use crate::support::fake_gateway::{FakeGateway, State};
+use crate::support::scene::{PATIENCE, THEN, online, profile, row, session};
+use crate::support::{Harness, harness};
 use ortzi_core::*;
 use serde_json::{Value, json};
-use support::fake_gateway::{FakeGateway, State};
-use support::scene::{PATIENCE, THEN, online, profile, row, session};
-use support::{Harness, harness};
 
 fn cases(kind: &str) -> Vec<Value> {
     let all: Value = serde_json::from_str(include_str!("finder_cases.json")).unwrap();
