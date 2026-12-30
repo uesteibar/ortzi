@@ -17,7 +17,6 @@ Choices made while building, where the documents did not decide. One line of rea
 - **`mark unread` on an open conversation survives closing it.** Otherwise the intent would have no effect.
 - **Stop without a queued message does not hold the queue.** There is nothing to hold.
 - **A project lists sessions created here first, then needs you, working, unread, the rest, each by recency.** The mock's order, made total.
-- **The phone's short list is every row with a mark, filled to three by recency (`inShortList`).** Order rules live in the core.
 - **A new session's title is its first message, cut at 44 characters.** The mock does this; a real gateway names sessions itself.
 - **Model ids are `provider/name` slugs in the fixture.** A shell treats them as opaque.
 - **The bridge protocol (`Call`) lives in the core.** A Tauri shell can reuse it without the CLI.

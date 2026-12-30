@@ -21,6 +21,7 @@ mod rename;
 mod requests;
 mod returning;
 mod roster;
+mod short_list;
 mod silent;
 mod support;
 mod unread;

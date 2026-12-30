@@ -189,7 +189,7 @@ pub struct Connection {
 pub struct PinnedRow {
     pub bot_id: String,
     pub face: Face,
-    /// The row that the session has in its project. `in_short_list` means nothing here.
+    /// The row that the session has in its project.
     pub session: SessionRow,
 }
 
@@ -220,6 +220,10 @@ pub struct BotRow {
     /// Every project of the bot, also one with no session. The group without a project is last,
     /// and is there only when it has sessions. Empty: no project and no session.
     pub projects: Vec<ProjectRow>,
+    /// What an open bot shows on the phone's home, ready to draw: its active sessions and the
+    /// latest of the last day. A project with none of them is not here.
+    #[uniffi(default = [])]
+    pub short_list: Vec<SessionGroup>,
     /// He pinned it: see [`crate::OrtziCore::set_pinned_bots`].
     pub pinned: bool,
 }
@@ -243,6 +247,19 @@ pub struct SessionCounts {
     pub needs_you: u32,
     pub working: u32,
     pub unread: u32,
+    /// Every session that is not archived.
+    #[uniffi(default = 0)]
+    pub total: u32,
+}
+
+/// The sessions of one project in the short list of a bot.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS, uniffi::Record)]
+#[serde(rename_all = "camelCase")]
+pub struct SessionGroup {
+    /// Null for the group without a project.
+    pub project_id: Option<String>,
+    pub name: String,
+    pub sessions: Vec<SessionRow>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS, uniffi::Record)]
@@ -265,8 +282,6 @@ pub struct SessionRow {
     pub time_ms: i64,
     pub mark: Mark,
     pub unread: bool,
-    /// Part of the phone's short list of a project: the active sessions, filled up to three.
-    pub in_short_list: bool,
     pub archive: Archive,
     pub pin: Pin,
 }

@@ -436,19 +436,16 @@ fn a_streamed_reply_does_not_push_the_roster_per_word() {
 }
 
 #[test]
-fn a_project_shows_active_sessions_first_and_a_short_list_of_three() {
+fn a_project_shows_active_sessions_first() {
     let h = harness();
 
     let meridian = h.bot("orbit").projects.remove(0);
 
-    let short: Vec<&str> = meridian
-        .sessions
+    let first: Vec<&str> = meridian.sessions[..4]
         .iter()
-        .filter(|s| s.in_short_list)
         .map(|s| s.conversation_id.as_str())
         .collect();
-    assert_eq!(short, ["s_mer377", MER378, "s_mer366"]);
-    assert_eq!(meridian.sessions[0].conversation_id, "s_mer377");
+    assert_eq!(first, ["s_mer377", MER378, "s_mer366", "s_mer357"]);
     assert_eq!(meridian.mark, Mark::NeedsYou);
 }
 
