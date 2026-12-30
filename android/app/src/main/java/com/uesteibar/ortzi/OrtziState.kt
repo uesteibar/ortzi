@@ -187,8 +187,16 @@ class OrtziState(
     var loadingOlderConversationId: String? by mutableStateOf(null)
         private set
 
+    var stoppingTaskKeys: Set<String> by mutableStateOf(emptySet())
+        private set
+
+    var taskStopErrors: Map<String, String> by mutableStateOf(emptyMap())
+        private set
+
     @Volatile
     internal var loadOlderGateForTest: (() -> Unit)? = null
+    @Volatile
+    internal var stopTaskGateForTest: (() -> Unit)? = null
     internal var loadOlderCallCountForTest: Int = 0
     internal var observedPatchBatchesForTest: Int = 0
     internal var observedItemsInsertedPatchesForTest: Int = 0
@@ -453,6 +461,8 @@ class OrtziState(
         drafts = emptyMap()
         attachedFiles = emptyMap()
         attachmentErrors = emptyMap()
+        stoppingTaskKeys = emptySet()
+        taskStopErrors = emptyMap()
         editingQueuedId = null
         draftSending = false
         closedForBackground = false
@@ -486,6 +496,7 @@ class OrtziState(
                     ) {
                         editingQueuedId = null
                     }
+                    pruneTaskStopState(conversation.id, conversation.tasks)
                     if (conversation.kind == ConversationKind.SESSION) {
                         ensureProjectVisible(conversation.botId, conversation.projectId)
                     }
@@ -565,6 +576,7 @@ class OrtziState(
                     loadingOlderConversationId = null
                 }
                 conversation = result.conversation
+                pruneTaskStopState(result.conversation.id, result.conversation.tasks)
                 if (editingQueuedId != null &&
                     result.conversation.queue.messages.none { it.id == editingQueuedId }
                 ) {
@@ -684,7 +696,7 @@ class OrtziState(
     }
 
     fun search(query: String): SearchResults =
-        core?.search(query) ?: SearchResults(emptyList(), emptyList(), emptyList(), emptyList())
+        core?.search(query) ?: SearchResults(emptyList(), emptyList(), emptyList(), emptyList(), emptyList())
 
     fun places(query: String): Places =
         core?.places(query) ?: Places(emptyList(), emptyList())
@@ -1396,6 +1408,65 @@ class OrtziState(
             },
         ) { it.removeQueued(conversationId, messageId) }
     }
+
+    fun isTaskStopping(conversationId: String, taskId: String): Boolean =
+        taskStopKey(conversationId, taskId) in stoppingTaskKeys
+
+    fun taskStopError(conversationId: String, taskId: String): String? =
+        taskStopErrors[taskStopKey(conversationId, taskId)]
+
+    fun stopTask(conversationId: String, taskId: String) {
+        val active = core ?: return
+        val key = taskStopKey(conversationId, taskId)
+        if (key in stoppingTaskKeys) return
+        stoppingTaskKeys = stoppingTaskKeys + key
+        taskStopErrors = taskStopErrors - key
+        val gen = coreGeneration
+        val gate = stopTaskGateForTest
+        coreWorker.enqueue {
+            if (gen != coreGeneration) return@enqueue
+            gate?.invoke()
+            var refusedReason: String? = null
+            val ok = try {
+                active.stopTask(conversationId, taskId)
+                true
+            } catch (e: OrtziException) {
+                refusedReason = exceptionMessage(e)
+                false
+            }
+            postMain {
+                if (gen != coreGeneration) return@postMain
+                if (!ok) {
+                    stoppingTaskKeys = stoppingTaskKeys - key
+                    taskStopErrors = taskStopErrors + (key to (refusedReason ?: "Could not stop task"))
+                } else {
+                    val stillPresent = conversation?.takeIf { it.id == conversationId }
+                        ?.tasks?.any { it.id == taskId } == true
+                    if (!stillPresent) {
+                        stoppingTaskKeys = stoppingTaskKeys - key
+                    }
+                }
+            }
+        }
+    }
+
+    private fun pruneTaskStopState(conversationId: String, tasks: List<uniffi.ortzi_core.Task>) {
+        val prefix = "$conversationId:"
+        val activeKeys = tasks.mapTo(HashSet(tasks.size)) { taskStopKey(conversationId, it.id) }
+        if (stoppingTaskKeys.any { it.startsWith(prefix) && it !in activeKeys }) {
+            stoppingTaskKeys = stoppingTaskKeys.filterTo(LinkedHashSet()) {
+                !it.startsWith(prefix) || it in activeKeys
+            }
+        }
+        if (taskStopErrors.keys.any { it.startsWith(prefix) && it !in activeKeys }) {
+            taskStopErrors = taskStopErrors.filterKeys {
+                !it.startsWith(prefix) || it in activeKeys
+            }
+        }
+    }
+
+    private fun taskStopKey(conversationId: String, taskId: String): String =
+        "$conversationId:$taskId"
 
     fun resumeQueue(conversationId: String) {
         if (core == null) return

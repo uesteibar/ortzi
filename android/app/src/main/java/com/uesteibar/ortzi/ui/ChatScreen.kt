@@ -710,6 +710,9 @@ fun ChatScreen(
                     conversationId = conversation.id,
                     tasks = conversation.tasks,
                     dockedToComposer = !hasQueue,
+                    isStopping = { taskId -> state.isTaskStopping(conversation.id, taskId) },
+                    stopError = { taskId -> state.taskStopError(conversation.id, taskId) },
+                    onStopTask = { taskId -> state.stopTask(conversation.id, taskId) },
                     modifier = if (hasQueue) {
                         Modifier.padding(bottom = 6.dp)
                     } else {
@@ -1492,6 +1495,9 @@ private fun TasksTray(
     conversationId: String,
     tasks: List<Task>,
     dockedToComposer: Boolean,
+    isStopping: (String) -> Boolean,
+    stopError: (String) -> String?,
+    onStopTask: (String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     var expanded by remember(conversationId) { mutableStateOf(false) }
@@ -1538,46 +1544,108 @@ private fun TasksTray(
                                 modifier = Modifier.padding(horizontal = 14.dp),
                             )
                         }
-                        Row(
+                        val stopping = isStopping(task.id)
+                        val error = stopError(task.id)
+                        Column(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .heightIn(min = 40.dp)
-                                .padding(horizontal = 14.dp, vertical = 6.dp)
                                 .testTag("task_row_${task.id}"),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(9.dp),
                         ) {
-                            val iconRes = when (task.kind) {
-                                TaskKind.PROCESS -> R.drawable.ic_terminal
-                                TaskKind.SUBAGENT -> R.drawable.ic_bot
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .heightIn(min = if (task.canStop) 48.dp else 40.dp)
+                                    .padding(
+                                        start = 14.dp,
+                                        end = if (task.canStop && !stopping) 4.dp else 14.dp,
+                                        top = 4.dp,
+                                        bottom = if (error != null) 2.dp else 4.dp,
+                                    ),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(9.dp),
+                            ) {
+                                val iconRes = when (task.kind) {
+                                    TaskKind.PROCESS -> R.drawable.ic_terminal
+                                    TaskKind.SUBAGENT -> R.drawable.ic_bot
+                                }
+                                val kindLabel = when (task.kind) {
+                                    TaskKind.PROCESS -> "Process"
+                                    TaskKind.SUBAGENT -> "Subagent"
+                                }
+                                OrtziIcon(
+                                    resId = iconRes,
+                                    contentDescription = kindLabel,
+                                    size = 15.dp,
+                                    tint = OrtziColors.Ink3,
+                                )
+                                Text(
+                                    text = task.title,
+                                    fontSize = 13.5.sp,
+                                    lineHeight = 18.sp,
+                                    color = OrtziColors.Ink,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f),
+                                )
+                                Text(
+                                    text = Formatting.formatElapsed(task.startedMs, nowMs),
+                                    fontSize = 12.5.sp,
+                                    lineHeight = 18.sp,
+                                    color = OrtziColors.Ink3,
+                                    maxLines = 1,
+                                    modifier = Modifier.testTag("task_elapsed_${task.id}"),
+                                )
+                                if (task.canStop) {
+                                    if (stopping) {
+                                        Text(
+                                            text = "Stopping…",
+                                            fontSize = 13.sp,
+                                            lineHeight = 18.sp,
+                                            color = OrtziColors.Ink3,
+                                            maxLines = 1,
+                                            modifier = Modifier
+                                                .padding(start = 2.dp)
+                                                .testTag("task_stopping_${task.id}"),
+                                        )
+                                    } else {
+                                        Box(
+                                            contentAlignment = Alignment.Center,
+                                            modifier = Modifier
+                                                .height(48.dp)
+                                                .clip(RoundedCornerShape(10.dp))
+                                                .clickable(role = Role.Button) {
+                                                    onStopTask(task.id)
+                                                }
+                                                .padding(horizontal = 10.dp)
+                                                .semantics {
+                                                    contentDescription = "Stop ${task.title}"
+                                                }
+                                                .testTag("task_stop_${task.id}"),
+                                        ) {
+                                            Text(
+                                                text = "Stop",
+                                                fontSize = 13.5.sp,
+                                                lineHeight = 18.sp,
+                                                fontWeight = OrtziWeights.MediumStrong,
+                                                color = OrtziColors.Ink2,
+                                                maxLines = 1,
+                                            )
+                                        }
+                                    }
+                                }
                             }
-                            val kindLabel = when (task.kind) {
-                                TaskKind.PROCESS -> "Process"
-                                TaskKind.SUBAGENT -> "Subagent"
+                            if (error != null) {
+                                Text(
+                                    text = error,
+                                    fontSize = 12.5.sp,
+                                    lineHeight = 17.sp,
+                                    color = OrtziColors.Ink3,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(start = 38.dp, end = 14.dp, bottom = 8.dp)
+                                        .testTag("task_error_${task.id}"),
+                                )
                             }
-                            OrtziIcon(
-                                resId = iconRes,
-                                contentDescription = kindLabel,
-                                size = 15.dp,
-                                tint = OrtziColors.Ink3,
-                            )
-                            Text(
-                                text = task.title,
-                                fontSize = 13.5.sp,
-                                lineHeight = 18.sp,
-                                color = OrtziColors.Ink,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.weight(1f),
-                            )
-                            Text(
-                                text = Formatting.formatElapsed(task.startedMs, nowMs),
-                                fontSize = 12.5.sp,
-                                lineHeight = 18.sp,
-                                color = OrtziColors.Ink3,
-                                maxLines = 1,
-                                modifier = Modifier.testTag("task_elapsed_${task.id}"),
-                            )
                         }
                     }
                 }
