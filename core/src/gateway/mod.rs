@@ -3,6 +3,7 @@
 
 mod attach;
 mod auth;
+mod catalog;
 mod dm;
 mod engine;
 mod face;
@@ -122,6 +123,7 @@ fn world(connection: Connection) -> World {
         projects: Vec::new(),
         convs: Vec::new(),
         models: Vec::new(),
+        bot_offers: Default::default(),
         recent_model_ids: Vec::new(),
         default_model_id: String::new(),
         bot_model_ids: Default::default(),

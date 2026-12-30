@@ -389,7 +389,8 @@ impl Gateway {
     async fn model_options(&self, profiles: &[String]) -> Vec<(String, ModelOptions)> {
         let mut options = Vec::new();
         for profile in profiles {
-            let params = json!({"profile": profile});
+            // As the official picker asks: only the providers that he set up.
+            let params = json!({"profile": profile, "explicit_only": true});
             if let Ok(found) = self.rpc.call(Method::ModelOptions, params).await {
                 options.push((profile.clone(), found));
             }

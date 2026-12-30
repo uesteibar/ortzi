@@ -380,6 +380,22 @@ pub(crate) struct ProviderModels {
     pub models: Vec<String>,
     /// Per model name. A model with no entry has nothing said about it.
     pub capabilities: HashMap<String, Capability>,
+    /// The part that shows by default, of a provider that routes to many makers.
+    pub featured_models: Vec<String>,
+    /// He added it in his own settings.
+    pub is_user_defined: bool,
+    /// It is the provider of the bot's model.
+    pub is_current: bool,
+    /// Per model name.
+    pub pricing: HashMap<String, Price>,
+}
+
+#[derive(Debug, Default, Deserialize)]
+#[serde(default)]
+pub(crate) struct Price {
+    pub input: Option<String>,
+    pub output: Option<String>,
+    pub free: bool,
 }
 
 #[derive(Debug, Default, Deserialize)]

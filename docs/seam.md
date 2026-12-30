@@ -31,7 +31,7 @@ One handle, `OrtziCore`, and one listener, `CoreListener`.
 | `createSession(place, text, modelId?, effort?, voice?, attachments?)` | the new conversation's id; it is opened already |
 | `search(query)` | `SearchResults`, grouped |
 | `places(query)` | `Places` |
-| `models(query)` | `ModelList` |
+| `models(query, botId?, conversationId?)` | `ModelList` of the bot of the conversation, or of `botId` for a draft. With neither, of every bot |
 | `setPinnedBots(botIds)` | the bots pinned to the top, in order. The shell keeps the list and gives it after each connect and on each change. Unknown ids are ignored |
 
 The listener gets `rosterChanged(Roster)`, `conversationOpened(Conversation)` and
@@ -192,6 +192,12 @@ profile, else `Hermes` for the `default` profile and the profile's name with cap
   `draft(place)` again on each roster.
 - A draft from before the models are listed has an empty `modelId`. `createSession` takes that as
   none, and the bot uses its own.
+- A bot's model list is what the model picker of the official app offers it, in the order of the
+  gateway: the providers that are set up; a fast, large or dated form of a listed model is left
+  out; of a long provider only the featured models, or the first 50. The model in use is always
+  there. With a query, `matches` also finds the ones that the groups leave out.
+- `ModelOption.price` is what the gateway says a million tokens cost, or null. The gateway may
+  learn prices after the first listing.
 - Every intent works. `search` and `places` work on what the core holds.
 - Unread and `firstNewItemId` rest on the gateway's read mark, so they survive a restart and are
   the same on every device. The core writes the mark when a conversation is closed, when a turn

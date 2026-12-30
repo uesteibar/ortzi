@@ -77,6 +77,28 @@ pub struct State {
     pub transcript: Option<String>,
     /// Profile → its stored avatar, as a data URL.
     pub pictures: HashMap<String, String>,
+    /// Profile → what `model.options` says for it. Others get two models of one provider.
+    pub options: HashMap<String, Value>,
+}
+
+/// As `model.options` of a real gateway: with `explicit_only`, a provider that he did not set up
+/// is left out. A test marks such a provider `ambient`.
+fn model_options(state: &State, params: &Value) -> Value {
+    let profile = params["profile"].as_str().unwrap_or_default();
+    let mut options = state.options.get(profile).cloned().unwrap_or_else(|| {
+        json!({
+            "providers": [{"slug": "custom", "name": "Custom",
+                           "models": ["fake-model", "other-model"]}],
+            "model": "fake-model",
+            "provider": "custom",
+        })
+    });
+    if params["explicit_only"] == true
+        && let Some(providers) = options["providers"].as_array_mut()
+    {
+        providers.retain(|p| p["ambient"] != true);
+    }
+    options
 }
 
 /// The name under which `called` gives a transcription request.
@@ -462,11 +484,7 @@ fn answer(state: &State, method: &str, params: &Value) -> Value {
             "execution_generation": 1,
             "info": {"model": "fake-model", "provider": "custom", "reasoning_effort": ""},
         }),
-        "model.options" => json!({
-            "providers": [{"slug": "custom", "name": "Custom", "models": ["fake-model", "other-model"]}],
-            "model": "fake-model",
-            "provider": "custom",
-        }),
+        "model.options" => model_options(state, params),
         "session.create" => json!({
             "session_id": NEW_SESSION,
             "stored_session_id": NEW_SESSION,

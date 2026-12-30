@@ -7,6 +7,7 @@ use std::time::Instant;
 use serde_json::{Value, json};
 
 use super::attach;
+use super::catalog;
 use super::face::{self, face};
 use super::link::LinkError;
 use super::map::{self, Kept, WORKING, WRITING};
@@ -15,12 +16,12 @@ use super::pictures::Pictures;
 use super::queue::{Replacement, Waiting};
 use super::turn::Turn;
 use super::wire::{
-    Capability, Complete, Info, ModelOptions, PendingInput, PendingPrompt, Profile, ReadState, Row,
-    Signal, StoredSession, TextPlace, Transcript, TreeProject,
+    Capability, Complete, Info, ModelOptions, PendingInput, PendingPrompt, Profile, ProviderModels,
+    ReadState, Row, Signal, StoredSession, TextPlace, Transcript, TreeProject,
 };
 use super::words::words;
 use crate::backend::Attached;
-use crate::state::{Bot, Conv, Model, Project, World};
+use crate::state::{Bot, Conv, Model, Offer, Project, World};
 use crate::view::*;
 
 /// The sessions that he starts himself. Cron, chat platforms and subagents stay out.
@@ -249,6 +250,29 @@ fn listed(models: &[Model], name: &str, provider: Option<&str>) -> String {
         .find(|m| Some(&m.id) == exact.as_ref())
         .or_else(|| models.iter().find(|m| m.name == name))
         .map_or_else(|| name.to_string(), |m| m.id.clone())
+}
+
+/// Keeps a model that the gateway named, unless it is known already.
+fn learn(world: &mut World, provider: &ProviderModels, name: &str) {
+    let id = model_id(&provider.slug, name);
+    if world.model(&id).is_some() {
+        return;
+    }
+    let price = provider.pricing.get(name).and_then(|price| {
+        Some(ModelPrice {
+            input: price.input.clone()?,
+            output: price.output.clone()?,
+            free: price.free,
+        })
+    });
+    world.models.push(Model {
+        id,
+        name: name.to_string(),
+        provider: provider.name.clone(),
+        group: provider.slug.clone(),
+        efforts: levels(provider.capabilities.get(name)),
+        price,
+    });
 }
 
 /// The levels that a model offers, from least to most, by what the gateway says about it.
@@ -1318,23 +1342,26 @@ impl Sessions {
     pub fn apply_models(&mut self, world: &mut World, offered: Vec<(String, ModelOptions)>) {
         world.models_listed += 1;
         world.models.clear();
+        world.bot_offers.clear();
         world.bot_model_ids.clear();
         for (profile, options) in offered {
-            for provider in options.providers {
-                for name in provider.models {
-                    let id = model_id(&provider.slug, &name);
-                    if world.model(&id).is_none() {
-                        let efforts = levels(provider.capabilities.get(&name));
-                        world.models.push(Model {
-                            id,
-                            name,
-                            provider: provider.name.clone(),
-                            group: provider.slug.clone(),
-                            efforts,
-                        });
-                    }
+            let mut offers = Vec::new();
+            for provider in &options.providers {
+                let current = options.model.as_deref().filter(|_| {
+                    provider.is_current || options.provider.as_deref() == Some(&provider.slug)
+                });
+                let picked = catalog::offered(provider, current);
+                // A session may use one that the picker leaves out, so all of them are known.
+                let listed = provider.models.iter().map(String::as_str);
+                for name in picked.iter().map(|o| o.name).chain(listed) {
+                    learn(world, provider, name);
                 }
+                offers.extend(picked.iter().map(|o| Offer {
+                    model_id: model_id(&provider.slug, o.name),
+                    shown: o.shown,
+                }));
             }
+            world.bot_offers.insert(profile.clone(), offers);
             if let Some(model) = options.model {
                 let id = listed(&world.models, &model, options.provider.as_deref());
                 world.bot_model_ids.insert(profile, id);

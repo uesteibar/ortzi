@@ -587,6 +587,17 @@ pub struct ModelOption {
     /// The effort levels that the model offers, from the least to the most. Empty when it has no
     /// effort setting.
     pub efforts: Vec<Effort>,
+    /// Null when the gateway does not say.
+    pub price: Option<ModelPrice>,
+}
+
+/// What a model costs for a million tokens, as the gateway writes it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS, uniffi::Record)]
+#[serde(rename_all = "camelCase")]
+pub struct ModelPrice {
+    pub input: String,
+    pub output: String,
+    pub free: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS, uniffi::Record)]

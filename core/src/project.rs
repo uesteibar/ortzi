@@ -324,13 +324,24 @@ pub(crate) fn places(world: &World, query: &str) -> Places {
     }
 }
 
-pub(crate) fn models(world: &World, query: &str) -> ModelList {
+pub(crate) fn models(
+    world: &World,
+    query: &str,
+    bot_id: Option<&str>,
+    conversation_id: Option<&str>,
+) -> ModelList {
+    let conv = conversation_id.and_then(|id| world.conv(id));
+    let offered = world.offered(
+        conv.map(|c| c.bot_id.as_str()).or(bot_id),
+        conv.map(|c| c.model_id.as_str()),
+    );
     let option = |m: &Model| ModelOption {
         id: m.id.clone(),
         name: m.name.clone(),
         provider: m.provider.clone(),
         recent: world.recent_model_ids.contains(&m.id),
         efforts: m.efforts.clone(),
+        price: m.price.clone(),
     };
     let mut list = ModelList {
         recent: Vec::new(),
@@ -339,21 +350,21 @@ pub(crate) fn models(world: &World, query: &str) -> ModelList {
         efforts: Effort::ALL.to_vec(),
     };
     if !query.trim().is_empty() {
-        list.matches = world
-            .models
+        // A search finds those too that the groups leave out.
+        list.matches = offered
             .iter()
-            .filter(|m| matches(query, &format!("{} {}", m.name, m.provider)))
-            .map(option)
+            .filter(|(m, _)| matches(query, &format!("{} {}", m.name, m.provider)))
+            .map(|(m, _)| option(m))
             .collect();
         return list;
     }
     list.recent = world
         .recent_model_ids
         .iter()
-        .filter_map(|id| world.model(id))
-        .map(option)
+        .filter_map(|id| offered.iter().find(|(m, _)| &m.id == id))
+        .map(|(m, _)| option(m))
         .collect();
-    for model in &world.models {
+    for (model, _) in offered.iter().filter(|(_, shown)| *shown) {
         match list.groups.iter_mut().find(|g| g.id == model.group) {
             Some(group) => group.models.push(option(model)),
             None => list.groups.push(ModelGroup {

@@ -324,3 +324,17 @@ Choices made while building, where the documents did not decide. One line of rea
 - **The core takes a call in two parts, `Call::begin`: what decides the order happens at once, and the wait is handed back to run elsewhere.** An app that only moved a whole call to another thread could let what was sent second overtake what was sent first. It covers a voice note, a new session and a rename; the other calls are done in the first part.
 - **The desktop app has one command for calls, `core_call`, which begins on the main thread and answers from another one only when there is something to wait for.** This replaces the separate voice command.
 - **While a session is being made, the send control shows the working mark, greyed, and the field still takes text.** The mocks have no such state.
+
+## I1 · core 13
+
+- **`none` is an effort level: it turns thinking off.** It is offered unless the gateway says that the model cannot; `persistent` only where the gateway offers it.
+- **A new session starts at high effort, or the nearest level below that the model offers.** A level chosen for a model with no effort setting is dropped.
+- **A message with files sent during a turn waits in the queue, and one cannot answer a question.** A steer and an answer are text only on the gateway.
+- **At most 10 files, 25 MiB a picture and 128 MiB a message.** The gateway has no limit of its own for a message.
+- **A picture of his has a data URL up to 8 MiB, asked for once.** A read that failed because the gateway was away is asked again. Audio, video and HEIC go as documents.
+- **A queued message with files and no text shows the names of the files.**
+- **The dev bridge takes requests of up to 192 MiB.**
+- **`models` takes a bot or a conversation.** One list for all bots offered him what a bot could not use.
+- **The model list follows the composer menu of the official app where it can be read from the gateway.** What he hid, starred or added in that app is stored in the app itself, so Ortzi cannot see it.
+- **Providers keep the order of the gateway, not the app's own "Nous first, then by name".**
+- **The effort and price of a model that two bots list are those of the first.**

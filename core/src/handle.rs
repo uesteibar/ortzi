@@ -1070,8 +1070,19 @@ impl OrtziCore {
         self.run(|inner, _| project::places(&inner.world, &query))
     }
 
-    pub fn models(&self, query: String) -> ModelList {
-        self.run(|inner, _| project::models(&inner.world, &query))
+    /// What the model picker shows: the models of the bot of `conversation_id`, or of `bot_id`
+    /// for a draft. With neither, those of every bot.
+    #[uniffi::method(default(bot_id = None, conversation_id = None))]
+    pub fn models(
+        &self,
+        query: String,
+        bot_id: Option<String>,
+        conversation_id: Option<String>,
+    ) -> ModelList {
+        self.run(|inner, _| {
+            let (bot, conversation) = (bot_id.as_deref(), conversation_id.as_deref());
+            project::models(&inner.world, &query, bot, conversation)
+        })
     }
 
     /// The empty screen of a new session in a place.
