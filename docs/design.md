@@ -63,9 +63,16 @@ Take every value from `mocks/r3/shared/tokens.css`. The main ones:
 - Each row: what is asked, where, and how long it waits. It opens the conversation with the request card visible.
 - With nothing waiting, the section or button does not exist.
 
+## Pinned and archived sessions
+
+- A session row offers "Pin to top" or "Unpin": on the phone in the row sheet, on the Mac in the right-click menu of the row, in the menu of the title over the chat, and with the key P on a focused row. A bot chat offers neither.
+- The pin is Hermes' own flag, so both devices show the same pins, and Hermes leaves a pinned session out of automatic archive. A pinned session stays in its project, with a small grey pin.
+- **"Pinned"** is a section over the bots: on the phone between "Needs you" and the bots, on the Mac at the top of list mode. A row shows the bot's face, the title and the mark, and takes the actions of a session row. Without a pin there is no section.
+- An archived session opens from the finder. In the place of the composer stand one quiet grey line, "Archived", and a "Restore" button.
+
 ## Phone: the tree
 
-- Home is one list: Needs you, then the bots.
+- Home is one list: Needs you, Pinned, then the bots.
 - A tap on a bot row opens its bot chat. A 48 px target at the right opens the bot in place.
 - Inside an open bot: a grey "New session" row first, then the project headers, then the sessions under each header. A bot without sessions shows only the "New session" row.
 - The row of the open bot sticks to the top while its sessions scroll.
