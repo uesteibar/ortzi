@@ -201,9 +201,9 @@ test('inside the app the Mac keys do what the design says', async ({ first: page
     page.getByRole('button', { name: 'Show the bots as faces only' }),
   ).toBeVisible();
   await expect(sessions).toBeVisible();
-  await page.keyboard.press('Meta+Backslash');
+  await page.keyboard.press('Meta+.');
   await expect(sessions).toBeHidden();
-  await page.keyboard.press('Meta+Backslash');
+  await page.keyboard.press('Meta+.');
 
   await page.keyboard.press('Meta+n');
   await expect(title).toHaveText('New session');

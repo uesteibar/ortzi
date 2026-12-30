@@ -1,5 +1,6 @@
 // The roster and what is on screen, as the core last described them: the open conversation,
 // or the draft of a new session.
+import { createHistory, draftKey } from './history';
 import { applyPatch } from './patch';
 import { share } from './share';
 import type { CoreTransport } from './transport';
@@ -41,16 +42,18 @@ export type CoreStore = ReturnType<typeof createCoreStore>;
 /** What he can choose for a session before it exists. */
 type Choice = Partial<Pick<Composer, 'modelId' | 'modelName' | 'effort'>>;
 
-export const draftKey = ({ botId, projectId }: PlaceRef) => `new|${botId}|${projectId ?? ''}`;
+export { draftKey };
 
 /**
  * `pinned`: the bots that this screen keeps pinned, in his order. The core is told them, and what
- * `models` stores.
+ * `models` stores. `holds`: whether this screen keeps something written or attached for the draft
+ * of that key.
  */
 export function createCoreStore(
   transport: CoreTransport,
   pinned?: () => readonly string[],
   models?: ModelStore,
+  holds: (key: string) => boolean = () => false,
 ) {
   let state: CoreState = {
     roster: null,
@@ -70,6 +73,25 @@ export function createCoreStore(
   const choices = new Map<string, Choice>();
   const listeners = new Set<() => void>();
   const refusals = new Set<(reason: string) => void>();
+  const history = createHistory({
+    exists: (visit) => {
+      const bots = state.roster?.bots ?? [];
+      if ('draft' in visit) {
+        const { botId, projectId } = visit.draft;
+        const bot = bots.find((b) => b.id === botId);
+        return !!bot && (projectId === null || bot.projects.some((p) => p.id === projectId));
+      }
+      const { conversationId } = visit;
+      return bots.some(
+        (bot) =>
+          bot.chat.conversationId === conversationId ||
+          bot.projects.some((p) => p.sessions.some((s) => s.conversationId === conversationId)),
+      );
+    },
+    holds: (place) => state.making.has(draftKey(place)) || holds(draftKey(place)),
+  });
+  /** How many times he has moved, so that a late draft does not take him from where he went. */
+  let moves = 0;
   /** A frame is asked for, to tell the screen of patches. */
   let waiting = false;
 
@@ -132,6 +154,12 @@ export function createCoreStore(
 
   /** Puts a conversation on screen. The one that leaves it is closed. */
   function open(conversationId: string) {
+    moves += 1;
+    history.visit({ conversationId });
+    show(conversationId);
+  }
+
+  function show(conversationId: string) {
     const previous = state.openId;
     if (previous === conversationId) return;
     set({ openId: conversationId, draft: null });
@@ -196,6 +224,29 @@ export function createCoreStore(
     }
   }
 
+  /** Asks for the empty new session of a place and puts it on screen. `false` when refused. */
+  async function showDraft(place: PlaceRef, record: boolean) {
+    const seen = rosters;
+    const move = ++moves;
+    const answer = await ask<Draft>({ method: 'draft', params: { place } });
+    if (!answer) return false;
+    // He went elsewhere while the core answered.
+    if (move !== moves) return true;
+    const draft = answer.result;
+    const previous = state.openId;
+    from = previous ?? from;
+    if (record) history.visit({ draft: { botId: place.botId, projectId: place.projectId } });
+    set({
+      draft: { ...draft, composer: picked(draft) },
+      openId: null,
+      conversation: null,
+    });
+    if (previous !== null && online) closeCall(previous);
+    // The app's IPC does not keep the order of a push and an answer.
+    if (rosters !== seen) void refreshDraft();
+    return true;
+  }
+
   transport.start({
     push: receive,
     connected: () => {
@@ -230,20 +281,22 @@ export function createCoreStore(
 
     /** Shows the empty new session of a place. */
     async startDraft(place: PlaceRef) {
-      const seen = rosters;
-      const answer = await ask<Draft>({ method: 'draft', params: { place } });
-      if (!answer) return;
-      const draft = answer.result;
-      const previous = state.openId;
-      from = previous ?? from;
-      set({
-        draft: { ...draft, composer: picked(draft) },
-        openId: null,
-        conversation: null,
-      });
-      if (previous !== null && online) closeCall(previous);
-      // The app's IPC does not keep the order of a push and an answer.
-      if (rosters !== seen) void refreshDraft();
+      await showDraft(place, true);
+    },
+
+    /** Whether there is a place to go back (-1) or forward (1) to. */
+    canGo: (direction: -1 | 1) => history.can(direction),
+
+    async go(direction: -1 | 1) {
+      const step = history.step(direction);
+      if (!step) return;
+      const { visit, undo } = step;
+      if ('draft' in visit) {
+        if (!(await showDraft(visit.draft, false))) undo();
+      } else {
+        moves += 1;
+        show(visit.conversationId);
+      }
     },
 
     /** Back to what the draft covered. */
@@ -297,6 +350,7 @@ export function createCoreStore(
         return answer;
       }
       choices.delete(draftKey(draft.place));
+      history.became({ botId, projectId }, answer.result);
       made?.(answer.result);
       // He may have gone elsewhere while the core made it.
       if (state.draft && draftKey(state.draft.place) === draftKey(draft.place)) open(answer.result);
