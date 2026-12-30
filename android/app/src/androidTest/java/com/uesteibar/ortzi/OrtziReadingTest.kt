@@ -1,11 +1,15 @@
 package com.uesteibar.ortzi
 
 import android.os.ParcelFileDescriptor
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.test.performTouchInput
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import java.time.ZoneId
@@ -61,6 +65,51 @@ class OrtziReadingTest {
         val pfd = InstrumentationRegistry.getInstrumentation().uiAutomation
             .executeShellCommand("screencap -p /data/local/tmp/$name")
         ParcelFileDescriptor.AutoCloseInputStream(pfd).use { it.readBytes() }
+    }
+
+    private fun left(words: String): Float =
+        rule.onNodeWithText(words, substring = true).fetchSemanticsNode().boundsInRoot.left
+
+    @Test
+    fun aDragMovesOnlyTheMessageUnderTheFinger_alsoWhileAnotherSlidesBack() {
+        openReadingSession()
+        val (asked, answered) = items().takeLast(2)
+        val question = "Publish it, and give me"
+        val answer = "Published. To run it again:"
+        val day = items().first { it.body is ItemBody.Peer }.id
+        val questionAt = left(question)
+        val answerAt = left(answer)
+        val dayAt = left("Today")
+
+        rule.onNodeWithTag("msg_${asked.id}").performTouchInput {
+            down(Offset(width * 0.75f, height * 0.5f))
+            moveBy(Offset(-240f, 0f), delayMillis = 50L)
+        }
+        rule.waitForIdle()
+        val pulled = left(question)
+        assertTrue("His message moves", pulled < questionAt - 20f)
+        assertEquals(answerAt, left(answer), 0.5f)
+        assertEquals(dayAt, left("Today"), 0.5f)
+        rule.onNodeWithTag("msg_time_${asked.id}").assertIsDisplayed()
+        rule.onAllNodes(hasTestTag("msg_time_${answered.id}")).assertCountEquals(0)
+        rule.onAllNodes(hasTestTag("day_$day")).assertCountEquals(1)
+        captureScreenshot("reading-one-row-drag.png")
+
+        // Let go, and take the reply before his message is back.
+        rule.mainClock.autoAdvance = false
+        rule.onNodeWithTag("msg_${asked.id}").performTouchInput { up() }
+        rule.mainClock.advanceTimeBy(48)
+        rule.onNodeWithTag("msg_${answered.id}").performTouchInput {
+            down(Offset(width * 0.75f, 30f))
+            moveBy(Offset(-240f, 0f), delayMillis = 50L)
+        }
+        rule.mainClock.advanceTimeBy(400)
+        assertEquals(questionAt, left(question), 0.5f)
+        assertTrue("The reply moves", left(answer) < answerAt - 20f)
+        rule.onNodeWithTag("msg_${answered.id}").performTouchInput { up() }
+        rule.mainClock.autoAdvance = true
+        rule.waitForIdle()
+        assertEquals(answerAt, left(answer), 0.5f)
     }
 
     @Test
