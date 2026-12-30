@@ -25,11 +25,12 @@ One handle, `OrtziCore`, and one listener, `CoreListener`.
 | `answerQuestion(id, requestId, answer)` | |
 | `setModel(id, modelId)` / `setEffort(id, effort)` | |
 | `confirmModel(id)` | his yes to `composer.confirm`. Without a question it does nothing |
+| `setApproval(id, approval)` | a row of `composer.approvals`. See "Approvals" |
 | `renameSession(id, title)` | a new name for a session. See "A rename" for when it is refused |
 | `archive(id)` / `restore(id)` | only an idle session can be archived |
 | `markUnread(id)` / `markRead(id)` | closing a conversation also marks it read |
 | `draft(place)` | `Draft`: the new session screen |
-| `createSession(place, text, modelId?, effort?, voice?, attachments?)` | the new conversation's id; it is opened already |
+| `createSession(place, text, modelId?, effort?, voice?, attachments?, approval?)` | the new conversation's id; it is opened already |
 | `stopTask(conversationId, taskId)` | stops a running task. See "Tasks" |
 | `search(query, commands?)` | `SearchResults`, grouped. See "The finder" |
 | `places(query)` | `Places` |
@@ -156,6 +157,28 @@ start, and never edits it.
 - `createSession` with a `modelId` and an `effort` remembers that level for that model, as
   `setEffort` does: a draft is where he often chooses. Without an `effort` it uses the remembered
   effort of its model. A draft's `composer.effort` is that model's `startEffort`.
+
+## Approvals
+
+`composer.approvals` is the selector: `{ title, current, rows }`, a row being `{ choice, label,
+detail, disabled }`. A shell draws the rows and sends the choice of one with `setApproval`; it holds
+no rule of its own.
+
+- It is null until the gateway said how the bot and the chat are set. A shell then shows no value.
+- In a bot chat the rows are `manual`, `smart` and `off`, and set the mode of the bot, which every
+  chat of the bot follows. In a session and its draft they are `ask` and `off`, and set the switch
+  of that chat. A bot set to `off` disables `ask`, with the reason in `detail`.
+- In a bot chat whose own switch is on, `current` is `off`, and any pick turns the switch off.
+- `createSession` with `approval: "off"` turns the switch of the new session on before its first
+  message. When that fails, the message still goes and `composer.refused` says so.
+- A message does not overtake a change. A change that fails reads the value back and says why in
+  `composer.refused`.
+- On a gateway the mode is `config.get` and `config.set` of `approvals.mode` with the `profile`, and
+  the switch is `yolo` with the `session_id` and no `scope` (`scope: "global"` would write the mode).
+  The switch is read each time a conversation is opened and after each reconnect: after a restart
+  of the gateway, `session.info` and `session.resume` say `yolo: false` while the chat still runs
+  without asking. No event tells a second device of a changed switch; it shows there when the chat
+  is opened again.
 
 ## Applying a patch
 
@@ -407,6 +430,8 @@ moment it starts. Nothing is kept: a restart gives the same content again.
 - A message to an idle conversation starts a turn: a status line, then a reply in word chunks,
   then the turn ends. A steer closes the reply and a new one follows it.
 - Every scripted reply is the same sample text.
+- Approvals: the bot `juno` is set to `manual`, `ledger` to `off`, the others to `smart`; the
+  switch of every chat is off.
 - Every voice note is "transcribed" to `This is a sample voice note from the fixture backend.`
 - A message with attachments shows its files at once. A message of his in `s_ortzi_stack` has one
   picture and one file.
