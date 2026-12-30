@@ -199,7 +199,7 @@ class OrtziModelTest {
         rule.onNodeWithTag("composer_model_confirm").performClick()
 
         awaitGone("composer_model_question")
-        awaitChip("GPT-6.2 Sol · High")
+        awaitChips("GPT-6.2 Sol", "High")
     }
 
     @Test
