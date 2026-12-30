@@ -128,8 +128,9 @@ start, and never edits it.
   present one, if the model offers it; else the offered level that is the fewest steps of the scale
   away, the lower of two as near. A model without an effort setting changes no effort.
 - `setEffort` remembers the level for the model of the conversation.
-- `createSession` without an `effort` uses the remembered effort of its model. A draft's
-  `composer.effort` is that model's `startEffort`.
+- `createSession` with a `modelId` and an `effort` remembers that level for that model, as
+  `setEffort` does: a draft is where he often chooses. Without an `effort` it uses the remembered
+  effort of its model. A draft's `composer.effort` is that model's `startEffort`.
 
 ## Applying a patch
 

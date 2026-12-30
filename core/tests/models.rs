@@ -406,6 +406,25 @@ fn a_new_session_starts_with_the_effort_that_its_model_remembers() {
     assert_eq!(gateway.called("session.create")["reasoning"], "low");
 }
 
+#[test]
+fn a_model_and_an_effort_chosen_for_a_new_session_are_remembered() {
+    let gateway = FakeGateway::start(state(SESSION));
+    let harness = switching(&gateway);
+    let place = PlaceRef {
+        bot_id: "alpha".into(),
+        project_id: None,
+    };
+
+    let model = Some("custom/fake-model".into());
+    harness
+        .core
+        .create_session(place, "Go.".into(), model, Some(Effort::Low), None)
+        .unwrap();
+
+    let stored = harness.stored_prefs().expect("the prefs to store");
+    assert_eq!(stored.efforts.get("custom/fake-model"), Some(&Effort::Low));
+}
+
 /// An open session, on a gateway with two plain models.
 fn switching(gateway: &FakeGateway) -> Harness {
     let harness = opened(gateway, SESSION);

@@ -7,8 +7,8 @@ use std::time::{Duration, Instant};
 
 use ortzi_core::bridge::{Begun, Call};
 use ortzi_core::{
-    ConnectionState, Conversation, ConversationPatch, CoreListener, ModelPrefs, OrtziCore, OrtziError, Push,
-    Roster,
+    ConnectionState, Conversation, ConversationPatch, CoreListener, ModelPrefs, OrtziCore,
+    OrtziError, Push, Roster,
 };
 use serde::Serialize;
 use serde_json::Value;
