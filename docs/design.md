@@ -23,7 +23,7 @@ Screens by hash (add to `a/index.html` or `b/index.html`):
 - Light theme only. White backgrounds and neutral greys. Never beige, cream, warm grey or pastel.
 - Monochrome with a grey accent. One colour, magenta, with one meaning: needs you.
 - Minimal and app-like. Hairlines, type and space. No boxes around rows, no cards, no shadow except on popovers and sheets.
-- Calm, sparse motion: 120 to 320 ms, ease-out, only for a real state change. No bounce. The working mark is the only loop, small and slow. With reduced motion, no animation.
+- Calm, sparse motion: 120 to 320 ms, ease-out, only for a real state change. No bounce. The working mark is the only loop that stays, small and slow; the sign of a lost connection turns for three seconds at most. With reduced motion, no animation.
 - No number or label that does not help a decision.
 - Copy: concrete, calm, sentence case, English, no emoji, no filler.
 - His references: the Grok bot Mac app (`mocks/r3/refs/grokbot-mac.png`, but light) and `https://openbot.run/`.
@@ -233,6 +233,18 @@ On the phone these lines take the place of the ones above. The model and the eff
 - A swipe is never the only way: a long press opens a sheet with Open, Mark unread and Archive.
 - **Desktop:** on hover or keyboard focus of an idle session row, the time gives its place to an Archive button. `E` archives the focused row. A toast shows "Archived", the title and Undo for 5 seconds. ⌘Z also undoes it.
 
+## The connection
+
+Decided by the owner on 2026-12-30: a small sign at once, and the strip after three seconds only if there is still no connection.
+
+- **The sign** shows from the moment of a loss, and from the moment that he comes back to an app without a connection. It is gone when the gateway answers or when the strip comes. A grey ring of 11 px that turns in 0.9 s, with a fade of 180 ms. Nothing on the screen moves for it. Read aloud it is "Connecting".
+- **It must not read as a bot at work.** So it never stands beside a bot's name or face: it stands beside the app's own name, and where that name is not in sight it says its word, "Connecting…", in small grey type.
+  - Phone, Home: beside the title "Ortzi". A chat: at the right end of the second line of the header, over the end of a long path and never over the title. A new session, a chat that loads and the search: at the right of the header.
+  - Mac: beside the Ortzi mark at the foot of the bots column. While that mark is scrolled out of sight, and in a browser, which has none: with the word at the right end of the title in the chat header, over the end of a long title.
+- **Meanwhile everything stays**: the status line and the tasks of a running turn, the composer, every button. What he does waits and goes out when the gateway is back.
+- **The strip** comes over the chat, and on the phone over Home too, when there is no connection after three seconds: "Offline" with the reason, or "Connecting…" while the first try goes on. A refused token or password is said at once.
+- Each time that he comes back to an app that is offline, the sign has its three seconds again before the strip.
+
 ## Updates on the Mac
 
 Only a release build looks for updates: at start, every six hours, and from "Check for updates…" in the app menu. White and grey only: an update is not "needs you".
@@ -301,7 +313,7 @@ The owner approved round 3 as a whole. He did not comment on these points one by
 The mocks do not cover these. When the build reaches one, propose the smallest design that follows this file, and show it to the owner:
 
 - First run: the gateway address and sign-in. The app icon.
-- Connection states: offline, reconnecting, the gateway is down, a send failed, a quota error with its reset time.
+- A send that failed, and a quota error with its reset time.
 - Empty states: no bots, a bot chat with no messages.
 - Content in messages: code blocks, tables, images, files, long output. What the attach button offers.
 - A line `::preview{file=…}` in a reply. The gateway may send it, and Ortzi does not render HTML UI.

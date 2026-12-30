@@ -48,6 +48,7 @@ internal class CoreCommandWorker(
  * production core logic.
  */
 internal interface CoreClient {
+    fun wake()
     fun roster(): Roster
     fun conversation(conversationId: String): Conversation
     fun search(query: String): SearchResults
@@ -108,6 +109,7 @@ internal interface CoreClient {
 internal class RealCoreClient(
     private val raw: OrtziCore,
 ) : CoreClient {
+    override fun wake() = raw.wake()
     override fun roster(): Roster = raw.roster()
     override fun conversation(conversationId: String): Conversation = raw.conversation(conversationId)
     override fun search(query: String): SearchResults = raw.search(query)

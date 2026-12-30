@@ -13,6 +13,7 @@ One handle, `OrtziCore`, and one listener, `CoreListener`.
 | `fixture(listener)` | the core on the fixture backend, in real time |
 | `gateway(listener, url, token)` | the core on a Hermes gateway (`http` or `https`, session token). It returns at once |
 | `gatewayWithPassword(listener, url, username, password)` | the same, on a gateway that asks for a username and a password |
+| `wake()` | makes sure of the connection, now. Call it when he comes back to the app and when the network changes. See "On a gateway" |
 | `roster()` | `Roster` |
 | `conversation(id)` | `Conversation`, without opening it |
 | `openConversation(id)` / `closeConversation(id)` | starts or stops the snapshot and patches |
@@ -318,10 +319,29 @@ held back. A message that names the marker inside a sentence shows as it is.
 
 ## On a gateway
 
-- `Roster.connection` is `connecting`, `online` or `offline`, with a short message that can be
-  shown. The fixture is always `online`. The roster is empty until the first `online`. The core
-  always sends the field; its type is optional so that a roster built by a shell, in a test, needs
-  none. None means `online`.
+- `Roster.connection` is `connecting`, `online`, `returning` or `offline`, with a short message
+  that can be shown. The fixture is always `online`. The roster is empty until the first `online`.
+  The core always sends the field; its type is optional so that a roster built by a shell, in a
+  test, needs none. None means `online`.
+  - `online`: the gateway answers. The first one comes with the listing. After a loss it comes
+    before the next listing: the roster that was there stays, and is brought up to date.
+  - `returning`: the first 3 seconds after a loss, or after a `wake` that finds the core without a
+    connection. It has no message. **It is not offline**: what shows stays, the status line and the
+    tasks of a running turn too, and every intent is taken. What he does waits in the core, in his
+    order, and goes out once when the gateway is back.
+  - `offline`: no connection by the end of that time, with the reason. What waited fails then, as
+    it does while offline. `connecting` is said instead while no try has failed yet.
+  - A refused credential is said at once, also in those 3 seconds.
+  - What went out before the loss is not sent again: it fails when the loss is known.
+- `wake()` makes sure of the connection. Call it when he comes back to the app and when the network
+  has changed. It returns at once and may be called often. Without a connection the core tries at
+  once and starts its waiting times over. With one it asks the gateway for a sign of life, and
+  connects again when none comes within 2 seconds. After a refused credential it does nothing.
+- Without a `wake` the core finds out too: when the clock of the system says that the device slept,
+  and when nothing at all came for 10 seconds while an answer was due. An upload that the gateway
+  still takes in, and a slow call on a connection that still talks, are no silence.
+- A try to connect that hangs does not hold up the next one: in the first 3 seconds one starts
+  every 0.8 seconds beside it. The first to get in is the connection and the others are given up.
 - A conversation id is the Hermes session id. A bot whose profile has no bot chat yet has one
   with the id `chat:<profile>`; it is empty and a message to it is refused.
 - A conversation whose rows are not read yet comes with no items. Its newest messages follow
@@ -364,7 +384,7 @@ held back. A message that names the marker inside a sentence shows as it is.
 - A project that the gateway made from a folder shows only with a session in it.
 - The gateway announces no end of a process. The core reads the tasks of a chat when it opens,
   when a tool, a turn or a sub-agent ends, and every 5 seconds while an open chat has one. The
-  list of a closed chat is brought up to date when it opens. A lost connection empties it.
+  list of a closed chat is brought up to date when it opens. `offline` empties it.
 - A reply keeps one id from its first patch until the stored rows replace the live ones.
 - A steer splits the reply at once, on the device that sends it. Another device sees one reply
   until the turn ends. The gateway names no steer while the turn runs.
@@ -379,8 +399,8 @@ held back. A message that names the marker inside a sentence shows as it is.
 - `Face.image`, when set, is the whole face: a `data:` URL of a png, jpeg or webp. Else
   `Face.paths`, when not empty: draw exactly these, in order, in a square of 0 to 100. Else `shape`
   in `color`. A picture arrives after the first roster, as a new roster.
-- While the connection is down, the roster says `offline` with the reason, and a conversation keeps
-  what it shows. The core connects again by itself.
+- While the connection is down a conversation keeps what it shows. The core connects again by
+  itself.
 - A refused token, username or password is the exception: the core does not try again. A shell
   that wants another try makes a new core. The message is `The gateway refused the username or the
   password` or `The gateway refused the token`.

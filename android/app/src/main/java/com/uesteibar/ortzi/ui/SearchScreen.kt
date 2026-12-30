@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
@@ -157,6 +158,16 @@ fun SearchScreen(
                     modifier = Modifier.testTag("search_clear"),
                 )
             }
+        }
+        // It takes no room: it stands under the line that he types, at the foot of the header.
+        Box(modifier = Modifier.fillMaxWidth().height(0.dp)) {
+            ReturnSign(
+                connection = state.roster?.connection,
+                modifier = Modifier
+                    .align(Alignment.BottomEnd)
+                    .wrapContentHeight(align = Alignment.Bottom, unbounded = true)
+                    .padding(end = 16.dp, bottom = 2.dp),
+            )
         }
         HorizontalDivider(thickness = 1.dp, color = OrtziColors.Line2)
 

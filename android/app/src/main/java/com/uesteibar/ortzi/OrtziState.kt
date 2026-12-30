@@ -293,6 +293,8 @@ class OrtziState(
     @Volatile
     private var updateGeneration = 0L
 
+    /** It runs only while the app is in front. */
+    private val network = NetworkWatch(appContext) { wake() }
     private var closedForBackground = false
     private var creatingSession = false
     @Volatile
@@ -491,6 +493,7 @@ class OrtziState(
     }
 
     fun shutdown() {
+        network.stop()
         discardVoiceRecording()
         clearPendingSends()
         closeActiveCores()
@@ -554,6 +557,11 @@ class OrtziState(
                 if (sessionMode == SessionMode.Disconnected && connectInProgress) {
                     handleConnectRoster(generation, roster)
                 } else if (PatchApplier.shouldAcceptRoster(this@OrtziState.roster, roster)) {
+                    // What was asked for on a connection that is gone does not come.
+                    val link = roster.connection?.state
+                    if (link != ConnectionState.ONLINE && link != this@OrtziState.roster?.connection?.state) {
+                        loadingOlderConversationId = null
+                    }
                     this@OrtziState.roster = roster
                     refreshActiveDraft()
                 }
@@ -771,7 +779,7 @@ class OrtziState(
                 connectState = connectState.failed(conn.message)
             }
 
-            ConnectionState.CONNECTING -> {
+            ConnectionState.CONNECTING, ConnectionState.RETURNING -> {
                 connectState = connectState.withProgress(conn.message)
             }
         }
@@ -1289,7 +1297,11 @@ class OrtziState(
         }
     }
 
+    /** He is back, or the network is: the core makes sure of its connection. */
+    private fun wake() = enqueueIntent { it.wake() }
+
     fun onBackground() {
+        network.stop()
         pauseVoiceRecording()
         val current = openConversationId ?: return
         val active = core ?: return
@@ -1306,6 +1318,8 @@ class OrtziState(
 
     fun onForeground() {
         refreshCanInstallUpdates()
+        wake()
+        network.start()
         if (closedForBackground) {
             closedForBackground = false
             val current = openConversationId ?: return

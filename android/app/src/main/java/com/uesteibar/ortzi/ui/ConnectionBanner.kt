@@ -34,16 +34,15 @@ fun ConnectionBanner(
     connection: Connection?,
     modifier: Modifier = Modifier,
 ) {
-    val visible = connection != null && connection.state != ConnectionState.ONLINE
     AnimatedVisibility(
-        visible = visible,
+        visible = connection.isAway,
         enter = fadeIn(tween(180, easing = FastOutSlowInEasing)) +
             expandVertically(tween(180, easing = FastOutSlowInEasing)),
         exit = fadeOut(tween(180, easing = FastOutSlowInEasing)) +
             shrinkVertically(tween(180, easing = FastOutSlowInEasing)),
         modifier = modifier,
     ) {
-        if (connection != null && connection.state != ConnectionState.ONLINE) {
+        if (connection != null && connection.isAway) {
             val isConnecting = connection.state == ConnectionState.CONNECTING
             val label = if (isConnecting) "Connecting…" else "Offline"
             val detail = connection.message?.trim().orEmpty()

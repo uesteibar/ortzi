@@ -133,7 +133,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlin.math.abs
 import uniffi.ortzi_core.Composer
-import uniffi.ortzi_core.ConnectionState
+import uniffi.ortzi_core.Connection
 import uniffi.ortzi_core.Conversation
 import uniffi.ortzi_core.ConversationKind
 import uniffi.ortzi_core.FileKind
@@ -174,8 +174,7 @@ fun ChatScreen(
     val pendingSends = state.pendingSendsForConversation(conversation.id)
     val loadingOlder = state.loadingOlderConversationId == conversation.id
     val isGateway = state.sessionMode is SessionMode.Gateway
-    val isOnline = state.roster?.connection?.state == null ||
-        state.roster?.connection?.state == ConnectionState.ONLINE
+    val isOnline = !state.roster?.connection.isAway
     var settledEmpty by remember(conversation.id) { mutableStateOf(false) }
 
     LaunchedEffect(
@@ -243,6 +242,7 @@ fun ChatScreen(
     val latestEmptyState by rememberUpdatedState(emptyState)
     val latestHasOlder by rememberUpdatedState(conversation.hasOlder)
     val latestLoadingOlder by rememberUpdatedState(loadingOlder)
+    val latestIsOnline by rememberUpdatedState(isOnline)
     val latestInitialPositioned by rememberUpdatedState(initialPositioned)
 
     val showGoToBottom by remember(conversation.id) {
@@ -383,7 +383,7 @@ fun ChatScreen(
             if (!latestInitialPositioned || latestEmptyState != TranscriptEmptyState.NONE) {
                 return@snapshotFlow false
             }
-            if (!latestHasOlder || latestLoadingOlder) {
+            if (!latestHasOlder || latestLoadingOlder || !latestIsOnline) {
                 return@snapshotFlow false
             }
             val info = listState.layoutInfo
@@ -476,6 +476,7 @@ fun ChatScreen(
     ) {
         ChatTopBar(
             conversation = conversation,
+            connection = state.roster?.connection,
             onBack = onBack,
             onNewSessionHere = {
                 onNewSessionHere(
@@ -847,6 +848,7 @@ private fun transcriptKeyAtLayoutIndex(
 @Composable
 private fun ChatTopBar(
     conversation: Conversation,
+    connection: Connection?,
     onBack: () -> Unit,
     onNewSessionHere: () -> Unit,
 ) {
@@ -876,31 +878,34 @@ private fun ChatTopBar(
             ) {
                 BotFace(face = conversation.face, size = 24.dp)
             }
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = title,
-                    fontSize = 17.sp,
-                    lineHeight = 22.sp,
-                    fontWeight = OrtziWeights.SemiBold,
-                    color = OrtziColors.Ink,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                if (isBotChat) {
+            Box(modifier = Modifier.weight(1f)) {
+                Column(modifier = Modifier.fillMaxWidth()) {
                     Text(
-                        text = "Bot chat",
-                        fontSize = 13.sp,
-                        lineHeight = 17.sp,
-                        color = OrtziColors.Ink3,
+                        text = title,
+                        fontSize = 17.sp,
+                        lineHeight = 22.sp,
+                        fontWeight = OrtziWeights.SemiBold,
+                        color = OrtziColors.Ink,
                         maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
                     )
-                } else {
-                    PathInline(
-                        path = conversation.path,
-                        fontSize = 13.sp,
-                        color = OrtziColors.Ink3,
-                    )
+                    if (isBotChat) {
+                        Text(
+                            text = "Bot chat",
+                            fontSize = 13.sp,
+                            lineHeight = 17.sp,
+                            color = OrtziColors.Ink3,
+                            maxLines = 1,
+                        )
+                    } else {
+                        PathInline(
+                            path = conversation.path,
+                            fontSize = 13.sp,
+                            color = OrtziColors.Ink3,
+                        )
+                    }
                 }
+                ReturnSign(connection, Modifier.align(Alignment.BottomEnd))
             }
             OrtziIconButton(
                 resId = R.drawable.ic_plus,
