@@ -1132,6 +1132,10 @@ impl Sessions {
             conv.status = None;
             conv.tasks.clear();
         }
+        // A reason heard live may be of an older turn when the connection is back.
+        for thread in self.threads.values_mut() {
+            thread.fell = None;
+        }
     }
 
     /// The oldest turn of a conversation that is not told to its end.
@@ -1179,6 +1183,7 @@ impl Sessions {
         if let Some(answer) = answer.filter(|_| !told) {
             read |= self.apply_answer(world, id, answer, now_ms);
         }
+        self.say_fallback(world, id);
         read
     }
 

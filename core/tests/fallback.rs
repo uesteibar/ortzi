@@ -168,6 +168,23 @@ fn a_session_info_that_names_the_model_that_ran_does_not_make_it_the_held_one() 
 }
 
 #[test]
+fn a_reason_heard_before_a_lost_connection_does_not_outlast_the_turns_missed() {
+    let (gateway, harness) = fallen_back();
+    wait_for_line(&harness, BY_THE_ROW);
+    fall_back_live(&gateway, "authentication failed");
+    wait_for("the reason", || {
+        line(&harness).is_some_and(|line| line.contains("could not respond"))
+    });
+
+    // While he is away a later turn runs on the held model.
+    row_names(&gateway, "other-model");
+    gateway.drop_clients();
+
+    wait_for("no line", || line(&harness).is_none());
+    assert_eq!(model(&harness), HELD);
+}
+
+#[test]
 fn a_change_from_another_device_is_not_a_fallback() {
     let (gateway, harness) = fallen_back();
     wait_for_line(&harness, BY_THE_ROW);
