@@ -213,7 +213,7 @@ const SESSIONS: [(&str, &str, &str, &str, i64); 27] = [
     ("", "orbit", "p_harbor", "Harbor redesign", 13 * DAY),
 ];
 
-/// Titles of the older Meridian sessions, so that "All 41" is real.
+/// Titles of the older Meridian sessions, so that one project has many.
 const OLDER: [&str; 18] = [
     "Board: one column per swipe",
     "Inbox: read all",

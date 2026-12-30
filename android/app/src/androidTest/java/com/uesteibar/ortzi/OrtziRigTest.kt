@@ -15,6 +15,7 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.performTouchInput
@@ -161,21 +162,23 @@ class OrtziRigTest {
         rule.onNodeWithTag("bot_row_default").assertIsDisplayed()
         rule.onAllNodes(hasTestTag("connection_bar")).assertCountEquals(0)
 
-        // 2. alpha opens with projects Atlas (2 sessions) and Borealis (1)
+        // 2. alpha opens with its sessions of today, and "See all" has the projects Atlas (2 sessions)
+        // and Borealis (1)
         rule.onNodeWithTag("bot_toggle_alpha").performClick()
         waitUntilOrExplain(10_000, "alpha projects Atlas and Borealis to appear") {
             rule.onAllNodes(hasText("Atlas")).fetchSemanticsNodes().isNotEmpty() &&
                 rule.onAllNodes(hasText("Borealis")).fetchSemanticsNodes().isNotEmpty()
         }
+        openAllOfAlpha()
         rule.onNode(projectHeaderMatcher("Atlas", "2")).assertIsDisplayed()
         rule.onNode(projectHeaderMatcher("Borealis", "1")).assertIsDisplayed()
+        rule.onNodeWithTag("all_up").performClick()
+        waitForHome()
 
-        // Empty state: beta has no sessions and shows one quiet grey line
+        // beta has no project and no session: "New session" is all that it shows
         rule.onNodeWithTag("bot_toggle_beta").performClick()
-        waitUntilOrExplain(5_000, "beta 'No sessions yet' line") {
-            rule.onAllNodes(hasTestTag("no_sessions_beta")).fetchSemanticsNodes().isNotEmpty()
-        }
-        rule.onNodeWithTag("no_sessions_beta").assertIsDisplayed()
+        waitForTag("new_session_beta")
+        rule.onAllNodes(hasTestTag("see_all_beta")).assertCountEquals(0)
         rule.onNodeWithTag("bot_toggle_beta").performClick()
 
         // Empty bot chat + refused intent keeps typed text and shows snackbar
@@ -340,6 +343,7 @@ class OrtziRigTest {
                 atlasCount(appState) == countBefore + 1
         }
         rule.onNodeWithTag("session_$newId").assertIsDisplayed()
+        openAllOfAlpha()
         rule.onNode(projectHeaderMatcher("Atlas", (countBefore + 1).toString())).assertIsDisplayed()
     }
 
@@ -1283,6 +1287,12 @@ class OrtziRigTest {
                 .orEmpty()
             name in texts && count in texts
         }
+
+    private fun openAllOfAlpha() {
+        rule.onNodeWithTag("home_list").performScrollToNode(hasTestTag("see_all_alpha"))
+        rule.onNodeWithTag("see_all_alpha").performClick()
+        waitForTag("all_list")
+    }
 
     private fun connectToRig(url: String, token: String) {
         rule.onNodeWithTag("connect_screen").assertIsDisplayed()

@@ -1,0 +1,262 @@
+package com.uesteibar.ortzi
+
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.ui.test.assert
+import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsNotFocused
+import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.longClick
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTextReplacement
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipeLeft
+import androidx.test.espresso.Espresso
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import uniffi.ortzi_core.BotRow
+import uniffi.ortzi_core.Roster
+
+/// The short list of an open bot, and "See all". In the fixture Juno has six idle sessions of the
+/// last day, Ledger only an old one, and Civic no project and no session.
+@RunWith(AndroidJUnit4::class)
+class OrtziAllSessionsTest {
+
+    @get:Rule
+    val rule = createDemoComposeRule()
+
+    private fun appState(): OrtziState = (rule.activity.application as OrtziApp).ortziState
+
+    private fun exists(tag: String): Boolean =
+        rule.onAllNodes(hasTestTag(tag), useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
+
+    private fun await(tag: String) {
+        rule.waitUntil(5_000) { exists(tag) }
+    }
+
+    private fun awaitGone(tag: String) {
+        rule.waitUntil(5_000) { !exists(tag) }
+    }
+
+    private fun top(tag: String): Float =
+        rule.onNodeWithTag(tag).fetchSemanticsNode().boundsInRoot.top
+
+    private fun openBot(botId: String) {
+        rule.onNodeWithTag("home_list").performScrollToNode(hasTestTag("bot_toggle_$botId"))
+        rule.onNodeWithTag("bot_toggle_$botId").performClick()
+        await("new_session_$botId")
+    }
+
+    private fun seeAll(botId: String) {
+        rule.onNodeWithTag("home_list").performScrollToNode(hasTestTag("see_all_$botId"))
+        rule.onNodeWithTag("see_all_$botId").performClick()
+        await("all_list")
+        awaitGone("home_list")
+    }
+
+    private fun openInSeeAll(sessionId: String) {
+        rule.onNodeWithTag("all_list").performScrollToNode(hasTestTag("session_$sessionId"))
+        rule.onNodeWithTag("session_$sessionId").performClick()
+        rule.waitUntil(5_000) { appState().conversation?.id == sessionId }
+        await("chat_screen")
+        awaitGone("all_list")
+    }
+
+    private fun place(list: LazyListState): Pair<Int, Int> =
+        list.firstVisibleItemIndex to list.firstVisibleItemScrollOffset
+
+    private fun deliver(change: (BotRow) -> BotRow?) {
+        val roster: Roster = checkNotNull(appState().roster)
+        appState().deliverRosterAsCoreForTest(
+            roster.copy(revision = roster.revision + 1u, bots = roster.bots.mapNotNull(change)),
+        )
+    }
+
+    @Test
+    fun openBot_showsItsRecentSessionsByProject_andSeeAll() {
+        // Juno alone fits on the screen with all its rows.
+        val start = checkNotNull(appState().roster)
+        appState().deliverRosterAsCoreForTest(
+            start.copy(
+                revision = start.revision + 1u,
+                needsYou = emptyList(),
+                pinned = emptyList(),
+                bots = start.bots.filter { it.id == "juno" },
+            ),
+        )
+        awaitGone("bot_row_orbit")
+        openBot("juno")
+
+        val rows = listOf(
+            "new_session_juno",
+            "project_row_juno:p_home",
+            "session_s_gift",
+            "project_row_juno:none",
+            "session_s_trains",
+            "project_row_juno:p_paperwork",
+            "session_s_insurance",
+            "see_all_juno",
+        )
+        val tops = rows.map { top(it) }
+        assertEquals(tops.sorted(), tops)
+        // The sixth, and the projects with nothing to show, are only in "See all".
+        listOf("session_s_parking", "project_row_juno:p_garden", "project_plus_juno:none")
+            .forEach { assertTrue(it, !exists(it)) }
+        rule.onNodeWithContentDescription("See all sessions of Juno").assertIsDisplayed()
+        rule.onNodeWithTag("see_all_juno").assert(hasText("8"))
+
+        rule.onNodeWithContentDescription("New session in Juno › Home").performClick()
+        await("draft_screen")
+        rule.onNodeWithContentDescription("Project: Home. Change").assertIsDisplayed()
+    }
+
+    @Test
+    fun botWithNothingRecent_showsSeeAll_withoutANumberWhenItHasOnlyEmptyProjects() {
+        openBot("ledger")
+        rule.onNodeWithTag("home_list").performScrollToNode(hasTestTag("see_all_ledger"))
+        rule.onNodeWithTag("see_all_ledger").assert(hasText("1"))
+        assertTrue(!exists("project_row_ledger:p_2026"))
+
+        deliver { bot ->
+            if (bot.id != "ledger") return@deliver bot
+            bot.copy(
+                projects = bot.projects.map { it.copy(count = 0u, sessions = emptyList()) },
+                sessions = bot.sessions.copy(total = 0u),
+            )
+        }
+        rule.waitUntil(5_000) {
+            rule.onAllNodes(hasTestTag("see_all_ledger") and hasText("1")).fetchSemanticsNodes().isEmpty()
+        }
+        rule.onNodeWithTag("see_all_ledger").assertIsDisplayed()
+        rule.onAllNodes(hasTestTag("see_all_ledger") and hasText("0")).assertCountEquals(0)
+
+        openBot("civic")
+        assertTrue(!exists("see_all_civic"))
+    }
+
+    @Test
+    fun backFromAChat_returnsToSeeAllAsItWas_andThenToTheHomeAtItsPlace() {
+        openBot("orbit")
+        rule.onNodeWithTag("home_list").performScrollToNode(hasTestTag("see_all_orbit"))
+        val home = place(appState().homeList)
+        seeAll("orbit")
+        rule.onNodeWithTag("all_filter").assertIsNotFocused()
+
+        rule.onNodeWithTag("all_list").performScrollToNode(hasTestTag("session_s_mer296"))
+        val list = place(checkNotNull(appState().allSessions).list)
+        assertTrue("Expected a scrolled list", list.first > 0)
+        // The header of the project stays while its sessions scroll.
+        rule.onNodeWithTag("project_row_orbit:p_meridian").assertIsDisplayed()
+        rule.onNodeWithTag("session_s_mer296").performClick()
+        await("chat_screen")
+        awaitGone("all_list")
+        Espresso.pressBack()
+        await("all_list")
+        assertEquals(list, place(checkNotNull(appState().allSessions).list))
+
+        rule.onNodeWithTag("all_filter").performTextInput("harbor")
+        await("session_s_harbor_bug")
+        Espresso.closeSoftKeyboard()
+        openInSeeAll("s_harbor_bug")
+        // Leaving the app takes nothing away.
+        rule.activityRule.scenario.recreate()
+        await("chat_screen")
+        rule.waitForIdle()
+        Espresso.pressBack()
+        await("session_s_harbor_bug")
+        rule.onNodeWithTag("all_filter").assert(hasText("harbor"))
+        assertTrue(!exists("session_s_mer378"))
+
+        Espresso.pressBack()
+        await("home_list")
+        awaitGone("all_sessions")
+        assertEquals(home, place(appState().homeList))
+    }
+
+    @Test
+    fun backFromADraftAndFromAChatStartedInAChat_goesStepByStep() {
+        openBot("orbit")
+        seeAll("orbit")
+        rule.onNodeWithTag("all_plus").performClick()
+        await("draft_screen")
+        rule.onNodeWithTag("draft_up").performClick()
+        await("all_list")
+
+        openInSeeAll("s_mer342")
+        rule.onNodeWithTag("chat_plus").performClick()
+        await("draft_screen")
+        rule.onNodeWithTag("composer_input").performTextInput("Look at the plan")
+        rule.onNodeWithTag("composer_action").performClick()
+        rule.waitUntil(5_000) { appState().openConversationId?.startsWith("s_new") == true }
+
+        Espresso.closeSoftKeyboard()
+        Espresso.pressBack()
+        rule.waitUntil(5_000) { appState().openConversationId == "s_mer342" }
+        Espresso.pressBack()
+        await("all_list")
+        assertEquals(null, appState().openConversationId)
+    }
+
+    @Test
+    fun filter_showsMatchesOfACollapsedProject_andSaysWhenNothingMatches() {
+        openBot("orbit")
+        seeAll("orbit")
+        rule.onNodeWithTag("project_toggle_orbit:p_meridian").performClick()
+        awaitGone("session_s_mer378")
+
+        rule.onNodeWithTag("all_filter").performTextInput("saved")
+        await("session_s_mer378")
+        rule.onNodeWithTag("session_s_mer366").assertIsDisplayed()
+        assertTrue(!exists("project_row_orbit:p_harbor"))
+
+        rule.onNodeWithTag("all_filter").performTextReplacement(" zebra ")
+        await("all_no_match")
+        rule.onNodeWithText("No session matches “zebra”.").assertIsDisplayed()
+
+        rule.onNodeWithTag("all_filter").performTextReplacement("")
+        await("project_row_orbit:p_meridian")
+        assertTrue("Meridian is still collapsed", !exists("session_s_mer378"))
+    }
+
+    @Test
+    fun rowsOfSeeAll_showTheTimeOrTheMark_andSwipeUndoAndMenuWork() {
+        openBot("ledger")
+        seeAll("ledger")
+        await("session_time_s_q4")
+
+        rule.onNodeWithTag("session_s_q4").performTouchInput {
+            swipeLeft(startX = width * 0.82f, endX = width * 0.15f, durationMillis = 320L)
+        }
+        await("snackbar_undo")
+        awaitGone("session_s_q4")
+        rule.onNodeWithTag("snackbar_undo").performClick()
+        await("session_s_q4")
+
+        rule.onNodeWithTag("session_s_q4").performTouchInput { longClick() }
+        await("row_menu_sheet")
+        rule.onNodeWithText("Mark unread").performClick()
+        await("session_mark_s_q4")
+        awaitGone("session_time_s_q4")
+    }
+
+    @Test
+    fun aBotThatGoesAway_closesItsSeeAll() {
+        openBot("ledger")
+        seeAll("ledger")
+
+        deliver { bot -> bot.takeIf { it.id != "ledger" } }
+
+        await("home_list")
+        awaitGone("all_sessions")
+    }
+}
