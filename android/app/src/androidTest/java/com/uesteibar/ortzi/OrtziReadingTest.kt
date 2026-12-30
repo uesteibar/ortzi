@@ -1,15 +1,24 @@
 package com.uesteibar.ortzi
 
+import android.content.ClipboardManager
 import android.os.ParcelFileDescriptor
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertTextEquals
+import androidx.compose.ui.test.assertWidthIsAtLeast
+import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipeLeft
+import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import java.time.ZoneId
@@ -68,7 +77,7 @@ class OrtziReadingTest {
     }
 
     private fun left(words: String): Float =
-        rule.onNodeWithText(words, substring = true).fetchSemanticsNode().boundsInRoot.left
+        rule.onNodeWithText(words, substring = true).fetchSemanticsNode().positionInRoot.x
 
     @Test
     fun aDragMovesOnlyTheMessageUnderTheFinger_alsoWhileAnotherSlidesBack() {
@@ -110,6 +119,76 @@ class OrtziReadingTest {
         rule.mainClock.autoAdvance = true
         rule.waitForIdle()
         assertEquals(answerAt, left(answer), 0.5f)
+    }
+
+    private fun replyWith(words: String): Item =
+        items().first { (it.body as? ItemBody.Reply)?.markdown?.contains(words) == true }
+
+    private fun copyButtonIn(tag: String) = rule.onNode(
+        hasContentDescription("Copy code") and hasAnyAncestor(hasTestTag(tag)),
+        useUnmergedTree = true,
+    )
+
+    private fun clipboard(): String? {
+        var text: String? = null
+        InstrumentationRegistry.getInstrumentation().runOnMainSync {
+            val manager = rule.activity.getSystemService(ClipboardManager::class.java)
+            text = manager.primaryClip?.getItemAt(0)?.text?.toString()
+        }
+        return text
+    }
+
+    @Test
+    fun copyTakesTheCodeAndNothingElse_alsoInAMessageFromAnotherBot() {
+        openReadingSession()
+        val reply = "msg_${replyWith("harbor publish").id}"
+        scrollTo(reply)
+        rule.onNodeWithTag(reply).assertExists()
+
+        copyButtonIn(reply).assertHeightIsAtLeast(48.dp).assertWidthIsAtLeast(48.dp).performClick()
+
+        assertEquals(
+            "harbor publish --site harbor-web --from main --to production " +
+                "--cache-control 'public, max-age=31536000' --wait --timeout 10m",
+            clipboard(),
+        )
+        rule.onNodeWithContentDescription("Copied").assertExists()
+        rule.waitUntil(5_000) {
+            rule.onAllNodes(hasContentDescription("Copied")).fetchSemanticsNodes().isEmpty()
+        }
+
+        val peer = items().first { it.body is ItemBody.Peer }.id
+        scrollTo("peer_$peer")
+        rule.onNodeWithTag("peer_toggle_$peer").performClick()
+        rule.waitForIdle()
+        scrollTo("peer_body_$peer")
+        copyButtonIn("peer_body_$peer").performClick()
+        assertEquals("dig +short example.org", clipboard())
+    }
+
+    @Test
+    fun aDragOnAWideTableOrALongCodeLineScrollsIt_andMovesNoMessage() {
+        openReadingSession()
+        val command = "harbor publish --site"
+        val commandAt = left(command)
+        rule.onNodeWithText(command, substring = true).performTouchInput {
+            swipeLeft(startX = width * 0.3f, endX = width * 0.05f)
+        }
+        rule.waitForIdle()
+        assertTrue("The code line scrolls", left(command) < commandAt - 20f)
+
+        val reply = "msg_${replyWith("Three offers").id}"
+        scrollTo(reply)
+        val name = "Lighthouse"
+        val nameAt = left(name)
+        rule.onNodeWithText(name).performTouchInput {
+            down(center)
+            moveBy(Offset(-200f, 0f), delayMillis = 50L)
+        }
+        rule.waitForIdle()
+        assertTrue("The table scrolls", left(name) < nameAt - 20f)
+        rule.onAllNodes(hasTestTag("msg_time_${reply.removePrefix("msg_")}")).assertCountEquals(0)
+        rule.onNodeWithText(name).performTouchInput { up() }
     }
 
     @Test
