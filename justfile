@@ -24,9 +24,9 @@ bindings:
 
 # Prove that the Kotlin bindings generate. The output goes to a temporary folder.
 kotlin:
-    cargo build -p ortzi-core --locked
+    cargo build --workspace --lib --locked
     out="$(mktemp -d)"; trap 'rm -rf "$out"' EXIT; \
-    cargo run -q -p ortzi-core --locked --features bindgen --bin uniffi-bindgen -- \
+    cargo run -q --locked --features ortzi-core/bindgen --bin uniffi-bindgen -- \
         generate --library "${CARGO_TARGET_DIR:-target}/debug/libortzi_core.so" --language kotlin --no-format --out-dir "$out"; \
     test -s "$out/uniffi/ortzi_core/ortzi_core.kt"; \
     echo "Kotlin bindings: $(wc -l < "$out/uniffi/ortzi_core/ortzi_core.kt") lines"
@@ -44,16 +44,29 @@ drift *args:
 drift-test:
     /usr/bin/python3 -B -m unittest discover -s contract
 
-# A new branch in its own worktree.
-worktree name:
-    git worktree add -b {{name}} worktrees/{{name}}
+# A new branch in its own worktree, seeded from the warmest idle worktree.
+worktree name base="origin/main":
+    /usr/bin/python3 -B tools/dev.py worktree-create "{{name}}" "{{base}}"
 
-# The desktop UI in a browser: the dev bridge and Vite. Ctrl+C stops both.
-desktop-dev port="8787": desktop-deps
+# Stop a worktree's rigs and emulator, then remove the worktree and its branch.
+worktree-rm name force="":
+    /usr/bin/python3 -B tools/dev.py worktree-rm "{{name}}" "{{force}}"
+
+# The desktop UI in a browser: the dev bridge and Vite on free ports (or `port`). Ctrl+C stops both.
+desktop-dev port="": desktop-deps
+    #!/usr/bin/env bash
+    set -euo pipefail
     cargo build -p ortzi-cli --locked
-    cargo run -q -p ortzi-cli --locked -- serve --port {{port}} & \
-    trap "kill $!" EXIT; \
-    cd desktop/ui && VITE_ORTZI_BRIDGE=ws://127.0.0.1:{{port}} npm run dev
+    bridge_port="{{port}}"
+    if [ -z "$bridge_port" ]; then
+        bridge_port="$(/usr/bin/python3 -B tools/dev.py free-port)"
+    fi
+    ui_port="$(/usr/bin/python3 -B tools/dev.py free-port "$bridge_port")"
+    cargo run -q -p ortzi-cli --locked -- serve --port "$bridge_port" &
+    bridge_pid=$!
+    trap 'kill "$bridge_pid" 2>/dev/null || true' EXIT
+    echo "desktop-dev: http://127.0.0.1:${ui_port}/ (bridge ws://127.0.0.1:${bridge_port})"
+    cd desktop/ui && VITE_ORTZI_BRIDGE="ws://127.0.0.1:${bridge_port}" npm run dev -- --port "$ui_port" --strictPort
 
 # Types, lint, unit tests and build of the desktop UI.
 desktop-check: desktop-deps
@@ -118,8 +131,8 @@ android-lib:
     export ANDROID_NDK_HOME="${ANDROID_NDK_HOME:-$ANDROID_HOME/ndk/27.1.12297006}"
     mkdir -p android/app/src/main/jniLibs android/app/src/generated/kotlin
     cargo ndk -t arm64-v8a -t x86_64 -o android/app/src/main/jniLibs build -p ortzi-core --locked --release
-    cargo build -p ortzi-core --locked
-    cargo run -q -p ortzi-core --locked --features bindgen --bin uniffi-bindgen -- \
+    cargo build --workspace --lib --locked
+    cargo run -q --locked --features ortzi-core/bindgen --bin uniffi-bindgen -- \
         generate --library "${CARGO_TARGET_DIR:-target}/debug/libortzi_core.so" \
         --language kotlin --no-format --out-dir android/app/src/generated/kotlin
 
@@ -139,21 +152,13 @@ android-test: android-lib
     export JAVA_HOME="${JAVA_HOME:-$HOME/.gradle/jdks/eclipse_adoptium-17-amd64-linux.2}"
     cd android && ./gradlew testDebugUnitTest lintDebug
 
-# A headless emulator on port 5590 (serial emulator-5590), waited for until it has booted.
+# This worktree's own headless read-only emulator on a free port, waited for until it has booted.
 android-emulator avd="ortzi_pixel":
-    #!/usr/bin/env bash
-    set -euo pipefail
-    export ANDROID_HOME="${ANDROID_HOME:-$HOME/Android/Sdk}"
-    export PATH="$ANDROID_HOME/emulator:$ANDROID_HOME/platform-tools:$PATH"
-    if adb devices | grep -q '^emulator-5590[[:space:]]\+device$'; then
-        echo "emulator-5590 is already up"
-        exit 0
-    fi
-    log="${TMPDIR:-/tmp}/ortzi-emulator.log"
-    nohup emulator -avd "{{avd}}" -port 5590 -no-window -no-audio -no-boot-anim -gpu swiftshader_indirect > "$log" 2>&1 &
-    adb -s emulator-5590 wait-for-device
-    until [ "$(adb -s emulator-5590 shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" = 1 ]; do sleep 1; done
-    echo "emulator-5590 is up (log: $log)"
+    /usr/bin/python3 -B tools/dev.py emulator-up "{{avd}}"
+
+# Stop this worktree's emulator, and only that one.
+android-emulator-stop:
+    /usr/bin/python3 -B tools/dev.py emulator-stop
 
 # An emulator on port 5592 whose microphone hears a test sound, until Ctrl+C. See docs/rig.md.
 android-emu-audio avd="ortzi_pixel":
@@ -213,30 +218,32 @@ android-audio-test avd="ortzi_pixel": android-lib
     echo "$out"
     printf '%s\n' "$out" | grep -q '^OK (1 test)'
 
-# Install the debug APK on emulator-5590.
+# Install the debug APK on this worktree's emulator.
 android-install: android-build
     #!/usr/bin/env bash
     set -euo pipefail
     export ANDROID_HOME="${ANDROID_HOME:-$HOME/Android/Sdk}"
-    "$ANDROID_HOME/platform-tools/adb" -s emulator-5590 install -r android/app/build/outputs/apk/debug/app-debug.apk
+    SERIAL="$(/usr/bin/python3 -B tools/dev.py emulator-serial)"
+    "$ANDROID_HOME/platform-tools/adb" -s "$SERIAL" install -r android/app/build/outputs/apk/debug/app-debug.apk
 
-# A screenshot of emulator-5590 into android/captures/<name>.png (ignored by git).
+# A screenshot of this worktree's emulator into android/captures/<name>.png (ignored by git).
 android-shot name:
     #!/usr/bin/env bash
     set -euo pipefail
     export ANDROID_HOME="${ANDROID_HOME:-$HOME/Android/Sdk}"
+    SERIAL="$(/usr/bin/python3 -B tools/dev.py emulator-serial)"
     mkdir -p android/captures
-    "$ANDROID_HOME/platform-tools/adb" -s emulator-5590 exec-out screencap -p > "android/captures/{{name}}.png"
+    "$ANDROID_HOME/platform-tools/adb" -s "$SERIAL" exec-out screencap -p > "android/captures/{{name}}.png"
     echo "android/captures/{{name}}.png"
 
-# Live instrumented tests on emulator-5590 against a throwaway rig, stopped at the end.
+# Live instrumented tests on this worktree's emulator against a throwaway rig, stopped at the end.
 android-rig-test ref="": android-lib android-emulator
     #!/usr/bin/env bash
     set -euo pipefail
     export ANDROID_HOME="${ANDROID_HOME:-$HOME/Android/Sdk}"
     export JAVA_HOME="${JAVA_HOME:-$HOME/.gradle/jdks/eclipse_adoptium-17-amd64-linux.2}"
     ADB="$ANDROID_HOME/platform-tools/adb"
-    SERIAL="emulator-5590"
+    SERIAL="$(/usr/bin/python3 -B tools/dev.py emulator-serial)"
 
     (cd android && ./gradlew assembleDebug assembleDebugAndroidTest)
     "$ADB" -s "$SERIAL" install -r android/app/build/outputs/apk/debug/app-debug.apk

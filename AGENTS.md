@@ -36,6 +36,7 @@ Ortzi is an opinionated client app for a self-hosted Hermes Agent gateway, for A
 - Work only in your worktree and on your branch. One task is one pull request.
 - Keep the change as small as the outcome allows. No speculative layers.
 - Test what matters: behaviour, order, regressions. Do not test constants or the framework.
+- Write new design or build decisions to `docs/decisions/<branch-or-topic>.md` (do not append to `docs/decisions.md`).
 - Commit each part when its tests pass. Do not push `main`. Do not merge.
 - Prove your result at the boundary a user or a client touches: the CLI against a rig, real input in a browser, real touch on the emulator. Give the commands and their real output.
 - Report: what changed, the checks and what they returned, what is not done, and how to exercise the result.
@@ -45,7 +46,10 @@ Ortzi is an opinionated client app for a self-hosted Hermes Agent gateway, for A
 - `just verify`: format check, clippy with warnings as errors, tests (they fail when the generated TypeScript types are stale) and Kotlin binding generation. Run it before you report.
 - `just bindings`: rewrite `core/bindings/ts/` after a change to the public types.
 - `just kotlin`: prove that the Kotlin bindings generate.
-- `just worktree <name>`: a new branch `<name>` in `worktrees/<name>`.
-- `just rig-up <name> [ref]`, `just rig-smoke <name>`, `just rig-status`, `just rig-down <name>`: throwaway Hermes gateways for tests (`docs/rig.md`). Give your rig a name of your own, and stop it when you finish.
+- `just worktree <name> [base]`: fetch, branch `<name>` from `origin/main` (or `base`) in `worktrees/<name>`, and seed build output from the warmest idle worktree.
+- `just worktree-rm <name> [force]`: stop that worktree's rigs and emulator, then remove the worktree and its branch (refuses dirty or unpushed work unless `force` is given).
+- `just android-emulator` / `just android-emulator-stop`: start or stop this worktree's own read-only emulator on a free port (saved in `.emulator`; `android-install`, `android-shot` and `android-rig-test` use it automatically).
+- `just rig-up <name> [ref]`, `just rig-smoke <name>`, `just rig-status`, `just rig-down <name>`: throwaway Hermes gateways (`docs/rig.md`). Downloads are shared in the main checkout's `.rig/`; homes stay in your worktree so rig names do not collide across worktrees. Stop yours when you finish.
+- `just desktop-dev [port]`: start the dev bridge and Vite on free ports (or `port`) and print the page URL.
 - `cargo run -p ortzi-cli -- roster --json` and `-- conversation <id> --json`: the fixture backend in the terminal.
 - `cargo run -p ortzi-cli -- serve --port 8787`: the dev bridge for the desktop UI and for tests. The protocol is in `docs/seam.md`.

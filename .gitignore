@@ -6,9 +6,10 @@ build/
 .gradle/
 *.apk
 .DS_Store
-# task worktrees and throwaway test gateways
+# task worktrees, throwaway test gateways and per-worktree emulator serial
 worktrees/
 .rig/
+.emulator
 
 # Working files of the build, kept outside this repository.
 /docs/briefs/

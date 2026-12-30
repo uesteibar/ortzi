@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
 """Throwaway Hermes gateways for tests: ``up``, ``down``, ``status``. Stdlib only, Linux only.
 
-Everything lives under ``<repo>/.rig/``. No rig process inherits the caller's environment, and
-nothing here reads or writes ``~/.hermes``.
+Shared downloads (``src``, ``venvs``, ``tools``, ``cache`` and their locks) live in the main
+checkout's ``.rig/``; each worktree keeps its own ``.rig/homes/`` and per-rig locks. No rig process
+inherits the caller's environment, and nothing here reads or writes ``~/.hermes``.
 """
 
 from __future__ import annotations
@@ -28,6 +29,23 @@ from pathlib import Path
 TOOLS = Path(__file__).resolve().parent
 REPO = TOOLS.parents[1]
 RIG = REPO / ".rig"
+
+
+def _shared_rig() -> Path:
+    """Shared downloads live in the main checkout's ``.rig/``; fall back to local outside Git."""
+    try:
+        done = subprocess.run(
+            ["git", "-C", str(REPO), "rev-parse", "--git-common-dir"],
+            env={"PATH": "/usr/bin:/bin", "LANG": "C.UTF-8"},
+            capture_output=True, text=True, check=True, stdin=subprocess.DEVNULL,
+        )
+    except (OSError, subprocess.CalledProcessError):
+        return RIG
+    common = (REPO / done.stdout.strip()).resolve()
+    return common.parent / ".rig" if common.name == ".git" else RIG
+
+
+SHARED_RIG = _shared_rig()
 UPSTREAM = "https://github.com/NousResearch/hermes-agent"
 # The commit the live install ran on 2026-12-29 (v1.0.5+104). Pinned, so no rig code ever looks
 # inside the live install.
@@ -158,7 +176,7 @@ def wait_listening(port, record, timeout):
 
 def tool_env(**extra):
     """The environment of git and uv: nothing of the caller's, so no live Hermes path leaks in."""
-    home = RIG / "tools" / "home"
+    home = SHARED_RIG / "tools" / "home"
     home.mkdir(parents=True, exist_ok=True)
     return {"PATH": "/usr/bin:/bin", "HOME": str(home), "LANG": "C.UTF-8", **extra}
 
@@ -176,17 +194,17 @@ def log(message):
 
 
 @contextlib.contextmanager
-def locked(name):
-    (RIG / "locks").mkdir(parents=True, exist_ok=True)
-    with open(RIG / "locks" / f"{name}.lock", "a") as handle:
+def locked(name, root=RIG):
+    (root / "locks").mkdir(parents=True, exist_ok=True)
+    with open(root / "locks" / f"{name}.lock", "a") as handle:
         fcntl.flock(handle, fcntl.LOCK_EX)
         yield
 
 
 def resolve(ref):
     """(repo, sha): our clone of upstream, fetched as far as *ref* needs."""
-    repo = RIG / "src" / "repo"
-    with locked("src"):
+    repo = SHARED_RIG / "src" / "repo"
+    with locked("src", SHARED_RIG):
         if not repo.exists():
             log(f"cloning {UPSTREAM}")
             repo.parent.mkdir(parents=True, exist_ok=True)
@@ -203,8 +221,8 @@ def resolve(ref):
 def checkout(ref):
     """(tree, sha) of our own checkout of upstream at *ref*."""
     repo, sha = resolve(ref)
-    with locked("src"):
-        tree = RIG / "src" / sha[:12]
+    with locked("src", SHARED_RIG):
+        tree = SHARED_RIG / "src" / sha[:12]
         if not (tree / ".git").exists():
             log(f"checking out {ref} ({sha[:12]})")
             run(["git", "-C", repo, "worktree", "add", "--quiet", "--detach", tree, sha])
@@ -213,20 +231,22 @@ def checkout(ref):
 
 def ensure_venv(tree, sha):
     """The checkout's own virtual environment, from its lock file."""
-    venv = RIG / "venvs" / sha[:12]
+    venv = SHARED_RIG / "venvs" / sha[:12]
     done = venv / ".rig-synced"
-    with locked(f"venv-{sha[:12]}"):
+    with locked(f"venv-{sha[:12]}", SHARED_RIG):
         if not done.exists():
-            uv = RIG / "tools" / "uvenv" / "bin" / "uv"
+            uv = SHARED_RIG / "tools" / "uvenv" / "bin" / "uv"
             if not uv.exists():
-                log("installing uv into .rig/tools")
-                run(["/usr/bin/python3", "-m", "venv", uv.parents[1]])
-                run([uv.parent / "pip", "install", "--quiet", "--no-cache-dir", "uv"])
+                with locked("tools", SHARED_RIG):
+                    if not uv.exists():
+                        log("installing uv into .rig/tools")
+                        run(["/usr/bin/python3", "-m", "venv", uv.parents[1]])
+                        run([uv.parent / "pip", "install", "--quiet", "--no-cache-dir", "uv"])
             log(f"installing dependencies of {sha[:12]}")
             extras = [arg for extra in EXTRAS for arg in ("--extra", extra)]
             run([uv, "sync", "--no-config", "--frozen", "--no-install-project", *extras,
                  "--python", "/usr/bin/python3"], cwd=tree,
-                env=tool_env(UV_CACHE_DIR=str(RIG / "cache" / "uv"), UV_PROJECT_ENVIRONMENT=str(venv),
+                env=tool_env(UV_CACHE_DIR=str(SHARED_RIG / "cache" / "uv"), UV_PROJECT_ENVIRONMENT=str(venv),
                              UV_PYTHON_DOWNLOADS="never"))
             done.write_text(sha + "\n")
     return venv / "bin" / "python"
@@ -323,15 +343,19 @@ def gateway_env(state, tree, python):
     dirs["run"].chmod(0o700)
     # Outbound HTTP goes to a dead loopback port: a rig can reach its fake model and nothing else.
     dead = "http://127.0.0.1:9"
+    # Both the worktree's `.rig` and the shared `.rig` sit inside Git checkouts; git must not
+    # discover either repository from inside them.
+    ceilings = [str(RIG)]
+    if SHARED_RIG != RIG:
+        ceilings.append(str(SHARED_RIG))
     return {
-        "HOME": str(dirs["home"]), "HERMES_HOME": str(home), "HERMES_RUNTIME_DIR": str(RIG / "tools" / "pm"),
+        "HOME": str(dirs["home"]), "HERMES_HOME": str(home), "HERMES_RUNTIME_DIR": str(SHARED_RIG / "tools" / "pm"),
         "HERMES_GATEWAY_LOCK_DIR": str(dirs["locks"]), "TMPDIR": str(dirs["tmp"]),
         "XDG_CONFIG_HOME": str(dirs["config"]), "XDG_STATE_HOME": str(dirs["state"]),
         "XDG_CACHE_HOME": str(dirs["cache"]), "XDG_DATA_HOME": str(dirs["data"]),
         "XDG_RUNTIME_DIR": str(dirs["run"]), "PATH": f"{python.parent}:/usr/bin:/bin", "LANG": "C.UTF-8",
         "PYTHONPATH": str(tree), "PYTHONDONTWRITEBYTECODE": "1",
-        # The rig's folders sit inside this repository; git must not discover it from there.
-        "GIT_CEILING_DIRECTORIES": str(RIG),
+        "GIT_CEILING_DIRECTORIES": os.pathsep.join(ceilings),
         "HTTP_PROXY": dead, "HTTPS_PROXY": dead, "http_proxy": dead, "https_proxy": dead,
         "NO_PROXY": "127.0.0.1,localhost,::1", "no_proxy": "127.0.0.1,localhost,::1",
         "HERMES_DASHBOARD_SESSION_TOKEN": state["token"], TAG_VAR: state["tag"],

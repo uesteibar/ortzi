@@ -11,11 +11,11 @@ export ANDROID_HOME="${ANDROID_HOME:-$HOME/Android/Sdk}"
 adb="$ANDROID_HOME/platform-tools/adb"
 log="${TMPDIR:-/tmp}/ortzi-emulator-audio.log"
 
-if "$adb" devices | grep -qE "^emulator-(5590|$port)\b"; then
-    echo "stop the other emulator first: one at a time" >&2
+if grep -qE "^emulator-$port\b" < <("$adb" devices); then
+    echo "emulator-$port is already running: one sound emulator at a time" >&2
     exit 1
 fi
-if pactl list short sinks | grep -qw "$sink"; then
+if grep -qw "$sink" < <(pactl list short sinks); then
     echo "the sink $sink exists already: is another run alive?" >&2
     exit 1
 fi
@@ -49,7 +49,7 @@ player=$!
 # The windowed one uses the system's, and draws to nowhere. It plays nothing on the host.
 env -u DISPLAY -u WAYLAND_DISPLAY QT_QPA_PLATFORM=offscreen \
     PULSE_SOURCE="$sink.monitor" QEMU_AUDIO_DRV=pa QEMU_AUDIO_OUT_DRV=none \
-    "$ANDROID_HOME/emulator/emulator" -avd "$avd" -port "$port" -qt-hide-window -allow-host-audio \
+    "$ANDROID_HOME/emulator/emulator" -avd "$avd" -port "$port" -read-only -qt-hide-window -allow-host-audio \
     -no-snapshot -no-boot-anim -gpu swiftshader_indirect > "$log" 2>&1 &
 emulator=$!
 

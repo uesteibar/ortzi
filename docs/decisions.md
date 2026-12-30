@@ -1,5 +1,7 @@
 # Decisions
 
+> Closed to new entries: write new decisions to `docs/decisions/<branch-or-topic>.md`.
+
 Choices made while building, where the documents did not decide. One line of reason each.
 
 ## I0 · the core seam
