@@ -37,7 +37,7 @@ test.describe('lists', () => {
     await app.keyboard.press('k');
     const row = session(app, CONTRACT);
     await expect(row).toBeFocused();
-    await expect(caps(row)).toHaveText(['↵', 'C', 'E', 'R', 'U']);
+    await expect(caps(row)).toHaveText(['↵', 'E', 'R']);
     await expect(row.locator('.sat')).toBeHidden();
     await expect(row).toHaveCSS('outline-width', '2px');
     await expect(row).toHaveCSS('outline-color', 'rgb(20, 20, 20)');
@@ -48,16 +48,33 @@ test.describe('lists', () => {
     await expect(row.locator('.sat')).toBeVisible();
   });
 
-  test('a row shows only the letters that act on it', async ({ app }) => {
+  test('the caps of a session row take no more room than the longest time', async ({ app }) => {
+    const row = session(app, CONTRACT);
+    const title = () => row.locator('.st').evaluate((n) => n.getBoundingClientRect().width);
+    // Set here: which row of the fixture says it depends on the hour of the day.
+    await row.locator('.sat').evaluate((n) => (n.textContent = 'Yesterday'));
+    const withTime = await title();
+    await row.focus();
+    await app.keyboard.press('j');
+    await app.keyboard.press('k');
+    await expect(caps(row)).toHaveCount(3);
+    // Within a pixel: the two widths round differently.
+    expect(await title()).toBeGreaterThan(withTime - 1);
+  });
+
+  test('a row shows only the keys that act on it', async ({ app }) => {
     await session(app, CONTRACT).focus();
     await app.keyboard.press('k');
     // A working session can not be archived.
     await expect(session(app, WORKING)).toBeFocused();
-    await expect(caps(session(app, WORKING))).toHaveText(['↵', 'C', 'R', 'U']);
+    await expect(caps(session(app, WORKING))).toHaveText(['↵', 'R']);
 
+    // The rail has no room for caps: the list of bots has them.
+    await app.keyboard.press('Control+b');
     await botRow(app, 'Sentinel').focus();
     await app.keyboard.press('k');
     await expect(botRow(app, 'Orbit')).toBeFocused();
+    await expect(caps(botRow(app, 'Orbit'))).toHaveText(['↵', 'P']);
     await botRow(app, 'Orbit').press('ArrowRight');
     await expect(caps(sessions(app).locator('.bcrow'))).toHaveText(['↵', 'U']);
     await app.keyboard.press('j');

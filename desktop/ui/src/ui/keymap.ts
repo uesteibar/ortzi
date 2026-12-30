@@ -47,6 +47,8 @@ export interface Command {
   combos?: Combo[];
   /** The rows on which a list command acts. With the keys it acts on the focused row only. */
   rows?: RowKind[];
+  /** The rows that show its key while they have the focus: three at most for a kind of row. */
+  caps?: RowKind[];
   /** Heard before what a field would do with the key. */
   first?: true;
   /** More words that the finder finds it by. */
@@ -330,6 +332,7 @@ export const COMMANDS: readonly Command[] = [
     label: 'Open',
     keys: [['↵']],
     rows: ['bot', 'botChat', 'project', 'session'],
+    caps: ['bot', 'botChat', 'project', 'session'],
   },
   {
     id: 'newInProject',
@@ -338,6 +341,7 @@ export const COMMANDS: readonly Command[] = [
     keys: [['C']],
     combos: [{ key: 'c' }],
     rows: ['project', 'session'],
+    caps: ['project'],
     run(store, event) {
       const { botId, projectId } = subject(store, event);
       if (botId) void store.startDraft({ botId, projectId });
@@ -350,6 +354,7 @@ export const COMMANDS: readonly Command[] = [
     keys: [['E']],
     combos: [{ key: 'e' }],
     rows: ['session'],
+    caps: ['session'],
     offered: (store) => !!openSession(store),
     run(store, event) {
       const { conversationId } = subject(store, event);
@@ -363,6 +368,7 @@ export const COMMANDS: readonly Command[] = [
     keys: [['R']],
     combos: [{ key: 'r' }],
     rows: ['session'],
+    caps: ['session'],
     run(store, event) {
       renamingRow.set(subject(store, event).conversationId ?? null);
     },
@@ -374,6 +380,7 @@ export const COMMANDS: readonly Command[] = [
     keys: [['P']],
     combos: [{ key: 'p' }],
     rows: ['bot'],
+    caps: ['bot'],
     offered: (store) => !!shownBot(store.getState()),
     run: togglePin,
   },
@@ -384,6 +391,7 @@ export const COMMANDS: readonly Command[] = [
     keys: [['U']],
     combos: [{ key: 'u' }],
     rows: ['bot', 'botChat', 'session'],
+    caps: ['botChat'],
     offered: (store) => !!store.getState().openId,
     run(store, event) {
       const { conversationId } = subject(store, event);
