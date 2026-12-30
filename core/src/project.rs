@@ -118,17 +118,40 @@ fn project_row(id: Option<&str>, name: &str, mut convs: Vec<&Conv>) -> ProjectRo
         sessions: convs
             .iter()
             .zip(short)
-            .map(|(c, in_short_list)| SessionRow {
-                conversation_id: c.id.clone(),
-                title: c.title.clone(),
-                time_ms: c.updated_ms,
-                mark: c.mark(),
-                unread: c.unread,
-                in_short_list,
-                archive: c.archive_state(),
-            })
+            .map(|(c, in_short_list)| session_row(c, in_short_list))
             .collect(),
     }
+}
+
+fn session_row(conv: &Conv, in_short_list: bool) -> SessionRow {
+    SessionRow {
+        conversation_id: conv.id.clone(),
+        title: conv.title.clone(),
+        time_ms: conv.updated_ms,
+        mark: conv.mark(),
+        unread: conv.unread,
+        in_short_list,
+        archive: conv.archive_state(),
+        pin: conv.pin_state(),
+    }
+}
+
+/// The Pinned section. A session in it has the row that its project gives it.
+fn pinned_rows(bots: &[BotRow]) -> Vec<PinnedRow> {
+    let mut pinned: Vec<PinnedRow> = bots
+        .iter()
+        .flat_map(|bot| {
+            let sessions = bot.projects.iter().flat_map(|p| &p.sessions);
+            sessions.filter(|s| s.pin.pinned).map(|session| PinnedRow {
+                bot_id: bot.id.clone(),
+                face: bot.face.clone(),
+                session: session.clone(),
+            })
+        })
+        .collect();
+    // The gateway keeps no order of the pins.
+    pinned.sort_by_key(|row| Reverse(row.session.time_ms));
+    pinned
 }
 
 fn bot_row(world: &World, bot: &Bot) -> BotRow {
@@ -213,14 +236,16 @@ pub(crate) fn roster(world: &World) -> Roster {
         })
         .collect();
     needs_you.sort_by_key(|n| n.since_ms);
+    let bots: Vec<BotRow> = ordered(world)
+        .into_iter()
+        .map(|b| bot_row(world, b))
+        .collect();
 
     Roster {
         revision: 0,
         needs_you,
-        bots: ordered(world)
-            .into_iter()
-            .map(|b| bot_row(world, b))
-            .collect(),
+        pinned: pinned_rows(&bots),
+        bots,
         connection: Some(world.connection.clone()),
     }
 }
@@ -277,6 +302,7 @@ pub(crate) fn conversation(world: &World, conv: &Conv) -> Conversation {
         request: conv.request.clone(),
         composer: composer(world, conv),
         archive: conv.archive_state(),
+        pin: conv.pin_state(),
         tasks: conv.tasks.clone(),
     }
 }

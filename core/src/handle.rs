@@ -22,6 +22,9 @@ pub(crate) const NOT_BUILT: &str = "Not built yet";
 const NO_ANSWER: &str = "The gateway did not answer";
 const NO_WORDS: &str = "The note has no words";
 const BOT_CHAT_UNNAMED: &str = "A bot chat has no name of its own";
+const BOT_CHAT_UNPINNED: &str = "A bot chat cannot be pinned";
+const NO_PINS: &str = "This gateway cannot pin a session";
+const RESTORE_FIRST: &str = "Restore it first";
 const EMPTY_TITLE: &str = "A session needs a name";
 const NO_FILE_ANSWER: &str = "Answer the question first: an answer takes no files";
 const TASK_NOT_STOPPABLE: &str = "This task cannot be stopped";
@@ -226,7 +229,7 @@ fn session_title(text: &str) -> String {
 fn live<'a>(world: &'a mut World, id: &str) -> Result<&'a mut Conv, OrtziError> {
     let conv = world.conv_mut(id).ok_or_else(|| not_found(id))?;
     if conv.archived {
-        return Err(refused("Restore it first"));
+        return Err(refused(RESTORE_FIRST));
     }
     Ok(conv)
 }
@@ -1551,6 +1554,16 @@ impl OrtziCore {
         })
     }
 
+    /// Pins a session or unpins it. It shows at once. A refusal says why, and then it is as
+    /// before. It waits for the gateway: call it off the thread that draws.
+    pub fn set_session_pinned(
+        &self,
+        conversation_id: String,
+        pinned: bool,
+    ) -> Result<(), OrtziError> {
+        self.begin_pin(conversation_id, pinned)?(self)
+    }
+
     /// Gives a session a new title. A refusal says why, and then the title stays.
     pub fn rename_session(&self, conversation_id: String, title: String) -> Result<(), OrtziError> {
         self.begin_rename(conversation_id, title)?(self)
@@ -1735,6 +1748,36 @@ impl OrtziCore {
         }))
     }
 
+    pub(crate) fn begin_pin(
+        &self,
+        conversation_id: String,
+        pinned: bool,
+    ) -> Result<Rest<()>, OrtziError> {
+        let pin = self.run(|inner, _| {
+            let conv = inner
+                .world
+                .conv(&conversation_id)
+                .ok_or_else(|| not_found(&conversation_id))?;
+            if conv.kind == ConversationKind::BotChat {
+                return Err(refused(BOT_CHAT_UNPINNED));
+            }
+            if conv.archived {
+                return Err(refused(RESTORE_FIRST));
+            }
+            match conv.pinned {
+                None => return Err(refused(NO_PINS)),
+                Some(now) if now == pinned => return Ok(None),
+                Some(_) => {}
+            }
+            let pin = inner.backend.pinner(&inner.world, conv, pinned)?;
+            if let Some(conv) = inner.world.conv_mut(&conversation_id) {
+                conv.pinned = Some(pinned);
+            }
+            Ok(pin)
+        })?;
+        Ok(Box::new(move |_| pin.map_or(Ok(()), |pin| pin())))
+    }
+
     pub(crate) fn begin_rename(
         &self,
         conversation_id: String,
@@ -1859,6 +1902,7 @@ impl OrtziCore {
                 effort,
                 unread: false,
                 archived: false,
+                pinned: Some(false),
                 unread_before_archive: false,
                 created: inner.created,
                 first_new_item_id: None,

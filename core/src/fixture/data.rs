@@ -75,6 +75,11 @@ const BOT_CHATS: [(&str, i64, &str); 8] = [
     ("tinker", 7 * DAY, "OK."),
 ];
 
+/// The sessions that start pinned. The archived one shows in "Pinned" once it is restored.
+const PINNED_SESSIONS: [&str; 3] = ["s_ortzi_shape", "s_trip", ARCHIVED_ID];
+/// The archived session that has a transcript, to open and to restore.
+const ARCHIVED_ID: &str = "s_mer90";
+
 /// Id, bot, project (empty for none), title, age.
 const SESSIONS: [(&str, &str, &str, &str, i64); 22] = [
     (
@@ -162,7 +167,8 @@ const SESSIONS: [(&str, &str, &str, &str, i64); 22] = [
         8 * DAY,
     ),
     ("s_q4", "ledger", "p_2026", "Q4 summary", 3 * DAY),
-    // The last three are archived long ago: the finder shows them under "More".
+    // The last three are archived long ago: the finder shows them under "More". One of them is
+    // here in full, the others are only found.
     (
         "",
         "orbit",
@@ -171,7 +177,7 @@ const SESSIONS: [(&str, &str, &str, &str, i64); 22] = [
         6 * DAY,
     ),
     (
-        "",
+        ARCHIVED_ID,
         "orbit",
         "p_meridian",
         "MER-90 · Push notifications",
@@ -422,6 +428,10 @@ fn conv(id: &str, bot: &str, kind: ConversationKind, title: &str, updated_ms: i6
         },
         unread: false,
         archived: false,
+        pinned: match kind {
+            ConversationKind::BotChat => None,
+            ConversationKind::Session => Some(false),
+        },
         unread_before_archive: false,
         created: 0,
         first_new_item_id: None,
@@ -531,6 +541,8 @@ fn transcripts() -> Vec<(&'static str, i64, ItemBody)> {
         // A turn in which the bot said nothing.
         ("s_cron", 4_321, user("Note that the cleanup runs on Sundays now. No need to answer.")),
         ("s_cron", 4_320, ItemBody::Receipt { text: STAYED_SILENT.to_string() }),
+        (ARCHIVED_ID, 11_530, user("Send a push when a session waits for an answer.")),
+        (ARCHIVED_ID, 11_520, reply("It works behind a setting: a waiting session sends one push, and the answer clears it. The relay keeps no message text.")),
         // The turn that another model took.
         ("s_disk", 2_881, user("What fills the data disk?")),
         ("s_disk", 2_880, reply("Old container images, mostly. The photo library comes next.")),
@@ -635,6 +647,10 @@ pub(super) fn world(now_ms: i64) -> World {
         }
         let mut session = conv(id, bot, ConversationKind::Session, title, now_ms - age);
         session.project_id = (!project.is_empty()).then(|| project.to_string());
+        session.archived = id == ARCHIVED_ID;
+        if PINNED_SESSIONS.contains(&id) {
+            session.pinned = Some(true);
+        }
         convs.push(session);
     }
     for (bot, title, age) in [

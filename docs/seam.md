@@ -27,6 +27,7 @@ One handle, `OrtziCore`, and one listener, `CoreListener`.
 | `confirmModel(id)` | his yes to `composer.confirm`. Without a question it does nothing |
 | `renameSession(id, title)` | a new name for a session. See "A rename" for when it is refused |
 | `archive(id)` / `restore(id)` | only an idle session can be archived |
+| `setSessionPinned(id, pinned)` | pins or unpins a session. See "A pinned session" |
 | `markUnread(id)` / `markRead(id)` | closing a conversation also marks it read |
 | `draft(place)` | `Draft`: the new session screen |
 | `createSession(place, text, modelId?, effort?, voice?, attachments?)` | the new conversation's id; it is opened already |
@@ -254,6 +255,20 @@ held back. A message that names the marker inside a sentence shows as it is.
 - It is `refused` for a bot chat, an empty name, a name of more than 100 characters, while offline,
   and when the gateway does not take the name. The gateway gives no reason for that last one;
   another session with the same name is the usual cause.
+
+## A pinned session
+
+- The pin is the session's own `pinned` flag on the gateway, so every client shows the same pins,
+  and Hermes leaves a pinned session out of its automatic archive.
+- `SessionRow` and `Conversation` have `pin`: `pinned`, and whether the pin can be changed
+  (`allowed`). It is not allowed for a bot chat, an archived session, and with a gateway that
+  names no pins. A change of it comes as `pinChanged`.
+- `Roster.pinned` lists the pinned sessions of all bots that are not archived, latest activity
+  first: `botId`, `face` and the session's row. The session is in its project too.
+- `setSessionPinned` shows at once and waits for the gateway, at most eight seconds. When the
+  gateway refuses, the pin is as before and the call is `refused` with the reason.
+- An archived session opens like any other, and stays archived until `restore`. Input is
+  `refused` with "Restore it first".
 
 ## A long conversation
 

@@ -50,6 +50,8 @@ function changed(held: Conversation, change: Change): Partial<Conversation> {
       return { composer: change.composer };
     case 'archiveChanged':
       return { archive: change.archive };
+    case 'pinChanged':
+      return { pin: change.pin };
     case 'titleChanged':
       return { title: change.title };
     case 'tasksChanged':
