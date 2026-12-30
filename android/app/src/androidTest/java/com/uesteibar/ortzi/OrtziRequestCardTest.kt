@@ -12,6 +12,7 @@ import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertIsOn
+import androidx.compose.ui.test.getBoundsInRoot
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasTestTag
@@ -24,6 +25,7 @@ import androidx.compose.ui.test.performImeAction
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.unit.height
 import androidx.test.espresso.Espresso
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
@@ -37,6 +39,7 @@ import org.junit.runner.RunWith
 /** Made up. It stands for a key, a password and a code. */
 private const val VALUE = "made-up-7f3a"
 private const val CARD = "request_card"
+private const val WITH_TASKS = "s_mer378"
 
 /** A card of every kind that the gateway can put to him. The demo brings each on a message. */
 @RunWith(AndroidJUnit4::class)
@@ -222,6 +225,26 @@ class OrtziRequestCardTest {
         rule.onNodeWithTag("composer_input").assertIsDisplayed()
         rule.onNodeWithText("Step 9.", substring = true).performClick()
         receipt("Answered: Step 9. Move this part first, run its checks, and leave the other parts as they are until it is done.")
+    }
+
+    @Test
+    fun closedTaskList_takesOnlyItsLineFromATallCard() {
+        val state = (rule.activity.application as OrtziApp).ortziState
+        rule.runOnUiThread { state.openConversation(WITH_TASKS) }
+        rule.waitUntil(5_000) { state.conversation?.id == WITH_TASKS }
+        rule.onNodeWithContentDescription("Stop the turn").performClick()
+        rule.waitUntil(5_000) { state.conversation?.composer?.turnRunning == false }
+        rule.runOnUiThread {
+            state.updateDraft(WITH_TASKS, "ask tall")
+            state.submitComposer(WITH_TASKS)
+        }
+        rule.waitUntil(5_000) { shown(CARD) }
+
+        rule.onNodeWithTag("tasks_toggle").assertIsDisplayed()
+        rule.onNodeWithTag("composer_input").assertIsDisplayed()
+        val card = rule.onNodeWithTag(CARD).getBoundsInRoot()
+        val screen = rule.onNodeWithTag("chat_screen").getBoundsInRoot()
+        assertTrue("the card has ${card.height} of ${screen.height}", card.height > screen.height / 2)
     }
 
     @Test

@@ -217,6 +217,19 @@ profile, else `Hermes` for the `default` profile and the profile's name with cap
 `Conversation.tasks` is what runs for the chat now: background processes and sub-agents, the
 oldest first, empty when nothing runs. A `title` is one line of at most 80 characters.
 
+`detail` is the whole text behind it: the command of a process or the goal of a sub-agent, line
+breaks kept. A shell shows it when the row is opened.
+
+- The gateway lists only the first 200 characters of a command. The core takes the rest from the
+  `terminal` calls that it knows of that conversation: the tool rows of the transcript and the
+  `tool.start` and `tool.complete` events. The process id that a call ended with decides; else the
+  one known command with that start. With two of them it does not guess.
+- `detailCut` is true when the rest is not known: `detail` is then the start, ending in `…`.
+- The core asks the gateway nothing more for it, and reads no older page. A command whose call is
+  in an older page stays cut until that page is loaded. A sub-agent's commands are not in the
+  conversation's transcript.
+- A task can gain its `detail` after it first shows: `tasksChanged` brings it.
+
 - `stopTask` waits for the gateway: call it off the thread that draws. It returns when the gateway
   has taken the order. The task leaves `tasks` through `tasksChanged` when it has ended. A task
   that is not there any more has ended, and the call succeeds.
@@ -406,8 +419,8 @@ moment it starts. Nothing is kept: a restart gives the same content again.
 - `s_mer377` waits for an approval and `c_juno` for an answer to a question. Their turns run, so
   they show no status line until you answer.
 - `c_orbit` and `s_ortzi_stack` are unread.
-- `s_mer378` has two tasks: a process that cannot be stopped and ends by itself, and a sub-agent
-  that runs until `stopTask` ends it, after a moment.
+- `s_mer378` has two tasks: a process with a long command of several lines, which cannot be stopped
+  and ends by itself, and a sub-agent that runs until `stopTask` ends it, after a moment.
 - `s_cron` ends with a silent turn.
 - A message to an idle conversation starts a turn: a status line, then a reply in word chunks,
   then the turn ends. A steer closes the reply and a new one follows it.

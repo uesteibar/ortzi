@@ -23,7 +23,7 @@ PAGES = {
               b"<input name=password type=password></form>",
     "/code": b"<!doctype html><title>Example code</title><form><input name=otp autocomplete=one-time-code></form>",
 }
-STEP = re.compile(r"\[\[(say|stream|tool|later|run|ask|pick|print|dm|echo|key|sudo|vault|page|write)\b([^\]]*)\]\]")
+STEP = re.compile(r"\[\[(say|stream|tool|later|run|ask|pick|print|dm|echo|key|sudo|vault|page|write|background)\b([^\]]*)\]\]")
 ECHO_CHARS = 1500
 STEER_LEAD = "[OUT-OF-BAND USER MESSAGE"
 CHUNK_CHARS = 8
@@ -100,6 +100,10 @@ def plan(messages):
         seconds = min(float(args[0]), MAX_TOOL_SECONDS)
         command = f"sleep {seconds:g} && echo rig-process-finished"
         args = {"command": command, "background": True, "notify_on_complete": True}
+        return {"chunks": [], "delay": 0.0, "tool": ("terminal", args)}
+    if kind == "background":
+        # A process with any command, of any length and several lines. It may hold no "]".
+        args = {"command": rest.strip(), "background": True}
         return {"chunks": [], "delay": 0.0, "tool": ("terminal", args)}
     if kind == "run":
         # The only destructive-looking command the rig can produce: a relative scratch name that

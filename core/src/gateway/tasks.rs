@@ -2,10 +2,11 @@
 //! gateway lists for an attached session. No event tells how a process ends, so the lists are read
 //! again when something may have changed, and on a timer while an open chat has tasks.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::time::{Duration, Instant};
 
 use serde::Deserialize;
+use serde_json::Value;
 
 use crate::view::{Task, TaskKind};
 
@@ -15,11 +16,71 @@ pub(super) const POLL: Duration = Duration::from_secs(5);
 pub(super) const GAP: Duration = Duration::from_secs(1);
 /// The most characters of a title.
 const TITLE: usize = 80;
+/// The most characters of a command in `process.list`: one that is this long may be cut.
+const LISTED: usize = 200;
+const CUT: char = '…';
+/// The tool whose calls start processes.
+const TERMINAL: &str = "terminal";
 const RUNNING: &str = "running";
 /// The status with which the gateway answers a kill that did not work.
 const FAILED: &str = "error";
 /// A sub-agent that waits for its turn is work that is not over.
 const QUEUED: &str = "queued";
+
+/// One call of the terminal tool, as a transcript row or a tool event tells it.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct Call {
+    pub command: String,
+    /// The process that it left running, which only the end of the call names.
+    pub process_id: Option<String>,
+}
+
+impl Call {
+    pub fn of(tool: &str, args: Option<&Value>, result: Option<&Value>) -> Option<Call> {
+        let command = args.filter(|_| tool == TERMINAL)?["command"].as_str()?;
+        let process_id = result.and_then(|result| result["session_id"].as_str());
+        Some(Call {
+            command: command.to_string(),
+            process_id: process_id.map(str::to_string),
+        })
+    }
+}
+
+/// The commands of one conversation that the list of processes would cut.
+#[derive(Default)]
+pub(crate) struct Commands {
+    known: BTreeSet<String>,
+    /// Process id → its command.
+    of_process: HashMap<String, String>,
+}
+
+impl Commands {
+    pub fn learn(&mut self, call: Call) {
+        if call.command.chars().count() < LISTED {
+            return;
+        }
+        if let Some(id) = call.process_id {
+            self.of_process.insert(id, call.command.clone());
+        }
+        self.known.insert(call.command);
+    }
+
+    /// Gives the processes their whole command, where it is known.
+    pub fn complete(&self, tasks: &mut [Task]) {
+        for task in tasks.iter_mut().filter(|t| t.kind == TaskKind::Process) {
+            let found = self.of_process.get(&task.id).or_else(|| {
+                let start = task.detail.strip_suffix(CUT).filter(|_| task.detail_cut)?;
+                let mut fits = self.known.iter().filter(|c| c.starts_with(start));
+                // Two that fit: which of them runs is not known.
+                fits.next().filter(|_| fits.next().is_none())
+            });
+            if let Some(command) = found {
+                task.detail.clone_from(command);
+                task.detail_cut = false;
+            }
+        }
+    }
+}
 
 /// What came of the order to stop a task.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -102,7 +163,8 @@ impl Subagent {
 }
 
 /// The tasks of one reading, the oldest first. `held` are those shown: a list that could not be
-/// read keeps its own, and a process keeps the start that was first worked out for it.
+/// read keeps its own, and a process keeps the start that was first worked out for it, and its
+/// whole command once that was found.
 pub(crate) fn read(
     processes: Option<Processes>,
     subagents: Option<Subagents>,
@@ -119,9 +181,18 @@ pub(crate) fn read(
             .map(|p| {
                 let first = kept(TaskKind::Process).find(|t| t.id == p.session_id);
                 let worked_out = || now_ms - (p.uptime_seconds * 1000.0) as i64;
+                let started_ms = first.as_ref().map_or_else(worked_out, |t| t.started_ms);
+                let found = first.filter(|t| !t.detail_cut && t.detail.starts_with(&p.command));
+                let cut = found.is_none() && p.command.chars().count() >= LISTED;
                 Task {
-                    started_ms: first.map_or_else(worked_out, |t| t.started_ms),
+                    started_ms,
                     title: title(&p.command),
+                    detail: match found {
+                        Some(found) => found.detail,
+                        None if cut => format!("{}{CUT}", p.command),
+                        None => p.command,
+                    },
+                    detail_cut: cut,
                     kind: TaskKind::Process,
                     id: p.session_id,
                     can_stop: true,
@@ -136,6 +207,8 @@ pub(crate) fn read(
                 Task {
                     started_ms: super::map::millis(s.started_at),
                     title: title(&s.goal),
+                    detail: s.goal,
+                    detail_cut: false,
                     kind: TaskKind::Subagent,
                     // One that the gateway would not stop before stays so.
                     can_stop: kept(TaskKind::Subagent)
@@ -160,7 +233,7 @@ fn title(text: &str) -> String {
         return line.to_string();
     }
     let mut cut: String = line.chars().take(TITLE - 1).collect();
-    cut.push('…');
+    cut.push(CUT);
     cut
 }
 

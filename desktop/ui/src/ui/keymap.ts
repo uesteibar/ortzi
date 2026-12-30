@@ -334,6 +334,8 @@ export const COMMANDS: readonly Command[] = [
       else return press('tasks');
     },
   },
+  // A row of the open list hears its own keys.
+  { id: 'taskDetail', group: 'chat', label: 'Full command of a task', keys: [['↵'], ['Space']], note: 'on a running task' },
   {
     id: 'newest',
     group: 'chat',

@@ -9,7 +9,6 @@ import android.view.accessibility.AccessibilityNodeInfo
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.longClick
@@ -24,7 +23,6 @@ import androidx.test.espresso.Espresso
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
@@ -207,9 +205,7 @@ class OrtziAndroid15Test {
         rule.onNodeWithText("cargo test --workspace").assertIsDisplayed()
         rule.onNodeWithText("Check the migration against the old filters").assertIsDisplayed()
 
-        // No click action on individual tasks, and transcript stays strictly above the tray
-        val taskNode = rule.onNodeWithTag("task_row_task_tests").fetchSemanticsNode()
-        assertFalse("Task rows must have no click action", hasClickAction().matches(taskNode))
+        // The transcript stays strictly above the tray
         val listBottom = rule.onNodeWithTag("transcript_list").fetchSemanticsNode().boundsInRoot.bottom
         val trayTop = rule.onNodeWithTag("tasks_tray").fetchSemanticsNode().boundsInRoot.top
         assertTrue(
