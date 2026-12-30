@@ -4,6 +4,7 @@ import android.content.Context
 import android.media.AudioRecord
 import android.media.MediaRecorder
 import android.os.Build
+import uniffi.ortzi_core.Approval
 import uniffi.ortzi_core.Attachment
 import uniffi.ortzi_core.Effort
 import uniffi.ortzi_core.PlaceRef
@@ -60,6 +61,7 @@ data class PendingSend(
     val draftPlace: PlaceRef? = null,
     val draftModelId: String? = null,
     val draftEffort: Effort? = null,
+    val draftApproval: Approval? = null,
 )
 
 /**

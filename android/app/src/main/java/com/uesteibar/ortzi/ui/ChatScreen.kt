@@ -138,7 +138,9 @@ import com.uesteibar.ortzi.theme.OrtziWeights
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlin.math.abs
+import uniffi.ortzi_core.Approval
 import uniffi.ortzi_core.ApprovalDecision
+import uniffi.ortzi_core.Approvals
 import uniffi.ortzi_core.Composer
 import uniffi.ortzi_core.ConnectionState
 import uniffi.ortzi_core.Conversation
@@ -770,6 +772,7 @@ fun ChatScreen(
                 onCancelEdit = { state.cancelEditQueued(conversation.id) },
                 onOpenModelSheet = onOpenModelSheet,
                 onOpenEffortSheet = { state.openEffortSheet() },
+                onOpenApprovalSheet = { state.openApprovalSheet() },
                 voiceRecording = chatVoiceRecording,
                 onMicClick = startVoiceRecording,
                 onVoiceDiscard = { state.discardVoiceRecording() },
@@ -2376,6 +2379,7 @@ internal fun ComposerBox(
     onCancelEdit: () -> Unit,
     onOpenModelSheet: () -> Unit = {},
     onOpenEffortSheet: () -> Unit = {},
+    onOpenApprovalSheet: () -> Unit = {},
     request: Request? = null,
     submitting: Boolean = false,
     focusRequester: FocusRequester? = null,
@@ -2523,8 +2527,9 @@ internal fun ComposerBox(
                     modifier = Modifier.weight(1f),
                     contentAlignment = Alignment.CenterStart,
                 ) {
-                    // A long model name gives way to the effort chip, but never loses its own target.
-                    val effortRoom = max(48.dp, maxWidth - 48.dp)
+                    // A long model name gives way to the other chips, but never loses its own target.
+                    val shieldRoom = if (composer.approvals != null) 48.dp else 0.dp
+                    val effortRoom = max(48.dp, maxWidth - 48.dp - shieldRoom)
                     Row {
                         ComposerChip(
                             label = composer.modelName.ifBlank { "Model" },
@@ -2542,6 +2547,7 @@ internal fun ComposerBox(
                                 modifier = Modifier.widthIn(max = effortRoom),
                             )
                         }
+                        composer.approvals?.let { ApprovalChip(it, onClick = onOpenApprovalSheet) }
                     }
                 }
 
@@ -2582,7 +2588,29 @@ internal fun ComposerBox(
     }
 }
 
-/** One of the composer's two quiet chips. [name] is what TalkBack says before the label. */
+/** The shield after the chips, crossed while nothing asks. It has no label on a phone. */
+@Composable
+private fun ApprovalChip(approvals: Approvals, onClick: () -> Unit) {
+    val label = approvals.rows.firstOrNull { it.choice == approvals.current }?.label.orEmpty()
+    Box(
+        modifier = Modifier
+            .size(48.dp)
+            .clip(RoundedCornerShape(8.dp))
+            .clickable(role = Role.Button, onClick = onClick)
+            .semantics { contentDescription = "Approvals: $label" }
+            .testTag("approval_chip"),
+        contentAlignment = Alignment.Center,
+    ) {
+        OrtziIcon(
+            resId = if (approvals.current == Approval.OFF) R.drawable.ic_shield_off else R.drawable.ic_shield,
+            contentDescription = null,
+            size = 18.dp,
+            tint = OrtziColors.Ink2,
+        )
+    }
+}
+
+/** One of the composer's quiet chips. [name] is what TalkBack says before the label. */
 @Composable
 private fun ComposerChip(
     label: String,

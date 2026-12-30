@@ -395,7 +395,13 @@ class OrtziModelTest {
                         conversationId = conversation.id,
                         revision = conversation.revision + 1UL,
                         change = Change.ComposerChanged(
-                            Composer(modelId = name, modelName = name, effort = Effort.HIGH, turnRunning = false),
+                            Composer(
+                                modelId = name,
+                                modelName = name,
+                                effort = Effort.HIGH,
+                                turnRunning = false,
+                                approvals = conversation.composer.approvals,
+                            ),
                         ),
                     ),
                 ),
@@ -407,7 +413,10 @@ class OrtziModelTest {
         val effort = rule.onNodeWithTag("effort_chip").assertIsDisplayed().getUnclippedBoundsInRoot()
         val composer = rule.onNodeWithTag("composer_box").getUnclippedBoundsInRoot()
         assertTrue("the chips overlap", model.right <= effort.left)
-        assertTrue("the effort chip leaves the composer", effort.right <= composer.right)
+        val shield = rule.onNodeWithTag("approval_chip").assertIsDisplayed().getUnclippedBoundsInRoot()
+        assertTrue("the shield overlaps the effort chip", effort.right <= shield.left)
+        assertTrue("the shield leaves the composer", shield.right <= composer.right)
+        assertTrue("the shield is squeezed", (shield.right - shield.left).value >= 47.4f)
         assertEquals(
             "the effort chip is squeezed",
             (before.right - before.left).value,

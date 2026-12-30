@@ -49,6 +49,7 @@ import com.uesteibar.ortzi.ui.ChatScreen
 import com.uesteibar.ortzi.ui.ConnectScreen
 import com.uesteibar.ortzi.ui.ConnectionBanner
 import com.uesteibar.ortzi.ui.DraftScreen
+import com.uesteibar.ortzi.ui.ApprovalSheet
 import com.uesteibar.ortzi.ui.EffortSheet
 import com.uesteibar.ortzi.ui.HomeScreen
 import com.uesteibar.ortzi.ui.ModelSheet
@@ -308,6 +309,20 @@ fun OrtziRoot(state: OrtziState) {
                     .imePadding()
                     .padding(start = 12.dp, end = 12.dp, bottom = bottomOffset),
             )
+        }
+    }
+
+    if (state.showApprovalSheet) {
+        val approvals = state.conversation?.composer?.approvals ?: state.activeDraft?.approvals
+        if (approvals != null) {
+            ApprovalSheet(
+                approvals = approvals,
+                onDismiss = { state.closeApprovalSheet() },
+                onSelect = { choice -> state.selectApproval(choice) },
+            )
+        } else {
+            // Nothing is offered any more: the sheet does not come back by itself.
+            LaunchedEffect(Unit) { state.closeApprovalSheet() }
         }
     }
 

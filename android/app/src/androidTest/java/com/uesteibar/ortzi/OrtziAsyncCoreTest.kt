@@ -21,6 +21,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
+import uniffi.ortzi_core.Approval
 import uniffi.ortzi_core.Attachment
 import uniffi.ortzi_core.Effort
 import uniffi.ortzi_core.OrtziException
@@ -57,6 +58,7 @@ class OrtziAsyncCoreTest {
                         effort: Effort?,
                         voice: VoiceNote?,
                         attachments: List<Attachment>,
+                        approval: Approval?,
                     ): String {
                         if (Looper.myLooper() == Looper.getMainLooper()) {
                             ranOnMainThread.set(true)
@@ -66,7 +68,7 @@ class OrtziAsyncCoreTest {
                         if (shouldRefuse.get()) {
                             throw OrtziException.Refused("The gateway did not answer")
                         }
-                        return delegate.createSession(place, text, modelId, effort, voice, attachments)
+                        return delegate.createSession(place, text, modelId, effort, voice, attachments, approval)
                     }
                 }
             }

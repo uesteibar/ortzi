@@ -11,7 +11,9 @@ import android.view.Choreographer
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import uniffi.ortzi_core.Approval
 import uniffi.ortzi_core.ApprovalDecision
+import uniffi.ortzi_core.Approvals
 import uniffi.ortzi_core.Attachment
 import uniffi.ortzi_core.Change
 import uniffi.ortzi_core.ConnectionState
@@ -48,7 +50,15 @@ data class ActiveDraft(
     val modelPicked: Boolean = false,
     val effortPicked: Boolean = false,
     val returnToConversationId: String? = null,
-)
+    /** Off, or null: a new session asks unless he says otherwise. */
+    val approval: Approval? = null,
+) {
+    /** The selector as the core offers it, with his choice marked. */
+    val approvals: Approvals?
+        get() = draft.composer.approvals?.let { if (approval == null) it else it.copy(current = approval) }
+
+    fun approve(choice: Approval): ActiveDraft = copy(approval = choice.takeIf { it == Approval.OFF })
+}
 
 object DraftRefreshPolicy {
     fun merge(current: ActiveDraft, fetched: Draft): ActiveDraft {
@@ -161,6 +171,9 @@ class OrtziState(
         private set
 
     var showEffortSheet: Boolean by mutableStateOf(false)
+        private set
+
+    var showApprovalSheet: Boolean by mutableStateOf(false)
         private set
 
     var snackbar: SnackbarNotice? by mutableStateOf(null)
@@ -531,6 +544,7 @@ class OrtziState(
         trail = emptyList()
         showModelSheet = false
         showEffortSheet = false
+        showApprovalSheet = false
         snackbar = null
         drafts = emptyMap()
         attachedFiles = emptyMap()
@@ -813,6 +827,26 @@ class OrtziState(
 
     fun closeEffortSheet() {
         showEffortSheet = false
+    }
+
+    fun openApprovalSheet() {
+        turnedDown = null
+        showApprovalSheet = true
+    }
+
+    fun closeApprovalSheet() {
+        showApprovalSheet = false
+    }
+
+    fun selectApproval(approval: Approval) {
+        showApprovalSheet = false
+        turnedDown = null
+        val convId = openConversationId
+        if (convId != null) {
+            enqueueIntent(onRefused = { turnedDown = it }) { it.setApproval(convId, approval) }
+        } else {
+            activeDraft = activeDraft?.approve(approval)
+        }
     }
 
     fun models(
@@ -1101,6 +1135,7 @@ class OrtziState(
         val placeRef = PlaceRef(botId = place.botId, projectId = place.projectId)
         val modelId = current.modelId.takeIf { it.isNotBlank() }
         val effort = current.effort
+        val approval = current.approval
 
         if (files.isNotEmpty()) {
             drafts = drafts - placeKey
@@ -1114,6 +1149,7 @@ class OrtziState(
                 draftPlace = placeRef,
                 draftModelId = modelId,
                 draftEffort = effort,
+                draftApproval = approval,
             )
             pendingSends = pendingSends + pending
             dispatchPendingSend(active, pending)
@@ -1132,6 +1168,7 @@ class OrtziState(
                     text = text,
                     modelId = modelId,
                     effort = effort,
+                    approval = approval,
                 )
             } catch (e: OrtziException.Refused) {
                 refusedReason = e.reason
@@ -1402,6 +1439,7 @@ class OrtziState(
         searchOpen = false
         showModelSheet = false
         showEffortSheet = false
+        showApprovalSheet = false
         sharedIncomingError = null
 
         val reader = attachmentReader
@@ -1782,6 +1820,7 @@ class OrtziState(
                     draftPlace = placeRef,
                     draftModelId = current.modelId.takeIf { it.isNotBlank() },
                     draftEffort = current.effort,
+                    draftApproval = current.approval,
                 )
                 pendingSends = pendingSends + item
                 dispatchPendingSend(active, item)
@@ -1946,6 +1985,7 @@ class OrtziState(
                             effort = item.draftEffort,
                             voice = voiceNote,
                             attachments = attachments,
+                            approval = item.draftApproval,
                         )
                     } catch (e: OrtziException) {
                         refusedReason = exceptionMessage(e)
