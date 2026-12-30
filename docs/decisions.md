@@ -498,6 +498,17 @@ This replaces the last two points of core 16.
 - **A draft's row of the model in use draws the draft's level on the desktop.** The phone's row is left as it is: its selector is being drawn again.
 - **On the phone the refusal line above the text field has two lines,** because the reason is at the end. The core's sentence stays until the core clears it; a refusal of the call itself still goes after five seconds.
 
+## I3 · Android 22: two selectors on the phone
+
+- **The effort chip is measured before the model chip,** so a long name is cut and the level is never pushed out; the model chip keeps 48 dp at any text size.
+- **A model with no name yet reads "Model",** so that the chip that opens the list is still there.
+- **While the models are not listed the effort chip shows the level, and its sheet says "Loading models…".** Nothing says yet that the model has none.
+- **The effort sheet closes by itself when the model in use changes to one with no effort setting.**
+- **The model sheet keeps its refusal line,** for a refusal that arrives after he has opened it again.
+- **The chip shows the level that the core sends.** In a chat a model with no remembered level keeps the chat's level, or the nearest one; the phone does not put the model's starting level in its place.
+- **The rig test of the effort keeps its old name,** because the `justfile` runs it by name.
+- **A draft's row of the model in use shows the draft's level on the phone too,** which replaces the point of core 17 that leaves the phone's row as it is.
+
 ## I2 · desktop 21: a model chip and an effort chip
 
 - **The effort chip shows the core's level,** so a chat that takes a model with no remembered level keeps its own or the nearest one, and only a draft takes the model's usual level. The core does not change.

@@ -265,6 +265,7 @@ fun DraftScreen(
                 onQueue = {},
                 onCancelEdit = {},
                 onOpenModelSheet = onOpenModelSheet,
+                onOpenEffortSheet = { state.openEffortSheet() },
                 submitting = state.draftSending,
                 focusRequester = focusRequester,
                 voiceRecording = draftVoiceRecording,

@@ -49,12 +49,14 @@ import com.uesteibar.ortzi.ui.ChatScreen
 import com.uesteibar.ortzi.ui.ConnectScreen
 import com.uesteibar.ortzi.ui.ConnectionBanner
 import com.uesteibar.ortzi.ui.DraftScreen
+import com.uesteibar.ortzi.ui.EffortSheet
 import com.uesteibar.ortzi.ui.HomeScreen
 import com.uesteibar.ortzi.ui.ModelSheet
 import com.uesteibar.ortzi.ui.OrtziIconButton
 import com.uesteibar.ortzi.ui.SearchScreen
 import com.uesteibar.ortzi.ui.UpdateSheet
 import com.uesteibar.ortzi.ui.WhatsNewSheet
+import com.uesteibar.ortzi.ui.rememberModelOption
 import kotlinx.coroutines.delay
 import uniffi.ortzi_core.PlaceRef
 
@@ -309,24 +311,32 @@ fun OrtziRoot(state: OrtziState) {
         }
     }
 
-    if (state.showModelSheet) {
+    if (state.showModelSheet || state.showEffortSheet) {
         val openConv = state.conversation
         val activeDraft = state.activeDraft
         val currentModelId = openConv?.composer?.modelId ?: activeDraft?.modelId
-        val currentEffort = openConv?.composer?.effort ?: activeDraft?.effort
         val scopeConversationId = openConv?.id
         val scopeBotId = if (scopeConversationId == null) activeDraft?.draft?.place?.botId else null
-        if (currentModelId != null && currentEffort != null) {
+        if (state.showModelSheet && currentModelId != null) {
             ModelSheet(
                 state = state,
                 currentModelId = currentModelId,
-                currentEffort = currentEffort,
+                draftEffort = activeDraft?.effort.takeIf { openConv == null },
                 botId = scopeBotId,
                 conversationId = scopeConversationId,
                 onDismiss = { state.closeModelSheet() },
                 onSelectModel = { model -> state.selectModel(model) },
-                onSelectEffort = { effort -> state.selectEffort(effort) },
                 onKeepModel = { modelId, kept -> state.keepModel(modelId, kept) },
+            )
+        }
+        val currentEffort = openConv?.composer?.effort ?: activeDraft?.effort
+        if (state.showEffortSheet && currentModelId != null && currentEffort != null) {
+            EffortSheet(
+                modelName = openConv?.composer?.modelName ?: activeDraft?.modelName.orEmpty(),
+                model = rememberModelOption(state, currentModelId, scopeBotId, scopeConversationId),
+                current = currentEffort,
+                onDismiss = { state.closeEffortSheet() },
+                onSelect = { effort -> state.selectEffort(effort) },
             )
         }
     }

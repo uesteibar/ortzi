@@ -182,17 +182,16 @@ On the desktop, in place of the picker of mock round 3, the composer of a chat a
 
 When the gateway refuses a model or a level, the chip keeps the old value and one grey line under the composer says why, with the gateway's reason, until his next choice or message in that conversation.
 
-Phone, until its own task: a sheet of about 70 % of the screen, search without focus, the providers, and an effort control of three levels below the list.
-
-On the phone these lines take the place of the ones above about what the picker holds:
-- The header row is the search field, without the focus, and the quiet text button "Edit list".
-- Empty query: the models that he keeps, in groups by provider as the core gives them: a check at the left of the one in use, the name, and at the right in grey the effort that the model remembers, or nothing. An empty list is one line, "No model is on your list."
+On the phone these lines take the place of the ones above. The model and the effort are two selectors, decided by the owner on 2026-12-30:
+- Two quiet chips side by side in the composer, each with a chevron and a 48 dp target: the model ("Opus 5.6") and its effort ("High"). TalkBack says "Model: Opus 5.6" and "Effort: High". A long model name is cut with an ellipsis; the effort chip keeps its room. A model with no effort setting has no effort chip.
+- The effort chip always shows the level in use. After a change of model it is the one that the model remembers; else a chat keeps its own level, or the nearest that the model has, and a draft takes the one that the model starts with.
+- The model chip opens a sheet of about 70 % of the screen. The header row is the search field, without the focus, and the quiet text button "Edit list".
+- Empty query: the models that he keeps, in groups by provider as the core gives them: a check at the left of the one in use, the name, and at the right in grey the effort that the model remembers, or nothing. In a new-session draft the row of the model in use shows the draft's level, as the effort chip does. An empty list is one line, "No model is on your list."
 - With a query: every model, also one that he does not keep, each with its provider.
 - "Edit list": every model with a checkbox, the search field filters, "Done" goes back.
-- The effort strip is pinned at the foot, above the system bar, and is not shown in "Edit list": "Effort · <model>" and one segment for each level that the model has, "X-high" for extra high. Levels that do not fit scroll sideways, and the side that has more fades. A model with no levels has one grey line in its place.
-- A tap on a model uses it and closes the sheet; a tap on a level sets it and leaves the sheet open.
-- A refusal is one quiet grey line, in the sheet and above the composer's text field (two lines there at most). A choice that the gateway did not take is said with its reason until his next choice or message; any other refusal goes after five seconds.
-- The composer's chip reads "Opus 5.6 · X-high", or only the name for a model with no effort setting.
+- A tap on a model uses it and closes the sheet.
+- The effort chip opens a small bottom sheet: one quiet title, "Effort · <model>", then one row for each level that the model has, in the gateway's order, "X-high" for extra high, with a check on the one in use. A tap takes it and closes the sheet. The rows scroll when they do not fit.
+- When the gateway refuses a model or a level, the chip keeps the old value and one quiet grey line says why, in the model sheet and above the composer's text field (two lines there at most). A choice that the gateway did not take is said with its reason until his next choice or message; any other refusal goes after five seconds.
 
 ## Projects collapse
 

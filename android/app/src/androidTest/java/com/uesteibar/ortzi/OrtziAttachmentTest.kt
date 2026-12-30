@@ -464,7 +464,7 @@ class OrtziAttachmentTest {
     }
 
     @Test
-    fun modelSheet_selectsTheLevelOfTheDraftAmongAllTheLevelsOfItsModel() {
+    fun effortSheet_selectsTheLevelOfTheDraftAmongAllTheLevelsOfItsModel() {
         rule.onNodeWithTag("bot_toggle_orbit").performClick()
         rule.waitUntil(5_000) {
             rule.onAllNodes(hasTestTag("project_plus_orbit:p_meridian")).fetchSemanticsNodes().isNotEmpty()
@@ -481,9 +481,9 @@ class OrtziAttachmentTest {
         rule.waitUntil(5_000) {
             rule.onAllNodes(hasText("X-high", substring = true)).fetchSemanticsNodes().isNotEmpty()
         }
-        rule.onNodeWithTag("model_chip").performClick()
+        rule.onNodeWithTag("effort_chip").performClick()
         rule.waitUntil(5_000) {
-            rule.onAllNodes(hasTestTag("model_sheet")).fetchSemanticsNodes().isNotEmpty()
+            rule.onAllNodes(hasTestTag("effort_sheet")).fetchSemanticsNodes().isNotEmpty()
         }
 
         rule.onNodeWithTag("effort_xhigh").assertIsDisplayed().assertIsSelected()
