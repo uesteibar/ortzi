@@ -1,0 +1,13 @@
+#!/bin/sh
+# The password manager of a rig: a stand-in for the command line of Bitwarden that holds nothing. The
+# rig's config names this file, so no real manager is looked for. An unlock leaves an empty file that
+# says that a master password came.
+case "$1" in
+    unlock)
+        [ -n "$HERMES_BW_MASTER" ] || { echo "no master password came" >&2; exit 1; }
+        : > "$HOME/rig-vault-unlocked"
+        echo "rig-session"
+        ;;
+    list) echo "[]" ;;
+    *) exit 1 ;;
+esac

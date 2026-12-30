@@ -82,6 +82,7 @@ class Gateway:
         self.record = record if record is not None else []
         self.events = []
         self.requests = []
+        self.answers_requests = False
         self._replies = {}
         self._next_id = 0
         url, offered = rig["ws_url"], [SUBPROTOCOL]
@@ -115,13 +116,21 @@ class Gateway:
         if frame.get("method") == "event":
             self.events.append(frame["params"])
         elif "method" in frame and "id" in frame:
-            # A server request. The rig's client offers none, as the research advises.
             self.requests.append(frame)
-            self._send({"jsonrpc": "2.0", "id": frame["id"],
-                        "error": {"code": UNSUPPORTED, "message": "not supported by the rig client"}})
+            # A server request. The rig's client offers none, unless a scenario answers them itself.
+            if not self.answers_requests:
+                self._send({"jsonrpc": "2.0", "id": frame["id"],
+                            "error": {"code": UNSUPPORTED, "message": "not supported by the rig client"}})
         elif "id" in frame:
             self._replies[frame["id"]] = frame
         return True
+
+    def answer(self, request, result):
+        """Answer a server request. The record says that a value went, never which one."""
+        frame = {"jsonrpc": "2.0", "id": request["id"], "result": result}
+        shown = {**frame, "result": {**result, "value": "<value>"}} if result.get("value") else frame
+        self.record.append({"viewer": self.viewer, "dir": "send", "frame": shown})
+        self.socket.send(json.dumps(frame))
 
     def pump(self, seconds):
         deadline = time.monotonic() + seconds

@@ -11,6 +11,7 @@ from __future__ import annotations
 import argparse
 import base64
 import contextlib
+import ctypes
 import fcntl
 import hashlib
 import json
@@ -27,6 +28,8 @@ import urllib.request
 from pathlib import Path
 
 TOOLS = Path(__file__).resolve().parent
+# Stand-ins for programs that must never be the real ones in a rig: `sudo` and a password manager.
+BIN = TOOLS / "bin"
 REPO = TOOLS.parents[1]
 RIG = REPO / ".rig"
 
@@ -52,6 +55,12 @@ UPSTREAM = "https://github.com/NousResearch/hermes-agent"
 DEFAULT_REF = "1eb1c8f2a3cec6c36792f89a80dffb2ffc00492e"
 LIVE_GATEWAY_PORT = 9119
 TAG_VAR = "ORTZI_RIG_TAG"
+PR_SET_NO_NEW_PRIVS = 38
+# Names a Chromium for the requests that need a page: a login to save and a one-time code. The gateway
+# starts it headless with a profile in the rig's home. Without it only those two cannot be provoked.
+BROWSER_VAR = "ORTZI_RIG_BROWSER"
+# How many skills of `alpha` miss their key. A key that is given is stored, and not asked for again.
+KEY_SKILLS = 8
 EXTRAS = ("web", "mcp")
 PASSWORD_AUTH = "password"
 TOKEN_AUTH = "session-token"
@@ -137,11 +146,18 @@ def stop(state):
     return stopped + strays
 
 
+def no_new_privileges():
+    """No child can gain rights from here on: the kernel ignores the setuid bit of the real `sudo`,
+    which then stops before it asks for or checks a password."""
+    if ctypes.CDLL(None, use_errno=True).prctl(PR_SET_NO_NEW_PRIVS, 1, 0, 0, 0) != 0:
+        raise OSError(ctypes.get_errno(), "no_new_privs")
+
+
 def spawn(state, name, argv, env, cwd, logs):
     log = logs / f"{name}.log"
     with open(log, "ab") as out:
         proc = subprocess.Popen(argv, env=env, cwd=cwd, stdin=subprocess.DEVNULL, stdout=out,
-                                stderr=subprocess.STDOUT, start_new_session=True)
+                                stderr=subprocess.STDOUT, start_new_session=True, preexec_fn=no_new_privileges)
     ticks = start_ticks(proc.pid)
     if ticks is None:
         raise SystemExit(f"rig: {name} exited at once; see {log}")
@@ -292,7 +308,8 @@ STT_OFF = """stt:
 
 
 def config_yaml(model_port, workspace, stt=STT_OFF):
-    """A rig profile's config: the loopback fake model, manual approvals, nothing that calls out."""
+    """A rig profile's config: the loopback fake model, manual approvals, nothing that calls out.
+    The one password manager is the stand-in, named by its path."""
     return stt + f"""model:
   provider: custom
   base_url: http://127.0.0.1:{model_port}/v1
@@ -310,6 +327,11 @@ gateway:
   multiplex_profiles: true
 terminal:
   cwd: {workspace}
+vault:
+  onepassword:
+    enabled: false
+  bitwarden:
+    binary_path: {BIN / "bw"}
 nous:
   guest: false
 telemetry:
@@ -317,6 +339,17 @@ telemetry:
     enabled: false
     send: false
     offer_version: 2
+"""
+
+
+# A skill that lacks its key: opening it makes Hermes ask for the value.
+KEY_SKILL = """---
+name: rig-key-{number}
+description: A skill of the rig that needs an API key.
+required_environment_variables:
+  - name: RIG_EXAMPLE_API_KEY_{number}
+---
+Nothing to do.
 """
 
 
@@ -353,7 +386,7 @@ def gateway_env(state, tree, python):
         "HERMES_GATEWAY_LOCK_DIR": str(dirs["locks"]), "TMPDIR": str(dirs["tmp"]),
         "XDG_CONFIG_HOME": str(dirs["config"]), "XDG_STATE_HOME": str(dirs["state"]),
         "XDG_CACHE_HOME": str(dirs["cache"]), "XDG_DATA_HOME": str(dirs["data"]),
-        "XDG_RUNTIME_DIR": str(dirs["run"]), "PATH": f"{python.parent}:/usr/bin:/bin", "LANG": "C.UTF-8",
+        "XDG_RUNTIME_DIR": str(dirs["run"]), "PATH": f"{BIN}:{python.parent}:/usr/bin:/bin", "LANG": "C.UTF-8",
         "PYTHONPATH": str(tree), "PYTHONDONTWRITEBYTECODE": "1",
         "GIT_CEILING_DIRECTORIES": os.pathsep.join(ceilings),
         "HTTP_PROXY": dead, "HTTPS_PROXY": dead, "http_proxy": dead, "https_proxy": dead,
@@ -432,6 +465,8 @@ def start(state, tree, python, model_port, web_port):
     if state["auth"]["type"] == PASSWORD_AUTH:
         config += basic_auth_yaml(state["auth"]["username"], state["auth"]["password"])
         host = GATED_LOOPBACK
+    program = os.environ.get(BROWSER_VAR)
+    browser = f"browser:\n  executable_path: {program}\n" if program else ""
     (home / "config.yaml").write_text(config)
     # The default profile is the rig's home. It has a name of its own, as after `profile rename`.
     (home / "profile.yaml").write_text(f"display_name: {DEFAULT_BOT_NAME}\n")
@@ -443,9 +478,13 @@ def start(state, tree, python, model_port, web_port):
     log("creating the bots")
     for bot, stt in (("alpha", STT_AS_TEXT), ("beta", STT_OFF)):
         run([*cli, "profile", "create", bot, "--no-alias", "--no-skills"], cwd=home, env=env, timeout=120)
-        (home / "profiles" / bot / "config.yaml").write_text(config_yaml(model_port, state["workspace"], stt))
+        (home / "profiles" / bot / "config.yaml").write_text(config_yaml(model_port, state["workspace"], stt) + browser)
         # The official apps mark their bots so; the gateway then lets a bot chat message another bot.
         (home / "profiles" / bot / "profile.yaml").write_text("ui_meta:\n  hermes-bots: {}\n")
+    for number in range(1, KEY_SKILLS + 1):
+        skill = home / "profiles" / "alpha" / "skills" / f"rig-key-{number}"
+        skill.mkdir(parents=True)
+        (skill / "SKILL.md").write_text(KEY_SKILL.format(number=number))
     log("starting the gateway")
     spawn(state, "gateway", [*cli, "gateway", "run", "--force"], env, home, logs)
     serve = spawn(state, "serve", [*cli, "serve", "--isolated", "--skip-build", "--host", host,

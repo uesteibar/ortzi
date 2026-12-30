@@ -189,7 +189,7 @@ button:disabled.gplus { cursor: default; }
 .csub { flex: none; color: var(--ink3); font-size: 13px; }
 
 /* ------------------------------------------------------------ the transcript */
-.scroll { flex: 1 1 auto; min-height: 0; overflow-y: auto; scrollbar-gutter: stable both-edges; }
+.scroll { flex: 1 1 0; min-height: 0; overflow-y: auto; scrollbar-gutter: stable both-edges; }
 .tr { position: relative; max-width: 808px; min-height: 100%; margin: 0 auto; padding: 28px 24px 20px; display: flex; flex-direction: column; justify-content: flex-end; }
 /* In the space above the first row, so that it moves nothing when it comes or goes. */
 .older { position: absolute; top: 6px; left: 0; right: 0; margin: 0; text-align: center; color: var(--ink3); font-size: 12.5px; }
@@ -268,20 +268,40 @@ button:disabled.gplus { cursor: default; }
 .pop-h { padding: 6px 10px 4px; color: var(--ink3); font-size: 11.5px; font-weight: 560; }
 
 /* ------------------------------------------------------------ foot: request card, queue tray, composer */
-.foot { flex: none; padding: 0 24px 16px; overflow-y: auto; scrollbar-gutter: stable both-edges; scrollbar-width: thin; scrollbar-color: transparent transparent; }
-.foot-in { max-width: 760px; margin: 0 auto; display: flex; flex-direction: column; gap: 8px; }
+.foot { flex: 0 1 auto; display: flex; flex-direction: column; padding: 0 24px 16px; overflow-y: auto; scrollbar-gutter: stable both-edges; scrollbar-width: thin; scrollbar-color: transparent transparent; }
+.foot-in { width: 100%; max-width: 760px; min-height: 0; margin: 0 auto; display: flex; flex-direction: column; gap: 8px; }
+/* When the window is low, the card gives way and scrolls. The rest keeps its size. */
+.foot-in > :not(.req) { flex: none; }
 .shelved { display: flex; align-items: center; justify-content: center; gap: 12px; min-height: 44px; color: var(--ink3); font-size: 13px; }
 .coreerr { padding: 0 6px; color: var(--bad); font-size: 12.5px; }
 
-.req { padding: 13px 14px 12px 16px; border-radius: var(--r3); border: 1px solid var(--att-line); background: var(--bg); }
-.req-h { display: flex; align-items: center; gap: 9px; }
-.req-h h2 { flex: 1 1 auto; min-width: 0; font-size: 14px; font-weight: 560; line-height: 1.4; }
-.req-w { flex: none; color: var(--ink3); font-size: 12px; }
+.req { min-height: 120px; max-height: 60vh; padding: 13px 14px 12px 16px; display: flex; flex-direction: column; border-radius: var(--r3); border: 1px solid var(--att-line); background: var(--bg); }
+/* What it says scrolls inside the card. The room at its edges is for a focus ring. */
+.req-b { min-height: 0; margin: -4px; padding: 4px; overflow-y: auto; scrollbar-width: thin; }
+.req-b ~ * { flex: none; }
+.req-h { display: flex; align-items: flex-start; gap: 9px; }
+.req-h .mk { margin-top: 5px; }
+.req-h h2 { flex: 1 1 auto; min-width: 0; font-size: 14px; font-weight: 560; line-height: 20px; overflow-wrap: anywhere; }
+.req-w { flex: none; color: var(--ink3); font-size: 12px; line-height: 20px; }
 .req-cmd { margin-top: 10px; padding: 9px 12px; border-radius: var(--r2); background: var(--sunk); font-family: var(--mono); font-size: 12.5px; line-height: 1.55; white-space: pre-wrap; overflow-wrap: anywhere; }
 .req-why { margin-top: 8px; color: var(--ink2); font-size: 13.5px; }
 .req-act { display: flex; align-items: center; gap: 8px; margin-top: 12px; }
 .req-ch { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
-.req-ch .btn { height: 34px; }
+.req-ch .btn { max-width: 100%; height: auto; min-height: 34px; padding-block: 7px; line-height: 20px; white-space: normal; overflow-wrap: anywhere; }
+.req-many .btn { width: 100%; align-items: flex-start; justify-content: flex-start; gap: 10px; }
+.req-many .btn[aria-checked="true"] { box-shadow: inset 0 0 0 1px var(--ink); }
+.req-box { flex: none; width: 16px; height: 16px; margin-top: 2px; display: grid; place-items: center; border-radius: 5px; box-shadow: inset 0 0 0 1.5px var(--ink4); color: transparent; }
+[aria-checked="true"] > .req-box { background: var(--ink); box-shadow: none; color: #fff; }
+.req-f { display: flex; align-items: center; height: 40px; margin-top: 10px; padding: 0 3px 0 12px; border: 1px solid var(--line); border-radius: var(--r2); transition: border-color var(--t1); }
+.req-f:has(input:focus) { border-color: var(--ink); box-shadow: 0 0 0 1px var(--ink); }
+.req-f input { flex: 1 1 auto; min-width: 0; height: 100%; border: 0; outline: 0; background: none; font-size: 14px; }
+.req-f input::placeholder { color: var(--ink3); }
+.req-go { width: 100%; height: 36px; margin-top: 10px; }
+.req-go:disabled { background: var(--sunk2); color: var(--ink3); cursor: default; }
+.req-foot { display: flex; align-items: center; gap: 10px; margin-top: 8px; }
+.req-foot small { flex: 1 1 auto; color: var(--ink3); font-size: 12.5px; }
+.req-foot .btn { margin-right: -4px; }
+@media (hover: hover) { .req-foot .btn:hover { color: var(--ink); } }
 
 .tasks { display: flex; flex-direction: column; gap: 2px; margin-bottom: -6px; }
 .task-list { list-style: none; max-height: 168px; overflow-y: auto; }

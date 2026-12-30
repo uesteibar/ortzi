@@ -21,6 +21,7 @@ use tokio_tungstenite::tungstenite::protocol::CloseFrame;
 use tokio_tungstenite::tungstenite::{Error as SocketError, Message};
 use tokio_tungstenite::{MaybeTlsStream, WebSocketStream, connect_async};
 
+use super::asked;
 use super::auth::{self, SignIn};
 use super::wire::{EVENT, Event, Frame, Method, RpcError};
 
@@ -31,6 +32,8 @@ const TICKET_PATH: &str = "api/auth/ws-ticket";
 const PROTOCOL: &str = "hermes-gateway-v1";
 /// Followed by the ticket.
 const TICKET_PROTOCOL: &str = "hermes-gateway-ticket.";
+/// The JSON-RPC code with which a client says that it does not know a method.
+const METHOD_NOT_FOUND: i32 = -32601;
 pub(crate) const TIMEOUT: Duration = Duration::from_secs(30);
 const CLOSE_STARTING: u16 = 4513;
 const CLOSE_UNAUTHORIZED: u16 = 4401;
@@ -271,6 +274,13 @@ pub(crate) struct Rpc {
 }
 
 impl Rpc {
+    /// Answers a request of the gateway's own. The gateway does not say whether it took it.
+    pub fn answer(&self, id: &str, result: Value) -> Result<(), LinkError> {
+        self.frames
+            .send(response(id, result))
+            .map_err(|_| LinkError::Unreachable)
+    }
+
     pub async fn call<T: DeserializeOwned>(
         &self,
         method: Method,
@@ -315,6 +325,17 @@ impl Rpc {
         );
         decoded
     }
+}
+
+/// The answer to a request of the gateway's own.
+fn response(id: &str, result: Value) -> String {
+    json!({"jsonrpc": "2.0", "id": id, "result": result}).to_string()
+}
+
+/// Says that this client has no such thing. The gateway then goes on waiting for the others.
+fn decline(id: &str) -> String {
+    let error = json!({"code": METHOD_NOT_FOUND, "message": "Method not found"});
+    json!({"jsonrpc": "2.0", "id": id, "error": error}).to_string()
 }
 
 fn request(id: u64, method: Method, params: Value) -> String {
@@ -395,8 +416,7 @@ async fn open(address: &Address) -> Result<Socket, LinkError> {
         }
         Err(_) => return Err(LinkError::Unreachable),
     };
-    // The gateway may ask the client things, such as a password for sudo. Declaring it keeps
-    // those questions from failing; a later increment answers them.
+    // The gateway may ask the client things, such as a password for sudo.
     let capabilities = json!({"server_requests": true});
     greet(
         &mut socket,
@@ -444,6 +464,7 @@ pub(crate) async fn connect(
         }
     });
     let answers = waiting.clone();
+    let declining = frames.downgrade();
     tokio::spawn(async move {
         while let Some(Ok(message)) = stream.next().await {
             let Message::Text(text) = message else {
@@ -480,7 +501,22 @@ pub(crate) async fn connect(
                         });
                     }
                 }
-                // A request of the gateway. It stays unanswered until Ortzi can ask him.
+                (Some(method), Some(id)) => {
+                    let Some(id) = id.as_str() else {
+                        continue;
+                    };
+                    if asked::is_for_the_desktop_app(&method) {
+                        if let Some(frames) = declining.upgrade() {
+                            let _ = frames.send(decline(id));
+                        }
+                        continue;
+                    }
+                    let params = frame.params.unwrap_or_default();
+                    let event = Event::of_request(id.to_string(), method, params);
+                    if !incoming(Incoming::Event(event)) {
+                        break;
+                    }
+                }
                 _ => {}
             }
         }

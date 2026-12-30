@@ -412,8 +412,11 @@ pub enum Request {
     Approval {
         id: String,
         title: String,
+        /// What he allows: a command, the change of a file, or another act in words.
         command: String,
         reason: String,
+        /// What the gateway takes as an answer, in the order in which a card offers it.
+        choices: Vec<ApprovalDecision>,
         since_ms: i64,
     },
     /// A free text answer is always allowed besides the choices.
@@ -421,26 +424,91 @@ pub enum Request {
         id: String,
         title: String,
         choices: Vec<String>,
+        /// He can pick more than one choice. `answerChoices` takes them.
+        multi_select: bool,
+        /// Its place, when the bot asked several at once. They come one after another.
+        step: Option<QuestionStep>,
         since_ms: i64,
     },
+    /// Something that is typed into a masked field and that no view model ever holds.
+    /// `answerSecret` takes it, and `skipRequest` goes on without it.
+    Secret {
+        id: String,
+        title: String,
+        kind: SecretKind,
+        /// What it is for, to show as code: the name of the key, the command or the site.
+        /// Empty when the title says it all.
+        detail: String,
+        /// What the gateway says about it. May be empty.
+        prompt: String,
+        since_ms: i64,
+    },
+    /// The name and the password for a site, which `answerLogin` takes. `skipRequest` goes on
+    /// without them.
+    Login {
+        id: String,
+        title: String,
+        site: String,
+        since_ms: i64,
+    },
+    /// Ortzi cannot show what the gateway asks. It takes no answer here: another client can give
+    /// it.
+    Unsupported {
+        id: String,
+        title: String,
+        since_ms: i64,
+    },
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS, uniffi::Record)]
+#[serde(rename_all = "camelCase")]
+pub struct QuestionStep {
+    /// From 1.
+    pub number: u32,
+    pub count: u32,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS, uniffi::Enum)]
+#[serde(rename_all = "camelCase")]
+pub enum SecretKind {
+    /// An API key, which the gateway stores.
+    Key,
+    /// The password for `sudo` on the gateway's machine.
+    Sudo,
+    /// The master password of a password manager.
+    Unlock,
+    /// A one-time code.
+    Code,
 }
 
 impl Request {
     pub fn id(&self) -> &str {
         match self {
-            Request::Approval { id, .. } | Request::Question { id, .. } => id,
+            Request::Approval { id, .. }
+            | Request::Question { id, .. }
+            | Request::Secret { id, .. }
+            | Request::Login { id, .. }
+            | Request::Unsupported { id, .. } => id,
         }
     }
 
     pub fn title(&self) -> &str {
         match self {
-            Request::Approval { title, .. } | Request::Question { title, .. } => title,
+            Request::Approval { title, .. }
+            | Request::Question { title, .. }
+            | Request::Secret { title, .. }
+            | Request::Login { title, .. }
+            | Request::Unsupported { title, .. } => title,
         }
     }
 
     pub fn since_ms(&self) -> i64 {
         match self {
-            Request::Approval { since_ms, .. } | Request::Question { since_ms, .. } => *since_ms,
+            Request::Approval { since_ms, .. }
+            | Request::Question { since_ms, .. }
+            | Request::Secret { since_ms, .. }
+            | Request::Login { since_ms, .. }
+            | Request::Unsupported { since_ms, .. } => *since_ms,
         }
     }
 }
