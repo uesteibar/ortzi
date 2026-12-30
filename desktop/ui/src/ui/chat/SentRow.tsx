@@ -1,11 +1,13 @@
-// The row of a voice note that he sent and the core does not have yet. docs/design.md, "Voice note".
+// The row of what he sent and the core does not have yet: a voice note or a message with files.
+// docs/design.md, "Voice note" and "Attached files".
 import { useCoreStore } from '../core';
-import { voiceRoute } from './sentNotes';
+import { MessageFiles, sentFile } from './FileViews';
 import { VoiceBubble } from './Row';
-import { voiceNotes, type SentNote } from './voice';
+import { sentList, type Sent } from './sent';
+import { retrySent } from './sentNotes';
 
 interface Props {
-  note: SentNote;
+  note: Sent;
   /** Whose composer sent it: see `Composer`. */
   textKey: string;
   conversationId: string | null;
@@ -15,15 +17,19 @@ interface Props {
 
 export function SentRow({ note, textKey, conversationId, held }: Props) {
   const store = useCoreStore();
-  const { id, seconds, reason } = note;
-  const retry = () => {
-    const { seen, give } = voiceRoute(store, conversationId);
-    void voiceNotes.retry(textKey, id, seen, give);
-  };
+  const { id, reason } = note;
+  const retry = () => void retrySent(store, textKey, conversationId, note);
 
   return (
     <div className={`row me sent${reason === null ? ' pending' : ''}`}>
-      <VoiceBubble seconds={seconds} text={reason === null ? 'Transcribing…' : ''} />
+      {'files' in note ? (
+        <div className="said">
+          <MessageFiles files={note.files.map(sentFile)} />
+          {note.text && <div className="bubble">{note.text}</div>}
+        </div>
+      ) : (
+        <VoiceBubble seconds={note.seconds} text={reason === null ? 'Transcribing…' : ''} />
+      )}
       {reason !== null && (
         <>
           <p className="sent-why">{reason}</p>
@@ -31,7 +37,7 @@ export function SentRow({ note, textKey, conversationId, held }: Props) {
             <button type="button" className="qbtn" disabled={held} onClick={retry}>
               Try again
             </button>
-            <button type="button" className="qbtn" onClick={() => voiceNotes.drop(textKey, id)}>
+            <button type="button" className="qbtn" onClick={() => sentList.drop(textKey, id)}>
               Discard
             </button>
           </div>

@@ -1,5 +1,7 @@
 // The seam types, generated from the Rust core. Never write a copy of one here.
 export type { ApprovalDecision } from '@bindings/ApprovalDecision';
+export type { Attachment } from '@bindings/Attachment';
+export type { FileRef } from '@bindings/FileRef';
 export type { BotChatRow } from '@bindings/BotChatRow';
 export type { BotRow } from '@bindings/BotRow';
 export type { Call } from '@bindings/Call';

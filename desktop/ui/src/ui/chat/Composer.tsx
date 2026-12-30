@@ -1,20 +1,26 @@
 // Enter sends. While a turn runs, Enter steers and Queue is the second choice, and with
 // nothing typed the send button is Stop. Under a card that waits for him, Enter only sends: the
-// core then queues the text, or takes it as the answer to a question.
+// core then queues the text, or takes it as the answer to a question. Files are never a steer:
+// during a turn the core queues them.
 import { ArrowUp, ChevronDown, ListPlus, Mic, Paperclip, Square } from 'lucide-react';
 import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { createPortal } from 'react-dom';
 import { draftKey } from '../../core/store';
 import type { Effort, QueuedMessage } from '../../core/types';
 import { showToast } from '../archive';
 import { useCore, useCoreStore } from '../core';
 import { chord } from '../keys';
 import { useEscape } from '../useEscape';
+import { attached, pasted, useAttached, useAttachNote } from './attached';
+import { ComposerFiles } from './ComposerFiles';
 import { drafts } from './drafts';
 import { EFFORT_LABEL } from './effort';
 import { ModelPicker } from './ModelPicker';
 import { Recording } from './Recording';
-import { startSession, voiceRoute } from './sentNotes';
-import { useSent, useTake, voiceNotes } from './voice';
+import { sentList, useSent } from './sent';
+import { filesRoute, startSession, voiceRoute } from './sentNotes';
+import { useFileDrop } from './useFileDrop';
+import { useTake, voiceNotes } from './voice';
 
 const MAX_PX = 180;
 
@@ -62,11 +68,29 @@ export function Composer({ conversationId, editing, onEdited }: Props) {
   // Editing takes the field over. The draft waits underneath.
   if (edit.id !== editing?.id) setEdit({ id: editing?.id, text: editing?.text ?? '' });
   const text = editing ? edit.text : draft;
-  const has = text.trim().length > 0;
+  const added = useAttached(textKey);
+  const addNote = useAttachNote(textKey);
+  /** The files of this message. Like the draft, they wait underneath while he edits. */
+  const files = editing ? [] : added;
+  /** A file is not all here yet: it can not be sent. */
+  const reading = files.some((file) => file.base64 === null);
+  const has = text.trim().length > 0 || files.length > 0;
   const field = useRef<HTMLTextAreaElement>(null);
+  const box = useRef<HTMLDivElement>(null);
+  const picking = useRef<HTMLInputElement>(null);
   const take = useTake(textKey);
   /** The voice note has the composer. While he edits a queued message it waits underneath. */
   const voicing = !!take && !editing;
+
+  const add = (chosen: File[]) => {
+    attached.add(textKey, chosen);
+    field.current?.focus();
+  };
+  const remove = (id: number) => {
+    attached.remove(textKey, id);
+    field.current!.focus();
+  };
+  const dropPane = useFileDrop(box, !editing && !voicing, add);
 
   // Nothing records unseen: not behind another conversation, nor behind an edit.
   useEffect(() => () => voiceNotes.leave(textKey), [textKey]);
@@ -86,11 +110,11 @@ export function Composer({ conversationId, editing, onEdited }: Props) {
   useLayoutEffect(() => {
     const node = field.current;
     if (!node) return;
-    const box = node.parentElement!;
-    box.style.height = `${box.getBoundingClientRect().height}px`;
+    const around = node.parentElement!;
+    around.style.height = `${around.getBoundingClientRect().height}px`;
     node.style.height = 'auto';
     node.style.height = `${Math.min(node.scrollHeight, MAX_PX)}px`;
-    box.style.height = '';
+    around.style.height = '';
   }, [text, voicing]);
 
   // The field takes a free focus, also when it comes back after a voice note.
@@ -116,10 +140,19 @@ export function Composer({ conversationId, editing, onEdited }: Props) {
     return voiceNotes.send(textKey, seen, give);
   };
 
-  /** The field empties at once. What the core refuses comes back, before what he typed since. */
+  /**
+   * The field empties at once. What the core refuses comes back, before what he typed since. A
+   * message with files stays on its own row instead, as a voice note does.
+   */
   const give = async (method: 'send' | 'queue') => {
     const value = text.trim();
     write('');
+    const taking = attached.take(textKey);
+    if (taking.length) {
+      const route = filesRoute(store, conversationId);
+      void sentList.add(textKey, { text: value, files: taking }, route.seen, route.give);
+      return;
+    }
     const taken = conversationId
       ? await store.send({ method, params: { conversationId, text: value } })
       : 'result' in (await startSession(store, value));
@@ -134,7 +167,7 @@ export function Composer({ conversationId, editing, onEdited }: Props) {
       const params = { conversationId, messageId: editing.id, text: text.trim() };
       if (await store.send({ method: 'editQueued', params })) onEdited();
     } else if (has) {
-      if (!held) await give('send');
+      if (!held && !reading) await give('send');
     }
     else if (turn && conversationId) await store.send({ method: 'stop', params: { conversationId } });
   };
@@ -143,11 +176,13 @@ export function Composer({ conversationId, editing, onEdited }: Props) {
   let label = 'Send';
   if (stops) label = 'Stop';
   else if (editing) label = 'Save to the queue';
-  else if (question) label = 'Answer';
+  else if (turn && files.length) label = 'Queue';
+  else if (question && !files.length) label = 'Answer';
   else if (turn) label = 'Steer';
 
   let hint = '';
   if (editing) hint = 'Editing the queued message · ↵ saves it';
+  else if (turn && files.length) hint = 'Files wait for the turn to end';
   else if (turn && has) hint = `↵ steer · ${chord('↵')} queue`;
 
   let placeholder = `Message ${botName}`;
@@ -165,7 +200,20 @@ export function Composer({ conversationId, editing, onEdited }: Props) {
     );
 
   return (
-    <div className="composer">
+    <div className="composer" ref={box}>
+      {dropPane &&
+        createPortal(
+          <div className="dropline" role="status">
+            Drop to attach
+          </div>,
+          dropPane,
+        )}
+      {files.length > 0 && <ComposerFiles files={files} onRemove={remove} />}
+      {addNote && !editing && (
+        <p className="cnote" role="status">
+          {addNote}
+        </p>
+      )}
       <textarea
         ref={field}
         rows={1}
@@ -174,28 +222,62 @@ export function Composer({ conversationId, editing, onEdited }: Props) {
         placeholder={placeholder}
         value={text}
         onChange={(e) => write(e.target.value)}
+        onPaste={(e) => {
+          if (editing) return;
+          const { clipboardData } = e;
+          const words = clipboardData.getData('text/plain');
+          const chosen = pasted([...clipboardData.files], words, new Date());
+          if (!chosen.length) return;
+          e.preventDefault();
+          add(chosen);
+        }}
         onKeyDown={(e) => {
+          // Only a press of its own: one held to clear the text stops at the files.
+          if (e.key === 'Backspace' && !text && files.length && !e.repeat) {
+            e.preventDefault();
+            return remove(files.at(-1)!.id);
+          }
           if (e.key !== 'Enter' || e.shiftKey || e.nativeEvent.isComposing) return;
           e.preventDefault();
-          if (!(e.metaKey || e.ctrlKey)) void submit();
+          if (!(e.metaKey || e.ctrlKey) || files.length) void submit();
           else if (turn && has && !editing) void give('queue');
         }}
       />
       <div className="crow">
-        {/* Files come in a later task. Their place is drawn. */}
-        <button type="button" className="ib" aria-label="Attach a file" disabled>
-          <Paperclip size={17} />
-        </button>
+        <input
+          type="file"
+          multiple
+          hidden
+          ref={picking}
+          onChange={(e) => {
+            add([...e.target.files!]);
+            // So that the same file can be picked again.
+            e.target.value = '';
+          }}
+        />
         <button
           type="button"
           className="ib"
-          aria-label="Record a voice note"
-          title="Record a voice note"
+          aria-label="Attach a file"
+          title="Attach a file"
           disabled={!!editing}
-          onClick={() => void record()}
+          onClick={() => picking.current!.click()}
         >
-          <Mic size={17} />
+          <Paperclip size={17} />
         </button>
+        {/* Voice and files do not go in one message. */}
+        {!files.length && (
+          <button
+            type="button"
+            className="ib"
+            aria-label="Record a voice note"
+            title="Record a voice note"
+            disabled={!!editing}
+            onClick={() => void record()}
+          >
+            <Mic size={17} />
+          </button>
+        )}
         <button
           type="button"
           className="chip"
@@ -224,7 +306,7 @@ export function Composer({ conversationId, editing, onEdited }: Props) {
         )}
         <span className="grow" />
         <span className="khint">{hint}</span>
-        {turn && !editing && (
+        {turn && !editing && !files.length && (
           <button
             type="button"
             className="qbtn"
@@ -245,7 +327,7 @@ export function Composer({ conversationId, editing, onEdited }: Props) {
           aria-label={label}
           title={stops ? label : `${label} (↵)`}
           aria-busy={making || undefined}
-          disabled={!stops && (!has || held)}
+          disabled={!stops && (!has || held || reading)}
           onClick={() => {
             void submit();
             field.current!.focus();

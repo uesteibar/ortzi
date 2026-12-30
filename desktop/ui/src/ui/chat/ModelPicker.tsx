@@ -5,7 +5,7 @@ import { createPortal } from 'react-dom';
 import type { Effort, ModelList, ModelOption } from '../../core/types';
 import { useAnswer } from '../useAnswer';
 import { useEscape } from '../useEscape';
-import { EFFORT_LABEL } from './effort';
+import { EFFORT_LABEL, EFFORT_LEVELS } from './effort';
 
 const HEADER_PX = 56;
 
@@ -143,9 +143,12 @@ export function ModelPicker({ anchor, modelId, effort, onModel, onEffort, onClos
           {answer.query && !rows.length && <p className="empty">No model matches “{answer.query}”</p>}
         </div>
         <div className="effort">
-          <span>Effort</span>
+          <span>
+            {/* The control has no button for a level it does not offer: the name says it. */}
+            {EFFORT_LEVELS.includes(effort) ? 'Effort' : `Effort · ${EFFORT_LABEL[effort]}`}
+          </span>
           <div className="seg" role="group" aria-label="Effort">
-            {(Object.keys(EFFORT_LABEL) as Effort[]).map((level) => (
+            {EFFORT_LEVELS.map((level) => (
               <button
                 type="button"
                 key={level}

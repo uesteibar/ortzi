@@ -12,6 +12,7 @@ import type {
   Push,
   Roster,
   VoiceNote,
+  Attachment,
 } from './types';
 
 export interface CoreState {
@@ -241,12 +242,12 @@ export function createCoreStore(transport: CoreTransport, pinned?: () => readonl
 
     /**
      * The first message makes the draft a session. With a `voice` note the transcript is the
-     * message and `text` is not read. A refused text is announced; why a note was refused is for
-     * the caller to show. `made` hears of the session before the screen does.
+     * message and `text` is not read. A refused text is announced; why a note or files were refused
+     * is for the caller to show. `made` hears of the session before the screen does.
      */
     async startSession(
       text: string,
-      voice?: VoiceNote,
+      { voice, attachments }: { voice?: VoiceNote; attachments?: Attachment[] } = {},
       made?: (conversationId: string) => void,
     ): Promise<{ result: string } | { reason: string }> {
       const { draft } = state;
@@ -258,11 +259,18 @@ export function createCoreStore(transport: CoreTransport, pinned?: () => readonl
       const answer = await attempt<string>({
         method: 'createSession',
         // A gateway may not have said its models yet: then the bot takes its own.
-        params: { place: { botId, projectId }, text, modelId: modelId || undefined, effort, voice },
+        params: {
+          place: { botId, projectId },
+          text,
+          modelId: modelId || undefined,
+          effort,
+          voice,
+          attachments,
+        },
       });
       set({ making: new Set([...state.making].filter((other) => other !== key)) });
       if ('reason' in answer) {
-        if (!voice) announce(answer.reason);
+        if (!voice && !attachments) announce(answer.reason);
         return answer;
       }
       choices.delete(draftKey(draft.place));
