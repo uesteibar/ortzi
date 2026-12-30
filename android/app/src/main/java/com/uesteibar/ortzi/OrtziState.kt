@@ -143,6 +143,9 @@ class OrtziState(
 
     private var trail: List<String> = emptyList()
 
+    /** Opened from outside the lists, as an archived session is from the finder: still places. */
+    private val unlisted = mutableSetOf<String>()
+
     var activeDraft: ActiveDraft? by mutableStateOf(null)
         private set
 
@@ -529,6 +532,7 @@ class OrtziState(
         searchOpen = false
         activeDraft = null
         trail = emptyList()
+        unlisted.clear()
         showModelSheet = false
         showEffortSheet = false
         snackbar = null
@@ -1064,6 +1068,9 @@ class OrtziState(
     }
 
     private fun exists(conversationId: String): Boolean =
+        conversationId in unlisted || listed(conversationId)
+
+    private fun listed(conversationId: String): Boolean =
         roster?.bots.orEmpty().any { bot ->
             bot.chat.conversationId == conversationId ||
                 bot.projects.any { project ->
@@ -1189,6 +1196,7 @@ class OrtziState(
         val previous = openConversationId
         discardVoiceRecording()
         forgetTrailAtHome()
+        if (roster != null && !listed(conversationId)) unlisted.add(conversationId)
         clearPendingPatches()
         loadingOlderConversationId = null
         searchOpen = false

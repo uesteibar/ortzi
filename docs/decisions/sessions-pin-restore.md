@@ -10,3 +10,4 @@
 - **An archived chat keeps the running-tasks line and hides the request card and the queue.** Tasks can still run. The other two ask for input, which an archived session refuses.
 - **The phone's home list stays at its top when "Pinned" appears,** else the new section would be above the screen.
 - **A session archived elsewhere during a recording stops the microphone and keeps the note.** The composer, and with it the recording bar, is gone. The note is there again after "Restore".
+- **An archived session that he opened is a place for Back and forward.** A session that he archives while it is listed is still skipped, as before.

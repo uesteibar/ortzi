@@ -137,6 +137,19 @@ class OrtziSessionPinTest {
         await("pin_s_mer90")
     }
 
+    @Test
+    fun backFromANewSessionStartedInAnArchivedChat_returnsToIt() {
+        openArchivedFromSearch()
+        await("chat_archived")
+        rule.onNodeWithTag("chat_plus").performClick()
+        await("draft_screen")
+
+        rule.onNodeWithTag("draft_up").performClick()
+
+        await("chat_archived")
+        assertTrue(appState().openConversationId == "s_mer90")
+    }
+
     private companion object {
         const val ARCHIVED_TITLE = "MER-90 · Push notifications"
     }
