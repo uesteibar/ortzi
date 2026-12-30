@@ -6,31 +6,31 @@
       "changes": [
         {
           "title": "Voice notes and files",
-          "text": "Record a voice note, or attach a file to a message."
+          "text": "Record a voice note and see its level, or attach a file to a message."
+        },
+        {
+          "title": "Model and effort",
+          "text": "Choose both next to the text field. Each model remembers its effort."
+        },
+        {
+          "title": "Find a session",
+          "text": "Search by name. The sessions that were active last come first."
         },
         {
           "title": "Sign in with a password",
           "text": "A gateway with a username and password now works."
         },
         {
-          "title": "Bot faces",
-          "text": "Each bot shows its own face or picture."
+          "title": "Bots",
+          "text": "Each bot shows its own face, and you can see what one bot says to another."
         },
         {
           "title": "Long conversations",
           "text": "They open fast, at the first unread message, and older ones load on scroll."
         },
         {
-          "title": "Messages between bots",
-          "text": "You can see what one bot says to another."
-        },
-        {
           "title": "A tidier list",
           "text": "Rename sessions, pin bots, and see empty projects and running tasks."
-        },
-        {
-          "title": "New sessions",
-          "text": "A sentence says where a new session starts, and you change it there."
         },
         {
           "title": "Easier to read and write",
