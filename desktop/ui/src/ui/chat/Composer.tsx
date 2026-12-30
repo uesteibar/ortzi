@@ -63,13 +63,16 @@ export function Composer({ conversationId, editing, onEdited }: Props) {
   const held = making || (!conversationId && sent.some((note) => note.reason === null));
   /** The model chip, while its popover is open. */
   const [picker, setPicker] = useState<HTMLElement | null>(null);
-  /** Why the last model or level was not taken, until he opens the popover again. */
+  /** Why the core did not take the last model or level, until he opens the popover again. */
   const [refusal, setRefusal] = useState<{ key: string; reason: string } | null>(null);
+  /** What the core says of a choice that was not taken. It clears it. */
+  const notTaken = useCore((s) => (s.draft ?? s.conversation)?.composer.refused);
+  const why = refusal?.key === textKey ? refusal.reason : notTaken;
   const botId = place?.botId;
   // The composer does not say whether its model has an effort setting: the list does.
   const everyModel = useMemo(
-    () => ({ ...(conversationId ? { conversationId } : { botId }), all: true }),
-    [conversationId, botId],
+    () => ({ ...(conversationId ? { conversationId } : { botId, inUse: modelId }), all: true }),
+    [conversationId, botId, modelId],
   );
   const offered = useAnswer<ModelList>('models', '', everyModel);
   const levelless =
@@ -252,9 +255,9 @@ export function Composer({ conversationId, editing, onEdited }: Props) {
           {addNote}
         </p>
       )}
-      {refusal?.key === textKey && (
+      {why && (
         <p className="cnote" role="status">
-          {refusal.reason}
+          {why}
         </p>
       )}
       <textarea

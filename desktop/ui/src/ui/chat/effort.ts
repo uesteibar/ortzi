@@ -7,7 +7,7 @@ export const EFFORT_LABEL: Record<Effort, string> = {
   low: 'Low',
   medium: 'Medium',
   high: 'High',
-  xhigh: 'Extra high',
+  xhigh: 'X-high',
   max: 'Max',
   ultra: 'Ultra',
   persistent: 'Persistent',
