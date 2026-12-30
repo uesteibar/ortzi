@@ -7,9 +7,10 @@ use std::time::Instant;
 use super::dm::Asked;
 use super::map;
 use super::notes;
+use super::silent;
 use super::wire::TextPlace;
 use crate::state::Bot;
-use crate::view::{Item, ItemBody};
+use crate::view::{Item, ItemBody, STAYED_SILENT};
 
 pub(super) const NOT_SENT: &str = "Not sent";
 
@@ -127,7 +128,8 @@ impl Turn {
         let (id, time_ms) = (self.bubble.id.clone(), self.bubble.time_ms);
         if let Some(peer) = notes::peer(None, words) {
             let item = map::peer_item(id, time_ms, &peer, bots);
-            return (vec![item], asked.replies_to(&peer, bots));
+            let items = (!silent::is_silent(peer.markdown)).then_some(item);
+            return (items.into_iter().collect(), asked.replies_to(&peer, bots));
         }
         let ends = notes::process_end(words);
         let items = ends.map(|ends| map::end_items(&id, time_ms, ends, bots));
@@ -143,26 +145,68 @@ impl Turn {
         self.segments.get(&0).is_some_and(|s| !s.text.is_empty())
     }
 
-    /// The text between two places, as paragraphs.
-    fn text_between(&self, from: (u32, usize), to: (u32, usize)) -> String {
-        let parts = self
-            .segments
+    /// The text of each segment between two places.
+    fn parts_between(
+        &self,
+        from: (u32, usize),
+        to: (u32, usize),
+    ) -> impl Iterator<Item = (&Segment, &str)> {
+        self.segments
             .range(from.0..=to.0)
-            .filter_map(|(number, segment)| {
+            .filter_map(move |(number, segment)| {
                 let start = if *number == from.0 { from.1 } else { 0 };
                 let end = if *number == to.0 {
                     to.1
                 } else {
                     segment.text.len()
                 };
-                segment.text.get(start..end.min(segment.text.len()))
-            });
-        map::paragraphs(parts)
+                let text = segment.text.get(start..end.min(segment.text.len()))?;
+                Some((segment, text))
+            })
     }
 
     /// The reply text that was above a cut, from the start of the turn.
     pub fn text_above(&self, cut: &Cut) -> String {
-        self.text_between((0, 0), (cut.segment, cut.at))
+        let parts = self.parts_between((0, 0), (cut.segment, cut.at));
+        map::paragraphs(parts.map(|(_, text)| text))
+    }
+
+    /// What the bot said between two places: its words, or the quiet line of a reply that was
+    /// the marker. `streaming`: whether the item still counts as streaming. Nothing while what
+    /// came may yet be the marker.
+    fn said(
+        &self,
+        from: (u32, usize),
+        to: (u32, usize),
+        replies_to: Option<String>,
+        streaming: bool,
+    ) -> Option<ItemBody> {
+        let growing = streaming && self.ended.is_none();
+        let mut silenced = false;
+        let mut words = Vec::new();
+        for (segment, text) in self.parts_between(from, to) {
+            if silent::is_silent(text) {
+                silenced = true;
+            } else if growing && !segment.whole {
+                words.push(silent::held(text));
+            } else {
+                words.push(text);
+            }
+        }
+        let markdown = map::paragraphs(words.into_iter());
+        if !markdown.is_empty() {
+            Some(ItemBody::Reply {
+                markdown,
+                streaming,
+                to: replies_to,
+            })
+        } else if silenced && !growing {
+            Some(ItemBody::Receipt {
+                text: STAYED_SILENT.to_string(),
+            })
+        } else {
+            None
+        }
     }
 
     /// `asked` and `bots`: see [`map::items`].
@@ -171,21 +215,14 @@ impl Turn {
         let mut from = (0, 0);
         let mut after = self.bubble.id.as_str();
         let mut time_ms = self.reply_ms;
-        let reply =
-            |after: &str, time_ms: Option<i64>, to: Option<String>, markdown, streaming| Item {
-                id: map::reply_id(after),
-                time_ms: time_ms.unwrap_or(self.bubble.time_ms),
-                body: ItemBody::Reply {
-                    markdown,
-                    streaming,
-                    to,
-                },
-            };
+        let reply = |after: &str, time_ms: Option<i64>, body| Item {
+            id: map::reply_id(after),
+            time_ms: time_ms.unwrap_or(self.bubble.time_ms),
+            body,
+        };
         for cut in &self.cuts {
-            let markdown = self.text_between(from, (cut.segment, cut.at));
-            if !markdown.is_empty() {
-                items.push(reply(after, time_ms, to.clone(), markdown, false));
-            }
+            let said = self.said(from, (cut.segment, cut.at), to.clone(), false);
+            items.extend(said.map(|body| reply(after, time_ms, body)));
             // What follows a steer answers him.
             if cut.is_steer() {
                 to = None;
@@ -198,11 +235,9 @@ impl Turn {
             after = cut.item.id.as_str();
             time_ms = cut.reply_ms;
         }
-        let markdown = self.text_between(from, (u32::MAX, usize::MAX));
-        if !markdown.is_empty() {
-            let streaming = !self.over && !self.stopped;
-            items.push(reply(after, time_ms, to, markdown, streaming));
-        }
+        let streaming = !self.over && !self.stopped;
+        let said = self.said(from, (u32::MAX, usize::MAX), to, streaming);
+        items.extend(said.map(|body| reply(after, time_ms, body)));
         if self.failed && !self.unsaid {
             items.push(not_sent(&self.bubble));
         }

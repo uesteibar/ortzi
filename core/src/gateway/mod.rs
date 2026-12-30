@@ -15,6 +15,7 @@ mod queue;
 #[cfg(test)]
 mod recorded;
 mod session;
+mod silent;
 mod tasks;
 mod turn;
 mod wire;
