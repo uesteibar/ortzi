@@ -1,6 +1,44 @@
 {
   "releases": [
     {
+      "version": "0.3.0",
+      "date": "2026-12-31",
+      "changes": [
+        {
+          "title": "A card for every request",
+          "text": "Keys, passwords, logins and codes can now be answered in the app."
+        },
+        {
+          "title": "Better reading",
+          "text": "Full Markdown on the phone, tables, a line for each day, and copy for code."
+        },
+        {
+          "title": "Pinned and archived",
+          "text": "Pin sessions to the top, and open or restore archived ones."
+        },
+        {
+          "title": "Back where you were",
+          "text": "Back on the phone returns to the chat; on the Mac, use ⌘[ and ⌘]."
+        },
+        {
+          "title": "New keys on the Mac",
+          "text": "Esc stops a turn, ⌘. shows the sessions, and ⌘+ and ⌘− size the text."
+        },
+        {
+          "title": "A shorter open bot",
+          "text": "On the phone, a bot shows a few sessions, and See all has the rest."
+        },
+        {
+          "title": "Running tasks",
+          "text": "Open a task to see its whole command or goal."
+        },
+        {
+          "title": "Quicker to come back",
+          "text": "It reconnects after sleep or a new network. Offline shows only after 3 s."
+        }
+      ]
+    },
+    {
       "version": "0.2.0",
       "date": "2026-12-30",
       "changes": [
