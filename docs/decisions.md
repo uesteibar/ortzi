@@ -522,6 +522,7 @@ This replaces the last two points of core 16.
 ## I3 · Android 21: the level from the microphone signal
 
 - **The note is recorded with `AudioRecord` and encoded by the app, and each bar is a peak of the PCM.** On the owner's phone the bars stayed flat with `MediaRecorder`; one loop that reads, measures and encodes cannot record sound without a level. The file is the same kind as before.
-- **`MediaRecorder` takes over when the first 100 ms cannot be read and encoded within 2 s.** A later failure, such as a lost microphone, keeps what was recorded until then.
+- **`MediaRecorder` takes over when the first 100 ms cannot be read and encoded within 2 s.**
+- **A microphone that fails a read, or gives nothing but zeros for 1.5 s, is closed and opened again in the same note.** An input can stay broken like that until it is reopened; the emulator's does. A microphone that is really muted is reopened after 1.5, 3, 6 and then every 8 s, and the note loses a fraction of a second of silence each time.
 - **A poll draws the loudest stretch since the last one.** Stretches are 100 ms and polls 125 ms, so no peak is dropped and the screen's rhythm stays.
 - **The counts in "Last recording" are stretches, so "taken" and "on screen" can be compared.** A recording ends with up to two that the screen never asked for.
