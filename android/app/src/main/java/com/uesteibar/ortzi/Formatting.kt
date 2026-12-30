@@ -11,6 +11,7 @@ import uniffi.ortzi_core.Places
 import uniffi.ortzi_core.Request
 import uniffi.ortzi_core.Roster
 import java.time.Instant
+import java.time.LocalDate
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.time.temporal.ChronoUnit
@@ -28,6 +29,9 @@ object Formatting {
     private val clockFormatter = DateTimeFormatter.ofPattern("HH:mm", Locale.US)
     private val weekdayFormatter = DateTimeFormatter.ofPattern("EEE", Locale.US)
     private val dayMonthFormatter = DateTimeFormatter.ofPattern("d MMM", Locale.US)
+    private val fullWeekdayFormatter = DateTimeFormatter.ofPattern("EEEE", Locale.US)
+    private val longDayFormatter = DateTimeFormatter.ofPattern("d MMMM", Locale.US)
+    private val datedDayFormatter = DateTimeFormatter.ofPattern("d MMMM yyyy", Locale.US)
 
     fun splitSessionTitle(raw: String): SessionTitleParts {
         val sep = raw.indexOf(" · ")
@@ -57,6 +61,40 @@ object Formatting {
 
     fun formatClock(timeMs: Long, zoneId: ZoneId = ZoneId.systemDefault()): String =
         Instant.ofEpochMilli(timeMs).atZone(zoneId).format(clockFormatter)
+
+    fun localDay(timeMs: Long, zoneId: ZoneId): LocalDate =
+        Instant.ofEpochMilli(timeMs).atZone(zoneId).toLocalDate()
+
+    /** What a day of the chat is called, seen on [today]. */
+    fun formatDay(timeMs: Long, today: LocalDate, zoneId: ZoneId): String {
+        val day = localDay(timeMs, zoneId)
+        val ago = ChronoUnit.DAYS.between(day, today)
+        return when {
+            ago <= 0L -> "Today"
+            ago == 1L -> "Yesterday"
+            ago <= 6L -> day.format(fullWeekdayFormatter)
+            day.year == today.year -> day.format(longDayFormatter)
+            else -> day.format(datedDayFormatter)
+        }
+    }
+
+    /** The rows that are the first of their day, of rows oldest first. A row with no time is skipped. */
+    fun dayStarts(times: List<Long>, zoneId: ZoneId): Set<Int> {
+        var last: LocalDate? = null
+        return buildSet {
+            times.forEachIndexed { index, timeMs ->
+                if (timeMs <= 0L) return@forEachIndexed
+                val day = localDay(timeMs, zoneId)
+                if (day != last) add(index)
+                last = day
+            }
+        }
+    }
+
+    fun millisUntilNextDay(nowMs: Long, zoneId: ZoneId): Long {
+        val next = localDay(nowMs, zoneId).plusDays(1).atStartOfDay(zoneId)
+        return next.toInstant().toEpochMilli() - nowMs
+    }
 
     fun formatElapsed(startedAtMs: Long, nowMs: Long): String {
         val totalSec = ((nowMs - startedAtMs) / 1000L).coerceAtLeast(0L)

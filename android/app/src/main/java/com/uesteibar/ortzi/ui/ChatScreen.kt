@@ -217,6 +217,13 @@ fun ChatScreen(
     val showTimeGutter by remember(conversation.id) {
         derivedStateOf { timeDragOffsetPx.value < -1f }
     }
+    val dayClock = rememberDayClock()
+    val dayStarts = remember(conversation.items, dayClock.zone) {
+        Formatting.dayStarts(conversation.items.map { it.timeMs }, dayClock.zone)
+    }
+    // Whether what is being sent is the first thing of today.
+    val pendingStartsDay = conversation.items.lastOrNull { it.timeMs > 0L }
+        ?.let { Formatting.localDay(it.timeMs, dayClock.zone) != dayClock.today } ?: true
     val listState = rememberSaveable(conversation.id, saver = LazyListState.Saver) {
         LazyListState(0, 0)
     }
@@ -591,17 +598,23 @@ fun ChatScreen(
                         },
                     ) { idx ->
                         val item = pendingSends[pendingSends.lastIndex - idx]
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .graphicsLayer { translationX = timeDragOffsetPx.value }
-                                .padding(horizontal = 16.dp),
-                        ) {
-                            PendingSendRow(
-                                item = item,
-                                onRetry = { state.retryPendingSend(item.id) },
-                                onDiscard = { state.discardPendingSend(item.id) },
-                            )
+                        Column(modifier = Modifier.fillMaxWidth()) {
+                            // What is being sent has no time of its own: it is today's.
+                            if (idx == pendingSends.lastIndex && pendingStartsDay) {
+                                DaySeparator("Today", Modifier.testTag("day_${item.id}"))
+                            }
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .graphicsLayer { translationX = timeDragOffsetPx.value }
+                                    .padding(horizontal = 16.dp),
+                            ) {
+                                PendingSendRow(
+                                    item = item,
+                                    onRetry = { state.retryPendingSend(item.id) },
+                                    onDiscard = { state.discardPendingSend(item.id) },
+                                )
+                            }
                         }
                     }
 
@@ -630,15 +643,24 @@ fun ChatScreen(
                             }
                         },
                     ) { idx ->
-                        val item = conversation.items[conversation.items.lastIndex - idx]
-                        TranscriptRow(
-                            item = item,
-                            revealOffsetPx = { timeDragOffsetPx.value },
-                            maxRevealPx = maxTimeRevealPx,
-                            showTimeGutter = showTimeGutter,
-                            peerOpen = item.id in openPeerIds,
-                            onTogglePeer = onTogglePeer,
-                        )
+                        val index = conversation.items.lastIndex - idx
+                        val item = conversation.items[index]
+                        Column(modifier = Modifier.fillMaxWidth()) {
+                            if (index in dayStarts) {
+                                DaySeparator(
+                                    Formatting.formatDay(item.timeMs, dayClock.today, dayClock.zone),
+                                    Modifier.testTag("day_${item.id}"),
+                                )
+                            }
+                            TranscriptRow(
+                                item = item,
+                                revealOffsetPx = { timeDragOffsetPx.value },
+                                maxRevealPx = maxTimeRevealPx,
+                                showTimeGutter = showTimeGutter,
+                                peerOpen = item.id in openPeerIds,
+                                onTogglePeer = onTogglePeer,
+                            )
+                        }
                     }
 
                     if (loadingOlder) {
