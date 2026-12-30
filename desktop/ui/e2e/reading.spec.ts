@@ -213,6 +213,15 @@ test('a table that does not fit scrolls sideways inside itself, with its words w
   expect((await cell.boundingBox())!.width).toBeGreaterThan(180);
 });
 
+test('short cells stay on one line beside long text', async ({ page, wire }) => {
+  const sentence = 'The worker still calls the retired endpoint twice a day until the new one ships. ';
+  await wire.open([reply('s', table(['Builds', 'Notes'], ['on push', sentence.repeat(3)]))]);
+
+  const cell = main(page).getByRole('cell', { name: 'on push' }).locator('div');
+  const line = await cell.evaluate((node) => parseFloat(getComputedStyle(node).lineHeight));
+  expect((await cell.boundingBox())!.height).toBeLessThan(line * 1.5);
+});
+
 test('a column stands to the side that its author gave it', async ({ page, wire }) => {
   await wire.open([reply('t', '| Item | Cost |\n| --- | ---: |\n| Disk | 40 |')]);
 

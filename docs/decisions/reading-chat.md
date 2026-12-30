@@ -23,7 +23,7 @@ Days, one-message time drag, Markdown, code copy and text size. The look and beh
 
 ## Tables
 
-- **Desktop: a cell over 18 characters is at least 9 em wide, one over 40 characters 13 em.** Headings stay on one line. A shorter cell may wrap at a space.
+- **Desktop: a cell over 18 characters is at least 9 em wide, one over 40 characters 13 em.** Headings and shorter cells stay on one line.
 - **Phone: a column takes what its words need, and long text wraps at 13 em.** Room that is left goes to the columns that wrap.
 - **A table that is written as raw HTML** on the desktop scrolls by itself, without the wrapper of a Markdown table.
 

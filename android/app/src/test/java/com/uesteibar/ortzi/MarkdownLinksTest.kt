@@ -2,6 +2,7 @@ package com.uesteibar.ortzi
 
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.LinkAnnotation
+import androidx.compose.ui.text.font.FontStyle
 import com.uesteibar.ortzi.theme.OrtziWeights
 import com.uesteibar.ortzi.ui.MdBlock
 import com.uesteibar.ortzi.ui.cachedInlineMarkdown
@@ -117,6 +118,18 @@ class MarkdownLinksTest {
         val text = cachedInlineMarkdown("try [this](https://example.org/e)")
         assertEquals("try [this](https://example.org/e)", text.text)
         assertEquals(listOf("https://example.org/e" to "https://example.org/e"), links(text))
+    }
+
+    @Test
+    fun hisOwnWordsKeepBoldItalicAndCode() {
+        val text = cachedInlineMarkdown("a **bold https://example.org/f** and *soft* `x*y*z`, 2 * 3 * 4")
+        assertEquals("a bold https://example.org/f and soft  x*y*z , 2 * 3 * 4", text.text)
+        assertEquals(listOf("bold https://example.org/f"), boldParts(text))
+        assertEquals(listOf("https://example.org/f"), links(text).map { it.second })
+        assertEquals(
+            listOf("soft"),
+            text.spanStyles.filter { it.item.fontStyle == FontStyle.Italic }.map { text.text.substring(it.start, it.end) },
+        )
     }
 
     @Test

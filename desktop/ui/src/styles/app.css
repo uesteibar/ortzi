@@ -221,6 +221,7 @@ button:disabled.gplus { cursor: default; }
 .body a, .bubble a { text-decoration: underline; text-underline-offset: 2px; }
 .body img { max-width: 100%; }
 .body blockquote { padding-left: 12px; border-left: 2px solid var(--line); color: var(--ink2); }
+.body hr { border: 0; border-top: 1px solid var(--line); }
 /* Hairlines between rows and no box around. A table that does not fit scrolls, and cuts no word. */
 .body .tablex { overflow-x: auto; }
 .body table { border-collapse: collapse; line-height: 1.5; overflow-wrap: normal; word-break: normal; }
@@ -232,6 +233,7 @@ button:disabled.gplus { cursor: default; }
 .body :is(th, td):last-child { padding-right: 0; }
 .body th { padding-top: 2px; color: var(--ink2); font-weight: 600; white-space: nowrap; }
 .body tbody tr:last-child td { border-bottom: 0; }
+.body td > .short { white-space: nowrap; }
 .body td > .wide { min-width: 9em; }
 .body td > .wider { min-width: 13em; }
 .body code, .bubble code { padding: 1px 5px; border-radius: 5px; background: var(--sunk); font-family: var(--mono); font-size: .87em; }
@@ -239,12 +241,13 @@ button:disabled.gplus { cursor: default; }
 .body pre { padding: 12px 14px; border-radius: var(--r2); background: var(--sunk); overflow-x: auto; font-size: calc(var(--chat-text) * .833); line-height: 1.6; }
 /* The copy of a code block: at its top right, on hover and on keyboard focus. The room beside the
    code lets the end of a long line be scrolled clear of it. */
-.body .code { position: relative; }
+.body .code { position: relative; --code-bg: var(--sunk); --code-press: var(--sunk2); }
+.peer-body .body .code { --code-bg: var(--sunk2); --code-press: var(--line); }
 .body .code > pre { padding-right: 44px; }
-.codecopy { position: absolute; top: 6px; right: 6px; width: 30px; height: 30px; display: grid; place-items: center; border-radius: 8px; background: var(--sunk); color: var(--ink3); opacity: 0; }
+.codecopy { position: absolute; top: 6px; right: 6px; width: 30px; height: 30px; display: grid; place-items: center; border-radius: 8px; background: var(--code-bg); color: var(--ink3); opacity: 0; box-shadow: 6px 0 var(--code-bg); }
 .code:hover > .codecopy, .codecopy:focus-visible, .codecopy.done { opacity: 1; }
 .codecopy.done { color: var(--ink); }
-@media (hover: hover) { .codecopy:hover { background: var(--sunk2); color: var(--ink); } }
+@media (hover: hover) { .codecopy:hover { background: var(--code-press); color: var(--ink); } }
 .codecopy .done-icon, .codecopy.done .copy-icon { display: none; }
 .codecopy.done .done-icon { display: block; }
 .body pre code { padding: 0; background: none; font-size: inherit; }

@@ -288,37 +288,61 @@ private fun AnnotatedString.Builder.appendCode(code: String, background: Color) 
 }
 
 /**
- * His own words are not markdown: only `code` and web addresses are marked up, and the rest stays
- * as typed.
+ * His own words are not a document: `code`, web addresses, **bold** and *italic* are marked up, and
+ * the rest stays as typed.
  */
 fun formatInlineMarkdown(
     text: String,
     inlineCodeBg: Color = OrtziColors.Sunk,
-): AnnotatedString = buildAnnotatedString {
+): AnnotatedString = buildAnnotatedString { appendOwnWords(text, inlineCodeBg) }
+
+private fun AnnotatedString.Builder.appendOwnWords(text: String, inlineCodeBg: Color) {
     var i = 0
     var plainStart = 0
 
-    fun flushPlain(end: Int) {
-        if (end > plainStart) append(text, plainStart, end)
+    /** Appends what is before the mark at [i], then the marked words, and goes on after [end]. */
+    fun marked(end: Int, append: () -> Unit) {
+        if (i > plainStart) append(text, plainStart, i)
+        append()
+        i = end
+        plainStart = end
+    }
+
+    fun styled(style: SpanStyle, mark: String): Boolean {
+        val end = text.indexOf(mark, i + mark.length)
+        if (end <= i + mark.length) return false
+        val words = text.substring(i + mark.length, end)
+        marked(end + mark.length) { withStyle(style) { appendOwnWords(words, inlineCodeBg) } }
+        return true
     }
 
     while (i < text.length) {
-        val urlEnd = if (text[i] == 'h') matchPlainHttpUrlEnd(text, i) else null
-        val codeEnd = if (text[i] == '`') text.indexOf('`', i + 1) else -1
-        if (urlEnd != null) {
-            flushPlain(i)
-            val url = text.substring(i, urlEnd)
-            withLink(LinkAnnotation.Url(url = url, styles = ortziLinkStyles)) { append(url) }
-            i = urlEnd
-            plainStart = i
-        } else if (codeEnd > i + 1) {
-            flushPlain(i)
-            appendCode(text.substring(i + 1, codeEnd), inlineCodeBg)
-            i = codeEnd + 1
-            plainStart = i
-        } else {
-            i++
+        val found = when (text[i]) {
+            'h' -> matchPlainHttpUrlEnd(text, i)?.let { end ->
+                val url = text.substring(i, end)
+                marked(end) {
+                    withLink(LinkAnnotation.Url(url = url, styles = ortziLinkStyles)) { append(url) }
+                }
+                true
+            } ?: false
+            '`' -> {
+                val end = text.indexOf('`', i + 1)
+                if (end > i + 1) {
+                    val code = text.substring(i + 1, end)
+                    marked(end + 1) { appendCode(code, inlineCodeBg) }
+                    true
+                } else {
+                    false
+                }
+            }
+            '*' -> when (text.getOrNull(i + 1)) {
+                '*' -> styled(SpanStyle(fontWeight = OrtziWeights.SemiBold), "**")
+                ' ', null -> false
+                else -> styled(SpanStyle(fontStyle = FontStyle.Italic), "*")
+            }
+            else -> false
         }
+        if (!found) i++
     }
-    flushPlain(text.length)
+    if (text.length > plainStart) append(text, plainStart, text.length)
 }

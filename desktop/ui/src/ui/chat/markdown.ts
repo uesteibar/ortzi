@@ -41,8 +41,8 @@ const COPY_BUTTON =
   icon('done-icon', '<path d="M20 6 9 17l-5-5"/>') +
   '</button>';
 
-/** A column of text gets a least width, so that it does not stand one word to a line. */
-const textWidth = (letters: number) => (letters > 40 ? 'wider' : letters > 18 ? 'wide' : undefined);
+/** Long text gets a least width, so that it does not stand one word to a line. Short text stays on one. */
+const textWidth = (letters: number) => (letters > 40 ? 'wider' : letters > 18 ? 'wide' : 'short');
 
 marked.use({
   renderer: {
