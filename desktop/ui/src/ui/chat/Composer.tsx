@@ -9,6 +9,7 @@ import { draftKey } from '../../core/store';
 import type { Effort, QueuedMessage } from '../../core/types';
 import { showToast } from '../archive';
 import { useCore, useCoreStore } from '../core';
+import { press } from '../keymap';
 import { chord } from '../keys';
 import { useEscape } from '../useEscape';
 import { attached, pasted, useAttached, useAttachNote } from './attached';
@@ -237,6 +238,12 @@ export function Composer({ conversationId, editing, onEdited }: Props) {
             e.preventDefault();
             return remove(files.at(-1)!.id);
           }
+          // ↑ in an empty field edits the last queued message.
+          const bare = !e.shiftKey && !e.metaKey && !e.ctrlKey && !e.altKey;
+          if (e.key === 'ArrowUp' && bare && !text && !editing) {
+            if (press('edit-queued')) e.preventDefault();
+            return;
+          }
           if (e.key !== 'Enter' || e.shiftKey || e.nativeEvent.isComposing) return;
           e.preventDefault();
           if (!(e.metaKey || e.ctrlKey) || files.length) void submit();
@@ -259,6 +266,7 @@ export function Composer({ conversationId, editing, onEdited }: Props) {
           type="button"
           className="ib"
           aria-label="Attach a file"
+          data-act="attach"
           title="Attach a file"
           disabled={!!editing}
           onClick={() => picking.current!.click()}
@@ -271,6 +279,7 @@ export function Composer({ conversationId, editing, onEdited }: Props) {
             type="button"
             className="ib"
             aria-label="Record a voice note"
+            data-act="voice"
             title="Record a voice note"
             disabled={!!editing}
             onClick={() => void record()}
@@ -282,6 +291,7 @@ export function Composer({ conversationId, editing, onEdited }: Props) {
           type="button"
           className="chip"
           title="Model and effort"
+          data-act="model"
           aria-haspopup="dialog"
           aria-expanded={picker !== null}
           onClick={(e) => setPicker(e.currentTarget)}

@@ -48,10 +48,12 @@ test('arrow down from the filter goes to the first session', async ({ app }) => 
   await expect(sessions(app).getByRole('button', { name: /MER-377/ })).toBeFocused();
 });
 
-test('typing with nothing focused writes in the composer, and Esc leaves it', async ({ app }) => {
+test('in a new session, typing with nothing focused writes in the composer', async ({ app }) => {
   await botRow(app, 'Civic').click();
   await expect(heading(app)).toHaveText('Civic');
-  await app.getByRole('main').getByRole('heading').click();
+  await app.keyboard.press('Alt+n');
+  await expect(field(app)).toBeFocused();
+  await field(app).blur();
   await app.keyboard.type('hello');
   await expect(field(app)).toHaveValue('hello');
   await expect(field(app)).toBeFocused();
