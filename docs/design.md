@@ -109,7 +109,7 @@ Take every value from `mocks/r3/shared/tokens.css`. The main ones:
 - **Running tasks** (desktop): while processes or subagents run behind a conversation, one quiet grey line sits on the top edge of the composer: the working mark, "1 task running" or "N tasks running", and a chevron. A press opens one row per task above the line (a terminal or agent glyph, the title on one line, the time since it started), and a second press closes it. It is closed by default, takes its own room so that the transcript ends above it, and goes with the last task.
   - A task that the gateway can stop has a quiet grey "Stop" on its row, "Stopping…" and off while the order is out; a refusal shows its reason on the row. In the open list ↑ ↓ move, `X` stops the focused row, Esc closes.
 - **Selecting text** (desktop): the text of every message, code block, receipt and opened "Message from" block can be selected and copied, also across messages. Controls and the times that show on hover are not selectable.
-- **Composer:** text field, attach, microphone, one chip for the model and its effort such as "Opus 5.6 · High", send. On the phone the microphone and send share one place (the microphone when the composer is empty, send when it has text), decided by the owner on 2026-12-29.
+- **Composer:** text field, attach, microphone, two quiet chips for the model and its effort such as "Opus 5.6" and "High" (see "Model picker"), send. On the phone the microphone and send share one place (the microphone when the composer is empty, send when it has text), decided by the owner on 2026-12-29.
   - While a turn runs, Enter sends a steer. Queue is a visible second choice. With an empty composer, the send button is Stop.
   - Stop ends the turn, removes the status line and holds the queue ("Queue held", with Resume).
 - **Voice note:** a recording state with a timer, a live waveform, discard and send. The waveform follows the sound: soft and loud speech differ in height, and silence is a row of low, still dots. Monochrome. On send the composer is free at once, and until the message is there the note stands at the end of the transcript as its bubble, dimmed, with "Transcribing…" (or, when it is refused, with the reason, "Try again" and "Discard").
@@ -163,18 +163,24 @@ Entry points on desktop:
 
 ## Model picker
 
-On the desktop, in place of the picker of mock round 3 (the owner chose this later), one popover of 340 by 420 px that grows from the composer's chip in 140 ms. The chip reads "Opus 5.6 · High", or only the name for a model with no effort setting. `⇧⌘M` or a press opens it, in a chat and in a new-session draft.
+On the desktop, in place of the picker of mock round 3, the composer of a chat and of a new-session draft has two quiet chips, each with its own popover (the owner chose two, as on the phone, on 2026-12-30): the model, "Opus 5.6", and next to it the effort, "High". A popover grows from its chip in 140 ms, one at a time, and a press outside it only closes it.
+
+**The model chip** (`⇧⌘M` or a press) opens a popover of 340 by 420 px:
 
 - A search field at the top, "Search models". It has the focus.
 - The models that he keeps, in groups by provider: a check on the one in use, the name, and at the right in grey the effort that the model remembers.
-- The effort strip under the list: "Effort · " and the model's name, then one segment for each level that the model really has, "X-high" for extra high; many levels wrap onto a second row. A model with none shows one line, "Kimi K3 has no effort levels.".
-- In a new-session draft the row of the model in use shows the draft's level, as the strip does.
+- In a new-session draft the row of the model in use shows the draft's level.
 - A foot: "Edit list", and the keys.
-- A press on a model uses it, with its remembered effort, and closes. A press on a level uses the strip's model with that level and closes.
-- Keys: ↑ ↓ move, and the strip follows the row; ← → change that row's level, not yet sent; ↵ uses the row with the level shown; Esc closes and sends nothing. With text in the search field ← → move in the text.
+- A press on a model uses it and closes. Keys: ↑ ↓ move, ↵ uses the row, Esc closes and sends nothing.
 - Search reaches every model, to use one once without keeping it; a match shows its provider at the right. No match: "No model matches.".
-- "Edit list" turns the popover into all the models, each with a checkbox; search filters it; "Done" or Esc goes back. No strip here.
-- When the gateway refuses a model or a level, the chip keeps the old value and one grey line under the composer says why, with the gateway's reason, until his next choice or message in that conversation.
+- "Edit list" turns the popover into all the models, each with a checkbox; search filters it; "Done" or Esc goes back.
+
+**The effort chip** always says the level in use for the model in use, so it changes with the model: to the level that the model remembers, else, in a chat, the chat's own or the nearest that the model has, and in a draft the one the model starts with. A model with no levels has no effort chip, and the model chip stands alone. `⇧⌘E` or a press opens a small popover from the chip:
+
+- One quiet title line, "Effort · Opus 5.6", then one row for each level that the model really has, in the gateway's order, "X-high" for extra high, with a check on the one in use. No search.
+- It opens with the level in use marked. ↑ ↓ move, ↵ or a press takes the level and closes, Esc or Tab closes. No letter is a command while it is open.
+
+When the gateway refuses a model or a level, the chip keeps the old value and one grey line under the composer says why, with the gateway's reason, until his next choice or message in that conversation.
 
 Phone, until its own task: a sheet of about 70 % of the screen, search without focus, the providers, and an effort control of three levels below the list.
 
