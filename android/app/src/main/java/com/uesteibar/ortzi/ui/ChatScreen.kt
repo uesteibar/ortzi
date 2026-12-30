@@ -5,7 +5,6 @@ import android.graphics.BitmapFactory
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
@@ -18,8 +17,6 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.awaitEachGesture
-import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
@@ -87,8 +84,6 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.input.pointer.PointerEventPass
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
@@ -210,13 +205,13 @@ fun ChatScreen(
 
     val density = LocalDensity.current
     val atBottomSlopPx = with(density) { TranscriptScrollPolicy.AT_BOTTOM_SLOP_DP.dp.roundToPx() }
-    val maxTimeRevealPx = with(density) { TranscriptTimeDragMath.MAX_REVEAL_DP.dp.toPx() }
-    val timeEdgeGuardPx = with(density) { TranscriptTimeDragMath.EDGE_GUARD_DP.dp.toPx() }
-    val timeSlopPx = with(density) { TranscriptTimeDragMath.DRAG_SLOP_DP.dp.toPx() }
-    val timeDragOffsetPx = remember(conversation.id) { Animatable(0f) }
-    val showTimeGutter by remember(conversation.id) {
-        derivedStateOf { timeDragOffsetPx.value < -1f }
+    val dayClock = rememberDayClock()
+    val dayStarts = remember(conversation.items, dayClock.zone) {
+        Formatting.dayStarts(conversation.items.map { it.timeMs }, dayClock.zone)
     }
+    // Whether what is being sent is the first thing of today.
+    val pendingStartsDay = conversation.items.lastOrNull { it.timeMs > 0L }
+        ?.let { Formatting.localDay(it.timeMs, dayClock.zone) != dayClock.today } ?: true
     val listState = rememberSaveable(conversation.id, saver = LazyListState.Saver) {
         LazyListState(0, 0)
     }
@@ -489,68 +484,7 @@ fun ChatScreen(
             modifier = Modifier
                 .weight(1f)
                 .fillMaxWidth()
-                .clipToBounds()
-                .pointerInput(conversation.id) {
-                    val effectiveSlop = maxOf(timeSlopPx, viewConfiguration.touchSlop)
-                    awaitEachGesture {
-                        val down = awaitFirstDown(requireUnconsumed = false)
-                        if (TranscriptTimeDragMath.isInLeftEdgeGuard(down.position.x, timeEdgeGuardPx)) {
-                            return@awaitEachGesture
-                        }
-                        val downPos = down.position
-                        val pointerId = down.id
-                        var dragging = false
-
-                        while (true) {
-                            val event = awaitPointerEvent(PointerEventPass.Main)
-                            val change = event.changes.firstOrNull { it.id == pointerId } ?: break
-
-                            if (!change.pressed) {
-                                if (dragging) {
-                                    change.consume()
-                                }
-                                break
-                            }
-
-                            if (!dragging) {
-                                if (change.isConsumed) {
-                                    break
-                                }
-                                val dx = change.position.x - downPos.x
-                                val dy = change.position.y - downPos.y
-                                if (TranscriptTimeDragMath.shouldYieldToVerticalScroll(dx, dy, effectiveSlop)) {
-                                    break
-                                }
-                                if (dx > effectiveSlop && abs(dx) > abs(dy)) {
-                                    break
-                                }
-                                if (TranscriptTimeDragMath.shouldStartLeftDrag(dx, dy, effectiveSlop)) {
-                                    dragging = true
-                                    change.consume()
-                                    val tx = TranscriptTimeDragMath.computeTranslationX(dx, maxTimeRevealPx)
-                                    coroutineScope.launch { timeDragOffsetPx.snapTo(tx) }
-                                }
-                            } else {
-                                change.consume()
-                                val dx = change.position.x - downPos.x
-                                val tx = TranscriptTimeDragMath.computeTranslationX(dx, maxTimeRevealPx)
-                                coroutineScope.launch { timeDragOffsetPx.snapTo(tx) }
-                            }
-                        }
-
-                        if (dragging || timeDragOffsetPx.value != 0f) {
-                            coroutineScope.launch {
-                                timeDragOffsetPx.animateTo(
-                                    targetValue = 0f,
-                                    animationSpec = tween(
-                                        durationMillis = TranscriptTimeDragMath.RELEASE_ANIM_MS,
-                                        easing = FastOutSlowInEasing,
-                                    ),
-                                )
-                            }
-                        }
-                    }
-                },
+                .clipToBounds(),
         ) {
             LazyColumn(
                 state = listState,
@@ -591,17 +525,22 @@ fun ChatScreen(
                         },
                     ) { idx ->
                         val item = pendingSends[pendingSends.lastIndex - idx]
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .graphicsLayer { translationX = timeDragOffsetPx.value }
-                                .padding(horizontal = 16.dp),
-                        ) {
-                            PendingSendRow(
-                                item = item,
-                                onRetry = { state.retryPendingSend(item.id) },
-                                onDiscard = { state.discardPendingSend(item.id) },
-                            )
+                        Column(modifier = Modifier.fillMaxWidth()) {
+                            // What is being sent has no time of its own: it is today's.
+                            if (idx == pendingSends.lastIndex && pendingStartsDay) {
+                                DaySeparator("Today", Modifier.testTag("day_${item.id}"))
+                            }
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 16.dp),
+                            ) {
+                                PendingSendRow(
+                                    item = item,
+                                    onRetry = { state.retryPendingSend(item.id) },
+                                    onDiscard = { state.discardPendingSend(item.id) },
+                                )
+                            }
                         }
                     }
 
@@ -610,7 +549,6 @@ fun ChatScreen(
                             Box(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .graphicsLayer { translationX = timeDragOffsetPx.value }
                                     .padding(horizontal = 16.dp),
                             ) {
                                 StatusLineRow(status = status)
@@ -630,15 +568,21 @@ fun ChatScreen(
                             }
                         },
                     ) { idx ->
-                        val item = conversation.items[conversation.items.lastIndex - idx]
-                        TranscriptRow(
-                            item = item,
-                            revealOffsetPx = { timeDragOffsetPx.value },
-                            maxRevealPx = maxTimeRevealPx,
-                            showTimeGutter = showTimeGutter,
-                            peerOpen = item.id in openPeerIds,
-                            onTogglePeer = onTogglePeer,
-                        )
+                        val index = conversation.items.lastIndex - idx
+                        val item = conversation.items[index]
+                        Column(modifier = Modifier.fillMaxWidth()) {
+                            if (index in dayStarts) {
+                                DaySeparator(
+                                    Formatting.formatDay(item.timeMs, dayClock.today, dayClock.zone),
+                                    Modifier.testTag("day_${item.id}"),
+                                )
+                            }
+                            TranscriptRow(
+                                item = item,
+                                peerOpen = item.id in openPeerIds,
+                                onTogglePeer = onTogglePeer,
+                            )
+                        }
                     }
 
                     if (loadingOlder) {
@@ -918,9 +862,6 @@ private fun ChatTopBar(
 @Composable
 private fun TranscriptRow(
     item: Item,
-    revealOffsetPx: () -> Float,
-    maxRevealPx: Float,
-    showTimeGutter: Boolean,
     peerOpen: Boolean,
     onTogglePeer: (String) -> Unit,
 ) {
@@ -930,7 +871,6 @@ private fun TranscriptRow(
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .graphicsLayer { translationX = revealOffsetPx() }
                     .padding(horizontal = 16.dp),
             ) {
                 if (isNotSent) {
@@ -978,10 +918,12 @@ private fun TranscriptRow(
 
         is ItemBody.User -> {
             val clockText = remember(item.timeMs) { Formatting.formatClock(item.timeMs) }
+            val drag = rememberTimeDrag(item.id)
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(top = 20.dp)
+                    .then(drag.modifier)
                     .heightIn(min = 48.dp)
                     .semantics { stateDescription = clockText }
                     .testTag("msg_${item.id}"),
@@ -990,7 +932,7 @@ private fun TranscriptRow(
                 BoxWithConstraints(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .graphicsLayer { translationX = revealOffsetPx() }
+                        .graphicsLayer { translationX = drag.offsetPx() }
                         .padding(horizontal = 16.dp),
                 ) {
                     val bubbleMaxWidth = maxWidth * 0.86f
@@ -1079,12 +1021,12 @@ private fun TranscriptRow(
                         }
                     }
                 }
-                if (showTimeGutter) {
+                if (drag.showsTime) {
                     MessageGutterTime(
                         itemId = item.id,
                         clockText = clockText,
-                        revealOffsetPx = revealOffsetPx,
-                        maxRevealPx = maxRevealPx,
+                        revealOffsetPx = drag.offsetPx,
+                        maxRevealPx = drag.maxRevealPx,
                         modifier = Modifier.align(Alignment.CenterEnd),
                     )
                 }
@@ -1093,10 +1035,12 @@ private fun TranscriptRow(
 
         is ItemBody.Reply -> {
             val clockText = remember(item.timeMs) { Formatting.formatClock(item.timeMs) }
+            val drag = rememberTimeDrag(item.id)
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(top = 20.dp)
+                    .then(drag.modifier)
                     .heightIn(min = 48.dp)
                     .semantics { stateDescription = clockText }
                     .testTag("msg_${item.id}"),
@@ -1104,7 +1048,7 @@ private fun TranscriptRow(
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .graphicsLayer { translationX = revealOffsetPx() }
+                        .graphicsLayer { translationX = drag.offsetPx() }
                         .padding(horizontal = 16.dp),
                 ) {
                     val replyTo = body.to?.takeIf { it.isNotBlank() }
@@ -1121,12 +1065,12 @@ private fun TranscriptRow(
                     }
                     MarkdownReply(markdown = body.markdown)
                 }
-                if (showTimeGutter) {
+                if (drag.showsTime) {
                     MessageGutterTime(
                         itemId = item.id,
                         clockText = clockText,
-                        revealOffsetPx = revealOffsetPx,
-                        maxRevealPx = maxRevealPx,
+                        revealOffsetPx = drag.offsetPx,
+                        maxRevealPx = drag.maxRevealPx,
                         modifier = Modifier
                             .align(Alignment.TopEnd)
                             .padding(top = 4.dp),
@@ -1144,7 +1088,6 @@ private fun TranscriptRow(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .graphicsLayer { translationX = revealOffsetPx() }
                     .padding(start = 16.dp, end = 16.dp, top = 18.dp)
                     .testTag("peer_${item.id}"),
                 horizontalAlignment = Alignment.CenterHorizontally,
@@ -1185,7 +1128,7 @@ private fun TranscriptRow(
                             .padding(horizontal = 14.dp, vertical = 12.dp)
                             .testTag("peer_body_${item.id}"),
                     ) {
-                        MarkdownReply(markdown = body.markdown)
+                        MarkdownReply(markdown = body.markdown, surface = OrtziColors.Sunk)
                     }
                 }
             }
@@ -2166,7 +2109,7 @@ private fun VoiceBubbleContent(
         }
         if (transcript.isNotBlank()) {
             Text(
-                text = formatInlineMarkdown(transcript, OrtziColors.BubbleInlineCodeBg, markdownLinks = false),
+                text = formatInlineMarkdown(transcript, OrtziColors.BubbleInlineCodeBg),
                 fontFamily = transcriptFontFamily,
                 fontSize = 16.sp,
                 lineHeight = 24.sp,

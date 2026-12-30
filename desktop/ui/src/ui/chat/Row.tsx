@@ -5,11 +5,7 @@ import type { Item } from '../../core/types';
 import { clock, duration } from '../format';
 import { splitAddresses } from './address';
 import { MessageFiles } from './FileViews';
-import { replyHtml } from './markdown';
-
-const Reply = memo(function Reply({ body }: { body: { markdown: string } }) {
-  return <div className="body" dangerouslySetInnerHTML={{ __html: replyHtml(body) }} />;
-});
+import { Reply } from './Reply';
 
 /** His own words: only `code` and web addresses are marked up, and line breaks are kept. */
 function plain(text: string) {

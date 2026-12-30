@@ -133,7 +133,7 @@ const SESSIONS: [(&str, &str, &str, &str, i64); 27] = [
         "orbit",
         "p_harbor",
         "Publish the site",
-        6 * DAY,
+        35 * MINUTE,
     ),
     ("s_harbor_bug", "orbit", "p_harbor", "Bug bash", 7 * DAY),
     ("s_cron", "orbit", "", "Quick question about cron", 3 * DAY),
@@ -553,6 +553,48 @@ fn answer(to: &str, markdown: &str) -> ItemBody {
     }
 }
 
+/// A session that runs over several days, with what a reply can hold: a wide table, lists, a
+/// quote, links and a code line that does not fit.
+const HARBOR_OFFERS: &str = "## Three offers
+
+All three take a static site. Prices are per month.
+
+| Offer | Builds | Traffic | What is included | Price |
+|---|:--:|--:|---|--:|
+| **Quay** | on push | 100 GB | A preview for each branch, logs for seven days and a [**price list**](https://example.com/quay/prices) | 0 € |
+| Lighthouse | on push | 1 TB | A preview for each branch, form handling and a password on previews | 19 € |
+| Breakwater | by hand | unlimited | Only files: you bring your own build and `certificates` | ~~9 €~~ 7 € |
+
+I would take **Quay**. The long version is in [the comparison](https://example.com/compare_(static)).";
+
+const HARBOR_STEPS: &str = "### Publishing
+
+1. Merge to `main`.
+2. Wait for the preview:
+   - the build turns green,
+   - the preview opens.
+3. Promote it.
+
+> A promote can be taken back for thirty days.
+
+---
+
+The full guide is **[here](https://example.org/guide)**.";
+
+const HARBOR_COMMAND: &str = "Published. To run it again:
+
+```sh
+harbor publish --site harbor-web --from main --to production --cache-control 'public, max-age=31536000' --wait --timeout 10m
+```
+
+It waits until the new version answers.";
+
+const HARBOR_DOMAIN: &str = "The domain renews in January. This is the check that I run:
+
+```sh
+dig +short example.org
+```";
+
 /// Conversation, minutes before the start, item.
 fn transcripts() -> Vec<(&'static str, i64, ItemBody)> {
     vec![
@@ -585,6 +627,15 @@ fn transcripts() -> Vec<(&'static str, i64, ItemBody)> {
         // The turn that another model took.
         ("s_disk", 2_881, user("What fills the data disk?")),
         ("s_disk", 2_880, reply("Old container images, mostly. The photo library comes next.")),
+        ("s_harbor_pub", 20_190, user("Where does the Harbor site build?")),
+        ("s_harbor_pub", 20_180, reply("On every push to `main`. The preview takes about two minutes.")),
+        ("s_harbor_pub", 5_780, user("Compare three hosting offers for the site.")),
+        ("s_harbor_pub", 5_770, reply(HARBOR_OFFERS)),
+        ("s_harbor_pub", 1_460, user("Write down how to publish, step by step.")),
+        ("s_harbor_pub", 1_450, reply(HARBOR_STEPS)),
+        ("s_harbor_pub", 45, peer("Juno", HARBOR_DOMAIN)),
+        ("s_harbor_pub", 40, user("Publish it, and give me the command so that I can run it again.")),
+        ("s_harbor_pub", 35, reply(HARBOR_COMMAND)),
         ("s_ortzi_audit", 4, user("Audit the gateway protocol against the wishlist. Sources only, no changes.")),
         ("s_ortzi_stack", 50, user_with_files("Which UI stack fits a Rust core on desktop and Android?", sample_files())),
         ("s_ortzi_stack", 25, reply("Pure-Rust UI is not ready on Android for a text-heavy chat. Use native Compose there.\n\nOn desktop the report ranks two options: a native Rust UI, or a web UI in a Tauri shell. The second is the one you already ship.")),

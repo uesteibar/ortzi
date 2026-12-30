@@ -268,32 +268,29 @@ class OrtziDraftSentenceAndTimeDragTest {
         rule.onAllNodes(hasTestTag("msg_time_td_user")).assertCountEquals(0)
         rule.onAllNodes(hasText(expectedUserClock)).assertCountEquals(0)
 
-        // Horizontal drag to the left reveals times for visible messages while held
+        // A drag to the left on a message uncovers its time, and no other, while held
         val listBounds = rule.onNodeWithTag("transcript_list").fetchSemanticsNode().boundsInRoot
-        val startPoint = Offset(listBounds.width * 0.75f, listBounds.height * 0.25f)
-        rule.onNodeWithTag("transcript_list").performTouchInput {
-            down(startPoint)
+        rule.onNodeWithTag("msg_td_user").performTouchInput {
+            down(Offset(width * 0.75f, height * 0.5f))
             moveBy(Offset(-240f, 0f), delayMillis = 50L)
         }
         rule.waitUntil(5_000) {
-            rule.onAllNodes(hasTestTag("msg_time_td_user")).fetchSemanticsNodes().isNotEmpty() &&
-                rule.onAllNodes(hasTestTag("msg_time_td_reply")).fetchSemanticsNodes().isNotEmpty()
+            rule.onAllNodes(hasTestTag("msg_time_td_user")).fetchSemanticsNodes().isNotEmpty()
         }
         rule.onNodeWithTag("msg_time_td_user").assertIsDisplayed()
-        rule.onNodeWithTag("msg_time_td_reply").assertIsDisplayed()
+        rule.onAllNodes(hasTestTag("msg_time_td_reply")).assertCountEquals(0)
         // Status line has no gutter time of its own
         rule.onAllNodes(hasTestTag("msg_time_status_line")).assertCountEquals(0)
 
-        // Capture mid-drag screenshot showing the uncovered times at the right edge
+        // Capture mid-drag screenshot showing the uncovered time at the right edge
         captureScreenshot("i3-android-17-time-drag.png")
 
-        // On release, transcript slides back (~200 ms) and times disappear
-        rule.onNodeWithTag("transcript_list").performTouchInput {
+        // On release, the message slides back (~200 ms) and its time disappears
+        rule.onNodeWithTag("msg_td_user").performTouchInput {
             up()
         }
         rule.waitUntil(5_000) {
-            rule.onAllNodes(hasTestTag("msg_time_td_user")).fetchSemanticsNodes().isEmpty() &&
-                rule.onAllNodes(hasTestTag("msg_time_td_reply")).fetchSemanticsNodes().isEmpty()
+            rule.onAllNodes(hasTestTag("msg_time_td_user")).fetchSemanticsNodes().isEmpty()
         }
 
         // Dragging horizontally on a wide code block scrolls the code block and does NOT trigger time gutter

@@ -16,6 +16,8 @@ export interface Prefs {
   lastId: string | null;
   /** The bots he pinned to the top, in the order in which he pinned them. */
   pinned: string[];
+  /** The size of the text of a chat, in px. */
+  textSize?: number;
   /** What the core says to store of his models, whole. */
   models?: ModelPrefs;
 }

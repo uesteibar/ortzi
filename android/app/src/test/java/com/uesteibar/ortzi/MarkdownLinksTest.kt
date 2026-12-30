@@ -2,14 +2,20 @@ package com.uesteibar.ortzi
 
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.LinkAnnotation
+import androidx.compose.ui.text.font.FontStyle
 import com.uesteibar.ortzi.theme.OrtziWeights
+import com.uesteibar.ortzi.ui.MdBlock
 import com.uesteibar.ortzi.ui.cachedInlineMarkdown
-import com.uesteibar.ortzi.ui.formatInlineMarkdown
+import com.uesteibar.ortzi.ui.parseMarkdownBlocks
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class MarkdownLinksTest {
+
+    /** A reply that is one paragraph, as it is drawn. */
+    private fun reply(markdown: String): AnnotatedString =
+        (parseMarkdownBlocks(markdown).single() as MdBlock.Paragraph).text
 
     /** Each link as the words that carry it and the address it opens. */
     private fun links(text: AnnotatedString): List<Pair<String, String>> =
@@ -23,7 +29,7 @@ class MarkdownLinksTest {
 
     @Test
     fun aMarkdownLinkShowsItsWordsAndOpensItsAddress() {
-        val text = formatInlineMarkdown(
+        val text = reply(
             "See [the setup\nguide](https://example.org/docs/setup), then [the page](<http://example.org/a> \"Title\").",
         )
         assertEquals("See the setup\nguide, then the page.", text.text)
@@ -38,7 +44,7 @@ class MarkdownLinksTest {
 
     @Test
     fun linksAndAddressesInsideBoldAndItalicAreLinks() {
-        val text = formatInlineMarkdown(
+        val text = reply(
             "**[Review the plan](https://example.org/plan)** and *https://example.org/b* or **see https://example.org/c**",
         )
         assertEquals("Review the plan and https://example.org/b or see https://example.org/c", text.text)
@@ -55,7 +61,7 @@ class MarkdownLinksTest {
 
     @Test
     fun bracketsInTheWordsAndTheAddressStayWithTheLink() {
-        val text = formatInlineMarkdown(
+        val text = reply(
             "(read [note [1]](https://example.org/wiki/Item_(one))) and [**bold** words](https://example.org/d)",
         )
         assertEquals("(read note [1]) and bold words", text.text)
@@ -71,20 +77,20 @@ class MarkdownLinksTest {
 
     @Test
     fun anAddressAsTheWordsIsOneLink() {
-        val text = formatInlineMarkdown("[https://example.org/shown](https://example.org/real)")
+        val text = reply("[https://example.org/shown](https://example.org/real)")
         assertEquals(listOf("https://example.org/shown" to "https://example.org/real"), links(text))
     }
 
     @Test
     fun anImageIsALinkToIt() {
-        val text = formatInlineMarkdown("![a chart](https://example.org/c.png) ![](https://example.org/d.png)")
+        val text = reply("![a chart](https://example.org/c.png) ![](https://example.org/d.png)")
         assertEquals("a chart https://example.org/d.png", text.text)
         assertEquals(2, links(text).size)
     }
 
     @Test
     fun anAddressThatIsNoWebPageIsDroppedAndTheWordsStay() {
-        val text = formatInlineMarkdown(
+        val text = reply(
             "[a file](/tmp/notes.md), [a script](javascript:alert(1)), [a section](#top)",
         )
         assertEquals("a file, a script, a section", text.text)
@@ -99,11 +105,12 @@ class MarkdownLinksTest {
             "[unfinished](https",
             "[no address]()",
         )) {
-            assertEquals(written, formatInlineMarkdown(written).text)
+            assertEquals(written, reply(written).text)
         }
-        val code = formatInlineMarkdown("`[a](https://example.org)`")
+        val code = reply("`[a](https://example.org)`")
         assertTrue(links(code).isEmpty())
         assertEquals(" [a](https://example.org) ", code.text)
+        assertEquals("[see] (https://example.org/f)", reply("\\[see] (https://example.org/f)").text)
     }
 
     @Test
@@ -111,5 +118,26 @@ class MarkdownLinksTest {
         val text = cachedInlineMarkdown("try [this](https://example.org/e)")
         assertEquals("try [this](https://example.org/e)", text.text)
         assertEquals(listOf("https://example.org/e" to "https://example.org/e"), links(text))
+    }
+
+    @Test
+    fun hisOwnWordsKeepBoldItalicAndCode() {
+        val text = cachedInlineMarkdown("a **bold https://example.org/f** and *soft* `x*y*z`, 2 * 3 * 4")
+        assertEquals("a bold https://example.org/f and soft  x*y*z , 2 * 3 * 4", text.text)
+        assertEquals(listOf("bold https://example.org/f"), boldParts(text))
+        assertEquals(listOf("https://example.org/f"), links(text).map { it.second })
+        assertEquals(
+            listOf("soft"),
+            text.spanStyles.filter { it.item.fontStyle == FontStyle.Italic }.map { text.text.substring(it.start, it.end) },
+        )
+    }
+
+    @Test
+    fun anAddressKeepsItsUnderscoresAndStars() {
+        val text = reply("Read https://example.org/src/__init__.py and https://example.org/a*b*c today")
+        assertEquals(
+            listOf("https://example.org/src/__init__.py", "https://example.org/a*b*c"),
+            links(text).map { it.second },
+        )
     }
 }

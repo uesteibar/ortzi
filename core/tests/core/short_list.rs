@@ -61,6 +61,7 @@ fn the_group_of_the_strongest_session_comes_first_and_empty_projects_have_none()
             "Ortzi",
             vec!["s_ortzi_audit", "s_ortzi_stack", "s_ortzi_shape"],
         ),
+        ("Harbor", vec!["s_harbor_pub"]),
     ]
     .map(|(name, ids)| {
         let ids = ids.into_iter().map(str::to_string).collect::<Vec<_>>();
