@@ -1710,7 +1710,7 @@ impl OrtziCore {
         model_id: Option<String>,
         effort: Option<Effort>,
     ) -> Result<String, OrtziError> {
-        let (effort, maker) = self.run(|inner, _| {
+        let (effort, choice, maker) = self.run(|inner, _| {
             said.text = if stage.is_none() {
                 message(&said.text)?
             } else {
@@ -1727,9 +1727,10 @@ impl OrtziCore {
                 .unwrap_or_else(|| inner.world.default_model(&place.bot_id));
             // A model without an effort setting takes none: a draft carries one all the same.
             let model = inner.world.model(chosen);
-            let effort = effort
-                .filter(|_| model.is_none_or(|m| !m.efforts.is_empty()))
-                .or_else(|| inner.world.remembered(chosen));
+            let effort = effort.filter(|_| model.is_none_or(|m| !m.efforts.is_empty()));
+            // A model and an effort that he chose together are remembered, once the session is made.
+            let choice = model_id.as_ref().and(effort);
+            let effort = effort.or_else(|| inner.world.remembered(chosen));
             if let Some(effort) = effort {
                 offers(&inner.world, chosen, effort)?;
             }
@@ -1737,7 +1738,7 @@ impl OrtziCore {
                 inner
                     .backend
                     .session_maker(&inner.world, &place, model_id.as_deref(), effort)?;
-            Ok((effort, maker))
+            Ok((effort, choice, maker))
         })?;
         let made = maker.map(|make| make()).transpose()?;
         // The files go to the session that was made, before its first message.
@@ -1787,6 +1788,9 @@ impl OrtziCore {
                 tasks: Vec::new(),
             });
             remember(&mut inner.world.recent_places, place.clone());
+            if let Some(effort) = choice {
+                inner.world.prefs.efforts.insert(model_id.clone(), effort);
+            }
             inner.begin_turn(&id, Some(&said), None, now_ms);
             inner.open(&id)?;
             inner.drafted(place.clone(), &id);

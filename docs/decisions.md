@@ -422,6 +422,6 @@ Choices made while building, where the documents did not decide. One line of rea
 
 - **A model with no remembered effort takes the conversation's, else the offered level fewest steps of the scale away, the lower of two.** The lower one costs less.
 - **A model that only did errands is not one that he used.** The gateway lists title and compression models with tokens and no average per session; the first list leaves them out.
-- **Only `setEffort` remembers.** An effort given to `createSession` is not remembered.
+- **`createSession` remembers an effort only with a `modelId` beside it,** and only once the session is made: a model that the gateway refuses leaves nothing behind.
 - **`setModelPrefs` with nothing stored changes nothing,** so the fixture keeps its own list and remembered effort.
 - **A choice of effort made during a turn also replaces the effort of the model change that is held,** so the older one cannot come back when both are sent again.
