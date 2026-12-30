@@ -1136,7 +1136,11 @@ impl Sessions {
             conv.status = None;
             conv.tasks.clear();
         }
-        // A reason heard live may be of an older turn when the connection is back.
+    }
+
+    /// There is a new connection. A reason that was heard on the one before may be of an older
+    /// turn by now.
+    pub fn connected(&mut self) {
         for thread in self.threads.values_mut() {
             thread.fell = None;
         }

@@ -275,7 +275,8 @@ impl Backend for FixtureBackend {
             Command::ResumeQueue { conversation_id } => {
                 vec![Event::QueueResumed { conversation_id }]
             }
-            Command::Queue { .. }
+            Command::Wake
+            | Command::Queue { .. }
             | Command::EditQueued { .. }
             | Command::RemoveQueued { .. }
             | Command::SetModel { .. }

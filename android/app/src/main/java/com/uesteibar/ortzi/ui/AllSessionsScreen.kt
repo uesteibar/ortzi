@@ -54,6 +54,7 @@ import com.uesteibar.ortzi.theme.OrtziBaseTextStyle
 import com.uesteibar.ortzi.theme.OrtziColors
 import com.uesteibar.ortzi.theme.OrtziWeights
 import uniffi.ortzi_core.BotRow
+import uniffi.ortzi_core.Connection
 import uniffi.ortzi_core.Mark
 import uniffi.ortzi_core.PlaceRef
 import uniffi.ortzi_core.ProjectRow
@@ -92,6 +93,7 @@ fun AllSessionsScreen(
 
         AllSessionsTopBar(
             bot = bot,
+            connection = state.roster?.connection,
             onBack = onBack,
             onNewSession = { onOpenDraft(PlaceRef(botId = bot.id, projectId = null)) },
         )
@@ -172,6 +174,7 @@ fun AllSessionsScreen(
 @Composable
 private fun AllSessionsTopBar(
     bot: BotRow,
+    connection: Connection?,
     onBack: () -> Unit,
     onNewSession: () -> Unit,
 ) {
@@ -207,13 +210,17 @@ private fun AllSessionsTopBar(
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
-            Text(
-                text = "All sessions",
-                fontSize = 13.sp,
-                lineHeight = 17.sp,
-                color = OrtziColors.Ink3,
-                maxLines = 1,
-            )
+            Row {
+                Text(
+                    text = "All sessions",
+                    fontSize = 13.sp,
+                    lineHeight = 17.sp,
+                    color = OrtziColors.Ink3,
+                    maxLines = 1,
+                    modifier = Modifier.weight(1f),
+                )
+                ReturnSign(connection)
+            }
         }
         OrtziIconButton(
             resId = R.drawable.ic_plus,

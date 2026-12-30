@@ -390,6 +390,9 @@ fn a_value_that_the_gateway_did_not_take_brings_the_card_back() {
     });
     let sent = harness.core.answer_secret(SLOW.into(), id, VALUE.into());
     assert!(sent.is_ok() || matches!(sent, Err(OrtziError::Refused { .. })));
+    wait_for("the end of the gap", || {
+        harness.connections().last().map(|c| c.state) == Some(ConnectionState::Offline)
+    });
     gateway.state.lock().unwrap().down = false;
     assert_eq!(card(&harness).title(), "Alpha needs the sudo password");
     assert!(!last_line(&harness).contains("sent"));

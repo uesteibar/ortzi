@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -54,6 +55,7 @@ import com.uesteibar.ortzi.ui.EffortSheet
 import com.uesteibar.ortzi.ui.HomeScreen
 import com.uesteibar.ortzi.ui.ModelSheet
 import com.uesteibar.ortzi.ui.OrtziIconButton
+import com.uesteibar.ortzi.ui.ReturnSign
 import com.uesteibar.ortzi.ui.SearchScreen
 import com.uesteibar.ortzi.ui.UpdateSheet
 import com.uesteibar.ortzi.ui.WhatsNewSheet
@@ -405,6 +407,8 @@ private fun ChatLoadingScaffold(
                 tint = OrtziColors.Ink,
                 modifier = Modifier.testTag("chat_up"),
             )
+            Spacer(modifier = Modifier.weight(1f))
+            ReturnSign(state.roster?.connection, Modifier.padding(end = 12.dp))
         }
         HorizontalDivider(thickness = 1.dp, color = OrtziColors.Line2)
         ConnectionBanner(connection = state.roster?.connection)

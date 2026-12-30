@@ -1,6 +1,7 @@
 import { Fragment, useEffect, useState } from 'react';
 import { useCore } from '../core';
 import { dragStrip } from '../frame';
+import { HeadSign } from '../ReturnSign';
 import { ChatHead } from './ChatHead';
 import { ConnectionLine } from './ConnectionLine';
 import { DraftPane } from './DraftPane';
@@ -35,7 +36,11 @@ export function ChatPane() {
     return (
       <main className="main">
         <ConnectionLine />
-        <header className="chead" {...dragStrip} />
+        <header className="chead" {...dragStrip}>
+          <div className="ctitle">
+            <HeadSign />
+          </div>
+        </header>
         <div className="scroll">
           <div className="tr">
             <p className="blank" role="status">

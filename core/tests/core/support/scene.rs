@@ -25,6 +25,12 @@ pub const FAST: GatewayTiming = GatewayTiming {
     poll: Duration::from_millis(60),
     first_retry: Duration::from_millis(10),
     longest_retry: Duration::from_millis(40),
+    beside: Duration::from_millis(500),
+    gap: Duration::from_millis(100),
+    // Long: a busy machine can keep the fake gateway from answering. A test of these has its own.
+    silence: Duration::from_secs(10),
+    check: Duration::from_secs(10),
+    sleep: Duration::from_secs(10),
     task_poll: Duration::from_millis(80),
     task_gap: Duration::from_millis(30),
 };
@@ -139,12 +145,21 @@ pub fn state(extra_session: &str) -> State {
 }
 
 pub fn connect(gateway: &FakeGateway) -> Harness {
+    connect_with(gateway, Arc::new(SystemClock), FAST)
+}
+
+pub fn connect_with(
+    gateway: &FakeGateway,
+    clock: Arc<dyn Clock>,
+    timing: GatewayTiming,
+) -> Harness {
     let recorder = Arc::new(Recorder::default());
     let core = OrtziCore::gateway_with_timing(
         recorder.clone(),
+        clock,
         gateway.url.clone(),
         TOKEN.to_string(),
-        FAST,
+        timing,
     )
     .expect("a core");
     Harness {
@@ -163,20 +178,28 @@ pub fn online(gateway: &FakeGateway) -> Harness {
 /// Opens a session and waits for its rows.
 pub fn opened(gateway: &FakeGateway, id: &str) -> Harness {
     let harness = online(gateway);
+    open(&harness, id);
+    harness
+}
+
+pub fn open(harness: &Harness, id: &str) {
     harness.core.open_conversation(id.to_string()).unwrap();
     harness.core.wait_loaded(id, PATIENCE).unwrap();
-    harness
 }
 
 /// Opens a session and lets a turn run in it, which has said one word.
 pub fn mid_turn(gateway: &FakeGateway, id: &str) -> Harness {
     let harness = opened(gateway, id);
+    run_a_turn(gateway, &harness, id);
+    harness
+}
+
+pub fn run_a_turn(gateway: &FakeGateway, harness: &Harness, id: &str) {
     harness.core.send(id.into(), "Go.".into(), None).unwrap();
     gateway.called("prompt.submit");
     let say = |kind, payload| gateway.event(Some(id), kind, payload);
     say("message.start", json!({"turn_id": "t1"}));
     let delta = json!({"text": "First.", "turn_id": "t1", "segment": 0, "offset": 0});
     say("message.delta", delta);
-    wait_for_lines(&harness, id, &["user: Go.", "replying: First."]);
-    harness
+    wait_for_lines(harness, id, &["user: Go.", "replying: First."]);
 }

@@ -70,13 +70,16 @@ fun WorkingSpinner(
     size: Dp = 11.dp,
     trackColor: Color = OrtziColors.SpinnerTrack,
     indicatorColor: Color = OrtziColors.Ink,
+    turnMs: Int = 1800,
+    /** Read aloud. Null where a text beside it says it. */
+    label: String? = "Working",
 ) {
     val transition = rememberInfiniteTransition(label = "working")
     val angle by transition.animateFloat(
         initialValue = 0f,
         targetValue = 360f,
         animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 1800, easing = LinearEasing),
+            animation = tween(durationMillis = turnMs, easing = LinearEasing),
             repeatMode = RepeatMode.Restart,
         ),
         label = "working_angle",
@@ -85,8 +88,10 @@ fun WorkingSpinner(
         modifier = modifier
             .size(size)
             .semantics {
-                role = Role.Image
-                contentDescription = "Working"
+                if (label != null) {
+                    role = Role.Image
+                    contentDescription = label
+                }
             },
     ) {
         val strokeWidth = 1.5.dp.toPx()

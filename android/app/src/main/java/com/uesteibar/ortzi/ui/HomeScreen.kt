@@ -56,6 +56,7 @@ import com.uesteibar.ortzi.R
 import com.uesteibar.ortzi.theme.OrtziColors
 import com.uesteibar.ortzi.theme.OrtziWeights
 import uniffi.ortzi_core.BotRow
+import uniffi.ortzi_core.Connection
 import uniffi.ortzi_core.ConnectionState
 import uniffi.ortzi_core.Mark
 import uniffi.ortzi_core.NeedsYouRow
@@ -91,6 +92,7 @@ fun HomeScreen(
     ) {
         Column(modifier = Modifier.fillMaxSize()) {
             HomeTopBar(
+                connection = roster?.connection,
                 onOpenSearch = onOpenSearch,
                 onOpenNewDraft = onOpenNewDraft,
                 onTitleLongPress = { showGatewaySheet = true },
@@ -365,6 +367,7 @@ fun HomeScreen(
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun HomeTopBar(
+    connection: Connection?,
     onOpenSearch: () -> Unit,
     onOpenNewDraft: () -> Unit,
     onTitleLongPress: () -> Unit,
@@ -390,14 +393,21 @@ private fun HomeTopBar(
                 )
                 .testTag("home_title"),
         ) {
-            Text(
-                text = "Ortzi",
-                fontSize = 22.sp,
-                lineHeight = 28.sp,
-                fontWeight = OrtziWeights.BoldTitle,
-                letterSpacing = (-0.01).em,
-                color = OrtziColors.Ink,
-            )
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    text = "Ortzi",
+                    fontSize = 22.sp,
+                    lineHeight = 28.sp,
+                    fontWeight = OrtziWeights.BoldTitle,
+                    letterSpacing = (-0.01).em,
+                    color = OrtziColors.Ink,
+                )
+                ReturnSign(
+                    connection = connection,
+                    word = false,
+                    modifier = Modifier.padding(start = 8.dp),
+                )
+            }
         }
         OrtziIconButton(
             resId = R.drawable.ic_search,

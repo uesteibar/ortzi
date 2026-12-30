@@ -12,6 +12,7 @@ import { newSessionTip } from '../newSession';
 import { pinItems } from '../pins';
 import { usePrefs } from '../prefs';
 import { RenameField } from '../RenameField';
+import { HeadSign } from '../ReturnSign';
 import { hasColumn } from '../roster';
 import { renamingChat, useForgetRename } from '../screen';
 
@@ -143,6 +144,7 @@ export function ChatHead() {
             {botChat && <span className="csub cut">Bot chat</span>}
           </>
         )}
+        <HeadSign />
       </div>
       {!has && botChat && (
         <button

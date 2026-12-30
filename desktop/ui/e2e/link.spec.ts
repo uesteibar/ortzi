@@ -1,12 +1,16 @@
 // What the UI says when the core is away from its gateway, or refuses an intent. The fixture core
 // is always online and refuses little, so the test stands between it and the page.
-import type { Page } from '@playwright/test';
+import type { Locator, Page } from '@playwright/test';
 import type { Connection, Push, Roster } from '../src/core/types';
-import { botRow, expect, test as base } from './harness';
+import { botRow, bots, expect, test as base } from './harness';
+import { installTauri } from './tauriFake';
 
 const REASON = 'Not built yet';
+const RETURNING: Connection = { state: 'returning', message: null };
 
 interface Link {
+  /** How often the page called this method. */
+  calls(method: string): number;
   /** What the roster says about the gateway from now on. `null` is online. */
   connection(next: Connection | null, roster?: Partial<Roster>): void;
   /** Calls of this method are held until `answer`, then refused. */
@@ -14,9 +18,12 @@ interface Link {
   answer(): Promise<void>;
 }
 
-const test = base.extend<{ link: Link }>({
-  link: async ({ page, site, core, problems }, use) => {
+const test = base.extend<{ link: Link; inApp: boolean }>({
+  /** In the app and not in a browser: then the Ortzi mark stands in the column of bots. */
+  inApp: [false, { option: true }],
+  link: async ({ page, site, core, problems, inApp }, use) => {
     void problems;
+    const calls: string[] = [];
     const refused = new Set<string>();
     const held: (() => void)[] = [];
     let connection: Connection | null = null;
@@ -38,15 +45,23 @@ const test = base.extend<{ link: Link }>({
       });
       socket.onMessage((message) => {
         const call = JSON.parse(String(message)) as { id: number; method: string };
+        calls.push(call.method);
         if (!refused.has(call.method)) return server.send(message);
         const error = { type: 'refused', reason: REASON };
         held.push(() => socket.send(JSON.stringify({ id: call.id, error })));
       });
     });
-    await page.goto(`${site}/?bridge=${encodeURIComponent(core)}`);
+    if (inApp) {
+      await installTauri(page, { bridge: core, token: 'any', keychain: true });
+      await page.goto(site);
+      await page.getByRole('button', { name: 'Try the demo' }).click();
+    } else {
+      await page.goto(`${site}/?bridge=${encodeURIComponent(core)}`);
+    }
     await expect(botRow(page, 'Orbit')).toBeVisible();
 
     await use({
+      calls: (method) => calls.filter((call) => call === method).length,
       connection(next, roster_) {
         connection = next;
         changes = roster_ ?? {};
@@ -66,6 +81,10 @@ const main = (page: Page) => page.getByRole('main');
 const field = (page: Page) => main(page).getByRole('textbox', { name: 'Message' });
 const line = (page: Page) => page.getByRole('status', { name: 'Connection' });
 const toast = (page: Page) => page.locator('.toast');
+const sign = (at: Page | Locator) => at.getByRole('status', { name: 'Connecting' });
+const mark = (page: Page) => bots(page).getByRole('button', { name: 'Ortzi' });
+const title = (page: Page) => main(page).getByRole('heading', { level: 1 });
+const box = async (at: Locator) => (await at.boundingBox())!;
 
 async function openRunning(page: Page) {
   await botRow(page, 'Orbit').click();
@@ -91,6 +110,109 @@ test('a line on the chat says that the gateway is away, and the bots stay', asyn
   expect([strip.x, strip.y, strip.width]).toEqual([chat.x, 0, chat.width]);
   link.connection(null);
   await expect(line(page)).toBeHidden();
+});
+
+test('for the first moments after a loss a small sign shows, and nothing moves for it', async ({
+  page,
+  link,
+}) => {
+  await page.setViewportSize({ width: 900, height: 700 });
+  await openRunning(page);
+  await title(page).click({ button: 'right' });
+  await page.getByRole('menuitem', { name: 'Rename' }).click();
+  const long = 'Filters of the Meridian list that stay when he comes back to it from a detail';
+  await page.keyboard.press('Control+a');
+  await page.keyboard.type(long);
+  await page.keyboard.press('Enter');
+  await expect(title(page)).toHaveText(long);
+  const places = () => Promise.all([title(page), field(page), main(page).locator('.status')].map(box));
+  const before = await places();
+
+  link.connection(RETURNING);
+  await expect(sign(main(page))).toBeVisible();
+  await expect(sign(main(page))).toHaveText('Connecting…');
+  await expect(line(page)).toBeHidden();
+  expect(await places()).toEqual(before);
+
+  link.connection({ state: 'offline', message: 'The gateway cannot be reached' });
+  await expect(line(page)).toBeVisible();
+  await expect(sign(page)).toBeHidden();
+  link.connection(RETURNING);
+  await expect(line(page)).toBeHidden();
+  link.connection(null);
+  await expect(sign(page)).toBeHidden();
+});
+
+test('a new session shows the sign as well', async ({ page, link }) => {
+  await botRow(page, 'Orbit').click();
+  await expect(title(page)).toHaveText('Orbit');
+  await page.keyboard.press('Control+n');
+  await expect(title(page)).toHaveText('New session');
+  link.connection(RETURNING);
+  await expect(sign(main(page))).toBeVisible();
+});
+
+test.describe('in the app', () => {
+  test.use({ inApp: true });
+
+  test('the sign stands beside the Ortzi mark, or in the chat when that is out of sight', async ({
+    page,
+    link,
+  }) => {
+    await botRow(page, 'Orbit').click();
+    await expect(title(page)).toHaveText('Orbit');
+    const before = await box(mark(page));
+
+    link.connection(RETURNING);
+    await expect(sign(bots(page))).toBeVisible();
+    await expect(sign(main(page))).toHaveCount(0);
+    expect(await box(mark(page))).toEqual(before);
+    const ring = await box(sign(bots(page)));
+    const column = await box(bots(page));
+    expect(ring.x + ring.width).toBeLessThan(column.x + column.width);
+
+    await page.setViewportSize({ width: 1200, height: 420 });
+    await expect(sign(main(page))).toBeVisible();
+  });
+
+  test('the core is woken when he comes back and when the network does', async ({ page, link }) => {
+    await wakes(page, link);
+  });
+});
+
+async function wakes(page: Page, link: Link) {
+  for (const event of ['focus', 'online']) {
+    const before = link.calls('wake');
+    await page.evaluate((name) => window.dispatchEvent(new Event(name)), event);
+    await expect.poll(() => link.calls('wake')).toBe(before + 1);
+  }
+}
+
+test('the core is woken from a browser too', async ({ page, link }) => {
+  await wakes(page, link);
+});
+
+test('older rows that a loss took with it are asked for again', async ({ page, link }) => {
+  link.refuse('loadOlder');
+  await botRow(page, 'Sentinel').click();
+  await page
+    .getByRole('complementary', { name: 'Sessions' })
+    .getByRole('button', { name: /Home server migration log/ })
+    .click();
+  await expect(title(page)).toHaveText(/Home server migration log/);
+  await main(page)
+    .locator('.scroll')
+    .evaluate((node) => node.scrollTo(0, 0));
+  await expect.poll(() => link.calls('loadOlder')).toBe(1);
+  link.connection(RETURNING);
+  link.connection(null);
+  await expect.poll(() => link.calls('loadOlder')).toBe(2);
+  // And they are asked for in those moments when he scrolls: the core keeps the question.
+  link.connection(RETURNING);
+  await main(page)
+    .locator('.scroll')
+    .evaluate((node) => node.scrollBy(0, 40));
+  await expect.poll(() => link.calls('loadOlder')).toBe(3);
 });
 
 test('the line also shows before there is a bot to show', async ({ page, site, core }) => {
