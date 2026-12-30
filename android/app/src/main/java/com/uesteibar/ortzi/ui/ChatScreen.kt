@@ -752,6 +752,7 @@ fun ChatScreen(
                     conversationId = conversation.id,
                 ),
                 modelRefusal = state.modelRefusal,
+                onUseModel = state::confirmModel,
                 request = conversation.request,
                 draft = state.draftFor(conversation.id),
                 isEditingQueued = state.editingQueuedId != null,
@@ -2272,6 +2273,7 @@ internal fun ComposerBox(
     onRemoveAttachment: (String) -> Unit = {},
     modelOption: ModelOption? = null,
     modelRefusal: String? = null,
+    onUseModel: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     if (voiceRecording != null) {
@@ -2332,9 +2334,11 @@ internal fun ComposerBox(
                 )
             }
 
-            if (modelRefusal != null) {
+            composer.confirm?.let { ConfirmLine(it.text, onUseModel) }
+
+            ComposerPolicy.greyLine(modelRefusal, composer)?.let { line ->
                 Text(
-                    text = modelRefusal,
+                    text = line,
                     fontSize = 13.sp,
                     lineHeight = 18.sp,
                     color = OrtziColors.Ink3,

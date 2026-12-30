@@ -80,6 +80,7 @@ internal interface CoreClient {
     fun answerQuestion(conversationId: String, requestId: String, answer: String)
     fun setModel(conversationId: String, modelId: String)
     fun setEffort(conversationId: String, effort: Effort)
+    fun confirmModel(conversationId: String)
     fun archive(conversationId: String)
     fun restore(conversationId: String)
     fun renameSession(conversationId: String, title: String)
@@ -144,6 +145,7 @@ internal class RealCoreClient(
 
     override fun setModel(conversationId: String, modelId: String) = raw.setModel(conversationId, modelId)
     override fun setEffort(conversationId: String, effort: Effort) = raw.setEffort(conversationId, effort)
+    override fun confirmModel(conversationId: String) = raw.confirmModel(conversationId)
     override fun archive(conversationId: String) = raw.archive(conversationId)
     override fun restore(conversationId: String) = raw.restore(conversationId)
     override fun renameSession(conversationId: String, title: String) =

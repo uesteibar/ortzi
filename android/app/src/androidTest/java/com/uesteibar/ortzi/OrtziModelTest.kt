@@ -18,6 +18,7 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.unit.dp
 import androidx.test.espresso.Espresso
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
@@ -127,6 +128,33 @@ class OrtziModelTest {
         rule.onNodeWithTag("model_search_input").assertIsNotFocused()
 
         captureScreenshot("model_sheet.png")
+    }
+
+    private fun openById(conversationId: String) {
+        await("home_list")
+        onMain { appState().openConversation(conversationId) }
+        await("chat_screen")
+    }
+
+    @Test
+    fun theGatewaysQuestionOnAModelIsSaidAndUseItTakesTheModel() {
+        openById("s_docker")
+        await("composer_model_question")
+        val button = rule.onNodeWithTag("composer_model_confirm").getUnclippedBoundsInRoot()
+        assertTrue("the target is under 48 dp", button.bottom - button.top >= 48.dp)
+
+        rule.onNodeWithTag("composer_model_confirm").performClick()
+
+        awaitGone("composer_model_question")
+        awaitChip("GPT-6.2 Sol · High")
+    }
+
+    @Test
+    fun aTurnThatAnotherModelTookIsSaidInTheGreyLine() {
+        openById("s_disk")
+
+        await("composer_model_refusal")
+        rule.onNodeWithTag("composer_model_refusal").assertTextContains("could not respond", substring = true)
     }
 
     @Test
