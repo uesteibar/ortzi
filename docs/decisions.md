@@ -385,3 +385,16 @@ Choices made while building, where the documents did not decide. One line of rea
 - **A queued message counts as not sent.** The core keeps the queue in memory, and a restart loses it.
 - **"What's new" at the first start compares with the last version that ran; a first install shows nothing.** It has nothing to be new against.
 - **The phone's release APK is not minified.** The debug build is not either, and UniFFI and JNA would need keep rules.
+
+## I2 desktop 18: keyboard first, the finder, stop a task
+
+- **Typing with nothing focused writes in the composer only in a new session.** Everywhere else a letter is a command.
+- **A filter with text in it clears on Esc before it is left.** The text is the layer of that field.
+- **In the composer Esc leaves the field before it cancels the edit of a queued message.** A field is left first.
+- **Alt+N and Alt+Shift+N stay.** The browser owns ⌘N.
+- **⌘1 to ⌘9 open bots.** The map has nine; before it was eight.
+- **A command from the finder runs where he was before the finder, with the focus back there.** The row's commands then act on the open chat or the shown bot.
+- **The finder's commands are those that can be done when it opens.** A command that would do nothing is not offered.
+- **"Stopping…" stays until the task leaves or the gateway refuses.** An answer alone does not say that it ended.
+- **A focused task that ends passes its focus to the row beside it.** The focus must show.
+- **The test of the picker's scope gives one bot a model of its own at the wire.** The fixture offers every model to every bot.
