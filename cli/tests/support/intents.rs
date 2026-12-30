@@ -27,17 +27,28 @@ fn parts(from: u32, to: u32) -> String {
 /// Offers a second model to the bot `alpha` of this throwaway rig, so that a change of model can
 /// be seen. The rig's own profiles offer one.
 pub fn offer_a_second_model(rig: &Rig) {
+    add_to_alpha(rig, |base| {
+        format!(
+            "custom_providers:\n  - name: second\n    base_url: {base}\n    api_key: fake\n    \
+             discover_models: false\n    models: [{SECOND_MODEL}]\n"
+        )
+    });
+}
+
+/// Puts `entry` into the config of the bot `alpha` of this throwaway rig, once. It is given the
+/// fake model's address.
+pub fn add_to_alpha(rig: &Rig, entry: impl Fn(&str) -> String) {
     let file = rig.home.join("profiles/alpha/config.yaml");
     let config = std::fs::read_to_string(&file).expect("the rig's config");
     let base = config
         .lines()
+        .rev()
         .find_map(|line| line.trim().strip_prefix("base_url: "))
         .expect("the fake model's address");
-    let entry = format!(
-        "custom_providers:\n  - name: second\n    base_url: {base}\n    api_key: fake\n    \
-         discover_models: false\n    models: [{SECOND_MODEL}]\n"
-    );
-    std::fs::write(&file, entry + &config).expect("the rig's config is written");
+    let entry = entry(base);
+    if !config.starts_with(&entry) {
+        std::fs::write(&file, entry + &config).expect("the rig's config is written");
+    }
 }
 
 fn atlas(shell: &Shell) -> (Value, Vec<SessionRow>) {
