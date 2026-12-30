@@ -1,5 +1,6 @@
 import { useEffect } from 'react';
 import { ChatPane } from './chat/ChatPane';
+import { useNoStrayDrops } from './chat/useFileDrop';
 import { SessionsColumn } from './column/SessionsColumn';
 import { useColumn } from './column/useColumn';
 import { useCore, useCoreStore } from './core';
@@ -43,6 +44,7 @@ function Columns() {
 export function App() {
   useOpenConversation();
   useShortcuts();
+  useNoStrayDrops();
   // Drawn when there is something to draw, so that no column slides in at the start. A core that
   // is away from its gateway may have no bot yet, and that has to be said.
   const ready = useCore((s) => s.openId !== null || s.draft !== null || !!s.roster?.connection);

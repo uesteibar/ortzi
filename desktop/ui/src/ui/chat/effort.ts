@@ -1,6 +1,9 @@
 import type { Effort } from '../../core/types';
 
-/** In the order of the control. */
+/** The levels that the control offers, in its order. */
+export const EFFORT_LEVELS: readonly Effort[] = ['low', 'medium', 'high'];
+
+/** The name of every level: a model can be at one that the control does not offer. */
 export const EFFORT_LABEL: Record<Effort, string> = {
   none: 'Off',
   minimal: 'Minimal',

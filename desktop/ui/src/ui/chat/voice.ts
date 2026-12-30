@@ -1,9 +1,13 @@
 // The voice notes of each composer, kept off the screen as typed text is (`drafts.ts`): they outlive
 // a change of conversation. The one in the composer is a `Take`; only the composer on screen records.
-// One that he sent is a `SentNote` until the core has it.
+// One that he sent is in the sent list (`sent.ts`) until the core has it.
 import { useSyncExternalStore } from 'react';
 import type { VoiceNote } from '../../core/types';
 import { openMicrophone, type Audio, type Recorder } from './recorder';
+import { createSentList, sentList, type Outcome, type Sent, type SentVoice } from './sent';
+
+export type { Outcome };
+export type SentNote = Sent<SentVoice>;
 
 export const LIMIT_SECONDS = 300;
 /** How often the input level is read: one bar of the waveform each time. */
@@ -24,22 +28,13 @@ export interface Take {
   levels: readonly number[];
 }
 
-export interface SentNote {
-  id: number;
-  seconds: number;
-  /** Why the core did not take it. `null` while it works. */
-  reason: string | null;
-  /** What the conversation held when it was sent, and what other notes became since. */
-  seen: ReadonlySet<string>;
-  audio: Promise<Audio>;
-}
-
-/** What the core made of a note: `item` is the message that it became, when it became one. */
-export type Outcome = { reason: string } | { item: string | null };
-
 type Give = (voice: VoiceNote) => Promise<Outcome>;
 
-const NONE: readonly SentNote[] = [];
+/** A note as the core takes it, once the recorder has given its sound. */
+const voiced = (give: Give) => async (sent: Sent) => {
+  const note = sent as SentNote;
+  return give({ ...(await note.audio), seconds: note.seconds });
+};
 
 interface Entry {
   take: Take;
@@ -50,13 +45,10 @@ interface Entry {
   audio?: Promise<Audio>;
 }
 
-export function createVoiceNotes(open: () => Promise<Recorder>) {
+export function createVoiceNotes(open: () => Promise<Recorder>, list = createSentList()) {
   const entries = new Map<string, Entry>();
   /** The microphones that he asked for and does not have yet. */
   const asked = new Map<string, symbol>();
-  /** A list is replaced, never changed: the screen compares it by identity. */
-  const sent = new Map<string, readonly SentNote[]>();
-  let lastId = 0;
   const listeners = new Set<() => void>();
 
   const tell = () => {
@@ -83,35 +75,6 @@ export function createVoiceNotes(open: () => Promise<Recorder>) {
     const levels = [...entry.take.levels.slice(1 - BARS), entry.recorder.level()];
     update(entry, { seconds: elapsed(entry), levels });
     if (entry.take.seconds >= LIMIT_SECONDS) void stop(entry);
-  }
-
-  function keep(key: string, notes: readonly SentNote[]) {
-    if (notes.length) sent.set(key, notes);
-    else sent.delete(key);
-    tell();
-  }
-
-  const listed = (key: string) => sent.get(key) ?? NONE;
-  const without = (key: string, id: number) => listed(key).filter((n) => n.id !== id);
-
-  /** Puts a note at the end, in the order of sending, and hands it to `give`. */
-  async function deliver(key: string, note: SentNote, give: Give) {
-    keep(key, [...without(key, note.id), note]);
-    let outcome: Outcome;
-    try {
-      outcome = await give({ ...(await note.audio), seconds: note.seconds });
-    } catch (error) {
-      outcome = { reason: (error as Error).message };
-    }
-    if ('reason' in outcome) {
-      const { reason } = outcome;
-      keep(key, listed(key).map((n) => (n.id === note.id ? { ...n, reason } : n)));
-      return;
-    }
-    const { item } = outcome;
-    const rest = without(key, note.id);
-    // The message of this note must not take the row of another.
-    keep(key, item ? rest.map((n) => ({ ...n, seen: new Set([...n.seen, item]) })) : rest);
   }
 
   function discard(key: string) {
@@ -170,14 +133,7 @@ export function createVoiceNotes(open: () => Promise<Recorder>) {
     /** A draft changed its place, or became a session. A note on its way stays where it was sent. */
     move(from: string, to: string) {
       if (from === to) return;
-      const refused = listed(from).filter((n) => n.reason !== null);
-      if (refused.length) {
-        keep(to, [...listed(to), ...refused]);
-        keep(
-          from,
-          listed(from).filter((n) => n.reason === null),
-        );
-      }
+      list.move(from, to);
       const entry = entries.get(from);
       if (!entry) return;
       discard(to);
@@ -186,8 +142,8 @@ export function createVoiceNotes(open: () => Promise<Recorder>) {
       tell();
     },
 
-    /** The notes of `key` that he sent and the core has not taken, in the order of sending. */
-    sent: listed,
+    /** What `key` sent and the core has not taken, in the order of sending. */
+    sent: (key: string) => list.list(key) as readonly SentNote[],
 
     /** Takes the recording from the composer at once, and hands it to `give`. */
     async send(key: string, seen: ReadonlySet<string>, give: Give) {
@@ -195,28 +151,21 @@ export function createVoiceNotes(open: () => Promise<Recorder>) {
       if (!entry) return;
       const audio = stop(entry);
       entries.delete(key);
+      tell();
       const seconds = Math.max(1, entry.take.seconds);
-      await deliver(key, { id: ++lastId, seconds, reason: null, seen, audio }, give);
+      await list.add(key, { seconds, audio }, seen, voiced(give));
     },
 
     /** Sends a refused note again. */
-    async retry(key: string, id: number, seen: ReadonlySet<string>, give: Give) {
-      const note = listed(key).find((n) => n.id === id);
-      if (!note || note.reason === null) return;
-      await deliver(key, { ...note, reason: null, seen }, give);
-    },
+    retry: (key: string, id: number, seen: ReadonlySet<string>, give: Give) =>
+      list.retry(key, id, seen, voiced(give)),
 
     /** Forgets a refused note. */
-    drop(key: string, id: number) {
-      keep(key, without(key, id));
-    },
+    drop: (key: string, id: number) => list.drop(key, id),
   };
 }
 
-export const voiceNotes = createVoiceNotes(openMicrophone);
+export const voiceNotes = createVoiceNotes(openMicrophone, sentList);
 
 export const useTake = (key: string) =>
   useSyncExternalStore(voiceNotes.subscribe, () => voiceNotes.get(key));
-
-export const useSent = (key: string) =>
-  useSyncExternalStore(voiceNotes.subscribe, () => voiceNotes.sent(key));
