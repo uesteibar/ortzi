@@ -170,61 +170,76 @@ fun ModelSheet(
 
             HorizontalDivider(thickness = 1.dp, color = OrtziColors.Line2)
 
-            Row(
+            Column(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(start = 22.dp, end = 12.dp, top = 8.dp, bottom = 14.dp)
                     .testTag("effort_footer"),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(14.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
             ) {
-                Text(
-                    text = "Effort",
-                    fontSize = 13.sp,
-                    fontWeight = OrtziWeights.MediumStrong,
-                    color = OrtziColors.Ink3,
-                )
+                if (!Formatting.isStandardEffort(currentEffort)) {
+                    Text(
+                        text = "Current: ${Formatting.effortLabel(currentEffort)}",
+                        fontSize = 13.sp,
+                        fontWeight = OrtziWeights.MediumStrong,
+                        color = OrtziColors.Ink2,
+                        modifier = Modifier.testTag("effort_other_current"),
+                    )
+                }
 
                 Row(
-                    modifier = Modifier
-                        .weight(1f)
-                        .clip(RoundedCornerShape(14.dp))
-                        .background(OrtziColors.Sunk)
-                        .padding(3.dp),
-                    horizontalArrangement = Arrangement.spacedBy(2.dp),
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(14.dp),
                 ) {
-                    val efforts = listOf(Effort.LOW, Effort.MEDIUM, Effort.HIGH)
-                    efforts.forEach { effort ->
-                        val isSelected = effort == currentEffort
-                        val shape = RoundedCornerShape(11.dp)
-                        Box(
-                            contentAlignment = Alignment.Center,
-                            modifier = Modifier
-                                .weight(1f)
-                                .height(48.dp)
-                                .clip(shape)
-                                .then(
-                                    if (isSelected) {
-                                        Modifier
-                                            .background(OrtziColors.Bg)
-                                            .border(1.dp, OrtziColors.Line, shape)
-                                    } else {
-                                        Modifier
-                                    },
+                    Text(
+                        text = "Effort",
+                        fontSize = 13.sp,
+                        fontWeight = OrtziWeights.MediumStrong,
+                        color = OrtziColors.Ink3,
+                    )
+
+                    Row(
+                        modifier = Modifier
+                            .weight(1f)
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(OrtziColors.Sunk)
+                            .padding(3.dp),
+                        horizontalArrangement = Arrangement.spacedBy(2.dp),
+                    ) {
+                        val efforts = listOf(Effort.LOW, Effort.MEDIUM, Effort.HIGH)
+                        efforts.forEach { effort ->
+                            val isSelected = effort == currentEffort
+                            val shape = RoundedCornerShape(11.dp)
+                            Box(
+                                contentAlignment = Alignment.Center,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(48.dp)
+                                    .clip(shape)
+                                    .then(
+                                        if (isSelected) {
+                                            Modifier
+                                                .background(OrtziColors.Bg)
+                                                .border(1.dp, OrtziColors.Line, shape)
+                                        } else {
+                                            Modifier
+                                        },
+                                    )
+                                    .clickable(role = Role.RadioButton) {
+                                        onSelectEffort(effort)
+                                    }
+                                    .semantics { selected = isSelected }
+                                    .testTag("effort_${effort.name.lowercase()}"),
+                            ) {
+                                Text(
+                                    text = Formatting.effortLabel(effort),
+                                    fontSize = 15.sp,
+                                    fontWeight = if (isSelected) OrtziWeights.MediumStrong else OrtziWeights.Regular,
+                                    color = if (isSelected) OrtziColors.Ink else OrtziColors.Ink2,
+                                    maxLines = 1,
                                 )
-                                .clickable(role = Role.RadioButton) {
-                                    onSelectEffort(effort)
-                                }
-                                .semantics { selected = isSelected }
-                                .testTag("effort_${effort.name.lowercase()}"),
-                        ) {
-                            Text(
-                                text = Formatting.effortLabel(effort),
-                                fontSize = 15.sp,
-                                fontWeight = if (isSelected) OrtziWeights.MediumStrong else OrtziWeights.Regular,
-                                color = if (isSelected) OrtziColors.Ink else OrtziColors.Ink2,
-                                maxLines = 1,
-                            )
+                            }
                         }
                     }
                 }

@@ -202,43 +202,47 @@ class VoiceRecordingTest {
     }
 
     @Test
-    fun pendingVoiceListTracksFailRetrySettleAndDiscardWithoutDoubles() {
+    fun pendingSendListTracksFailRetrySettleAndDiscardWithoutDoubles() {
         val f1 = File.createTempFile("ortzi_pv1_", ".m4a").apply { writeBytes("a".toByteArray()) }
         val f2 = File.createTempFile("ortzi_pv2_", ".m4a").apply { writeBytes("b".toByteArray()) }
-        val n1 = PendingVoiceNote(
+        val n1 = PendingSend(
             id = "pv_1",
             target = VoiceTarget.Conversation("c_civic"),
-            seconds = 2,
-            voiceNote = uniffi.ortzi_core.VoiceNote("YQ==", VoiceNoteDefaults.MIME_TYPE, 2u),
-            recordedFile = RecordedVoiceFile(file = f1),
-            status = PendingVoiceStatus.Transcribing,
+            payload = PendingSendPayload.Voice(
+                seconds = 2,
+                voiceNote = uniffi.ortzi_core.VoiceNote("YQ==", VoiceNoteDefaults.MIME_TYPE, 2u),
+                recordedFile = RecordedVoiceFile(file = f1),
+            ),
+            status = PendingSendStatus.InFlight,
         )
-        val n2 = PendingVoiceNote(
+        val n2 = PendingSend(
             id = "pv_2",
             target = VoiceTarget.Conversation("c_civic"),
-            seconds = 5,
-            voiceNote = uniffi.ortzi_core.VoiceNote("Yg==", VoiceNoteDefaults.MIME_TYPE, 5u),
-            recordedFile = RecordedVoiceFile(file = f2),
-            status = PendingVoiceStatus.Transcribing,
+            payload = PendingSendPayload.Voice(
+                seconds = 5,
+                voiceNote = uniffi.ortzi_core.VoiceNote("Yg==", VoiceNoteDefaults.MIME_TYPE, 5u),
+                recordedFile = RecordedVoiceFile(file = f2),
+            ),
+            status = PendingSendStatus.InFlight,
         )
 
         var list = listOf(n1, n2)
-        list = PendingVoiceList.markFailed(list, "pv_1", "Restore it first")
-        assertEquals(PendingVoiceStatus.Failed("Restore it first"), list[0].status)
-        assertEquals(PendingVoiceStatus.Transcribing, list[1].status)
+        list = PendingSendList.markFailed(list, "pv_1", "Restore it first")
+        assertEquals(PendingSendStatus.Failed("Restore it first"), list[0].status)
+        assertEquals(PendingSendStatus.InFlight, list[1].status)
 
-        // Settling a 5s voice item removes only the transcribing 5s note, leaving the failed 2s note
-        val (afterSettle, settled) = PendingVoiceList.settleMatching(list, "c_civic", 5)
+        // Settling a 5s voice item removes only the in-flight 5s note, leaving the failed 2s note
+        val (afterSettle, settled) = PendingSendList.settleMatchingVoice(list, "c_civic", 5)
         assertEquals("pv_2", settled?.id)
         assertEquals(1, afterSettle.size)
         assertEquals("pv_1", afterSettle[0].id)
 
-        // Retrying moves failed note back to transcribing
-        val retried = PendingVoiceList.markTranscribing(afterSettle, "pv_1")
-        assertEquals(PendingVoiceStatus.Transcribing, retried[0].status)
+        // Retrying moves failed note back to in-flight
+        val retried = PendingSendList.markInFlight(afterSettle, "pv_1")
+        assertEquals(PendingSendStatus.InFlight, retried[0].status)
 
         // Discarding removes the note so caller can delete its file
-        val (afterDiscard, discarded) = PendingVoiceList.removeById(retried, "pv_1")
+        val (afterDiscard, discarded) = PendingSendList.removeById(retried, "pv_1")
         assertTrue(afterDiscard.isEmpty())
         assertEquals("pv_1", discarded?.id)
         f1.delete()

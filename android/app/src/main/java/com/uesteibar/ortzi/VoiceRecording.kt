@@ -3,6 +3,9 @@ package com.uesteibar.ortzi
 import android.content.Context
 import android.media.MediaRecorder
 import android.os.Build
+import uniffi.ortzi_core.Attachment
+import uniffi.ortzi_core.Effort
+import uniffi.ortzi_core.PlaceRef
 import uniffi.ortzi_core.VoiceNote
 import java.io.File
 import java.util.Base64
@@ -29,74 +32,128 @@ enum class VoiceRecordingPhase {
     STOPPED,
 }
 
-sealed interface PendingVoiceStatus {
-    data object Transcribing : PendingVoiceStatus
-    data class Failed(val reason: String) : PendingVoiceStatus
+sealed interface PendingSendStatus {
+    data object InFlight : PendingSendStatus
+    data class Failed(val reason: String) : PendingSendStatus
 }
 
-data class PendingVoiceNote(
+sealed interface PendingSendPayload {
+    data class Voice(
+        val seconds: Int,
+        val voiceNote: VoiceNote,
+        val recordedFile: RecordedVoiceFile,
+    ) : PendingSendPayload
+
+    data class Files(
+        val text: String,
+        val files: List<PickedAttachment>,
+        val encoded: List<Attachment>? = null,
+    ) : PendingSendPayload
+}
+
+data class PendingSend(
     val id: String,
     val target: VoiceTarget,
-    val seconds: Int,
-    val voiceNote: VoiceNote,
-    val recordedFile: RecordedVoiceFile,
-    val status: PendingVoiceStatus,
-    val draftPlace: uniffi.ortzi_core.PlaceRef? = null,
+    val payload: PendingSendPayload,
+    val status: PendingSendStatus,
+    val draftPlace: PlaceRef? = null,
     val draftModelId: String? = null,
-    val draftEffort: uniffi.ortzi_core.Effort? = null,
+    val draftEffort: Effort? = null,
 )
 
 /**
- * Pure list transitions for shell-owned pending and failed voice note rows.
+ * Pure list transitions for shell-owned pending and failed voice note and attached-file rows.
  */
-object PendingVoiceList {
+object PendingSendList {
     fun markFailed(
-        notes: List<PendingVoiceNote>,
+        items: List<PendingSend>,
         id: String,
         reason: String,
-    ): List<PendingVoiceNote> = notes.map { note ->
-        if (note.id == id) note.copy(status = PendingVoiceStatus.Failed(reason)) else note
+    ): List<PendingSend> = items.map { item ->
+        if (item.id == id) item.copy(status = PendingSendStatus.Failed(reason)) else item
     }
 
-    fun markTranscribing(
-        notes: List<PendingVoiceNote>,
+    fun markInFlight(
+        items: List<PendingSend>,
         id: String,
-    ): List<PendingVoiceNote> = notes.map { note ->
-        if (note.id == id) note.copy(status = PendingVoiceStatus.Transcribing) else note
+    ): List<PendingSend> = items.map { item ->
+        if (item.id == id) item.copy(status = PendingSendStatus.InFlight) else item
+    }
+
+    fun withEncodedAttachments(
+        items: List<PendingSend>,
+        id: String,
+        encoded: List<Attachment>,
+    ): List<PendingSend> = items.map { item ->
+        val payload = item.payload
+        if (item.id == id && payload is PendingSendPayload.Files) {
+            item.copy(payload = payload.copy(encoded = encoded))
+        } else {
+            item
+        }
     }
 
     /**
-     * Removes the oldest transcribing note for [conversationId] matching [voiceSeconds] when the
-     * core's real voice item arrives, so the real row replaces the pending row in one frame with
-     * no double. Returns the remaining list and the removed note (if any).
+     * Removes the oldest in-flight voice note for [conversationId] matching [voiceSeconds] when
+     * the core's real voice item arrives, so the real row replaces the pending row in one frame
+     * with no double.
      */
-    fun settleMatching(
-        notes: List<PendingVoiceNote>,
+    fun settleMatchingVoice(
+        items: List<PendingSend>,
         conversationId: String,
         voiceSeconds: Int,
-    ): Pair<List<PendingVoiceNote>, PendingVoiceNote?> {
+    ): Pair<List<PendingSend>, PendingSend?> {
         val target = VoiceTarget.Conversation(conversationId)
-        val idx = notes.indexOfFirst {
+        val idx = items.indexOfFirst {
             it.target == target &&
-                it.status == PendingVoiceStatus.Transcribing &&
-                it.seconds == voiceSeconds
-        }.takeIf { it >= 0 } ?: notes.indexOfFirst {
-            it.target == target && it.status == PendingVoiceStatus.Transcribing
+                it.status == PendingSendStatus.InFlight &&
+                it.payload is PendingSendPayload.Voice &&
+                it.payload.seconds == voiceSeconds
+        }.takeIf { it >= 0 } ?: items.indexOfFirst {
+            it.target == target &&
+                it.status == PendingSendStatus.InFlight &&
+                it.payload is PendingSendPayload.Voice
         }
-        if (idx < 0) return notes to null
-        val removed = notes[idx]
-        val next = notes.toMutableList().apply { removeAt(idx) }
+        if (idx < 0) return items to null
+        val removed = items[idx]
+        val next = items.toMutableList().apply { removeAt(idx) }
+        return next to removed
+    }
+
+    /**
+     * Removes the oldest in-flight file message for [conversationId] matching [fileNames] when
+     * the core's real user item with files arrives, replacing the pending row in the same frame.
+     */
+    fun settleMatchingFiles(
+        items: List<PendingSend>,
+        conversationId: String,
+        fileNames: List<String>,
+    ): Pair<List<PendingSend>, PendingSend?> {
+        val target = VoiceTarget.Conversation(conversationId)
+        val idx = items.indexOfFirst {
+            it.target == target &&
+                it.status == PendingSendStatus.InFlight &&
+                it.payload is PendingSendPayload.Files &&
+                it.payload.files.map { f -> f.name } == fileNames
+        }.takeIf { it >= 0 } ?: items.indexOfFirst {
+            it.target == target &&
+                it.status == PendingSendStatus.InFlight &&
+                it.payload is PendingSendPayload.Files
+        }
+        if (idx < 0) return items to null
+        val removed = items[idx]
+        val next = items.toMutableList().apply { removeAt(idx) }
         return next to removed
     }
 
     fun removeById(
-        notes: List<PendingVoiceNote>,
+        items: List<PendingSend>,
         id: String,
-    ): Pair<List<PendingVoiceNote>, PendingVoiceNote?> {
-        val idx = notes.indexOfFirst { it.id == id }
-        if (idx < 0) return notes to null
-        val removed = notes[idx]
-        val next = notes.toMutableList().apply { removeAt(idx) }
+    ): Pair<List<PendingSend>, PendingSend?> {
+        val idx = items.indexOfFirst { it.id == id }
+        if (idx < 0) return items to null
+        val removed = items[idx]
+        val next = items.toMutableList().apply { removeAt(idx) }
         return next to removed
     }
 }

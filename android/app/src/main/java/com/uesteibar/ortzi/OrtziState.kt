@@ -12,6 +12,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import uniffi.ortzi_core.ApprovalDecision
+import uniffi.ortzi_core.Attachment
 import uniffi.ortzi_core.Change
 import uniffi.ortzi_core.ConnectionState
 import uniffi.ortzi_core.Conversation
@@ -168,7 +169,19 @@ class OrtziState(
     var voiceRecording: VoiceRecordingUiState? by mutableStateOf(null)
         private set
 
-    var pendingVoiceNotes: List<PendingVoiceNote> by mutableStateOf(emptyList())
+    var pendingSends: List<PendingSend> by mutableStateOf(emptyList())
+        private set
+
+    var attachedFiles: Map<String, List<PickedAttachment>> by mutableStateOf(emptyMap())
+        private set
+
+    var attachmentErrors: Map<String, String> by mutableStateOf(emptyMap())
+        private set
+
+    var sharedIncomingFiles: List<PickedAttachment> by mutableStateOf(emptyList())
+        private set
+
+    var sharedIncomingError: String? by mutableStateOf(null)
         private set
 
     var scrollToBottomNonce: Long by mutableStateOf(0L)
@@ -193,7 +206,10 @@ class OrtziState(
         recorderFactory = voiceRecorderFactory,
         clockMs = voiceClockMs,
     )
-    private var pendingVoiceSeq = 0L
+    private var attachmentReader: AttachmentReader = AndroidAttachmentReader(appContext)
+    internal var filePickerOverrideForTest: (() -> List<String>)? = null
+    private var attachmentSeq = 0L
+    private var pendingSendSeq = 0L
     private val settledPendingVoiceFiles = mutableMapOf<String, RecordedVoiceFile>()
     @Volatile
     internal var voiceSendGateForTest: (() -> Unit)? = null
@@ -395,13 +411,15 @@ class OrtziState(
         credentialsStore.clear()
         closeActiveCores()
         resetSessionUi()
+        sharedIncomingFiles = emptyList()
+        sharedIncomingError = null
         connectState = connectState.reset()
         sessionMode = SessionMode.Disconnected
     }
 
     fun shutdown() {
         discardVoiceRecording()
-        clearPendingVoiceNotes()
+        clearPendingSends()
         closeActiveCores()
         coreWorker.shutdown()
         voiceWorker.shutdown()
@@ -430,7 +448,7 @@ class OrtziState(
 
     private fun resetSessionUi() {
         discardVoiceRecording()
-        clearPendingVoiceNotes()
+        clearPendingSends()
         clearPendingPatches()
         roster = null
         openConversationId = null
@@ -442,6 +460,8 @@ class OrtziState(
         showModelSheet = false
         snackbar = null
         drafts = emptyMap()
+        attachedFiles = emptyMap()
+        attachmentErrors = emptyMap()
         editingQueuedId = null
         draftSending = false
         closedForBackground = false
@@ -549,7 +569,7 @@ class OrtziState(
 
         when (val result = PatchApplier.applyBatch(conversation, batch)) {
             is PatchResult.Applied -> {
-                settlePendingVoicesFromBatch(batch)
+                settlePendingSendsFromBatch(batch)
                 if (hadOlderUpdate && loadingOlderConversationId == result.conversation.id) {
                     loadingOlderConversationId = null
                 }
@@ -579,14 +599,14 @@ class OrtziState(
         }
     }
 
-    private fun settlePendingVoicesFromBatch(batch: List<ConversationPatch>) {
-        if (pendingVoiceNotes.isEmpty()) return
+    private fun settlePendingSendsFromBatch(batch: List<ConversationPatch>) {
+        if (pendingSends.isEmpty()) return
         for (patch in batch) {
             when (val change = patch.change) {
-                is Change.ItemAdded -> settlePendingVoiceForItem(patch.conversationId, change.item)
+                is Change.ItemAdded -> settlePendingSendForItem(patch.conversationId, change.item)
                 is Change.ItemsInserted -> {
                     for (item in change.items) {
-                        settlePendingVoiceForItem(patch.conversationId, item)
+                        settlePendingSendForItem(patch.conversationId, item)
                     }
                 }
                 else -> Unit
@@ -594,16 +614,33 @@ class OrtziState(
         }
     }
 
-    private fun settlePendingVoiceForItem(conversationId: String, item: uniffi.ortzi_core.Item) {
-        val voiceSec = (item.body as? ItemBody.User)?.voiceSeconds ?: return
-        val (nextPending, matched) = PendingVoiceList.settleMatching(
-            notes = pendingVoiceNotes,
-            conversationId = conversationId,
-            voiceSeconds = voiceSec.toInt(),
-        )
-        if (matched != null) {
-            pendingVoiceNotes = nextPending
-            settledPendingVoiceFiles[matched.id] = matched.recordedFile
+    private fun settlePendingSendForItem(conversationId: String, item: uniffi.ortzi_core.Item) {
+        val user = item.body as? ItemBody.User ?: return
+        val voiceSec = user.voiceSeconds
+        if (voiceSec != null) {
+            val (nextPending, matched) = PendingSendList.settleMatchingVoice(
+                items = pendingSends,
+                conversationId = conversationId,
+                voiceSeconds = voiceSec.toInt(),
+            )
+            if (matched != null) {
+                pendingSends = nextPending
+                val payload = matched.payload
+                if (payload is PendingSendPayload.Voice) {
+                    settledPendingVoiceFiles[matched.id] = payload.recordedFile
+                }
+            }
+            return
+        }
+        if (user.files.isNotEmpty()) {
+            val (nextPending, matched) = PendingSendList.settleMatchingFiles(
+                items = pendingSends,
+                conversationId = conversationId,
+                fileNames = user.files.map { it.name },
+            )
+            if (matched != null) {
+                pendingSends = nextPending
+            }
         }
     }
 
@@ -688,7 +725,7 @@ class OrtziState(
     }
 
     fun models(query: String): ModelList =
-        core?.models(query) ?: ModelList(emptyList(), emptyList(), emptyList())
+        core?.models(query) ?: ModelList(emptyList(), emptyList(), emptyList(), emptyList())
 
     fun selectModel(model: ModelOption) {
         showModelSheet = false
@@ -830,6 +867,7 @@ class OrtziState(
             effort = fetched.composer.effort,
             returnToConversationId = returnToConversationId,
         )
+        consumeSharedFilesInto(Formatting.draftPlaceKey(fetched.place.botId, fetched.place.projectId))
     }
 
     fun changeDraftPlace(place: PlaceRef) {
@@ -853,6 +891,14 @@ class OrtziState(
             discardVoiceRecording()
             val typed = draftFor(oldKey)
             drafts = drafts - oldKey + (newKey to typed)
+            val oldFiles = attachedFiles[oldKey].orEmpty()
+            if (oldFiles.isNotEmpty()) {
+                attachedFiles = attachedFiles - oldKey + (newKey to (attachedFiles[newKey].orEmpty() + oldFiles))
+            }
+            val oldErr = attachmentErrors[oldKey]
+            if (oldErr != null) {
+                attachmentErrors = attachmentErrors - oldKey + (newKey to oldErr)
+            }
         }
         activeDraft = DraftRefreshPolicy.merge(current, fetched)
     }
@@ -913,11 +959,30 @@ class OrtziState(
         val place = current.draft.place
         val placeKey = Formatting.draftPlaceKey(place.botId, place.projectId)
         val text = draftFor(placeKey).trim()
-        if (text.isEmpty()) return
+        val files = attachedFilesFor(placeKey)
+        if (text.isEmpty() && files.isEmpty()) return
 
         val placeRef = PlaceRef(botId = place.botId, projectId = place.projectId)
         val modelId = current.modelId.takeIf { it.isNotBlank() }
         val effort = current.effort
+
+        if (files.isNotEmpty()) {
+            drafts = drafts - placeKey
+            attachedFiles = attachedFiles - placeKey
+            attachmentErrors = attachmentErrors - placeKey
+            val pending = PendingSend(
+                id = "pf_${++pendingSendSeq}",
+                target = VoiceTarget.Draft(placeKey),
+                payload = PendingSendPayload.Files(text = text, files = files),
+                status = PendingSendStatus.InFlight,
+                draftPlace = placeRef,
+                draftModelId = modelId,
+                draftEffort = effort,
+            )
+            pendingSends = pendingSends + pending
+            dispatchPendingSend(active, pending)
+            return
+        }
 
         creatingSession = true
         draftSending = true
@@ -986,6 +1051,7 @@ class OrtziState(
         editingQueuedId = null
         openConversationId = conversationId
         conversation = null
+        consumeSharedFilesInto(conversationId)
         if (snackbar?.undoConversationId == null) {
             snackbar = null
         }
@@ -1151,10 +1217,128 @@ class OrtziState(
         updateDraft(conversationId, "")
     }
 
+    fun attachedFilesFor(targetKey: String): List<PickedAttachment> =
+        attachedFiles[targetKey].orEmpty()
+
+    fun attachedFilesForPlace(place: Place): List<PickedAttachment> =
+        attachedFilesFor(Formatting.draftPlaceKey(place.botId, place.projectId))
+
+    fun attachmentErrorFor(targetKey: String): String? = attachmentErrors[targetKey]
+
+    fun attachmentErrorForPlace(place: Place): String? =
+        attachmentErrorFor(Formatting.draftPlaceKey(place.botId, place.projectId))
+
+    fun attachUrisForConversation(conversationId: String, uriStrings: List<String>) {
+        addPickedUris(conversationId, uriStrings)
+    }
+
+    fun attachUrisForPlace(place: Place, uriStrings: List<String>) {
+        addPickedUris(Formatting.draftPlaceKey(place.botId, place.projectId), uriStrings)
+    }
+
+    fun removeAttachedFile(targetKey: String, attachmentId: String) {
+        val remaining = attachedFiles[targetKey].orEmpty().filterNot { it.id == attachmentId }
+        attachedFiles = if (remaining.isEmpty()) {
+            attachedFiles - targetKey
+        } else {
+            attachedFiles + (targetKey to remaining)
+        }
+        attachmentErrors = attachmentErrors - targetKey
+    }
+
+    fun removeAttachedFileForPlace(place: Place, attachmentId: String) {
+        removeAttachedFile(Formatting.draftPlaceKey(place.botId, place.projectId), attachmentId)
+    }
+
+    fun receiveSharedUris(uriStrings: List<String>) {
+        if (uriStrings.isEmpty()) return
+        if (openConversationId != null) {
+            closeConversation()
+        }
+        if (activeDraft != null) {
+            discardVoiceRecording()
+            activeDraft = null
+        }
+        searchOpen = false
+        showPlaceSheet = false
+        showModelSheet = false
+        sharedIncomingError = null
+
+        val reader = attachmentReader
+        voiceWorker.enqueue {
+            val accepted = ArrayList<PickedAttachment>(uriStrings.size)
+            var firstError: String? = null
+            for (uri in uriStrings) {
+                val id = "att_${++attachmentSeq}"
+                when (val outcome = AttachmentValidator.inspectAndAccept(reader, uri, id)) {
+                    is AttachmentInspectOutcome.Accepted -> accepted.add(outcome.file)
+                    is AttachmentInspectOutcome.Refused -> {
+                        if (firstError == null) firstError = outcome.message
+                    }
+                }
+            }
+            postMain {
+                sharedIncomingFiles = accepted
+                sharedIncomingError = firstError
+            }
+        }
+    }
+
+    fun discardSharedFiles() {
+        sharedIncomingFiles = emptyList()
+        sharedIncomingError = null
+    }
+
+    private fun consumeSharedFilesInto(targetKey: String) {
+        val incoming = sharedIncomingFiles
+        val incomingErr = sharedIncomingError
+        if (incoming.isEmpty() && incomingErr == null) return
+        if (incoming.isNotEmpty()) {
+            val current = attachedFiles[targetKey].orEmpty()
+            attachedFiles = attachedFiles + (targetKey to (current + incoming))
+        }
+        if (incomingErr != null) {
+            attachmentErrors = attachmentErrors + (targetKey to incomingErr)
+        }
+        sharedIncomingFiles = emptyList()
+        sharedIncomingError = null
+    }
+
+    private fun addPickedUris(targetKey: String, uriStrings: List<String>) {
+        if (uriStrings.isEmpty()) return
+        attachmentErrors = attachmentErrors - targetKey
+        val reader = attachmentReader
+        val gen = coreGeneration
+        voiceWorker.enqueue {
+            val accepted = ArrayList<PickedAttachment>(uriStrings.size)
+            var firstError: String? = null
+            for (uri in uriStrings) {
+                val id = "att_${++attachmentSeq}"
+                when (val outcome = AttachmentValidator.inspectAndAccept(reader, uri, id)) {
+                    is AttachmentInspectOutcome.Accepted -> accepted.add(outcome.file)
+                    is AttachmentInspectOutcome.Refused -> {
+                        if (firstError == null) firstError = outcome.message
+                    }
+                }
+            }
+            postMain {
+                if (gen != coreGeneration) return@postMain
+                if (accepted.isNotEmpty()) {
+                    val existing = attachedFiles[targetKey].orEmpty()
+                    attachedFiles = attachedFiles + (targetKey to (existing + accepted))
+                }
+                if (firstError != null) {
+                    attachmentErrors = attachmentErrors + (targetKey to firstError)
+                }
+            }
+        }
+    }
+
     fun submitComposer(conversationId: String) {
-        if (core == null) return
+        val active = core ?: return
         val rawText = draftFor(conversationId)
         val text = rawText.trim()
+        val files = attachedFilesFor(conversationId)
         val editingId = editingQueuedId
         if (editingId != null) {
             editingQueuedId = null
@@ -1167,13 +1351,28 @@ class OrtziState(
                         restoreDraftText(conversationId, rawText)
                     }
                 },
-            ) { active ->
+            ) { current ->
                 if (text.isEmpty()) {
-                    active.removeQueued(conversationId, editingId)
+                    current.removeQueued(conversationId, editingId)
                 } else {
-                    active.editQueued(conversationId, editingId, text)
+                    current.editQueued(conversationId, editingId, text)
                 }
             }
+            return
+        }
+        if (files.isNotEmpty()) {
+            drafts = drafts - conversationId
+            attachedFiles = attachedFiles - conversationId
+            attachmentErrors = attachmentErrors - conversationId
+            val pending = PendingSend(
+                id = "pf_${++pendingSendSeq}",
+                target = VoiceTarget.Conversation(conversationId),
+                payload = PendingSendPayload.Files(text = text, files = files),
+                status = PendingSendStatus.InFlight,
+            )
+            pendingSends = pendingSends + pending
+            scrollToBottomNonce += 1L
+            dispatchPendingSend(active, pending)
             return
         }
         val conv = conversation
@@ -1291,11 +1490,11 @@ class OrtziState(
         voiceRecording = null
     }
 
-    fun pendingVoicesForConversation(conversationId: String): List<PendingVoiceNote> =
-        pendingVoiceNotes.filter { it.target == VoiceTarget.Conversation(conversationId) }
+    fun pendingSendsForConversation(conversationId: String): List<PendingSend> =
+        pendingSends.filter { it.target == VoiceTarget.Conversation(conversationId) }
 
-    fun pendingVoicesForDraft(placeKey: String): List<PendingVoiceNote> =
-        pendingVoiceNotes.filter { it.target == VoiceTarget.Draft(placeKey) }
+    fun pendingSendsForDraft(placeKey: String): List<PendingSend> =
+        pendingSends.filter { it.target == VoiceTarget.Draft(placeKey) }
 
     fun sendVoiceRecording() {
         val active = core ?: return
@@ -1313,21 +1512,24 @@ class OrtziState(
             }
         }
 
-        val id = "pv_${++pendingVoiceSeq}"
+        val id = "pv_${++pendingSendSeq}"
+        val payload = PendingSendPayload.Voice(
+            seconds = taken.seconds,
+            voiceNote = taken.voiceNote,
+            recordedFile = taken.recordedFile,
+        )
         when (val target = taken.target) {
             is VoiceTarget.Conversation -> {
                 drafts = drafts - target.conversationId
-                val note = PendingVoiceNote(
+                val item = PendingSend(
                     id = id,
                     target = target,
-                    seconds = taken.seconds,
-                    voiceNote = taken.voiceNote,
-                    recordedFile = taken.recordedFile,
-                    status = PendingVoiceStatus.Transcribing,
+                    payload = payload,
+                    status = PendingSendStatus.InFlight,
                 )
-                pendingVoiceNotes = pendingVoiceNotes + note
+                pendingSends = pendingSends + item
                 scrollToBottomNonce += 1L
-                dispatchPendingVoice(active, note)
+                dispatchPendingSend(active, item)
             }
 
             is VoiceTarget.Draft -> {
@@ -1339,69 +1541,117 @@ class OrtziState(
                 val place = current.draft.place
                 val placeRef = PlaceRef(botId = place.botId, projectId = place.projectId)
                 drafts = drafts - target.placeKey
-                val note = PendingVoiceNote(
+                val item = PendingSend(
                     id = id,
                     target = target,
-                    seconds = taken.seconds,
-                    voiceNote = taken.voiceNote,
-                    recordedFile = taken.recordedFile,
-                    status = PendingVoiceStatus.Transcribing,
+                    payload = payload,
+                    status = PendingSendStatus.InFlight,
                     draftPlace = placeRef,
                     draftModelId = current.modelId.takeIf { it.isNotBlank() },
                     draftEffort = current.effort,
                 )
-                pendingVoiceNotes = pendingVoiceNotes + note
-                dispatchPendingVoice(active, note)
+                pendingSends = pendingSends + item
+                dispatchPendingSend(active, item)
             }
         }
     }
 
-    fun retryPendingVoice(pendingId: String) {
+    fun retryPendingSend(pendingId: String) {
         val active = core ?: return
-        val existing = pendingVoiceNotes.firstOrNull { it.id == pendingId } ?: return
-        if (existing.status !is PendingVoiceStatus.Failed) return
-        val updated = existing.copy(status = PendingVoiceStatus.Transcribing)
-        pendingVoiceNotes = PendingVoiceList.markTranscribing(pendingVoiceNotes, pendingId)
-        dispatchPendingVoice(active, updated)
+        val existing = pendingSends.firstOrNull { it.id == pendingId } ?: return
+        if (existing.status !is PendingSendStatus.Failed) return
+        val updated = existing.copy(status = PendingSendStatus.InFlight)
+        pendingSends = PendingSendList.markInFlight(pendingSends, pendingId)
+        dispatchPendingSend(active, updated)
     }
 
-    fun discardPendingVoice(pendingId: String) {
-        val (next, removed) = PendingVoiceList.removeById(pendingVoiceNotes, pendingId)
-        pendingVoiceNotes = next
-        removed?.recordedFile?.delete()
+    fun discardPendingSend(pendingId: String) {
+        val (next, removed) = PendingSendList.removeById(pendingSends, pendingId)
+        pendingSends = next
+        val payload = removed?.payload
+        if (payload is PendingSendPayload.Voice) {
+            payload.recordedFile.delete()
+        }
         settledPendingVoiceFiles.remove(pendingId)?.delete()
     }
 
-    private fun clearPendingVoiceNotes() {
-        for (note in pendingVoiceNotes) {
-            note.recordedFile.delete()
+    private fun clearPendingSends() {
+        for (item in pendingSends) {
+            val payload = item.payload
+            if (payload is PendingSendPayload.Voice) {
+                payload.recordedFile.delete()
+            }
         }
         for (file in settledPendingVoiceFiles.values) {
             file.delete()
         }
         settledPendingVoiceFiles.clear()
-        pendingVoiceNotes = emptyList()
+        pendingSends = emptyList()
     }
 
-    private fun dispatchPendingVoice(active: CoreClient, note: PendingVoiceNote) {
+    private fun dispatchPendingSend(active: CoreClient, item: PendingSend) {
         val gen = coreGeneration
         val gate = voiceSendGateForTest
+        val reader = attachmentReader
 
-        when (val target = note.target) {
+        fun cleanupVoice() {
+            val payload = item.payload
+            if (payload is PendingSendPayload.Voice) {
+                payload.recordedFile.delete()
+            }
+        }
+
+        fun resolvePayload(): Pair<String, Pair<VoiceNote?, List<Attachment>>>? {
+            return when (val payload = item.payload) {
+                is PendingSendPayload.Voice -> "" to (payload.voiceNote to emptyList())
+                is PendingSendPayload.Files -> {
+                    val encoded = payload.encoded ?: run {
+                        val read = AttachmentValidator.readAndEncodeAll(reader, payload.files)
+                        val bytes = read.getOrElse { err ->
+                            val reason = err.message ?: "Could not read attached file."
+                            postMain {
+                                if (gen == coreGeneration && pendingSends.any { it.id == item.id }) {
+                                    pendingSends = PendingSendList.markFailed(pendingSends, item.id, reason)
+                                }
+                            }
+                            return null
+                        }
+                        postMain {
+                            if (gen == coreGeneration) {
+                                pendingSends = PendingSendList.withEncodedAttachments(pendingSends, item.id, bytes)
+                            }
+                        }
+                        bytes
+                    }
+                    payload.text to (null to encoded)
+                }
+            }
+        }
+
+        val defaultError = when (item.payload) {
+            is PendingSendPayload.Voice -> "Could not transcribe voice note."
+            is PendingSendPayload.Files -> "Could not send attached files."
+        }
+
+        when (val target = item.target) {
             is VoiceTarget.Conversation -> {
                 val convId = target.conversationId
                 voiceWorker.enqueue {
                     if (gen != coreGeneration) {
-                        note.recordedFile.delete()
+                        cleanupVoice()
                         return@enqueue
                     }
                     gate?.invoke()
+                    val resolved = resolvePayload() ?: return@enqueue
+                    val (text, media) = resolved
+                    val (voiceNote, attachments) = media
                     var refusedReason: String? = null
                     val ok = try {
                         active.send(
                             conversationId = convId,
-                            text = "",
-                            voice = note.voiceNote,
+                            text = text,
+                            voice = voiceNote,
+                            attachments = attachments,
                         )
                         true
                     } catch (e: OrtziException) {
@@ -1410,23 +1660,26 @@ class OrtziState(
                     }
                     postMain {
                         if (gen != coreGeneration) {
-                            note.recordedFile.delete()
+                            cleanupVoice()
                             return@postMain
                         }
-                        val preSettled = settledPendingVoiceFiles.remove(note.id)
+                        val preSettled = settledPendingVoiceFiles.remove(item.id)
                         if (ok) {
-                            val (next, removed) = PendingVoiceList.removeById(pendingVoiceNotes, note.id)
-                            pendingVoiceNotes = next
-                            (removed?.recordedFile ?: preSettled ?: note.recordedFile).delete()
+                            val (next, removed) = PendingSendList.removeById(pendingSends, item.id)
+                            pendingSends = next
+                            val removedVoice = (removed?.payload as? PendingSendPayload.Voice)?.recordedFile
+                            val itemVoice = (item.payload as? PendingSendPayload.Voice)?.recordedFile
+                            (removedVoice ?: preSettled ?: itemVoice)?.delete()
                         } else {
-                            if (pendingVoiceNotes.any { it.id == note.id }) {
-                                pendingVoiceNotes = PendingVoiceList.markFailed(
-                                    pendingVoiceNotes,
-                                    note.id,
-                                    refusedReason ?: "Could not transcribe voice note.",
+                            if (pendingSends.any { it.id == item.id }) {
+                                pendingSends = PendingSendList.markFailed(
+                                    pendingSends,
+                                    item.id,
+                                    refusedReason ?: defaultError,
                                 )
                             } else {
-                                (preSettled ?: note.recordedFile).delete()
+                                val itemVoice = (item.payload as? PendingSendPayload.Voice)?.recordedFile
+                                (preSettled ?: itemVoice)?.delete()
                             }
                         }
                     }
@@ -1434,22 +1687,32 @@ class OrtziState(
             }
 
             is VoiceTarget.Draft -> {
-                val placeRef = note.draftPlace ?: return
+                val placeRef = item.draftPlace ?: return
                 creatingSession = true
                 voiceWorker.enqueue {
                     if (gen != coreGeneration) {
-                        note.recordedFile.delete()
+                        cleanupVoice()
                         return@enqueue
                     }
                     gate?.invoke()
+                    val resolved = resolvePayload()
+                    if (resolved == null) {
+                        postMain {
+                            if (gen == coreGeneration) creatingSession = false
+                        }
+                        return@enqueue
+                    }
+                    val (text, media) = resolved
+                    val (voiceNote, attachments) = media
                     var refusedReason: String? = null
                     val newId = try {
                         active.createSession(
                             place = placeRef,
-                            text = "",
-                            modelId = note.draftModelId,
-                            effort = note.draftEffort,
-                            voice = note.voiceNote,
+                            text = text,
+                            modelId = item.draftModelId,
+                            effort = item.draftEffort,
+                            voice = voiceNote,
+                            attachments = attachments,
                         )
                     } catch (e: OrtziException) {
                         refusedReason = exceptionMessage(e)
@@ -1467,14 +1730,16 @@ class OrtziState(
                     postMain {
                         if (gen != coreGeneration) {
                             creatingSession = false
-                            note.recordedFile.delete()
+                            cleanupVoice()
                             return@postMain
                         }
                         creatingSession = false
                         if (newId != null) {
-                            val (next, removed) = PendingVoiceList.removeById(pendingVoiceNotes, note.id)
-                            pendingVoiceNotes = next
-                            (removed?.recordedFile ?: note.recordedFile).delete()
+                            val (next, removed) = PendingSendList.removeById(pendingSends, item.id)
+                            pendingSends = next
+                            val removedVoice = (removed?.payload as? PendingSendPayload.Voice)?.recordedFile
+                            val itemVoice = (item.payload as? PendingSendPayload.Voice)?.recordedFile
+                            (removedVoice ?: itemVoice)?.delete()
                             drafts = drafts - target.placeKey
                             val stillOnDraft = activeDraft?.let {
                                 Formatting.draftPlaceKey(it.draft.place.botId, it.draft.place.projectId) == target.placeKey
@@ -1491,20 +1756,24 @@ class OrtziState(
                                 ensureProjectVisible(placeRef.botId, placeRef.projectId)
                             }
                         } else {
-                            if (pendingVoiceNotes.any { it.id == note.id }) {
-                                pendingVoiceNotes = PendingVoiceList.markFailed(
-                                    pendingVoiceNotes,
-                                    note.id,
-                                    refusedReason ?: "Could not transcribe voice note.",
+                            if (pendingSends.any { it.id == item.id }) {
+                                pendingSends = PendingSendList.markFailed(
+                                    pendingSends,
+                                    item.id,
+                                    refusedReason ?: defaultError,
                                 )
                             } else {
-                                note.recordedFile.delete()
+                                cleanupVoice()
                             }
                         }
                     }
                 }
             }
         }
+    }
+
+    internal fun setAttachmentReaderForTest(reader: AttachmentReader) {
+        attachmentReader = reader
     }
 
     internal fun setVoiceRecorderForTest(

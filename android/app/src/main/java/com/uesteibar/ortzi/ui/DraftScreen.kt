@@ -152,9 +152,9 @@ fun DraftScreen(
         }
 
         val placeKey = Formatting.draftPlaceKey(place.botId, place.projectId)
-        val pendingVoices = state.pendingVoicesForDraft(placeKey)
+        val pendingSends = state.pendingSendsForDraft(placeKey)
 
-        if (pendingVoices.isEmpty()) {
+        if (pendingSends.isEmpty()) {
             Box(
                 modifier = Modifier
                     .weight(1f)
@@ -181,14 +181,14 @@ fun DraftScreen(
                 contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 24.dp),
             ) {
                 items(
-                    count = pendingVoices.size,
-                    key = { idx -> "pending_voice_${pendingVoices[pendingVoices.lastIndex - idx].id}" },
+                    count = pendingSends.size,
+                    key = { idx -> "pending_send_${pendingSends[pendingSends.lastIndex - idx].id}" },
                 ) { idx ->
-                    val note = pendingVoices[pendingVoices.lastIndex - idx]
-                    PendingVoiceRow(
-                        note = note,
-                        onRetry = { state.retryPendingVoice(note.id) },
-                        onDiscard = { state.discardPendingVoice(note.id) },
+                    val item = pendingSends[pendingSends.lastIndex - idx]
+                    PendingSendRow(
+                        item = item,
+                        onRetry = { state.retryPendingSend(item.id) },
+                        onDiscard = { state.discardPendingSend(item.id) },
                     )
                 }
             }
@@ -204,6 +204,9 @@ fun DraftScreen(
             }
             val startVoiceRecording = rememberVoiceMicStarter(state = state) {
                 state.startVoiceRecordingForDraft(place)
+            }
+            val pickFiles = rememberFilePickerLauncher(state = state) { uris ->
+                state.attachUrisForPlace(place, uris)
             }
 
             ComposerBox(
@@ -222,6 +225,10 @@ fun DraftScreen(
                 onMicClick = startVoiceRecording,
                 onVoiceDiscard = { state.discardVoiceRecording() },
                 onVoiceSend = { state.sendVoiceRecording() },
+                attachments = state.attachedFilesForPlace(place),
+                attachmentError = state.attachmentErrorForPlace(place),
+                onAttachClick = pickFiles,
+                onRemoveAttachment = { id -> state.removeAttachedFileForPlace(place, id) },
             )
         }
     }

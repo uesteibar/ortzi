@@ -3,6 +3,8 @@ package com.uesteibar.ortzi
 import android.content.Context
 import android.content.Intent
 import android.graphics.Color
+import android.net.Uri
+import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
@@ -68,10 +70,32 @@ class MainActivity : ComponentActivity() {
         if (intent?.getBooleanExtra(EXTRA_DEMO_MODE, false) == true) {
             ortziState.enterDemoModeIfDisconnected()
         }
+        if (savedInstanceState == null) {
+            handleShareIntent(intent)
+        }
         setContent {
             OrtziTheme {
                 OrtziRoot(state = ortziState)
             }
+        }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        if (intent.getBooleanExtra(EXTRA_DEMO_MODE, false)) {
+            ortziState.enterDemoModeIfDisconnected()
+        }
+        handleShareIntent(intent)
+    }
+
+    internal fun deliverNewIntentForTest(intent: Intent) {
+        onNewIntent(intent)
+    }
+
+    private fun handleShareIntent(intent: Intent?) {
+        val uris = extractSharedUris(intent)
+        if (uris.isNotEmpty()) {
+            ortziState.receiveSharedUris(uris)
         }
     }
 
@@ -90,6 +114,48 @@ class MainActivity : ComponentActivity() {
 
         fun demoIntent(context: Context): Intent =
             Intent(context, MainActivity::class.java).putExtra(EXTRA_DEMO_MODE, true)
+
+        fun extractSharedUris(intent: Intent?): List<String> {
+            if (intent == null) return emptyList()
+            val result = LinkedHashSet<String>()
+            when (intent.action) {
+                Intent.ACTION_SEND -> {
+                    val streamUri: Uri? = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                        intent.getParcelableExtra(Intent.EXTRA_STREAM, Uri::class.java)
+                    } else {
+                        @Suppress("DEPRECATION")
+                        intent.getParcelableExtra(Intent.EXTRA_STREAM)
+                    }
+                    if (streamUri != null) {
+                        result.add(streamUri.toString())
+                    }
+                }
+
+                Intent.ACTION_SEND_MULTIPLE -> {
+                    val streamUris: List<Uri>? = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                        intent.getParcelableArrayListExtra(Intent.EXTRA_STREAM, Uri::class.java)
+                    } else {
+                        @Suppress("DEPRECATION")
+                        intent.getParcelableArrayListExtra(Intent.EXTRA_STREAM)
+                    }
+                    streamUris?.forEach { uri -> result.add(uri.toString()) }
+                }
+
+                else -> return emptyList()
+            }
+            if (result.isEmpty()) {
+                val clip = intent.clipData
+                if (clip != null) {
+                    for (i in 0 until clip.itemCount) {
+                        val uri = clip.getItemAt(i)?.uri
+                        if (uri != null) {
+                            result.add(uri.toString())
+                        }
+                    }
+                }
+            }
+            return result.toList()
+        }
     }
 }
 
