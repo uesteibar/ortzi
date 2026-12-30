@@ -260,11 +260,21 @@ export const COMMANDS: readonly Command[] = [
   {
     id: 'model',
     group: 'chat',
-    label: 'Model and effort',
+    label: 'Change the model',
     keys: [['⇧', MOD, 'M']],
     combos: [{ key: 'm', mod: true, shift: true }],
     offered: has('model'),
     run: () => press('model'),
+  },
+  {
+    id: 'effort',
+    group: 'chat',
+    label: 'Change the effort',
+    keys: [['⇧', MOD, 'E']],
+    combos: [{ key: 'e', mod: true, shift: true }],
+    // A model without levels has no chip, and the key does nothing.
+    offered: has('effort'),
+    run: () => press('effort'),
   },
   {
     id: 'attach',
