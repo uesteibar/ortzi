@@ -82,8 +82,9 @@ const bot = (id: string, preview: string): BotRow => ({
   name: id,
   face: { shape: 'circle', color: '#000000', paths: [], image: null },
   chat: { conversationId: `c_${id}`, preview, timeMs: 1, mark: 'none', unread: false },
-  sessions: { needsYou: 0, working: 0, unread: 0 },
+  sessions: { needsYou: 0, working: 0, unread: 0, total: 0 },
   projects: [],
+  shortList: [],
   pinned: false,
 });
 

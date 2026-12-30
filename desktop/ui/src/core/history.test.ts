@@ -10,7 +10,7 @@ const bot = (id: string, sessions: string[] = []): BotRow => ({
   name: id,
   face: { shape: 'circle', color: '#000000', paths: [], image: null },
   chat: { conversationId: `c_${id}`, preview: '', timeMs: 1, mark: 'none', unread: false },
-  sessions: { needsYou: 0, working: 0, unread: 0 },
+  sessions: { needsYou: 0, working: 0, unread: 0, total: sessions.length },
   projects: sessions.length
     ? [
         {
@@ -24,13 +24,13 @@ const bot = (id: string, sessions: string[] = []): BotRow => ({
             timeMs: 1,
             mark: 'none',
             unread: false,
-            inShortList: true,
             archive: { archived: false, allowed: true, reason: null },
             pin: { pinned: false, allowed: true },
           })),
         },
       ]
     : [],
+  shortList: [],
   pinned: false,
 });
 

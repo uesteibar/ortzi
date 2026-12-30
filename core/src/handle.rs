@@ -253,7 +253,7 @@ impl Inner {
     fn apply(&mut self, events: Vec<Event>, now_ms: i64) {
         for event in events {
             self.apply_one(event, now_ms);
-            self.publish();
+            self.publish(now_ms);
         }
     }
 
@@ -370,7 +370,7 @@ impl Inner {
 
     fn prompt(&mut self, id: &str, said: Said, bubble: Option<String>, now_ms: i64) {
         let item_id = self.begin_turn(id, Some(&said), bubble, now_ms);
-        self.publish();
+        self.publish(now_ms);
         let conversation_id = id.to_string();
         self.command(
             Command::Prompt {
@@ -394,7 +394,7 @@ impl Inner {
             return;
         }
         let next = conv.queue.messages.remove(0);
-        self.publish();
+        self.publish(now_ms);
         let said = match self.queued_extras.remove(&next.id) {
             Some(extra) => Said {
                 text: if extra.only_files {
@@ -664,7 +664,7 @@ impl Inner {
             }) = waiting.pop_front()
             && let Line::Conversation(id) = &line
         {
-            self.publish();
+            self.publish(now_ms);
             self.unhold(id, message_id, queued, now_ms);
         }
         if self.lines.get(&line).is_some_and(VecDeque::is_empty) {
@@ -698,7 +698,7 @@ impl Inner {
         conv.request = None;
         conv.push_item(item_id, now_ms, ItemBody::Receipt { text: receipt });
         self.begin_turn(id, None, None, now_ms);
-        self.publish();
+        self.publish(now_ms);
         Ok(())
     }
 
@@ -781,7 +781,7 @@ impl Inner {
     }
 
     /// Turns the difference between the state and what the listener has into pushes.
-    fn publish(&mut self) {
+    fn publish(&mut self, now_ms: i64) {
         for (id, open) in &mut self.open {
             let Some(conv) = self.world.conv(id) else {
                 continue;
@@ -839,7 +839,7 @@ impl Inner {
                 );
             }
         }
-        let mut roster = project::roster(&self.world);
+        let mut roster = project::roster(&self.world, now_ms);
         roster.revision = self.roster.revision;
         // A draft is not pushed: a roster tells a shell to ask for it again.
         if self.world.prefs != self.prefs {
@@ -871,8 +871,9 @@ impl OrtziCore {
         clock: Arc<dyn Clock>,
         mut backend: Box<dyn Backend>,
     ) -> Arc<Self> {
-        let world = backend.load(clock.now_ms());
-        let roster = project::roster(&world);
+        let now_ms = clock.now_ms();
+        let world = backend.load(now_ms);
+        let roster = project::roster(&world, now_ms);
         let prefs = world.prefs.clone();
         Arc::new(Self {
             inner: Mutex::new(Inner {
@@ -1001,7 +1002,7 @@ impl OrtziCore {
             let now_ms = self.clock.now_ms();
             inner.run_due(now_ms);
             let result = intent(&mut inner, now_ms);
-            inner.publish();
+            inner.publish(now_ms);
             // Queued under the state lock, so pushes keep the order of the changes.
             lock(&self.outbox).queue.extend(inner.pushes.drain(..));
             result
@@ -1254,7 +1255,7 @@ impl OrtziCore {
     pub fn open_conversation(&self, conversation_id: String) -> Result<(), OrtziError> {
         self.run(|inner, now_ms| {
             inner.open(&conversation_id)?;
-            inner.publish();
+            inner.publish(now_ms);
             inner.command(Command::Load { conversation_id }, now_ms);
             Ok(())
         })

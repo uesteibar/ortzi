@@ -75,16 +75,24 @@ Take every value from `mocks/r3/shared/tokens.css`. The main ones:
 
 - Home is one list: Needs you, Pinned, then the bots.
 - A tap on a bot row opens its bot chat. A 48 px target at the right opens the bot in place.
-- Inside an open bot: a grey "New session" row first, then the project headers, then the sessions under each header. A bot without sessions shows only the "New session" row.
+- **Inside an open bot** stands only what matters now: a grey "New session" row, then its recent sessions by project, then "See all". Their text starts under the bot's name (76 dp).
+  - The sessions: every one that needs him, works or is unread, and of the others the latest five of the last 24 hours, for the whole bot. A pinned session gets no place for its pin.
+  - The groups: the project of the strongest session first (started here, needs you, working, unread, then the latest activity), and the same order inside a group. Sessions with no project are the group "No project". A project with nothing to show has no group.
+  - A group header is the project's name and a 48 dp "+" ("No project" has none). It does not collapse, and has no count and no chevron.
+  - "See all" shows the number of sessions in grey and a chevron at the right. With only empty projects it has no number. A bot with no project and no session has no "See all".
 - The row of the open bot sticks to the top while its sessions scroll.
-- A project shows its active sessions (needs you, working, unread), filled up to three rows with the most recent, then "All 41", which opens the rest in place and turns into "Show less".
-- A session row shows the title and its mark. It shows no time.
+- A session row on the home shows the title and its mark. It shows no time.
+- **"See all"** is a screen with every project of the bot and all its sessions:
+  - The top bar is that of a chat: the Up arrow, the face, the bot's name over "All sessions", and "+". Under it stands a sunk field, "Filter sessions", which does not take the focus by itself.
+  - The projects with sessions come first, in the core's order, then the empty ones. A header has the chevron, the name, the count, the mark when it is collapsed, and the 48 dp "+". It sticks while its sessions scroll, and the phone remembers what is collapsed.
+  - A row is that of the home, with the time at the right when it has no mark.
+  - The filter matches titles and project names, as on the Mac, also in a collapsed project. With no match: "No session matches “x”."
 - A collapsed bot with work in its sessions shows one quiet line for it, only when there is something to say.
 - Every row and target is at least 48 px high.
-- A conversation takes the whole screen: a top bar with the Up arrow, the face, the title and "+". The Up arrow and system Back return to the chat he came from, else to home.
+- A conversation takes the whole screen: a top bar with the Up arrow, the face, the title and "+". The Up arrow and system Back return to the chat he came from, else to the list he opened it from: "See all" as he left it, with its place and its filter, or home at its place.
 - It must read as Android: no bottom tab bar, no "‹ Back" text button.
 - **Rename a session:** a long press on a session row offers "Rename" alongside "Archive" in the row sheet, opening a plain monochrome dialog with the title selected, "Cancel" and "Rename" (never offered on a bot chat; a refused rename shows the reason in the snackbar and keeps the old title).
-- **Empty projects:** every project header under an open bot—and in the new-session place picker—shows even when it has zero sessions, with a 48 dp "+" button at the right end that opens a draft for that place.
+- **Empty projects** show in "See all" and in the new-session place picker, not under an open bot.
 - **Pinned bots:** bots draw in the order given by the core (pinned first, then latest activity); a long press on a bot row offers "Pin to top" / "Unpin" in the row sheet (kept on the device in pinned order and sent via `setPinnedBots`), and pinned bots show a small grey pin glyph next to their name.
 
 ## Desktop: the rail, then the sessions
@@ -160,7 +168,8 @@ A new session is a **draft**: an empty chat for one place, with the cursor in th
 
 Entry points on the phone:
 - The "New session" row inside an open bot: that bot, no project.
-- "+" at the right of a project header: that project.
+- "+" at the right of a project header, on the home and in "See all": that project.
+- "+" in the top bar of "See all": that bot, no project.
 - "+" in the top bar of a conversation: the same bot and project.
 - "+" in the top bar of home: opens the draft directly on the most recent place.
 - A long press on a bot row: "New session" in the sheet.

@@ -27,15 +27,12 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -48,10 +45,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
-import androidx.compose.ui.text.SpanStyle
-import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
@@ -61,16 +55,17 @@ import com.uesteibar.ortzi.OrtziState
 import com.uesteibar.ortzi.R
 import com.uesteibar.ortzi.theme.OrtziColors
 import com.uesteibar.ortzi.theme.OrtziWeights
-import kotlinx.coroutines.delay
 import uniffi.ortzi_core.BotRow
 import uniffi.ortzi_core.ConnectionState
 import uniffi.ortzi_core.Mark
 import uniffi.ortzi_core.NeedsYouRow
 import uniffi.ortzi_core.PinnedRow
 import uniffi.ortzi_core.PlaceRef
-import uniffi.ortzi_core.ProjectRow
 import uniffi.ortzi_core.SessionCounts
-import uniffi.ortzi_core.SessionRow
+import uniffi.ortzi_core.SessionGroup
+
+/** Where the text under an open bot starts: under the name of the bot. */
+private val SessionTextStart = 76.dp
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -80,19 +75,13 @@ fun HomeScreen(
     onOpenSearch: () -> Unit,
     onOpenDraft: (PlaceRef) -> Unit,
     onOpenNewDraft: () -> Unit = {},
+    onOpenAllSessions: (String) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val roster = state.roster
     var menuTarget by remember { mutableStateOf<RowMenuTarget?>(null) }
-    var renameTarget by remember { mutableStateOf<Pair<String, String>?>(null) }
     var showGatewaySheet by remember { mutableStateOf(false) }
-    var nowMs by remember { mutableLongStateOf(System.currentTimeMillis()) }
-    LaunchedEffect(Unit) {
-        while (true) {
-            delay(30_000L)
-            nowMs = System.currentTimeMillis()
-        }
-    }
+    val nowMs = rememberNowMs()
 
     Box(
         modifier = modifier
@@ -115,11 +104,12 @@ fun HomeScreen(
                 )
             }
 
-            val listState = rememberLazyListState()
+            val listState = state.homeList
+            val hasNeedsYou = roster?.needsYou?.isNotEmpty() == true
             val hasPinned = roster?.pinned?.isNotEmpty() == true
-            // A list at its top holds on to its first row: "Pinned" would appear above it, out of sight.
-            // An effect, to run before this change is measured.
-            DisposableEffect(hasPinned) {
+            // A list at its top holds on to its first row: "Needs you" or "Pinned" would appear above it,
+            // out of sight. An effect, to run before this change is measured.
+            DisposableEffect(hasNeedsYou, hasPinned) {
                 if (listState.firstVisibleItemIndex == 0 && listState.firstVisibleItemScrollOffset == 0) {
                     listState.requestScrollToItem(0)
                 }
@@ -159,34 +149,16 @@ fun HomeScreen(
                         key = { "pin_${it.session.conversationId}" },
                     ) { row ->
                         val session = row.session
-                        SwipeableHomeRow(
+                        SwipeableSession(
                             rowKey = "pin_${session.conversationId}",
-                            canArchive = session.archive.allowed,
-                            unread = session.unread,
-                            onArchiveCommit = { onResult ->
-                                state.archiveConversation(session.conversationId, session.title, onResult)
-                            },
-                            onArchiveRefused = {
-                                state.archiveConversation(session.conversationId, session.title)
-                            },
-                            onToggleUnread = {
-                                state.toggleUnread(session.conversationId, session.unread)
-                            },
+                            session = session,
+                            state = state,
                             modifier = Modifier.animateItem(),
                         ) {
                             PinnedRowItem(
                                 row = row,
                                 onClick = { onOpenConversation(session.conversationId) },
-                                onLongPress = {
-                                    menuTarget = RowMenuTarget.Session(
-                                        conversationId = session.conversationId,
-                                        title = session.title,
-                                        face = row.face,
-                                        unread = session.unread,
-                                        archive = session.archive,
-                                        pin = session.pin,
-                                    )
-                                },
+                                onLongPress = { menuTarget = sessionMenu(session, row.face) },
                             )
                         }
                     }
@@ -283,129 +255,43 @@ fun HomeScreen(
                                 )
                             }
 
-                            if (bot.projects.isEmpty()) {
-                                item(key = "no_sessions_${bot.id}") {
-                                    Text(
-                                        text = "No sessions yet",
-                                        fontSize = 14.sp,
-                                        lineHeight = 20.sp,
-                                        color = OrtziColors.Ink3,
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .padding(start = 53.dp, end = 20.dp, top = 4.dp, bottom = 6.dp)
-                                            .testTag("no_sessions_${bot.id}"),
+                            bot.shortList.forEach { group ->
+                                val projectKey = Formatting.projectKey(bot.id, group.projectId)
+                                item(key = "proj_$projectKey") {
+                                    SessionGroupHeader(
+                                        botName = bot.name,
+                                        group = group,
+                                        projectKey = projectKey,
+                                        onNewSession = {
+                                            onOpenDraft(PlaceRef(botId = bot.id, projectId = group.projectId))
+                                        },
+                                        modifier = Modifier.animateItem(),
+                                    )
+                                }
+                                items(
+                                    items = group.sessions,
+                                    key = { "ses_${it.conversationId}" },
+                                ) { session ->
+                                    SessionListRow(
+                                        session = session,
+                                        state = state,
+                                        textStart = SessionTextStart,
+                                        onClick = { onOpenConversation(session.conversationId) },
+                                        onLongPress = { menuTarget = sessionMenu(session, bot.face) },
+                                        modifier = Modifier.animateItem(),
                                     )
                                 }
                             }
 
-                            bot.projects.forEach { project ->
-                                val projectKey = Formatting.projectKey(bot.id, project.id)
-                                val collapsed = state.isProjectCollapsed(bot.id, project.id)
-                                val showingAll = state.isProjectShowingAll(bot.id, project.id)
-
-                                item(key = "proj_${projectKey}") {
-                                    ProjectHeaderRow(
+                            if (bot.projects.isNotEmpty()) {
+                                item(key = "see_all_${bot.id}") {
+                                    SeeAllRow(
+                                        botId = bot.id,
                                         botName = bot.name,
-                                        project = project,
-                                        projectKey = projectKey,
-                                        collapsed = collapsed,
-                                        onToggleCollapse = {
-                                            state.toggleProjectCollapsed(bot.id, project.id)
-                                        },
-                                        onNewSession = {
-                                            onOpenDraft(PlaceRef(botId = bot.id, projectId = project.id))
-                                        },
+                                        total = bot.sessions.total,
+                                        onClick = { onOpenAllSessions(bot.id) },
+                                        modifier = Modifier.animateItem(),
                                     )
-                                }
-
-                                if (!collapsed) {
-                                    val shortList = project.sessions.filter { it.inShortList }
-                                    val restList = project.sessions.filter { !it.inShortList }
-
-                                    items(
-                                        items = shortList,
-                                        key = { "ses_${it.conversationId}" },
-                                    ) { session ->
-                                        SwipeableHomeRow(
-                                            rowKey = "ses_${session.conversationId}",
-                                            canArchive = session.archive.allowed,
-                                            unread = session.unread,
-                                            onArchiveCommit = { onResult ->
-                                                state.archiveConversation(session.conversationId, session.title, onResult)
-                                            },
-                                            onArchiveRefused = {
-                                                state.archiveConversation(session.conversationId, session.title)
-                                            },
-                                            onToggleUnread = {
-                                                state.toggleUnread(session.conversationId, session.unread)
-                                            },
-                                            modifier = Modifier.animateItem(),
-                                        ) {
-                                            SessionRowItem(
-                                                session = session,
-                                                onClick = { onOpenConversation(session.conversationId) },
-                                                onLongPress = {
-                                                    menuTarget = RowMenuTarget.Session(
-                                                        conversationId = session.conversationId,
-                                                        title = session.title,
-                                                        face = bot.face,
-                                                        unread = session.unread,
-                                                        archive = session.archive,
-                                                        pin = session.pin,
-                                                    )
-                                                },
-                                            )
-                                        }
-                                    }
-
-                                    if (restList.isNotEmpty()) {
-                                        item(key = "more_${projectKey}") {
-                                            ShowAllSessionsRow(
-                                                total = project.count,
-                                                showingAll = showingAll,
-                                                onClick = {
-                                                    state.toggleProjectShowAll(bot.id, project.id)
-                                                },
-                                            )
-                                        }
-                                        if (showingAll) {
-                                            items(
-                                                items = restList,
-                                                key = { "ses_rest_${it.conversationId}" },
-                                            ) { session ->
-                                                SwipeableHomeRow(
-                                                    rowKey = "ses_${session.conversationId}",
-                                                    canArchive = session.archive.allowed,
-                                                    unread = session.unread,
-                                                    onArchiveCommit = {
-                                                        state.archiveConversation(session.conversationId, session.title)
-                                                    },
-                                                    onArchiveRefused = {
-                                                        state.archiveConversation(session.conversationId, session.title)
-                                                    },
-                                                    onToggleUnread = {
-                                                        state.toggleUnread(session.conversationId, session.unread)
-                                                    },
-                                                    modifier = Modifier.animateItem(),
-                                                ) {
-                                                    SessionRowItem(
-                                                        session = session,
-                                                        onClick = { onOpenConversation(session.conversationId) },
-                                                        onLongPress = {
-                                                            menuTarget = RowMenuTarget.Session(
-                                                                conversationId = session.conversationId,
-                                                                title = session.title,
-                                                                face = bot.face,
-                                                                unread = session.unread,
-                                                                archive = session.archive,
-                                                                pin = session.pin,
-                                                            )
-                                                        },
-                                                    )
-                                                }
-                                            }
-                                        }
-                                    }
                                 }
                             }
 
@@ -450,33 +336,13 @@ fun HomeScreen(
         }
     }
 
-    val activeMenu = menuTarget
-    if (activeMenu != null) {
-        RowMenuSheet(
-            target = activeMenu,
-            onDismiss = { menuTarget = null },
-            onOpenConversation = onOpenConversation,
-            onToggleUnread = { id, unread -> state.toggleUnread(id, unread) },
-            onTogglePin = { botId -> state.togglePinBot(botId) },
-            onSetSessionPinned = { id, pinned -> state.setSessionPinned(id, pinned) },
-            onRename = { id, title -> renameTarget = id to title },
-            onArchive = { id, title -> state.archiveConversation(id, title) },
-            onNewSession = onOpenDraft,
-        )
-    }
-
-    val activeRename = renameTarget
-    if (activeRename != null) {
-        RenameSessionDialog(
-            conversationId = activeRename.first,
-            initialTitle = activeRename.second,
-            onDismiss = { renameTarget = null },
-            onConfirm = { nextTitle ->
-                renameTarget = null
-                state.renameSession(activeRename.first, nextTitle)
-            },
-        )
-    }
+    RowMenu(
+        target = menuTarget,
+        state = state,
+        onDismiss = { menuTarget = null },
+        onOpenConversation = onOpenConversation,
+        onOpenDraft = onOpenDraft,
+    )
 
     if (showGatewaySheet) {
         GatewaySheet(
@@ -945,166 +811,84 @@ private fun NewSessionRow(
     }
 }
 
+/** A project in the short list of an open bot. It does not collapse: "See all" has that. */
 @Composable
-private fun ProjectHeaderRow(
+private fun SessionGroupHeader(
     botName: String,
-    project: ProjectRow,
+    group: SessionGroup,
     projectKey: String,
-    collapsed: Boolean,
-    onToggleCollapse: () -> Unit,
     onNewSession: () -> Unit,
+    modifier: Modifier = Modifier,
 ) {
-    val chevronRotation by animateFloatAsState(
-        targetValue = if (collapsed) 0f else 90f,
-        animationSpec = tween(durationMillis = 180, easing = FastOutSlowInEasing),
-        label = "project_chevron_$projectKey",
-    )
-
     Row(
-        modifier = Modifier
+        modifier = modifier
             .fillMaxWidth()
             .height(48.dp)
+            .padding(start = SessionTextStart, end = if (group.projectId == null) 20.dp else 0.dp)
             .testTag("project_row_$projectKey"),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Row(
-            modifier = Modifier
-                .weight(1f)
-                .height(48.dp)
-                .clickable(role = Role.Button, onClick = onToggleCollapse)
-                .padding(start = 54.dp, end = 4.dp)
-                .semantics {
-                    stateDescription = if (collapsed) "Collapsed" else "Expanded"
-                }
-                .testTag("project_toggle_$projectKey"),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-        ) {
-            OrtziIcon(
-                resId = R.drawable.ic_chevron_right,
-                contentDescription = null,
-                size = 14.dp,
-                tint = OrtziColors.ChevronMuted,
-                modifier = Modifier
-                    .padding(end = 3.dp)
-                    .rotate(chevronRotation),
-            )
-            Text(
-                text = project.name,
-                fontSize = 13.sp,
-                fontWeight = OrtziWeights.MediumStrong,
-                color = OrtziColors.Ink3,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-            Text(
-                text = project.count.toString(),
-                fontSize = 12.5.sp,
-                fontWeight = OrtziWeights.Regular,
-                color = OrtziColors.Ink3,
-                maxLines = 1,
-            )
-            if (collapsed && project.mark != Mark.NONE) {
-                Box(
-                    modifier = Modifier.padding(start = 4.dp),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    StatusMark(
-                        mark = project.mark,
-                        modifier = Modifier.testTag("project_mark_$projectKey"),
-                    )
-                }
-            }
-        }
-
-        if (project.id != null) {
-            OrtziIconButton(
-                resId = R.drawable.ic_plus,
-                contentDescription = "New session in $botName › ${project.name}",
+        Text(
+            text = group.name,
+            fontSize = 13.sp,
+            fontWeight = OrtziWeights.MediumStrong,
+            color = OrtziColors.Ink3,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f),
+        )
+        if (group.projectId != null) {
+            ProjectPlus(
+                botName = botName,
+                projectName = group.name,
+                projectKey = projectKey,
                 onClick = onNewSession,
-                iconSize = 18.dp,
-                tint = OrtziColors.Ink3,
-                modifier = Modifier
-                    .padding(end = 6.dp)
-                    .testTag("project_plus_$projectKey"),
             )
         }
     }
 }
 
-@OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun SessionRowItem(
-    session: SessionRow,
+private fun SeeAllRow(
+    botId: String,
+    botName: String,
+    total: UInt,
     onClick: () -> Unit,
-    onLongPress: () -> Unit,
+    modifier: Modifier = Modifier,
 ) {
     Row(
-        modifier = Modifier
+        modifier = modifier
             .fillMaxWidth()
             .height(48.dp)
-            .combinedClickable(
-                role = Role.Button,
-                onClick = onClick,
-                onLongClick = onLongPress,
-            )
-            .padding(start = 76.dp, end = 20.dp)
-            .testTag("session_${session.conversationId}"),
+            .clickable(role = Role.Button, onClick = onClick)
+            .padding(start = SessionTextStart, end = 22.dp)
+            .semantics { contentDescription = "See all sessions of $botName" }
+            .testTag("see_all_$botId"),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
     ) {
-        Row(
-            modifier = Modifier.weight(1f),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-        ) {
-            SessionTitle(session = session, modifier = Modifier.weight(1f, fill = false))
-            if (session.pin.pinned) {
-                OrtziIcon(
-                    resId = R.drawable.ic_pin,
-                    contentDescription = "Pinned",
-                    size = 13.dp,
-                    tint = OrtziColors.Ink3,
-                    modifier = Modifier.testTag("session_pin_${session.conversationId}"),
-                )
-            }
+        Text(
+            text = "See all",
+            fontSize = 15.sp,
+            color = OrtziColors.Ink2,
+            maxLines = 1,
+        )
+        if (total > 0u) {
+            Text(
+                text = total.toString(),
+                fontSize = 13.sp,
+                color = OrtziColors.Ink3,
+                maxLines = 1,
+            )
         }
-        if (session.mark != Mark.NONE) {
-            Box(
-                modifier = Modifier.width(20.dp),
-                contentAlignment = Alignment.Center,
-            ) {
-                StatusMark(
-                    mark = session.mark,
-                    modifier = Modifier.testTag("session_mark_${session.conversationId}"),
-                )
-            }
-        }
+        Spacer(modifier = Modifier.weight(1f))
+        OrtziIcon(
+            resId = R.drawable.ic_chevron_right,
+            contentDescription = null,
+            size = 18.dp,
+            tint = OrtziColors.Ink3,
+        )
     }
-}
-
-@Composable
-private fun SessionTitle(session: SessionRow, modifier: Modifier = Modifier) {
-    val parts = remember(session.title) { Formatting.splitSessionTitle(session.title) }
-    val titleColor = if (session.mark != Mark.NONE) OrtziColors.Ink else OrtziColors.Ink2
-    Text(
-        text = buildAnnotatedString {
-            if (parts.key != null) {
-                withStyle(SpanStyle(color = OrtziColors.Ink3)) {
-                    append(parts.key)
-                    append("  ")
-                }
-            }
-            withStyle(SpanStyle(color = titleColor)) {
-                append(parts.title)
-            }
-        },
-        fontSize = 15.sp,
-        lineHeight = 20.sp,
-        maxLines = 1,
-        overflow = TextOverflow.Ellipsis,
-        modifier = modifier,
-    )
 }
 
 /// A row of "Pinned": it stands outside its project, so the bot's face says whose it is.
@@ -1149,42 +933,6 @@ private fun PinnedRowItem(
                 )
             }
         }
-    }
-}
-
-@Composable
-private fun ShowAllSessionsRow(
-    total: UInt,
-    showingAll: Boolean,
-    onClick: () -> Unit,
-) {
-    val chevronRotation by animateFloatAsState(
-        targetValue = if (showingAll) 180f else 0f,
-        animationSpec = tween(durationMillis = 200, easing = FastOutSlowInEasing),
-        label = "show_all_chevron",
-    )
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .height(48.dp)
-            .clickable(role = Role.Button, onClick = onClick)
-            .padding(start = 76.dp, end = 20.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(4.dp),
-    ) {
-        Text(
-            text = if (showingAll) "Show less" else "All $total",
-            fontSize = 14.sp,
-            color = OrtziColors.Ink3,
-            maxLines = 1,
-        )
-        OrtziIcon(
-            resId = R.drawable.ic_chevron_down,
-            contentDescription = null,
-            size = 14.dp,
-            tint = OrtziColors.Ink3,
-            modifier = Modifier.rotate(chevronRotation),
-        )
     }
 }
 

@@ -7,6 +7,6 @@ import type { SessionRow } from "./SessionRow";
  */
 export type PinnedRow = { botId: string, face: Face, 
 /**
- * The row that the session has in its project. `in_short_list` means nothing here.
+ * The row that the session has in its project.
  */
 session: SessionRow, };

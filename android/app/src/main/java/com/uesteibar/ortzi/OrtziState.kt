@@ -8,6 +8,7 @@ import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
 import android.view.Choreographer
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -141,6 +142,14 @@ class OrtziState(
     var searchOpen: Boolean by mutableStateOf(false)
         private set
 
+    /** Set while "See all" of a bot is on the screen, or under the chat or draft that is. */
+    var allSessions: AllSessions? by mutableStateOf(null)
+        private set
+
+    /** Where he was in the home list. */
+    var homeList = LazyListState()
+        private set
+
     private var trail: List<String> = emptyList()
 
     /** Opened from outside the lists, as an archived session is from the finder: still places. */
@@ -178,9 +187,6 @@ class OrtziState(
         private set
 
     var collapsedProjects: Set<String> by mutableStateOf(loadSet(KEY_COLLAPSED_PROJECTS))
-        private set
-
-    var expandedProjectsAll: Set<String> by mutableStateOf(emptySet())
         private set
 
     var drafts: Map<String, String> by mutableStateOf(emptyMap())
@@ -530,6 +536,8 @@ class OrtziState(
         conversation = null
         loadingOlderConversationId = null
         searchOpen = false
+        allSessions = null
+        homeList = LazyListState()
         activeDraft = null
         trail = emptyList()
         unlisted.clear()
@@ -555,6 +563,7 @@ class OrtziState(
                     handleConnectRoster(generation, roster)
                 } else if (PatchApplier.shouldAcceptRoster(this@OrtziState.roster, roster)) {
                     this@OrtziState.roster = roster
+                    if (roster.bots.none { it.id == allSessions?.botId }) closeAllSessions()
                     refreshActiveDraft()
                 }
             }
@@ -783,6 +792,14 @@ class OrtziState(
 
     fun closeSearch() {
         searchOpen = false
+    }
+
+    fun openAllSessions(botId: String) {
+        allSessions = AllSessions(botId)
+    }
+
+    fun closeAllSessions() {
+        allSessions = null
     }
 
     fun search(query: String): SearchResults =
@@ -1056,7 +1073,7 @@ class OrtziState(
         }
     }
 
-    /** Back from a chat: to the chat he came from, else to Home. */
+    /** Back from a chat: to the chat he came from, else to the list that he left. */
     fun back() {
         val (target, rest) = BackTrail.pop(trail, openConversationId, ::exists)
         if (target == null) {
@@ -1078,7 +1095,7 @@ class OrtziState(
                 }
         }
 
-    /** A move that starts at Home starts a new trail. */
+    /** A move that starts at Home or at "See all" starts a new trail. */
     private fun forgetTrailAtHome() {
         if (openConversationId == null && activeDraft == null) trail = emptyList()
     }
@@ -1345,18 +1362,6 @@ class OrtziState(
     fun isProjectCollapsed(botId: String, projectId: String?): Boolean =
         Formatting.projectKey(botId, projectId) in collapsedProjects
 
-    fun toggleProjectShowAll(botId: String, projectId: String?) {
-        val key = Formatting.projectKey(botId, projectId)
-        expandedProjectsAll = if (key in expandedProjectsAll) {
-            expandedProjectsAll - key
-        } else {
-            expandedProjectsAll + key
-        }
-    }
-
-    fun isProjectShowingAll(botId: String, projectId: String?): Boolean =
-        Formatting.projectKey(botId, projectId) in expandedProjectsAll
-
     fun draftFor(conversationId: String): String = drafts[conversationId].orEmpty()
 
     fun updateDraft(conversationId: String, text: String) {
@@ -1416,6 +1421,7 @@ class OrtziState(
             activeDraft = null
         }
         searchOpen = false
+        closeAllSessions()
         showModelSheet = false
         showEffortSheet = false
         sharedIncomingError = null
