@@ -65,12 +65,40 @@ function Tray({ conversationId, onEdit }: { conversationId: string; onEdit(id: s
   );
 }
 
+/** In place of the composer: an archived session takes no input until it is restored. */
+function Archived({ conversationId }: { conversationId: string }) {
+  const store = useCoreStore();
+  return (
+    <div className="shelved">
+      <span>Archived</span>
+      <button
+        type="button"
+        className="btn btn-s"
+        onClick={() => void store.send({ method: 'restore', params: { conversationId } })}
+      >
+        Restore
+      </button>
+    </div>
+  );
+}
+
 export function Foot({ conversationId }: { conversationId: string }) {
   const [editingId, setEditingId] = useState<string | null>(null);
   // A message that was sent or removed meanwhile is no longer being edited.
   const editing = useCore(
     (s) => s.conversation!.queue.messages.find((m) => m.id === editingId) ?? null,
   );
+  const archived = useCore((s) => s.conversation!.archive.archived);
+  if (archived) {
+    return (
+      <div className="foot">
+        <div className="foot-in">
+          <Tasks />
+          <Archived conversationId={conversationId} />
+        </div>
+      </div>
+    );
+  }
   return (
     <div className="foot">
       <div className="foot-in">

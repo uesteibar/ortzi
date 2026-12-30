@@ -46,15 +46,24 @@ export function arrive(box: HTMLElement | null, conversationId: string) {
   );
 }
 
-const rowElement = (conversationId: string) =>
-  [...document.querySelectorAll<HTMLElement>(ROW)].find(
+const inPinned = (row: HTMLElement) => row.hasAttribute('data-pinned');
+
+/** A pinned session has two rows: the focused one, else the one in its project. */
+function rowElement(conversationId: string) {
+  const rows = [...document.querySelectorAll<HTMLElement>(ROW)].filter(
     (row) => row.dataset.session === conversationId,
   );
+  return (
+    rows.find((row) => row === document.activeElement) ??
+    rows.find((row) => !inPinned(row)) ??
+    rows[0]
+  );
+}
 
-/** The next row he can see, else the one before. */
+/** The next row of the same list that he can see, else the one before. */
 function neighbour(row: HTMLElement) {
   const rows = [...document.querySelectorAll<HTMLElement>(ROW)].filter(
-    (other) => other.getClientRects().length > 0,
+    (other) => inPinned(other) === inPinned(row) && other.getClientRects().length > 0,
   );
   const at = rows.indexOf(row);
   return rows[at + 1] ?? rows[at - 1];

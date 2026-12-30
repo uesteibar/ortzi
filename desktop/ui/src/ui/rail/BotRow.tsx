@@ -7,6 +7,7 @@ import { chord } from '../keys';
 import { Mark, MARK_CLASS, MARK_LABEL } from '../Mark';
 import { type At, Menu } from '../Menu';
 import { PinGlyph } from '../PinGlyph';
+import { pinLabel } from '../pins';
 import { setPinned } from '../prefs';
 import { sessionsLine, shownBot } from '../roster';
 import { RowKeys } from '../RowKeys';
@@ -29,7 +30,7 @@ export const BotRow = memo(function BotRow({ bot, index, rail, card }: Props) {
   const [menu, setMenu] = useState<At | null>(null);
   const closeMenu = useCallback(() => setMenu(null), []);
   const pin = {
-    label: bot.pinned ? 'Unpin' : 'Pin to top',
+    label: pinLabel(bot.pinned),
     run() {
       setPinned(bot.id, !bot.pinned);
       store.tellPins();

@@ -10,7 +10,7 @@ test('Ctrl+K opens the finder, typing filters, ↓ and ↵ open the second row, 
 
   await app.keyboard.press('Control+k');
   await expect(field).toBeFocused();
-  await expect(finder.locator('.f-h')).toHaveText(['Recent', 'Bot chats', 'Commands']);
+  await expect(finder.locator('.f-h')).toHaveText(['Recent', 'Bot chats', 'Commands', 'More']);
   await expect(rows.first()).toHaveAttribute('aria-selected', 'true');
   const all = await rows.count();
 
@@ -38,7 +38,7 @@ test('with nothing typed, the five sessions active last are first, above the bot
   const rows = finder.getByRole('option');
   await app.keyboard.press('Control+k');
 
-  await expect(finder.locator('.f-h')).toHaveText(['Recent', 'Bot chats', 'Commands']);
+  await expect(finder.locator('.f-h')).toHaveText(['Recent', 'Bot chats', 'Commands', 'More']);
   // "Recent" is the five rows above the first bot chat, the latest first, of more than one bot.
   await expect(rows.nth(5).locator('.f-p')).toHaveText('Bot chat');
   const titles = [
@@ -105,9 +105,11 @@ test('commands come first, ranked by the core, with their keys', async ({ app })
   const row = app.locator('.srow[data-session]', { hasText: 'MER-366' });
   await row.focus();
   await app.keyboard.press('Control+k');
-  // With nothing typed, only the sheet is offered, at the end.
-  await expect(finder.locator('.f-h')).toHaveText(['Recent', 'Bot chats', 'Commands']);
-  await expect(rows.last()).toContainText('Keyboard shortcuts');
+  // With nothing typed, only the sheet is offered, the last command before "More".
+  await expect(finder.locator('.f-h')).toHaveText(['Recent', 'Bot chats', 'Commands', 'More']);
+  await expect(finder.locator('.f-h:text("Commands") + [role=option]')).toContainText(
+    'Keyboard shortcuts',
+  );
 
   // A chain of word starts.
   await app.keyboard.type('kesh');

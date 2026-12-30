@@ -67,7 +67,7 @@ test('a right click on the title over the chat renames the session', async ({ ap
   await botRow(app, 'Orbit').click();
   await row(app, OLD).click();
   await heading(app).click({ button: 'right' });
-  await expect(menu(app).getByRole('menuitem')).toHaveText(['Rename']);
+  await expect(menu(app).getByRole('menuitem')).toHaveText(['Pin to top', 'Rename']);
   await item(app, 'Rename').click();
   await expect(field(app)).toBeFocused();
   await app.keyboard.type('From the top');
@@ -94,7 +94,9 @@ test('the menu of a row also archives, and Esc closes it', async ({ app }) => {
   // One that is not at work, so it can be archived.
   const name = await sessions(app).locator('.srw.can .st').first().innerText();
   await row(app, name).click({ button: 'right' });
-  await expect(menu(app).getByRole('menuitem')).toHaveText(['Rename', 'Archive']);
+  await expect(menu(app).getByRole('menuitem')).toHaveText(['Pin to top', 'Rename', 'Archive']);
+  await expect(item(app, 'Pin to top')).toBeFocused();
+  await app.keyboard.press('ArrowDown');
   await expect(item(app, 'Rename')).toBeFocused();
   await app.keyboard.press('ArrowDown');
   await expect(item(app, 'Archive')).toBeFocused();
