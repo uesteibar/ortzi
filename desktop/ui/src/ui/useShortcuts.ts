@@ -2,7 +2,7 @@
 import { useEffect } from 'react';
 import type { CoreStore } from '../core/store';
 import { useCoreStore } from './core';
-import { commandFor } from './keymap';
+import { commandFor, isTravel } from './keymap';
 import { listKey } from './listKeys';
 import { composerField, leaveEmptyDraft } from './newSession';
 import { finder, help } from './screen';
@@ -52,6 +52,7 @@ export function useShortcuts() {
   const store = useCoreStore();
   useEffect(() => {
     const before = (event: KeyboardEvent) => {
+      if (isTravel(event)) event.preventDefault();
       if (command(store, event, true)) event.stopPropagation();
     };
     const onKey = (event: KeyboardEvent) => {
