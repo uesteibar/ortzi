@@ -443,6 +443,7 @@ fn ask(world: &mut World, id: &str, payload: &Value, guard: &Guard) {
     let dropped = before.is_some_and(|before| before.dropped && before.model_id == model_id);
     let question = Question {
         model_id,
+        provider: provider.map(str::to_string),
         effort: serde_json::from_value(payload[Change::MODEL_EFFORT].clone()).ok(),
         text: plain(guard.confirm_message.as_deref().unwrap_or_default()),
         payload: yes,
@@ -1754,6 +1755,19 @@ impl Sessions {
                 let provider = self.threads.get(&conv.id);
                 let provider = provider.and_then(|t| t.heard_provider.as_deref());
                 conv.model_id = listed(&world.models, &conv.model_id, provider);
+            }
+        }
+        // Any fallback or guard recorded before `world.models` arrived still holds bare names.
+        for id in self.threads.keys() {
+            self.say_fallback(world, id);
+        }
+        for question in world.questions.values_mut() {
+            if world.models.iter().all(|m| m.id != question.model_id) {
+                question.model_id = listed(
+                    &world.models,
+                    &question.model_id,
+                    question.provider.as_deref(),
+                );
             }
         }
     }

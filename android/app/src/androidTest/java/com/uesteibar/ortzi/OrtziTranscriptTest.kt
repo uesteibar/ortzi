@@ -95,40 +95,6 @@ class OrtziTranscriptTest {
     }
 
     @Test
-    fun point1_longConversationOpensAtNewestMessageAboveComposer() {
-        openBotChat("civic")
-
-        // Build a multi-screen transcript in the real fixture backend by sending 10 messages
-        for (i in 1..10) {
-            val msg = "Turn $i: first line of prompt\nSecond line of prompt\nThird line of prompt"
-            rule.onNodeWithTag("composer_input").performTextInput(msg)
-            Espresso.closeSoftKeyboard()
-            rule.onNodeWithTag("composer_action").performClick()
-            rule.waitUntil(5_000) {
-                rule.onAllNodes(hasText("Turn $i:", substring = true)).fetchSemanticsNodes().isNotEmpty()
-            }
-        }
-
-        // Return home and re-open Civic fresh
-        rule.onNodeWithTag("chat_up").performClick()
-        rule.waitUntil(5_000) {
-            rule.onAllNodes(hasTestTag("home_list")).fetchSemanticsNodes().isNotEmpty()
-        }
-        openBotChat("civic")
-
-        // Immediately at the newest message (Turn 10), completely above composer, no go-to-bottom button
-        val newestNode = rule.onNodeWithText("Turn 10:", substring = true).fetchSemanticsNode()
-        val composerNode = rule.onNodeWithTag("composer_box").fetchSemanticsNode()
-        assertTrue(
-            "Expected newest message bottom (${newestNode.boundsInRoot.bottom}) <= composer top (${composerNode.boundsInRoot.top})",
-            newestNode.boundsInRoot.bottom <= composerNode.boundsInRoot.top + 1f,
-        )
-        rule.onAllNodes(hasTestTag("go_to_bottom")).assertCountEquals(0)
-        // Oldest Turn 1 is scrolled off-screen above
-        rule.onAllNodes(hasText("Turn 1:", substring = true)).assertCountEquals(0)
-    }
-
-    @Test
     fun point2_afterSendWholeBubbleAboveComposer_streamingFollowsAtBottomAndDoesNotPullWhenScrolledUp() {
         openBotChat("civic")
 

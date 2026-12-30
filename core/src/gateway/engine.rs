@@ -47,13 +47,13 @@ const NEWEST_ROWS: u32 = 200;
 const FIRST_ROWS: u32 = 40;
 /// The stored file of a bot that is its picture.
 const AVATAR: &str = "avatar";
-const TICK: Duration = Duration::from_millis(250);
+pub(super) const TICK: Duration = Duration::from_millis(250);
 /// Changes often come in bursts.
-const REFRESH_GAP: Duration = Duration::from_millis(500);
+pub(super) const REFRESH_GAP: Duration = Duration::from_millis(500);
 /// How often the gateway is asked what works and what waits.
-const POLL: Duration = Duration::from_secs(2);
-const FIRST_RETRY: Duration = Duration::from_millis(200);
-const LONGEST_RETRY: Duration = Duration::from_secs(3);
+pub(super) const POLL: Duration = Duration::from_secs(2);
+pub(super) const FIRST_RETRY: Duration = Duration::from_millis(200);
+pub(super) const LONGEST_RETRY: Duration = Duration::from_secs(3);
 
 const STARTING: &str = "The gateway is starting";
 const UNREACHABLE: &str = "The gateway cannot be reached";
@@ -999,8 +999,13 @@ struct Mark {
 }
 
 /// Connects, trying again with longer waits until it does. A refused credential stays refused.
-async fn dial(address: Address, notes: mpsc::UnboundedSender<Note>) {
-    let mut wait = FIRST_RETRY;
+async fn dial(
+    address: Address,
+    notes: mpsc::UnboundedSender<Note>,
+    first_retry: Duration,
+    longest_retry: Duration,
+) {
+    let mut wait = first_retry;
     loop {
         let heard = notes.clone();
         let incoming = move |incoming| heard.send(Note::Link(incoming)).is_ok();
@@ -1017,7 +1022,7 @@ async fn dial(address: Address, notes: mpsc::UnboundedSender<Note>) {
             return;
         }
         sleep(wait).await;
-        wait = (wait * 2).min(LONGEST_RETRY);
+        wait = (wait * 2).min(longest_retry);
     }
 }
 
@@ -1025,6 +1030,7 @@ pub(crate) struct Engine {
     core: Weak<OrtziCore>,
     sessions: Arc<Mutex<Sessions>>,
     address: Address,
+    timing: super::GatewayTiming,
     online: bool,
     /// Live session id → conversation id.
     attached: HashMap<String, String>,
@@ -1056,12 +1062,18 @@ pub(crate) struct Engine {
 }
 
 impl Engine {
-    pub fn new(core: Weak<OrtziCore>, sessions: Arc<Mutex<Sessions>>, address: Address) -> Self {
+    pub fn new(
+        core: Weak<OrtziCore>,
+        sessions: Arc<Mutex<Sessions>>,
+        address: Address,
+        timing: super::GatewayTiming,
+    ) -> Self {
         let now = Instant::now();
         Self {
             core,
             sessions,
             address,
+            timing,
             online: false,
             attached: HashMap::new(),
             followed: HashSet::new(),
@@ -1077,7 +1089,7 @@ impl Engine {
             refreshing: false,
             polling: false,
             models_read: false,
-            refreshed: now.checked_sub(REFRESH_GAP).unwrap_or(now),
+            refreshed: now.checked_sub(timing.refresh_gap).unwrap_or(now),
             polled: now,
         }
     }
@@ -1085,10 +1097,15 @@ impl Engine {
     /// Runs until the core is gone.
     pub async fn run(mut self, mut orders: mpsc::UnboundedReceiver<Order>) {
         let (notes, mut inbox) = mpsc::unbounded_channel();
-        tokio::spawn(dial(self.address.clone(), notes.clone()));
+        tokio::spawn(dial(
+            self.address.clone(),
+            notes.clone(),
+            self.timing.first_retry,
+            self.timing.longest_retry,
+        ));
         // It stays after a loss, so that what was under way can still say that it failed.
         let mut gateway: Option<Gateway> = None;
-        let mut tick = interval(TICK);
+        let mut tick = interval(self.timing.tick);
         loop {
             tokio::select! {
                 order = orders.recv() => {
@@ -1120,7 +1137,12 @@ impl Engine {
                         }
                         Note::Link(Incoming::Closed) => {
                             self.lost(&core);
-                            tokio::spawn(dial(self.address.clone(), notes.clone()));
+                            tokio::spawn(dial(
+                                self.address.clone(),
+                                notes.clone(),
+                                self.timing.first_retry,
+                                self.timing.longest_retry,
+                            ));
                         }
                         note => {
                             if let Some(gateway) = &gateway {
@@ -2062,8 +2084,8 @@ impl Engine {
     /// for an open one that has tasks.
     fn read_tasks(&mut self, core: &OrtziCore, gateway: &Gateway) {
         let now = Instant::now();
-        let mut ready = self.tasks.changed(now);
-        let polled = self.tasks.polled(now);
+        let mut ready = self.tasks.changed(now, self.timing.task_gap);
+        let polled = self.tasks.polled(now, self.timing.task_poll);
         if !polled.is_empty() {
             core.update(|_, is_open, _| ready.extend(polled.into_iter().filter(|id| is_open(id))));
         }
@@ -2081,7 +2103,7 @@ impl Engine {
     }
 
     fn tick(&mut self, gateway: &Gateway) {
-        if self.dirty && !self.refreshing && self.refreshed.elapsed() >= REFRESH_GAP {
+        if self.dirty && !self.refreshing && self.refreshed.elapsed() >= self.timing.refresh_gap {
             self.dirty = false;
             self.refreshing = true;
             self.refreshed = Instant::now();
@@ -2092,7 +2114,7 @@ impl Engine {
                 gateway.note(Note::Listed(listing));
             });
         }
-        if !self.polling && !self.profiles.is_empty() && self.polled.elapsed() >= POLL {
+        if !self.polling && !self.profiles.is_empty() && self.polled.elapsed() >= self.timing.poll {
             self.polling = true;
             self.polled = Instant::now();
             let gateway = gateway.clone();

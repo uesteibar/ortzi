@@ -706,6 +706,7 @@ pub(super) fn world(now_ms: i64) -> World {
             ASKING.0.to_string(),
             Question {
                 model_id: model_id(ASKING.1),
+                provider: None,
                 effort: None,
                 text: ASKING.2.to_string(),
                 // Nothing here asks for a token.

@@ -1,12 +1,10 @@
 //! His words as he typed them: a context reference reads as what it names, and nothing that the
 //! gateway or a memory plugin adds to a message of his shows, in the transcript or on home.
 
-mod support;
-
+use crate::support::fake_gateway::FakeGateway;
+use crate::support::scene::*;
+use crate::support::transcript;
 use serde_json::{Value, json};
-use support::fake_gateway::FakeGateway;
-use support::scene::*;
-use support::transcript;
 
 /// What the gateway stored, and what he reads.
 const REFERENCES: [(&str, &str); 13] = [

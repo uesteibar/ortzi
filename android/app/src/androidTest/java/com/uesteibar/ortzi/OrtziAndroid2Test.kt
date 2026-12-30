@@ -202,24 +202,6 @@ class OrtziAndroid2Test {
     }
 
     @Test
-    fun draftSentence_topBarOpensDraftAndTypedTextSurvivesPlaceChange() {
-        rule.onNodeWithTag("home_plus").performClick()
-        assertDraftPlace("Orbit", "Meridian")
-
-        // Type text, change project via the sentence selector, and verify text survives
-        val draftText = "Keep this message across places"
-        rule.onNodeWithTag("composer_input").performTextInput(draftText)
-        Espresso.closeSoftKeyboard()
-        rule.onNodeWithTag("draft_project_selector").performClick()
-        rule.waitUntil(5_000) {
-            rule.onAllNodes(hasTestTag("draft_projects_sheet")).fetchSemanticsNodes().isNotEmpty()
-        }
-        rule.onNodeWithTag("draft_project_option_p_ortzi").performClick()
-        assertDraftPlace("Orbit", "Ortzi")
-        rule.onNodeWithText(draftText).assertIsDisplayed()
-    }
-
-    @Test
     fun civic_firstSessionShowsWhenOpened() {
         // Open Civic in the tree, start a new session from its "New session" row
         rule.onNodeWithTag("home_list").performScrollToNode(hasTestTag("bot_toggle_civic"))

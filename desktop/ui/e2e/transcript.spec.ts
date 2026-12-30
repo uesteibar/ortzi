@@ -209,11 +209,9 @@ test('far above the bottom, a button leads back and says that something is new',
 
 /** A long message: it grows the composer past its limit, wraps, and then loses its last lines. */
 const KEYS = [
-  ...Array.from('one\ntwo\nthree\nfour\nfive\nsix\nseven\neight\nnine\n', (c) =>
-    c === '\n' ? 'Shift+Enter' : c,
-  ),
-  ...'and then a long line that has to wrap '.repeat(4),
-  ...Array<string>(175).fill('Backspace'),
+  ...Array.from('a\nb\nc\nd\ne\nf\ng\nh\ni\n', (c) => (c === '\n' ? 'Shift+Enter' : c)),
+  ...'and then a long line that has to wrap '.repeat(2),
+  ...Array<string>(88).fill('Backspace'),
 ];
 
 /**
@@ -256,11 +254,13 @@ for (const up of [0, 600]) {
 
     let was = await stand(page);
     const heights = new Set([was.height]);
+    let full = false;
     for (const [i, key] of KEYS.entries()) {
       await page.keyboard.press(key);
       const now = await stand(page);
       const at = `key ${i}, ${key}`;
       heights.add(now.height);
+      full ||= await field(page).evaluate((n) => n.scrollHeight > n.clientHeight);
       // Scrolled up, what he reads stays where it is. At the end, the last row stays above the
       // composer, and only a new height of the composer moves it.
       if (up) expect([now.top, now.moves], at).toEqual([was.top, was.moves]);
@@ -272,7 +272,8 @@ for (const up of [0, 600]) {
       }
       was = now;
     }
-    // It did grow line by line, and shrink again.
+    // It did grow line by line, to where the text scrolls inside it, and shrink again.
+    expect(full).toBe(true);
     expect(heights.size).toBeGreaterThan(3);
     expect(was.height).toBeLessThan(Math.max(...heights));
   });

@@ -76,11 +76,15 @@ test('Undo scrolls to the row that comes back', async ({ app }) => {
 });
 
 test('the toast leaves after five seconds', async ({ app }) => {
+  await app.clock.install();
   const { row, button } = await setUp(app);
   await row.hover();
   await button.click();
   await expect(toast(app)).toBeVisible();
-  await expect(toast(app)).toHaveCount(0, { timeout: 7000 });
+  await app.clock.runFor(4500);
+  await expect(toast(app)).toBeVisible();
+  await app.clock.runFor(600);
+  await expect(toast(app)).toHaveCount(0);
 });
 
 test('an open session gives way to the bot chat, and Undo opens it again', async ({ app }) => {

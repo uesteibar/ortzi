@@ -1,15 +1,13 @@
 //! A call in two parts: the core takes it at once, in the order of the calls, and what can wait
 //! for the gateway is left for a thread that may wait.
 
-mod support;
-
 use std::thread;
 
+use crate::support::fake_gateway::{FakeGateway, NEW_SESSION, State, TRANSCRIBE};
+use crate::support::scene::*;
+use crate::support::{Harness, transcript};
 use ortzi_core::bridge::{Begun, Call};
 use serde_json::{Value, json};
-use support::fake_gateway::{FakeGateway, NEW_SESSION, State, TRANSCRIBE};
-use support::scene::*;
-use support::{Harness, transcript};
 
 const SESSION: &str = "atlas-1";
 const HEARD: &str = "Water the plants.";

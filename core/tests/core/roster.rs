@@ -1,9 +1,7 @@
 //! Empty projects, the order of the bots and the running tasks, on the fixture backend.
 
-mod support;
-
+use crate::support::{Harness, harness};
 use ortzi_core::*;
-use support::{Harness, harness};
 
 const MER378: &str = "s_mer378";
 const EMPTY_PROJECT: &str = "p_atlas";

@@ -228,6 +228,7 @@ pub(crate) struct Fallback {
 /// What the gateway asks before it takes a model that he picked.
 pub(crate) struct Question {
     pub model_id: String,
+    pub provider: Option<String>,
     pub effort: Option<Effort>,
     pub text: String,
     /// What says yes to it: the change, with the gateway's token in it.

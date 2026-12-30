@@ -1,17 +1,15 @@
 //! What the gateway backend says when it cannot connect, and what it does when the connection
 //! drops and comes back.
 
-mod support;
-
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+use crate::support::fake_gateway::FakeGateway;
+use crate::support::recording::Recording;
+use crate::support::scene::*;
+use crate::support::{Harness, Recorder, transcript};
 use ortzi_core::*;
 use serde_json::{Value, json};
-use support::fake_gateway::FakeGateway;
-use support::recording::Recording;
-use support::scene::*;
-use support::{Harness, Recorder, transcript};
 
 /// How soon a refusal that waiting cannot change is said.
 const AT_ONCE: Duration = Duration::from_secs(3);
@@ -24,7 +22,8 @@ fn refused(reason: &str) -> Result<(), OrtziError> {
 
 fn connecting(url: &str, token: &str) -> Arc<OrtziCore> {
     let recorder = Arc::new(Recorder::default());
-    OrtziCore::gateway(recorder, url.to_string(), token.to_string()).expect("a core")
+    OrtziCore::gateway_with_timing(recorder, url.to_string(), token.to_string(), FAST)
+        .expect("a core")
 }
 
 #[test]
@@ -41,11 +40,11 @@ fn a_wrong_token_is_said_at_once() {
 
 #[test]
 fn an_address_that_the_gateway_does_not_accept_is_named_and_the_token_not_blamed() {
-    let gateway = FakeGateway::start(support::fake_gateway::State {
+    let gateway = FakeGateway::start(crate::support::fake_gateway::State {
         refuses_host: true,
         ..state("slow")
     });
-    let core = connecting(&gateway.url, support::fake_gateway::TOKEN);
+    let core = connecting(&gateway.url, crate::support::fake_gateway::TOKEN);
 
     let online = core.wait_online(PATIENCE);
 
@@ -206,6 +205,9 @@ fn a_connection_that_drops_mid_turn_comes_back_without_a_wrong_transcript() {
             "{version}"
         );
 
+        // The reconnect replay is over; later `session.resume` calls (such as `mark_read`) must
+        // not keep seeing the canned mid-turn `running: true` answer.
+        run.gateway.state.lock().unwrap().answers.clear();
         run.store();
         let live = run.second.events(0..run.second.end());
         emit(

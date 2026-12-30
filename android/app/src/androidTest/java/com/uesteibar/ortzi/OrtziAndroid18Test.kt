@@ -73,7 +73,7 @@ class OrtziAndroid18Test {
             }
         }
 
-        // Open Orbit › Meridian › MER-378 (task_test has canStop=false, task_review has canStop=true)
+        // Open Orbit › Meridian › MER-378 (task_tests has canStop=false, task_review has canStop=true)
         rule.onNodeWithTag("bot_toggle_orbit").performClick()
         rule.waitUntil(5_000) {
             rule.onAllNodes(hasTestTag("session_s_mer378")).fetchSemanticsNodes().isNotEmpty()
@@ -88,8 +88,9 @@ class OrtziAndroid18Test {
             rule.onAllNodes(hasTestTag("task_row_task_review")).fetchSemanticsNodes().isNotEmpty()
         }
 
-        // canStop=false row has NO Stop control; canStop=true row has 48 dp Stop control with TalkBack label
-        rule.onAllNodes(hasTestTag("task_stop_task_test")).assertCountEquals(0)
+        // canStop=false row is shown with NO Stop control; canStop=true row has 48 dp Stop control
+        rule.onNodeWithTag("task_row_task_tests").assertIsDisplayed()
+        rule.onAllNodes(hasTestTag("task_stop_task_tests")).assertCountEquals(0)
         rule.onNodeWithTag("task_stop_task_review")
             .assertIsDisplayed()
             .assertHeightIsAtLeast(48.dp)

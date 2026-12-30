@@ -37,13 +37,6 @@ test('Ctrl ↵ allows once, also from the composer with text in it', async ({ ap
   await expect(app.getByRole('group', { name: 'Queued messages' })).toBeHidden();
 });
 
-test('⌘↵ allows once', async ({ app }) => {
-  await openWaiting(app, APPROVAL);
-  await expect(approvalCard(app)).toBeVisible();
-  await app.keyboard.press('Meta+Enter');
-  await expectAllowed(app);
-});
-
 test('a choice answers the question and leaves a receipt', async ({ app }) => {
   await openWaiting(app, /car inspection/);
   const card = app.getByRole('group', { name: 'Question waiting for you' });

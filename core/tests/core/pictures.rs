@@ -1,13 +1,11 @@
 //! A bot with a picture has it as its face. The picture is fetched apart from the roster, once,
 //! and one that cannot be used leaves the drawn face.
 
-mod support;
-
+use crate::support::fake_gateway::{FakeGateway, State};
+use crate::support::scene::*;
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD;
 use serde_json::{Value, json};
-use support::fake_gateway::{FakeGateway, State};
-use support::scene::*;
 
 const FETCH: &str = "profiles.get_asset";
 /// The largest picture that the core takes.

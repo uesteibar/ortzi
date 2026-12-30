@@ -1,6 +1,6 @@
 //! The finder's rule of matching. Every term of the query has to match, in any order: as a chain
 //! of word starts, in order, or as a plain substring. Accents and case do not count. The cases
-//! are in `tests/finder_cases.json`.
+//! are in `tests/core/finder_cases.json`.
 
 use icu_normalizer::DecomposingNormalizerBorrowed;
 

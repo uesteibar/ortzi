@@ -20,6 +20,8 @@ mod state;
 mod view;
 
 pub use clock::{Clock, ManualClock, SystemClock};
+#[doc(hidden)]
+pub use gateway::GatewayTiming;
 pub use handle::OrtziCore;
 pub use view::*;
 

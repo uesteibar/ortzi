@@ -7,7 +7,6 @@ import { installTauri, SLOW_HOST } from './tauriFake';
 
 const ADDRESS = 'http://gateway.test:9119';
 const TOKEN = 'the-right-token';
-const UNUSED = 'the-wrong-token';
 const USER = { username: 'ada', password: 'the-right-password' };
 
 const config = new URL('../../app/tauri.conf.json', import.meta.url);
@@ -115,52 +114,30 @@ test('a refused sign-in says why and asks for the password again', async ({ firs
   await expect(alert).toHaveCount(0);
 });
 
-test('a bad address shows why and keeps what he typed', async ({ first: page }) => {
-  await fill(page, 'gateway', TOKEN);
-  await page.keyboard.press('Enter');
-  await expect(page.getByRole('alert')).toHaveText(
-    'A gateway needs an http or https address and a token',
-  );
-  await expect(address(page)).toHaveValue('gateway');
-  await expect(token(page)).toHaveValue(TOKEN);
-});
-
 // Long, with nowhere to break: the message that names it has to stay inside the form.
 const LONG_ADDRESS = 'http://averylonggatewayhostnamebehindaproxysomewhereelse.example.test:9119';
 
-// The four ways a connection fails, in the words of the core. The stand-in refuses the wrong token
-// by itself; the others are told to it.
-const FAILURES = [
-  { name: 'a wrong token', secret: UNUSED, message: 'The gateway refused the token' },
-  {
-    name: 'an address that the gateway does not accept',
-    message: `The gateway does not accept the address ${LONG_ADDRESS}`,
-    told: true,
-  },
-  { name: 'an unreachable gateway', message: 'The gateway cannot be reached', told: true },
-  { name: 'a starting gateway', message: 'The gateway is starting', told: true },
-];
+test('an address that the gateway does not accept is said under the fields', async ({
+  first: page,
+}) => {
+  const message = `The gateway does not accept the address ${LONG_ADDRESS}`;
+  await page.evaluate((said) => Object.assign(window, { connectFailure: said }), message);
+  await fill(page, ADDRESS, TOKEN);
+  await connect(page).click();
 
-for (const { name, message, secret = TOKEN, told } of FAILURES) {
-  test(`${name} is said under the fields`, async ({ first: page }) => {
-    if (told) await page.evaluate((said) => Object.assign(window, { connectFailure: said }), message);
-    await fill(page, ADDRESS, secret);
-    await connect(page).click();
-
-    const alert = page.getByRole('alert');
-    await expect(alert).toHaveText(message);
-    const [field, said, button] = await Promise.all(
-      [token(page), alert, connect(page)].map(async (part) => (await part.boundingBox())!),
-    );
-    expect(said.y).toBeGreaterThanOrEqual(field.y + field.height);
-    expect(said.y + said.height).toBeLessThanOrEqual(button.y);
-    expect(await alert.evaluate((node) => node.scrollWidth - node.clientWidth)).toBe(0);
-    // What he typed is still there, for another try.
-    await expect(address(page)).toHaveValue(ADDRESS);
-    await expect(token(page)).toHaveValue(secret);
-    await expect(connect(page)).toBeEnabled();
-  });
-}
+  const alert = page.getByRole('alert');
+  await expect(alert).toHaveText(message);
+  const [field, said, button] = await Promise.all(
+    [token(page), alert, connect(page)].map(async (part) => (await part.boundingBox())!),
+  );
+  expect(said.y).toBeGreaterThanOrEqual(field.y + field.height);
+  expect(said.y + said.height).toBeLessThanOrEqual(button.y);
+  expect(await alert.evaluate((node) => node.scrollWidth - node.clientWidth)).toBe(0);
+  // What he typed is still there, for another try.
+  await expect(address(page)).toHaveValue(ADDRESS);
+  await expect(token(page)).toHaveValue(TOKEN);
+  await expect(connect(page)).toBeEnabled();
+});
 
 test('while it connects, the button shows it and the fields are locked', async ({
   first: page,

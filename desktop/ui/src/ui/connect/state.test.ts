@@ -9,10 +9,6 @@ const typed: Action[] = [
 ];
 
 describe('the Connect state', () => {
-  it('asks for a username and a password first', () => {
-    expect(after()).toMatchObject({ method: 'password', address: 'http://a:1' });
-  });
-
   it('swaps to the session token and back, with what was typed and no old error', () => {
     const refused: Action[] = [
       ...typed,

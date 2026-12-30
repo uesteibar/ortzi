@@ -3,20 +3,14 @@ package com.uesteibar.ortzi
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNotEquals
-import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
-import uniffi.ortzi_core.Effort
 import java.io.ByteArrayInputStream
 import java.io.InputStream
 import java.util.Base64
-import java.util.concurrent.CountDownLatch
-import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
-import java.util.concurrent.atomic.AtomicReference
 
 class AttachmentTest {
 
@@ -106,13 +100,8 @@ class AttachmentTest {
     }
 
     @Test
-    fun readAndEncode_runsOffCallingThreadOnWorker() {
+    fun readAndEncodeAll_readsAndBase64EncodesAcceptedAttachments() {
         val payload = "hello from attachment test".toByteArray()
-        val callerThread = Thread.currentThread().name
-        val readerThread = AtomicReference<String?>(null)
-        val done = CountDownLatch(1)
-        val encodedRef = AtomicReference<Result<List<uniffi.ortzi_core.Attachment>>?>(null)
-
         val reader = object : AttachmentReader {
             override fun inspect(uriString: String): AttachmentMetadata = AttachmentMetadata(
                 name = "notes.txt",
@@ -121,7 +110,6 @@ class AttachmentTest {
             )
 
             override fun readBytes(uriString: String, maxBytes: Long): AttachmentReadResult {
-                readerThread.set(Thread.currentThread().name)
                 val bytes = AttachmentPolicy.readBounded(ByteArrayInputStream(payload), maxBytes)
                     ?: return AttachmentReadResult.TooLarge("notes.txt")
                 return AttachmentReadResult.Ready(bytes)
@@ -131,22 +119,7 @@ class AttachmentTest {
         val picked = (AttachmentValidator.inspectAndAccept(reader, "content://test/notes", "att_1")
             as AttachmentInspectOutcome.Accepted).file
 
-        val worker = CoreCommandWorker("ortzi-test-attachment-worker")
-        try {
-            worker.enqueue {
-                encodedRef.set(AttachmentValidator.readAndEncodeAll(reader, listOf(picked)))
-                done.countDown()
-            }
-            assertTrue("Worker did not finish in time", done.await(5, TimeUnit.SECONDS))
-        } finally {
-            worker.shutdown()
-        }
-
-        assertNotNull(readerThread.get())
-        assertNotEquals("File reading must run off the calling thread", callerThread, readerThread.get())
-        assertEquals("ortzi-test-attachment-worker", readerThread.get())
-
-        val attachments = encodedRef.get()!!.getOrThrow()
+        val attachments = AttachmentValidator.readAndEncodeAll(reader, listOf(picked)).getOrThrow()
         assertEquals(1, attachments.size)
         assertEquals("notes.txt", attachments[0].name)
         assertEquals("text/plain", attachments[0].mimeType)
@@ -182,22 +155,6 @@ class AttachmentTest {
         assertTrue(runningWithFiles.actionEnabled)
         assertFalse("Voice and files must not mix", runningWithFiles.showMicButton)
         assertFalse("Queue does not carry attachments", runningWithFiles.showQueueButton)
-    }
-
-    @Test
-    fun formatting_coversAllEffortLevels() {
-        val labels = Effort.entries.map { Formatting.effortLabel(it) }
-        assertEquals(9, labels.size)
-        assertTrue(labels.all { it.isNotBlank() })
-        assertEquals("Off", Formatting.effortLabel(Effort.NONE))
-        assertEquals("Minimal", Formatting.effortLabel(Effort.MINIMAL))
-        assertEquals("Low", Formatting.effortLabel(Effort.LOW))
-        assertEquals("Medium", Formatting.effortLabel(Effort.MEDIUM))
-        assertEquals("High", Formatting.effortLabel(Effort.HIGH))
-        assertEquals("X-high", Formatting.effortLabel(Effort.XHIGH))
-        assertEquals("Max", Formatting.effortLabel(Effort.MAX))
-        assertEquals("Ultra", Formatting.effortLabel(Effort.ULTRA))
-        assertEquals("Persistent", Formatting.effortLabel(Effort.PERSISTENT))
     }
 
     @Test

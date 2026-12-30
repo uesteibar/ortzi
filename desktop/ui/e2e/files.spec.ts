@@ -223,10 +223,7 @@ test('a paste adds the files or the picture, and pasted text stays text', async 
   await expect(items(app)).toHaveCount(2);
 });
 
-test('files with no text are sent, and stand above the text of the message', async ({
-  app,
-  wire,
-}) => {
+test('files with no text are sent without an empty text bubble', async ({ app, wire }) => {
   await openIdle(app);
   await pick(app, [picture, notes]);
   await field(app).press('Enter');

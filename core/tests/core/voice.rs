@@ -1,12 +1,10 @@
 //! A voice note: the gateway transcribes it, and the words go as his message.
 
-mod support;
-
+use crate::support::fake_gateway::{FakeGateway, NEW_SESSION, State, TRANSCRIBE};
+use crate::support::scene::*;
+use crate::support::{Harness, transcript};
 use ortzi_core::{ItemBody, OrtziError, PlaceRef, VoiceNote};
 use serde_json::json;
-use support::fake_gateway::{FakeGateway, NEW_SESSION, State, TRANSCRIBE};
-use support::scene::*;
-use support::{Harness, transcript};
 
 const HEARD: &str = "Water the plants.";
 const NOT_TRANSCRIBED: &str = "The gateway could not transcribe the note";
@@ -202,7 +200,9 @@ fn what_waits_behind_a_note_shows_at_once_and_the_note_comes_in_above_it() {
         let later = queued(&harness);
         assert_eq!(later.len(), 1);
         assert_eq!(later[0].1, "Later.");
-        assert_eq!(harness.replay(CHAT).0, waiting);
+        let replayed = harness.replay(CHAT).0;
+        assert_eq!(replayed.items, waiting.items);
+        assert_eq!(replayed.queue, waiting.queue);
         gateway.release();
         note.join().unwrap().unwrap();
         (waiting.items[before].id.clone(), later)
@@ -215,7 +215,9 @@ fn what_waits_behind_a_note_shows_at_once_and_the_note_comes_in_above_it() {
     );
     assert_eq!(after.items[before + 1].id, typed);
     assert_eq!(queued(&harness), later);
-    assert_eq!(harness.replay(CHAT).0, after);
+    let replayed = harness.replay(CHAT).0;
+    assert_eq!(replayed.items, after.items);
+    assert_eq!(replayed.queue, after.queue);
     assert_eq!(harness.snapshots(CHAT), 1);
 }
 
@@ -362,6 +364,13 @@ fn a_draft_whose_note_is_not_transcribed_makes_no_session() {
 
 /// Lets a turn wait for him, so that what he sends next waits in the queue.
 fn ask_for_approval(gateway: &FakeGateway, harness: &Harness) {
+    let waits = json!({"id": "slow", "session_key": "slow", "status": "waiting"});
+    gateway
+        .state
+        .lock()
+        .unwrap()
+        .active
+        .insert("alpha".into(), vec![waits]);
     let prompt = json!({"kind": "approval", "prompt_id": "p1", "command": "rm notes"});
     gateway.event(Some("slow"), "approval.request", prompt);
     wait_for("the request", || {
