@@ -20,7 +20,7 @@ object VoiceNoteDefaults {
     const val MAX_DURATION_SECONDS = 300
     const val MAX_DURATION_MS = MAX_DURATION_SECONDS * 1000L
     const val WAVEFORM_BARS = 56
-    const val SAMPLE_INTERVAL_MS = 100L
+    const val SAMPLE_INTERVAL_MS = 125L
     const val SAMPLE_RATE_HZ = 16_000
     const val BIT_RATE_BPS = 32_000
     const val VOICE_DIR_NAME = "voice_notes"
@@ -181,7 +181,7 @@ data class VoiceRecordingUiState(
 
 object VoiceRecordingMath {
     private const val MAX_AMPLITUDE = 32767.0
-    private const val MIN_DB = -48.0
+    private const val MIN_DB = -58.0
 
     fun normalizeAmplitude(maxAmplitude: Int): Float {
         if (maxAmplitude <= 0) return 0f
@@ -301,20 +301,24 @@ class VoiceRecordingController(
     }
 
     /**
-     * Advances the timer and waveform by one sample. Returns true while recording should keep
-     * ticking, or false once stopped or cleared.
+     * Returns the live [VoiceRecorderSession] while recording so callers can poll amplitude off
+     * the main thread and feed the result back via [recordSample].
      */
-    fun tick(): Boolean {
+    fun activeSessionForPoll(): VoiceRecorderSession? {
+        val current = state ?: return null
+        if (current.phase != VoiceRecordingPhase.RECORDING) return null
+        return activeSession
+    }
+
+    /**
+     * Advances the timer and waveform by one already-sampled [level] (in `0f..1f`). Returns true
+     * while recording should keep ticking, or false once stopped or cleared.
+     */
+    fun recordSample(level: Float): Boolean {
         val current = state ?: return false
-        val session = activeSession ?: return false
-        if (current.phase != VoiceRecordingPhase.RECORDING) return false
+        if (activeSession == null || current.phase != VoiceRecordingPhase.RECORDING) return false
 
         val rawElapsed = (clockMs() - startedAtMs).coerceAtLeast(0L)
-        val level = try {
-            session.pollAmplitude()
-        } catch (_: Throwable) {
-            0f
-        }
         val nextLevels = VoiceRecordingMath.appendLevel(current.levels, level)
 
         if (rawElapsed >= VoiceNoteDefaults.MAX_DURATION_MS) {
@@ -326,6 +330,20 @@ class VoiceRecordingController(
             levels = nextLevels,
         )
         return true
+    }
+
+    /**
+     * Advances the timer and waveform by one sample. Returns true while recording should keep
+     * ticking, or false once stopped or cleared.
+     */
+    fun tick(): Boolean {
+        val session = activeSessionForPoll() ?: return false
+        val level = try {
+            session.pollAmplitude()
+        } catch (_: Throwable) {
+            0f
+        }
+        return recordSample(level)
     }
 
     /**
@@ -510,6 +528,11 @@ class AndroidVoiceRecorderFactory(context: Context) : VoiceRecorderFactory {
             recorder.setOutputFile(outputFile.absolutePath)
             recorder.prepare()
             recorder.start()
+            // Prime MediaRecorder's internal max-amplitude tracker (first call always returns 0).
+            try {
+                recorder.maxAmplitude
+            } catch (_: Throwable) {
+            }
         } catch (e: Throwable) {
             try {
                 recorder.release()
@@ -543,24 +566,27 @@ private class AndroidVoiceRecorderSession(
     private val recorder: MediaRecorder,
     private val outputFile: File,
 ) : VoiceRecorderSession {
+    private val lock = Any()
     private var released = false
 
     override fun pollAmplitude(): Float {
-        if (released) return 0f
-        val raw = try {
-            recorder.maxAmplitude
-        } catch (_: Throwable) {
-            0
+        val raw = synchronized(lock) {
+            if (released) return 0f
+            try {
+                recorder.maxAmplitude
+            } catch (_: Throwable) {
+                0
+            }
         }
         return VoiceRecordingMath.normalizeAmplitude(raw)
     }
 
-    override fun stop(): RecordedVoiceFile {
+    override fun stop(): RecordedVoiceFile = synchronized(lock) {
         if (released) {
             throw VoiceRecorderException("Recording already stopped.")
         }
         released = true
-        return try {
+        return@synchronized try {
             recorder.stop()
             recorder.release()
             if (!outputFile.exists() || outputFile.length() <= 0L) {
@@ -584,20 +610,22 @@ private class AndroidVoiceRecorderSession(
     }
 
     override fun cancel() {
-        if (!released) {
-            released = true
-            try {
-                recorder.stop()
-            } catch (_: Throwable) {
+        synchronized(lock) {
+            if (!released) {
+                released = true
+                try {
+                    recorder.stop()
+                } catch (_: Throwable) {
+                }
+                try {
+                    recorder.release()
+                } catch (_: Throwable) {
+                }
             }
             try {
-                recorder.release()
+                outputFile.delete()
             } catch (_: Throwable) {
             }
-        }
-        try {
-            outputFile.delete()
-        } catch (_: Throwable) {
         }
     }
 }

@@ -5,6 +5,7 @@ import android.graphics.BitmapFactory
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
@@ -16,9 +17,10 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.horizontalScroll
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -68,6 +70,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
@@ -80,6 +83,8 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.Placeable
@@ -112,6 +117,7 @@ import com.uesteibar.ortzi.SessionMode
 import com.uesteibar.ortzi.TranscriptEmptyPolicy
 import com.uesteibar.ortzi.TranscriptEmptyState
 import com.uesteibar.ortzi.TranscriptScrollPolicy
+import com.uesteibar.ortzi.TranscriptTimeDragMath
 import com.uesteibar.ortzi.VoiceRecordingMath
 import com.uesteibar.ortzi.VoiceRecordingPhase
 import com.uesteibar.ortzi.VoiceRecordingUiState
@@ -152,16 +158,6 @@ fun ChatScreen(
     onOpenModelSheet: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
-    var shownTimeIds by remember(conversation.id) { mutableStateOf(emptySet<String>()) }
-    val onToggleTime = remember(conversation.id) {
-        { itemId: String ->
-            shownTimeIds = if (itemId in shownTimeIds) {
-                shownTimeIds - itemId
-            } else {
-                shownTimeIds + itemId
-            }
-        }
-    }
     var openPeerIds by remember(conversation.id) { mutableStateOf(emptySet<String>()) }
     val onTogglePeer = remember(conversation.id) {
         { itemId: String ->
@@ -213,6 +209,13 @@ fun ChatScreen(
 
     val density = LocalDensity.current
     val atBottomSlopPx = with(density) { TranscriptScrollPolicy.AT_BOTTOM_SLOP_DP.dp.roundToPx() }
+    val maxTimeRevealPx = with(density) { TranscriptTimeDragMath.MAX_REVEAL_DP.dp.toPx() }
+    val timeEdgeGuardPx = with(density) { TranscriptTimeDragMath.EDGE_GUARD_DP.dp.toPx() }
+    val timeSlopPx = with(density) { TranscriptTimeDragMath.DRAG_SLOP_DP.dp.toPx() }
+    val timeDragOffsetPx = remember(conversation.id) { Animatable(0f) }
+    val showTimeGutter by remember(conversation.id) {
+        derivedStateOf { timeDragOffsetPx.value < -1f }
+    }
     val listState = rememberSaveable(conversation.id, saver = LazyListState.Saver) {
         LazyListState(0, 0)
     }
@@ -484,7 +487,69 @@ fun ChatScreen(
         Box(
             modifier = Modifier
                 .weight(1f)
-                .fillMaxWidth(),
+                .fillMaxWidth()
+                .clipToBounds()
+                .pointerInput(conversation.id) {
+                    val effectiveSlop = maxOf(timeSlopPx, viewConfiguration.touchSlop)
+                    awaitEachGesture {
+                        val down = awaitFirstDown(requireUnconsumed = false)
+                        if (TranscriptTimeDragMath.isInLeftEdgeGuard(down.position.x, timeEdgeGuardPx)) {
+                            return@awaitEachGesture
+                        }
+                        val downPos = down.position
+                        val pointerId = down.id
+                        var dragging = false
+
+                        while (true) {
+                            val event = awaitPointerEvent(PointerEventPass.Main)
+                            val change = event.changes.firstOrNull { it.id == pointerId } ?: break
+
+                            if (!change.pressed) {
+                                if (dragging) {
+                                    change.consume()
+                                }
+                                break
+                            }
+
+                            if (!dragging) {
+                                if (change.isConsumed) {
+                                    break
+                                }
+                                val dx = change.position.x - downPos.x
+                                val dy = change.position.y - downPos.y
+                                if (TranscriptTimeDragMath.shouldYieldToVerticalScroll(dx, dy, effectiveSlop)) {
+                                    break
+                                }
+                                if (dx > effectiveSlop && abs(dx) > abs(dy)) {
+                                    break
+                                }
+                                if (TranscriptTimeDragMath.shouldStartLeftDrag(dx, dy, effectiveSlop)) {
+                                    dragging = true
+                                    change.consume()
+                                    val tx = TranscriptTimeDragMath.computeTranslationX(dx, maxTimeRevealPx)
+                                    coroutineScope.launch { timeDragOffsetPx.snapTo(tx) }
+                                }
+                            } else {
+                                change.consume()
+                                val dx = change.position.x - downPos.x
+                                val tx = TranscriptTimeDragMath.computeTranslationX(dx, maxTimeRevealPx)
+                                coroutineScope.launch { timeDragOffsetPx.snapTo(tx) }
+                            }
+                        }
+
+                        if (dragging || timeDragOffsetPx.value != 0f) {
+                            coroutineScope.launch {
+                                timeDragOffsetPx.animateTo(
+                                    targetValue = 0f,
+                                    animationSpec = tween(
+                                        durationMillis = TranscriptTimeDragMath.RELEASE_ANIM_MS,
+                                        easing = FastOutSlowInEasing,
+                                    ),
+                                )
+                            }
+                        }
+                    }
+                },
         ) {
             LazyColumn(
                 state = listState,
@@ -494,14 +559,14 @@ fun ChatScreen(
                     .fillMaxSize()
                     .graphicsLayer { alpha = if (initialPositioned) 1f else 0f }
                     .testTag("transcript_list"),
-                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 24.dp),
+                contentPadding = PaddingValues(top = 4.dp, bottom = 24.dp),
             ) {
                 if (emptyState != TranscriptEmptyState.NONE) {
                     item(key = "empty", contentType = "empty") {
                         Box(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(top = 96.dp),
+                                .padding(start = 16.dp, end = 16.dp, top = 96.dp),
                             contentAlignment = Alignment.Center,
                         ) {
                             val isLoading = emptyState == TranscriptEmptyState.LOADING
@@ -525,16 +590,30 @@ fun ChatScreen(
                         },
                     ) { idx ->
                         val item = pendingSends[pendingSends.lastIndex - idx]
-                        PendingSendRow(
-                            item = item,
-                            onRetry = { state.retryPendingSend(item.id) },
-                            onDiscard = { state.discardPendingSend(item.id) },
-                        )
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .graphicsLayer { translationX = timeDragOffsetPx.value }
+                                .padding(horizontal = 16.dp),
+                        ) {
+                            PendingSendRow(
+                                item = item,
+                                onRetry = { state.retryPendingSend(item.id) },
+                                onDiscard = { state.discardPendingSend(item.id) },
+                            )
+                        }
                     }
 
                     if (status != null) {
                         item(key = "status_line", contentType = "status_line") {
-                            StatusLineRow(status = status)
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .graphicsLayer { translationX = timeDragOffsetPx.value }
+                                    .padding(horizontal = 16.dp),
+                            ) {
+                                StatusLineRow(status = status)
+                            }
                         }
                     }
 
@@ -553,8 +632,9 @@ fun ChatScreen(
                         val item = conversation.items[conversation.items.lastIndex - idx]
                         TranscriptRow(
                             item = item,
-                            showTime = item.id in shownTimeIds,
-                            onToggleTime = onToggleTime,
+                            revealOffsetPx = { timeDragOffsetPx.value },
+                            maxRevealPx = maxTimeRevealPx,
+                            showTimeGutter = showTimeGutter,
                             peerOpen = item.id in openPeerIds,
                             onTogglePeer = onTogglePeer,
                         )
@@ -565,7 +645,7 @@ fun ChatScreen(
                             Box(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .padding(vertical = 14.dp)
+                                    .padding(horizontal = 16.dp, vertical = 14.dp)
                                     .testTag("loading_older"),
                                 contentAlignment = Alignment.Center,
                             ) {
@@ -785,73 +865,81 @@ private fun ChatTopBar(
 @Composable
 private fun TranscriptRow(
     item: Item,
-    showTime: Boolean,
-    onToggleTime: (String) -> Unit,
+    revealOffsetPx: () -> Float,
+    maxRevealPx: Float,
+    showTimeGutter: Boolean,
     peerOpen: Boolean,
     onTogglePeer: (String) -> Unit,
 ) {
     when (val body = item.body) {
         is ItemBody.Receipt -> {
             val isNotSent = body.text.equals("Not sent", ignoreCase = true)
-            if (isNotSent) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(top = 6.dp, end = 6.dp)
-                        .testTag("receipt_${item.id}"),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(5.dp, Alignment.End),
-                ) {
-                    Text(
-                        text = body.text,
-                        fontSize = 12.5.sp,
-                        lineHeight = 18.sp,
-                        fontWeight = OrtziWeights.Medium,
-                        color = OrtziColors.Bad,
-                    )
-                }
-            } else {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(top = 18.dp)
-                        .testTag("receipt_${item.id}"),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(7.dp),
-                ) {
-                    OrtziIcon(
-                        resId = R.drawable.ic_check,
-                        contentDescription = null,
-                        size = 14.dp,
-                        tint = OrtziColors.Ink3,
-                    )
-                    Text(
-                        text = "${body.text} · ${Formatting.formatClock(item.timeMs)}",
-                        fontSize = 12.5.sp,
-                        lineHeight = 18.sp,
-                        color = OrtziColors.Ink3,
-                    )
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .graphicsLayer { translationX = revealOffsetPx() }
+                    .padding(horizontal = 16.dp),
+            ) {
+                if (isNotSent) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(top = 6.dp, end = 6.dp)
+                            .testTag("receipt_${item.id}"),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(5.dp, Alignment.End),
+                    ) {
+                        Text(
+                            text = body.text,
+                            fontSize = 12.5.sp,
+                            lineHeight = 18.sp,
+                            fontWeight = OrtziWeights.Medium,
+                            color = OrtziColors.Bad,
+                        )
+                    }
+                } else {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(top = 18.dp)
+                            .testTag("receipt_${item.id}"),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(7.dp),
+                    ) {
+                        OrtziIcon(
+                            resId = R.drawable.ic_check,
+                            contentDescription = null,
+                            size = 14.dp,
+                            tint = OrtziColors.Ink3,
+                        )
+                        Text(
+                            text = "${body.text} · ${Formatting.formatClock(item.timeMs)}",
+                            fontSize = 12.5.sp,
+                            lineHeight = 18.sp,
+                            color = OrtziColors.Ink3,
+                        )
+                    }
                 }
             }
         }
 
         is ItemBody.User -> {
-            val interaction = remember { MutableInteractionSource() }
-            Column(
+            val clockText = remember(item.timeMs) { Formatting.formatClock(item.timeMs) }
+            Box(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(top = 20.dp)
                     .heightIn(min = 48.dp)
-                    .clickable(
-                        interactionSource = interaction,
-                        indication = null,
-                        onClick = { onToggleTime(item.id) },
-                    )
+                    .semantics { stateDescription = clockText }
                     .testTag("msg_${item.id}"),
-                horizontalAlignment = Alignment.End,
-                verticalArrangement = Arrangement.Center,
+                contentAlignment = Alignment.CenterEnd,
             ) {
-                BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
+                BoxWithConstraints(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .graphicsLayer { translationX = revealOffsetPx() }
+                        .padding(horizontal = 16.dp),
+                ) {
                     val bubbleMaxWidth = maxWidth * 0.86f
                     val voiceSeconds = body.voiceSeconds
                     val hasFiles = body.files.isNotEmpty()
@@ -938,52 +1026,57 @@ private fun TranscriptRow(
                         }
                     }
                 }
-                if (showTime) {
-                    Text(
-                        text = Formatting.formatClock(item.timeMs),
-                        fontSize = 12.sp,
-                        lineHeight = 14.sp,
-                        color = OrtziColors.Ink3,
-                        modifier = Modifier.padding(top = 5.dp, end = 6.dp),
+                if (showTimeGutter) {
+                    MessageGutterTime(
+                        itemId = item.id,
+                        clockText = clockText,
+                        revealOffsetPx = revealOffsetPx,
+                        maxRevealPx = maxRevealPx,
+                        modifier = Modifier.align(Alignment.CenterEnd),
                     )
                 }
             }
         }
 
         is ItemBody.Reply -> {
-            val interaction = remember { MutableInteractionSource() }
-            Column(
+            val clockText = remember(item.timeMs) { Formatting.formatClock(item.timeMs) }
+            Box(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(top = 20.dp)
                     .heightIn(min = 48.dp)
-                    .clickable(
-                        interactionSource = interaction,
-                        indication = null,
-                        onClick = { onToggleTime(item.id) },
-                    )
+                    .semantics { stateDescription = clockText }
                     .testTag("msg_${item.id}"),
             ) {
-                val replyTo = body.to?.takeIf { it.isNotBlank() }
-                if (replyTo != null) {
-                    Text(
-                        text = "Replied to $replyTo",
-                        fontSize = 12.5.sp,
-                        lineHeight = 18.sp,
-                        color = OrtziColors.Ink3,
-                        modifier = Modifier
-                            .padding(bottom = 4.dp)
-                            .testTag("reply_to_${item.id}"),
-                    )
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .graphicsLayer { translationX = revealOffsetPx() }
+                        .padding(horizontal = 16.dp),
+                ) {
+                    val replyTo = body.to?.takeIf { it.isNotBlank() }
+                    if (replyTo != null) {
+                        Text(
+                            text = "Replied to $replyTo",
+                            fontSize = 12.5.sp,
+                            lineHeight = 18.sp,
+                            color = OrtziColors.Ink3,
+                            modifier = Modifier
+                                .padding(bottom = 4.dp)
+                                .testTag("reply_to_${item.id}"),
+                        )
+                    }
+                    MarkdownReply(markdown = body.markdown)
                 }
-                MarkdownReply(markdown = body.markdown)
-                if (showTime) {
-                    Text(
-                        text = Formatting.formatClock(item.timeMs),
-                        fontSize = 12.sp,
-                        lineHeight = 14.sp,
-                        color = OrtziColors.Ink3,
-                        modifier = Modifier.padding(top = 5.dp),
+                if (showTimeGutter) {
+                    MessageGutterTime(
+                        itemId = item.id,
+                        clockText = clockText,
+                        revealOffsetPx = revealOffsetPx,
+                        maxRevealPx = maxRevealPx,
+                        modifier = Modifier
+                            .align(Alignment.TopEnd)
+                            .padding(top = 4.dp),
                     )
                 }
             }
@@ -998,7 +1091,8 @@ private fun TranscriptRow(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(top = 18.dp)
+                    .graphicsLayer { translationX = revealOffsetPx() }
+                    .padding(start = 16.dp, end = 16.dp, top = 18.dp)
                     .testTag("peer_${item.id}"),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
@@ -1044,6 +1138,33 @@ private fun TranscriptRow(
             }
         }
     }
+}
+
+@Composable
+private fun MessageGutterTime(
+    itemId: String,
+    clockText: String,
+    revealOffsetPx: () -> Float,
+    maxRevealPx: Float,
+    modifier: Modifier = Modifier,
+) {
+    val gutterSlidePx = with(LocalDensity.current) { 46.dp.toPx() }
+    Text(
+        text = clockText,
+        fontSize = 12.sp,
+        lineHeight = 16.sp,
+        color = OrtziColors.Ink3,
+        maxLines = 1,
+        modifier = modifier
+            .padding(end = 12.dp)
+            .graphicsLayer {
+                val off = revealOffsetPx()
+                val revealed = (-off).coerceIn(0f, maxRevealPx)
+                translationX = (gutterSlidePx - revealed).coerceAtLeast(0f)
+                alpha = TranscriptTimeDragMath.revealAlpha(off, maxRevealPx)
+            }
+            .testTag("msg_time_$itemId"),
+    )
 }
 
 @Composable
@@ -2496,28 +2617,31 @@ private fun VoiceRecordingBar(
             Canvas(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(34.dp)
-                    .padding(start = 16.dp, end = 16.dp, top = 2.dp, bottom = 10.dp)
+                    .padding(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 10.dp)
+                    .height(30.dp)
                     .testTag("voice_waveform"),
             ) {
                 val levels = recording.levels
                 if (levels.isEmpty()) return@Canvas
                 val barW = 2.dp.toPx()
-                val minH = 2.dp.toPx()
+                val minH = 3.dp.toPx()
                 val maxH = size.height.coerceAtLeast(minH)
                 val radius = CornerRadius(1.dp.toPx(), 1.dp.toPx())
-                val color = OrtziColors.Ink.copy(alpha = 0.82f)
                 val step = if (levels.size > 1) {
                     (size.width - barW) / (levels.size - 1).toFloat()
                 } else {
                     0f
                 }
-                levels.forEachIndexed { idx, level ->
-                    val h = minH + (maxH - minH) * level.coerceIn(0f, 1f)
+                val fadeEnd = (levels.size * 0.35f).coerceAtLeast(1f)
+                levels.forEachIndexed { idx, rawLevel ->
+                    val level = rawLevel.coerceIn(0f, 1f)
+                    val h = minH + (maxH - minH) * level
                     val x = idx * step
                     val y = (size.height - h) / 2f
+                    val edgeFade = (idx / fadeEnd).coerceIn(0.32f, 1f)
+                    val baseColor = if (level <= 0.01f) OrtziColors.Ink4 else OrtziColors.Ink2
                     drawRoundRect(
-                        color = color,
+                        color = baseColor.copy(alpha = baseColor.alpha * edgeFade),
                         topLeft = Offset(x, y),
                         size = Size(barW, h),
                         cornerRadius = radius,

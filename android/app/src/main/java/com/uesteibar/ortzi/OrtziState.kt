@@ -134,9 +134,6 @@ class OrtziState(
     var activeDraft: ActiveDraft? by mutableStateOf(null)
         private set
 
-    var showPlaceSheet: Boolean by mutableStateOf(false)
-        private set
-
     var showModelSheet: Boolean by mutableStateOf(false)
         private set
 
@@ -213,18 +210,12 @@ class OrtziState(
     private val settledPendingVoiceFiles = mutableMapOf<String, RecordedVoiceFile>()
     @Volatile
     internal var voiceSendGateForTest: (() -> Unit)? = null
-    private val voiceTickRunnable = object : Runnable {
-        override fun run() {
-            val running = voiceController.tick()
-            voiceRecording = voiceController.state
-            if (running) {
-                mainHandler.postDelayed(this, VoiceNoteDefaults.SAMPLE_INTERVAL_MS)
-            }
-        }
-    }
+    @Volatile
+    private var voicePollToken = 0L
 
     private val coreWorker = CoreCommandWorker("ortzi-core-worker")
     private val voiceWorker = CoreCommandWorker("ortzi-voice-worker")
+    private val voiceLevelWorker = CoreCommandWorker("ortzi-voice-level-worker")
 
     private var closedForBackground = false
     private var creatingSession = false
@@ -423,6 +414,7 @@ class OrtziState(
         closeActiveCores()
         coreWorker.shutdown()
         voiceWorker.shutdown()
+        voiceLevelWorker.shutdown()
     }
 
     private fun closeActiveCores() {
@@ -456,7 +448,6 @@ class OrtziState(
         loadingOlderConversationId = null
         searchOpen = false
         activeDraft = null
-        showPlaceSheet = false
         showModelSheet = false
         snackbar = null
         drafts = emptyMap()
@@ -695,25 +686,12 @@ class OrtziState(
     fun search(query: String): SearchResults =
         core?.search(query) ?: SearchResults(emptyList(), emptyList(), emptyList(), emptyList())
 
-    fun openPlaceSheet() {
-        showPlaceSheet = true
-    }
-
-    fun closePlaceSheet() {
-        showPlaceSheet = false
-    }
-
     fun places(query: String): Places =
         core?.places(query) ?: Places(emptyList(), emptyList())
 
-    fun pickPlace(place: Place) {
-        showPlaceSheet = false
-        val ref = PlaceRef(botId = place.botId, projectId = place.projectId)
-        if (activeDraft != null) {
-            changeDraftPlace(ref)
-        } else {
-            openDraft(ref)
-        }
+    fun openDefaultDraft() {
+        val target = DraftPlacePolicy.defaultPlace(places(""), roster) ?: return
+        openDraft(target)
     }
 
     fun openModelSheet() {
@@ -1260,7 +1238,6 @@ class OrtziState(
             activeDraft = null
         }
         searchOpen = false
-        showPlaceSheet = false
         showModelSheet = false
         sharedIncomingError = null
 
@@ -1464,11 +1441,11 @@ class OrtziState(
     }
 
     private fun startVoiceRecording(target: VoiceTarget) {
-        mainHandler.removeCallbacks(voiceTickRunnable)
+        val token = ++voicePollToken
         when (val result = voiceController.start(target)) {
             VoiceStartResult.Started -> {
                 voiceRecording = voiceController.state
-                mainHandler.postDelayed(voiceTickRunnable, VoiceNoteDefaults.SAMPLE_INTERVAL_MS)
+                scheduleVoiceLevelPoll(token)
             }
 
             is VoiceStartResult.Failed -> {
@@ -1478,14 +1455,40 @@ class OrtziState(
         }
     }
 
+    private fun scheduleVoiceLevelPoll(token: Long) {
+        mainHandler.postDelayed(
+            {
+                if (token != voicePollToken) return@postDelayed
+                val session = voiceController.activeSessionForPoll() ?: return@postDelayed
+                voiceLevelWorker.enqueue {
+                    if (token != voicePollToken) return@enqueue
+                    val level = try {
+                        session.pollAmplitude()
+                    } catch (_: Throwable) {
+                        0f
+                    }
+                    postMain {
+                        if (token != voicePollToken) return@postMain
+                        val running = voiceController.recordSample(level)
+                        voiceRecording = voiceController.state
+                        if (running) {
+                            scheduleVoiceLevelPoll(token)
+                        }
+                    }
+                }
+            },
+            VoiceNoteDefaults.SAMPLE_INTERVAL_MS,
+        )
+    }
+
     private fun pauseVoiceRecording() {
-        mainHandler.removeCallbacks(voiceTickRunnable)
+        voicePollToken += 1L
         voiceController.pauseToStopped()
         voiceRecording = voiceController.state
     }
 
     fun discardVoiceRecording() {
-        mainHandler.removeCallbacks(voiceTickRunnable)
+        voicePollToken += 1L
         voiceController.discard()
         voiceRecording = null
     }
@@ -1498,7 +1501,7 @@ class OrtziState(
 
     fun sendVoiceRecording() {
         val active = core ?: return
-        mainHandler.removeCallbacks(voiceTickRunnable)
+        voicePollToken += 1L
         val taken = when (val result = voiceController.takeForSend()) {
             is VoiceTakeForSendResult.Ready -> {
                 voiceRecording = null

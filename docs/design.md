@@ -101,7 +101,7 @@ Take every value from `mocks/r3/shared/tokens.css`. The main ones:
 
 - His messages: a sunk rounded bubble at the right. The bot's replies: plain text on white at the left, in a column of about 760 px at most.
 - A steer looks like his message with a small steer mark.
-- Times are hidden until hover (desktop) or tap (phone).
+- Times are hidden until hover (desktop) or a drag to the left (phone). On the phone, dragging the transcript left (capped at 64 dp with resistance) uncovers each visible message's time at the right edge and slides back in 200 ms on release; tapping a message no longer shows a time, and TalkBack exposes each message's time without dragging.
 - **Messages between bots:** what another bot says to this one is one quiet grey line, centred, "Message from <bot>" with a small chevron, closed until a press opens the message as markdown in a sunk block under it; it is never a bubble of his. A reply to another bot has a quiet grey line above it, "Replied to <bot>", and shows whole.
 - **The status line** sits at the tail while a turn runs: the working mark, what the bot does now in plain words, and the elapsed time. It replaces itself and never stacks. The line is plain: it is not a button and it opens nothing (decided by the owner on 2026-12-29).
 - **Steer:** a message sent while the turn runs closes the current reply where it is and shows after it. All later text goes into a new reply below.
@@ -139,13 +139,14 @@ A new session is a **draft**: an empty chat for one place, with the cursor in th
 - A change of bot keeps the project when the new bot has one of that name, else it is no project. Typed text, attached files and a voice note go to the new place.
 - Keys: Tab reaches the two words, Enter or Space opens, arrows and Enter choose, Esc closes the menu first and leaves the draft second. A letter typed with no menu open goes to the composer.
 - After the first message, the conversation shows with his bubble and the status line. The session is first in its project and works. Back or Esc does not return to the empty draft.
-- Leaving an empty draft: Esc on desktop, Back on the phone. Typed text stays for that place during the visit.
+- On the phone the sentence is large (about 26 sp), each selector word has a quiet underline and a chevron, and a tap on it opens a bottom sheet in place of a menu: "Bots" in the roster's order with a quiet count of projects, or "Projects of <bot>" with every project, also the empty ones, and "No project" last.
+- Leaving an empty draft: Esc on desktop, Back on the phone. Typed text and attached files stay for that place during the visit, and survive changing bot or project.
 
 Entry points on the phone:
 - The "New session" row inside an open bot: that bot, no project.
 - "+" at the right of a project header: that project.
 - "+" in the top bar of a conversation: the same bot and project.
-- "+" in the top bar of home: the place picker.
+- "+" in the top bar of home: opens the draft directly on the most recent place.
 - A long press on a bot row: "New session" in the sheet.
 
 Entry points on desktop:
@@ -157,7 +158,7 @@ Entry points on desktop:
 - The finder: a group "New session" for a query that matches a place.
 - Each tooltip names the place: "New session in Orbit › Meridian".
 
-**The place picker** is one flat list with one pick: a search field, the three recent places, then every place. A row is a small face and "Orbit › Meridian"; a bot without a project shows "No project" in grey. On desktop it is the finder in a mode that shows only places. On the phone it is a tall bottom sheet, and the keyboard stays down until he taps the field.
+**The place picker** (desktop) is one flat list with one pick: a search field, the three recent places, then every place. A row is a small face and "Orbit › Meridian"; a bot without a project shows "No project" in grey. On desktop it is the finder in a mode that shows only places.
 
 ## Model picker
 
