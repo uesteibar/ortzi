@@ -177,6 +177,47 @@ fn a_request_that_was_there_before_the_connection_has_the_same_card() {
     }
 }
 
+#[test]
+fn a_pinned_session_keeps_its_card_and_an_archived_one_can_answer_it_once_restored() {
+    let gateway = FakeGateway::start(state(SLOW));
+    let harness = mid_turn(&gateway, SLOW);
+    let archived = |archived: bool| {
+        let mut state = gateway.state.lock().unwrap();
+        let session = state.sessions.iter_mut().find(|s| s["id"] == SLOW);
+        session.expect("the session")["archived"] = archived.into();
+    };
+    gateway.ask(SLOW, ID, "secret", json!({"env_var": "EXAMPLE_API_KEY"}));
+    let asked = card(&harness);
+    let answer = || {
+        let id = asked.id().to_string();
+        harness.core.answer_secret(SLOW.into(), id, VALUE.into())
+    };
+
+    harness.core.set_session_pinned(SLOW.into(), true).unwrap();
+    assert!(harness.conversation(SLOW).pin.pinned);
+    assert_eq!(request(&harness).as_ref(), Some(&asked));
+
+    // Another client archives it. Ortzi does not, while a session waits for him.
+    archived(true);
+    gateway.event(Some(SLOW), "session.info", json!({}));
+    wait_for("the archive", || {
+        harness.conversation(SLOW).archive.archived
+    });
+    assert_eq!(
+        answer(),
+        Err(OrtziError::Refused {
+            reason: "Restore it first".into()
+        })
+    );
+    assert_eq!(gateway.calls(ANSWER), 0);
+
+    archived(false);
+    harness.core.restore(SLOW.into()).unwrap();
+    assert_eq!(request(&harness).as_ref(), Some(&asked));
+    answer().unwrap();
+    assert_eq!(gateway.called(ANSWER)["result"], json!({"value": VALUE}));
+}
+
 /// Everything that the shells and the log could see of the core.
 /// What a real gateway asked, on each version that is recorded.
 fn recorded(version: &str) -> Vec<Value> {
