@@ -96,14 +96,18 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.material3.LocalTextStyle
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.max
+import androidx.compose.ui.unit.min
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
 import com.uesteibar.ortzi.AttachmentPolicy
@@ -2192,12 +2196,9 @@ internal fun ComposerBox(
                     .testTag("composer_input"),
             )
 
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(start = 2.dp, end = 4.dp, bottom = 2.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
+            val effortLabel = ModelSelector.effortChipLabel(composer.effort, modelOption)
+            val shieldRoom = if (composer.approvals != null) 48.dp else 0.dp
+            val attach: @Composable () -> Unit = {
                 OrtziIconButton(
                     resId = R.drawable.ic_paperclip,
                     contentDescription = "Attach a file",
@@ -2206,13 +2207,13 @@ internal fun ComposerBox(
                     tint = if (isEditingQueued) OrtziColors.Ink4 else OrtziColors.Ink,
                     modifier = Modifier.testTag("composer_attach"),
                 )
-
+            }
+            val chips: @Composable (Modifier) -> Unit = { modifier ->
                 BoxWithConstraints(
-                    modifier = Modifier.weight(1f),
+                    modifier = modifier,
                     contentAlignment = Alignment.CenterStart,
                 ) {
                     // A long model name gives way to the other chips, but never loses its own target.
-                    val shieldRoom = if (composer.approvals != null) 48.dp else 0.dp
                     val effortRoom = max(48.dp, maxWidth - 48.dp - shieldRoom)
                     Row {
                         ComposerChip(
@@ -2222,7 +2223,7 @@ internal fun ComposerBox(
                             onClick = onOpenModelSheet,
                             modifier = Modifier.weight(1f, fill = false),
                         )
-                        ModelSelector.effortChipLabel(composer.effort, modelOption)?.let { effort ->
+                        effortLabel?.let { effort ->
                             ComposerChip(
                                 label = effort,
                                 name = "Effort",
@@ -2234,7 +2235,8 @@ internal fun ComposerBox(
                         composer.approvals?.let { ApprovalChip(it, onClick = onOpenApprovalSheet) }
                     }
                 }
-
+            }
+            val trailing: @Composable () -> Unit = {
                 if (isEditingQueued) {
                     QuietButton(
                         label = "Cancel",
@@ -2268,6 +2270,44 @@ internal fun ComposerBox(
                     )
                 }
             }
+
+            // The room that the chips need to stay readable beside the buttons that show.
+            val measurer = rememberTextMeasurer()
+            val density = LocalDensity.current
+            val chipStyle = LocalTextStyle.current.merge(ComposerChipTextStyle)
+            fun chipWidth(label: String) =
+                with(density) { measurer.measure(label, chipStyle).size.width.toDp() } + ComposerChipFrame
+            val modelWidth = chipWidth(composer.modelName.ifBlank { "Model" })
+            val chipsNeed = min(modelWidth, ComposerModelRoom) +
+                (effortLabel?.let { chipWidth(it) } ?: 0.dp) + shieldRoom
+            val buttonsRoom = when {
+                isEditingQueued || ui.showQueueButton -> ComposerWordButtonsRoom
+                ui.showMicButton && ui.showActionButton -> 96.dp
+                else -> 48.dp
+            }
+
+            BoxWithConstraints(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(start = 2.dp, end = 4.dp, bottom = 2.dp),
+            ) {
+                if (maxWidth - 48.dp - buttonsRoom < chipsNeed) {
+                    Column {
+                        chips(Modifier.fillMaxWidth().padding(start = 8.dp))
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            attach()
+                            Spacer(Modifier.weight(1f))
+                            trailing()
+                        }
+                    }
+                } else {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        attach()
+                        chips(Modifier.weight(1f))
+                        trailing()
+                    }
+                }
+            }
         }
     }
 }
@@ -2293,6 +2333,17 @@ private fun ApprovalChip(approvals: Approvals, onClick: () -> Unit) {
         )
     }
 }
+
+private val ComposerChipTextStyle = TextStyle(fontSize = 14.sp, fontWeight = OrtziWeights.Medium)
+
+/** A chip beside its label: both paddings, the gap and the chevron. */
+private val ComposerChipFrame = 31.dp
+
+/** A model chip up to this wide is never cut. A longer name is cut, at this width at the least. */
+private val ComposerModelRoom = 104.dp
+
+/** Two buttons with words: "Queue" and "Steer", or "Cancel" and "Save". */
+private val ComposerWordButtonsRoom = 140.dp
 
 /** One of the composer's quiet chips. [name] is what TalkBack says before the label. */
 @Composable

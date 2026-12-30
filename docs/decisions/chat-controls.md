@@ -17,6 +17,11 @@ Decided on 2026-12-30 while building the three, within what the owner asked.
   use, so they take the same keys.
 - **`just rig-restart <name>`** restarts a rig's gateway on its home, for the test of the switch
   after a restart.
+- **The phone's chips take their own line when they do not fit.** With the shield, a 360 dp phone
+  cut both the model and the effort to nothing once a message was typed into a running turn. The
+  line is chosen from the buttons that show. To choose it from the turn's state would stop the
+  chips from moving at the first letter typed, but the composer would then grow and shrink with
+  every turn on a common phone, and the transcript with it.
 
 ## Running tasks in the header
 
