@@ -68,6 +68,8 @@ function conversation(id: string, items: Item[], revision = 1): Conversation {
       effort: 'high',
       turnRunning: false,
       refused: null,
+      confirm: null,
+      fallback: null,
     },
     archive: { archived: false, allowed: false, reason: null },
     tasks: [],
@@ -285,6 +287,8 @@ describe('a new session', () => {
       effort: 'high',
       turnRunning: false,
       refused: null,
+      confirm: null,
+      fallback: null,
     },
   };
 

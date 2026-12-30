@@ -136,6 +136,8 @@ fn world(connection: Connection) -> World {
         used_model_ids: Vec::new(),
         listed_in_use: None,
         refused: Default::default(),
+        questions: Default::default(),
+        fallbacks: Default::default(),
         default_model_id: String::new(),
         bot_model_ids: Default::default(),
         recent_places: Vec::new(),
@@ -245,6 +247,10 @@ impl Backend for GatewayBackend {
                     self.change(conversation_id, change);
                 }
             }
+            Command::ConfirmModel {
+                conversation_id,
+                payload,
+            } => self.change(conversation_id, session::Change::confirmed(payload)),
             Command::SetEffort {
                 conversation_id,
                 effort,

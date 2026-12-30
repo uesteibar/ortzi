@@ -92,6 +92,11 @@ pub(crate) enum Command {
     ResumeQueue {
         conversation_id: String,
     },
+    /// He said yes to the backend's question. `payload` is what says it.
+    ConfirmModel {
+        conversation_id: String,
+        payload: serde_json::Value,
+    },
     SetModel {
         conversation_id: String,
         model_id: String,

@@ -844,6 +844,13 @@ class OrtziState(
         }
     }
 
+    /** His yes to the gateway's question on a change of the model. */
+    fun confirmModel() {
+        val convId = openConversationId ?: return
+        turnedDown = null
+        enqueueIntent(onRefused = { turnedDown = it }) { it.confirmModel(convId) }
+    }
+
     fun keepModel(modelId: String, kept: Boolean) {
         turnedDown = null
         enqueueIntent(

@@ -183,6 +183,33 @@ class OrtziModelTest {
         captureScreenshot("model_sheet.png")
     }
 
+    private fun openById(conversationId: String) {
+        await("home_list")
+        onMain { appState().openConversation(conversationId) }
+        await("chat_screen")
+    }
+
+    @Test
+    fun theGatewaysQuestionOnAModelIsSaidAndUseItTakesTheModel() {
+        openById("s_docker")
+        await("composer_model_question")
+        val button = rule.onNodeWithTag("composer_model_confirm").getUnclippedBoundsInRoot()
+        assertTrue("the target is under 48 dp", button.bottom - button.top >= 48.dp)
+
+        rule.onNodeWithTag("composer_model_confirm").performClick()
+
+        awaitGone("composer_model_question")
+        awaitChips("GPT-6.2 Sol", "High")
+    }
+
+    @Test
+    fun aTurnThatAnotherModelTookIsSaidInTheGreyLine() {
+        openById("s_disk")
+
+        await("composer_model_refusal")
+        rule.onNodeWithTag("composer_model_refusal").assertTextContains("could not respond", substring = true)
+    }
+
     @Test
     fun aTapOnAModelClosesTheSheetAndTheEffortChipFollowsTheModel() {
         openSession()

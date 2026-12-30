@@ -11,8 +11,8 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use ortzi_core::{
-    BotRow, Change, Conversation, FileRef, ItemBody, Mark, ProjectRow, Push, Roster, SessionRow,
-    TaskKind,
+    BotRow, Change, Conversation, FileRef, ItemBody, Mark, ModelList, ProjectRow, Push, Roster,
+    SessionRow, TaskKind,
 };
 use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
@@ -723,4 +723,189 @@ async fn the_cli_reads_and_talks_to_a_rig_gateway() {
     assert_eq!(live.items, rig.conversation(&session).items);
 
     support::intents::every_intent(&rig).await;
+}
+
+/// What the two tests of a model add to a profile's config stays in a rig of its own.
+const MODELS_RIG: &str = "-models";
+/// A gateway guards this name: it says that what is sent may train a model.
+const GUARDED_MODEL: &str = "fake-model-contributor";
+const DEAD_MODEL: &str = "fake-model-dead";
+/// Nothing listens here.
+const DEAD_ADDRESS: &str = "http://127.0.0.1:1/v1";
+
+/// A rig whose bot `alpha` also offers a guarded model and one that does not answer, with the
+/// fake model to fall back on.
+fn models_rig() -> Rig {
+    let rig = Rig::start(MODELS_RIG, "");
+    support::intents::add_to_alpha(&rig, |base| {
+        // Spelt another way, or Hermes would take the default model for one of these providers'.
+        let apart = base.replace("127.0.0.1", "localhost");
+        format!(
+            "custom_providers:\n  - name: guarded\n    base_url: {apart}\n    api_key: fake\n    \
+             discover_models: false\n    models: [{GUARDED_MODEL}]\n  - name: dead\n    \
+             base_url: {DEAD_ADDRESS}\n    api_key: fake\n    discover_models: false\n    \
+             models: [{DEAD_MODEL}]\nfallback_providers:\n  - provider: custom\n    \
+             model: fake-model\n    base_url: {base}\n    api_key: fake\n"
+        )
+    });
+    rig
+}
+
+/// A new session of `alpha` with one finished turn, and the id of the offered model `name`.
+async fn session_and_model(shell: &mut Shell, name: &str) -> (String, String) {
+    let place = json!({"botId": "alpha", "projectId": null});
+    let id = shell.new_session(&place, "[[say Hi.]]").await;
+    shell
+        .until("the first turn", |s| over(s.conversation(&id)))
+        .await;
+    // The gateway's list of models is read after the connection.
+    for _ in 0..40 {
+        let listed = shell
+            .ask(
+                "models",
+                json!({"query": "", "botId": "alpha", "all": true}),
+            )
+            .await
+            .expect("models");
+        let listed: ModelList = serde_json::from_value(listed).expect("a model list");
+        let mut offered = listed.groups.iter().flat_map(|g| &g.models);
+        if let Some(model) = offered.find(|m| m.name == name) {
+            return (id, model.id.clone());
+        }
+        shell.listen(Duration::from_millis(500)).await;
+    }
+    panic!("{name} is not offered");
+}
+
+/// The name in a model's id. A client that just started may not have the provider yet.
+fn model_name(model_id: &str) -> &str {
+    model_id.rsplit('/').next().unwrap_or(model_id)
+}
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "needs a rig: just core-rig-test"]
+async fn a_guarded_model_of_a_rig_gateway_is_taken_only_with_his_yes() {
+    let rig = models_rig();
+    let mut shell = Shell::start(&rig.url, &rig.token).await;
+    let (id, guarded) = session_and_model(&mut shell, GUARDED_MODEL).await;
+    let before = shell.conversation(&id).composer.model_id.clone();
+
+    shell
+        .intent("setModel", &id, json!({"modelId": guarded}))
+        .await;
+    shell
+        .until("the question", |s| {
+            s.conversation(&id).composer.confirm.is_some()
+        })
+        .await;
+    let composer = &shell.conversation(&id).composer;
+    let asked = composer.confirm.clone().expect("a question");
+    println!("asked: {}", asked.text);
+    assert_eq!(composer.model_id, before);
+    assert_eq!(asked.model_id, guarded);
+    assert!(
+        asked.text.to_lowercase().contains("train"),
+        "{}",
+        asked.text
+    );
+    let fresh = rig.conversation(&id).composer.model_id;
+    assert_eq!(model_name(&fresh), model_name(&before));
+
+    shell.intent("confirmModel", &id, json!({})).await;
+    // Long enough for the answer, and for another question if the yes did not count.
+    shell.listen(Duration::from_secs(5)).await;
+    let composer = &shell.conversation(&id).composer;
+    println!("after the yes: {}", composer.model_id);
+    assert_eq!(composer.model_id, guarded);
+    assert_eq!(composer.confirm, None);
+    assert_eq!(composer.refused, None);
+    // A client that was not there says the same.
+    let fresh = rig.conversation(&id).composer.model_id;
+    assert_eq!(model_name(&fresh), GUARDED_MODEL);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "needs a rig: just core-rig-test"]
+async fn a_guarded_pick_during_a_turn_of_a_rig_gateway_is_asked_too() {
+    let rig = models_rig();
+    let mut shell = Shell::start(&rig.url, &rig.token).await;
+    let (id, guarded) = session_and_model(&mut shell, GUARDED_MODEL).await;
+    let before = shell.conversation(&id).composer.model_id.clone();
+    // The tool keeps the turn running while he picks.
+    shell
+        .intent("send", &id, json!({"text": "[[tool 5]] [[say Done.]]"}))
+        .await;
+    shell
+        .until("the turn", |s| s.conversation(&id).composer.turn_running)
+        .await;
+
+    shell
+        .intent("setModel", &id, json!({"modelId": guarded}))
+        .await;
+    // The question comes when the turn is over, and the selector goes back to what runs.
+    shell
+        .until("the question", |s| {
+            let conversation = s.conversation(&id);
+            let composer = &conversation.composer;
+            over(conversation) && composer.confirm.is_some() && composer.model_id == before
+        })
+        .await;
+
+    // A yes that the gateway finds stale (the session moved under it) is asked again in the same
+    // words: he says it again.
+    for _ in 0..3 {
+        shell.intent("confirmModel", &id, json!({})).await;
+        shell.listen(Duration::from_secs(5)).await;
+        let composer = &shell.conversation(&id).composer;
+        if composer.confirm.is_none() {
+            break;
+        }
+        assert_eq!(composer.model_id, before);
+    }
+    let composer = &shell.conversation(&id).composer;
+    assert_eq!(composer.model_id, guarded);
+    assert_eq!(composer.confirm, None);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "needs a rig: just core-rig-test"]
+async fn a_turn_that_fell_back_on_a_rig_gateway_says_so_also_later() {
+    let rig = models_rig();
+    let mut shell = Shell::start(&rig.url, &rig.token).await;
+    let (id, dead) = session_and_model(&mut shell, DEAD_MODEL).await;
+    let ran = shell.conversation(&id).composer.model_id.clone();
+    assert_eq!(shell.conversation(&id).composer.fallback, None);
+
+    shell
+        .intent("setModel", &id, json!({"modelId": dead}))
+        .await;
+    shell
+        .until("the pick", |s| {
+            s.conversation(&id).composer.model_id == dead
+        })
+        .await;
+    shell
+        .intent("send", &id, json!({"text": "[[say Still here.]]"}))
+        .await;
+    shell
+        .until("the line with the reason", |s| {
+            let line = s.conversation(&id).composer.fallback.as_deref();
+            over(s.conversation(&id)) && line.is_some_and(|l| l.ends_with("fake-model answered."))
+        })
+        .await;
+    // Past a listing: the line stays, and the selector shows what ran.
+    shell.listen(Duration::from_secs(5)).await;
+    let composer = &shell.conversation(&id).composer;
+    let line = composer.fallback.clone().expect("the line");
+    println!("live: {line}");
+    assert!(line.starts_with("fake-model-dead could not respond ("));
+    assert_eq!(composer.model_id, ran);
+
+    let later = rig.conversation(&id).composer;
+    println!("later: {:?}", later.fallback);
+    assert_eq!(
+        later.fallback.as_deref(),
+        Some("fake-model answered in place of fake-model-dead.")
+    );
+    assert_eq!(model_name(&later.model_id), model_name(&ran));
 }

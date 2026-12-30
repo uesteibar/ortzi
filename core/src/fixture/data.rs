@@ -3,7 +3,7 @@
 
 use std::collections::HashMap;
 
-use crate::state::{Bot, Conv, Model, Offer, OtherResult, Project, World};
+use crate::state::{Bot, Conv, Fallback, Model, Offer, OtherResult, Project, Question, World};
 use crate::view::*;
 
 const MINUTE: i64 = 60_000;
@@ -345,6 +345,19 @@ pub(super) fn refusal(id: &str) -> Option<&'static str> {
     (id == model_id(REFUSED.0)).then_some(REFUSED.1)
 }
 
+/// The session where the gateway asks before it takes a model, what was picked and the question.
+const ASKING: (&str, &str, &str) = (
+    "s_docker",
+    "GPT-6.2 Sol",
+    "GPT-6.2 Sol costs more than most models.\nUse it only if you mean to.",
+);
+/// The session whose last turn fell back, the model that it holds and the line that says so.
+const FALLEN: (&str, &str, &str) = (
+    "s_disk",
+    "GPT-6.2 Sol",
+    "GPT-6.2 Sol could not respond (authentication failed). Opus 5.6 answered.",
+);
+
 /// What each bot offers: all the models, except for one.
 fn bot_offers() -> HashMap<String, Vec<Offer>> {
     let offers = |narrow: bool| {
@@ -518,6 +531,9 @@ fn transcripts() -> Vec<(&'static str, i64, ItemBody)> {
         // A turn in which the bot said nothing.
         ("s_cron", 4_321, user("Note that the cleanup runs on Sundays now. No need to answer.")),
         ("s_cron", 4_320, ItemBody::Receipt { text: STAYED_SILENT.to_string() }),
+        // The turn that another model took.
+        ("s_disk", 2_881, user("What fills the data disk?")),
+        ("s_disk", 2_880, reply("Old container images, mostly. The photo library comes next.")),
         ("s_ortzi_audit", 4, user("Audit the gateway protocol against the wishlist. Sources only, no changes.")),
         ("s_ortzi_stack", 50, user_with_files("Which UI stack fits a Rust core on desktop and Android?", sample_files())),
         ("s_ortzi_stack", 25, reply("Pure-Rust UI is not ready on Android for a text-heavy chat. Use native Compose there.\n\nOn desktop the report ranks two options: a native Rust UI, or a web UI in a Tauri shell. The second is the one you already ship.")),
@@ -686,6 +702,24 @@ pub(super) fn world(now_ms: i64) -> World {
         used_model_ids: USED_MODELS.iter().map(|n| model_id(n)).collect(),
         listed_in_use: None,
         refused: HashMap::new(),
+        questions: HashMap::from([(
+            ASKING.0.to_string(),
+            Question {
+                model_id: model_id(ASKING.1),
+                effort: None,
+                text: ASKING.2.to_string(),
+                // Nothing here asks for a token.
+                payload: serde_json::Value::Null,
+                dropped: false,
+            },
+        )]),
+        fallbacks: HashMap::from([(
+            FALLEN.0.to_string(),
+            Fallback {
+                held_id: model_id(FALLEN.1),
+                line: FALLEN.2.to_string(),
+            },
+        )]),
         default_model_id: model_id(DEFAULT_MODEL),
         bot_model_ids: Default::default(),
         recent_places: [

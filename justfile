@@ -33,7 +33,7 @@ kotlin:
 
 # The live proof: the CLI against a rig of its own, stopped at the end. Not part of verify.
 core-rig-test ref="":
-    name="core-test-$$"; trap 'just rig-down "$name"; just rig-down "$name-password"' EXIT; \
+    name="core-test-$$"; trap 'just rig-down "$name"; just rig-down "$name-password"; just rig-down "$name-models"' EXIT; \
     ORTZI_RIG="$name" ORTZI_RIG_REF="{{ref}}" cargo test -p ortzi-cli --locked --test rig -- --ignored --nocapture --test-threads=1
 
 # Does Ortzi still work with a Hermes release (default: the newest)? See docs/upgrade.md.

@@ -4,6 +4,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
 import uniffi.ortzi_core.Composer
+import uniffi.ortzi_core.Confirm
 import uniffi.ortzi_core.Draft
 import uniffi.ortzi_core.Effort
 import uniffi.ortzi_core.Face
@@ -59,6 +60,17 @@ class ModelSelectorTest {
         assertNull(ModelSelector.rowEffort(plain, plain.id, Effort.MAX))
         // A conversation holds nothing of its own: the row says what the model remembers.
         assertEquals(Effort.HIGH, ModelSelector.rowEffort(held, held.id, null))
+    }
+
+    @Test
+    fun theGreyLineSaysAChoiceNotTakenBeforeAFallbackAndNoFallbackUnderAQuestion() {
+        val fell = usual.composer.copy(fallback = "Large could not respond. Usual answered.")
+        val asked = fell.copy(confirm = Confirm(text = "Costs more.", modelId = "maker/large", effort = null))
+
+        assertEquals("Large could not respond. Usual answered.", ComposerPolicy.greyLine(null, fell))
+        assertEquals("Not taken.", ComposerPolicy.greyLine("Not taken.", fell))
+        assertEquals(null, ComposerPolicy.greyLine(null, asked))
+        assertEquals("Not taken.", ComposerPolicy.greyLine("Not taken.", asked))
     }
 
     @Test

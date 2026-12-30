@@ -526,3 +526,20 @@ This replaces the last two points of core 16.
 - **A microphone that fails a read, or gives nothing but zeros for 1.5 s, is closed and opened again in the same note.** An input can stay broken like that until it is reopened; the emulator's does. A microphone that is really muted is reopened after 1.5, 3, 6 and then every 8 s, and the note loses a fraction of a second of silence each time.
 - **A poll draws the loudest stretch since the last one.** Stretches are 100 ms and polls 125 ms, so no peak is dropped and the screen's rhythm stays.
 - **The counts in "Last recording" are stretches, so "taken" and "on screen" can be compared.** A recording ends with up to two that the screen never asked for.
+
+## I1 · core 18: a guarded change asks him, and a fallback says why
+
+Facts from rigs, 1.0.5 and 1.1.2:
+
+- **The gateway keeps a session's model and level.** Both outlive leaving the session and a gateway restart when set by `session.mutate`; a model also when set at `session.create`.
+- **A guarded model change writes nothing and still answers with success:** `status: "confirmation_required"` and a `confirm` token, which a second `session.mutate` sends back in its payload. Seen for a model with data-training terms and for a session over the context threshold. `session.create` asks nothing.
+- **`session.list` names the model that ran the last turn, `session.resume` the model that the session holds.** They differ after the gateway's `fallback_providers` took a turn. The notice of a fallback comes live only; the history does not keep it.
+
+Choices:
+
+- **The question shows the gateway's sentence without its `!!!` banner marks and blank lines.**
+- **A question that he left does not come back by itself,** when the gateway asks again about the same model. A change from another device does not remove it.
+- **The fallback is the grey line of the composer,** as there is no notice in the history. It gives the reason only from the live notice. Later, as after a restart of the app, it says "… answered in place of …", and claims no failure.
+- **The selector shows the model that ran.** To pick the held model then sends nothing, and the line stays.
+- **A pick that the gateway asked about is not sent again after its turn,** and an ask that passes his yes is dropped. A yes that the gateway finds stale is asked again: the core never repeats it for him.
+- **While a question is open the shells show no fallback line,** and a long sentence of the gateway scrolls in its own room, so that the composer stays usable and all of it can be read before "Use it".

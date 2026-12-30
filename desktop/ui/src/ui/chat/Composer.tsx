@@ -72,6 +72,11 @@ export function Composer({ conversationId, editing, onEdited }: Props) {
   /** What the core says of a choice that was not taken. It clears it. */
   const notTaken = useCore((s) => (s.draft ?? s.conversation)?.composer.refused);
   const why = refusal?.key === textKey ? refusal.reason : notTaken;
+  /** The gateway's question on a change of the model, which needs his yes. */
+  const asked = useCore((s) => s.conversation?.composer.confirm);
+  /** That the last turn ran on another model. Anything about a choice comes first. */
+  const fellBack = useCore((s) => s.conversation?.composer.fallback);
+  const grey = why || (!asked && fellBack);
   const botId = place?.botId;
   // The composer does not say which levels its model has: the list does, also for a model that the
   // bot no longer offers.
@@ -272,9 +277,25 @@ export function Composer({ conversationId, editing, onEdited }: Props) {
           {addNote}
         </p>
       )}
-      {why && (
+      {asked && (
+        <div className="cnote cask" role="status">
+          <p>{asked.text}</p>
+          <button
+            type="button"
+            className="qbtn"
+            onClick={() => {
+              setRefusal(null);
+              field.current!.focus();
+              void tell({ method: 'confirmModel', params: { conversationId: conversationId! } });
+            }}
+          >
+            Use it
+          </button>
+        </div>
+      )}
+      {grey && (
         <p className="cnote" role="status">
-          {why}
+          {grey}
         </p>
       )}
       <textarea

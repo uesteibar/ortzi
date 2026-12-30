@@ -1,6 +1,7 @@
 package com.uesteibar.ortzi
 
 import uniffi.ortzi_core.BotRow
+import uniffi.ortzi_core.Composer
 import uniffi.ortzi_core.Effort
 import uniffi.ortzi_core.ModelList
 import uniffi.ortzi_core.ModelOption
@@ -318,6 +319,10 @@ data class ComposerUiState(
 )
 
 object ComposerPolicy {
+    /** The grey line of the composer: a choice not taken, else that the last turn fell back. */
+    fun greyLine(refusal: String?, composer: Composer): String? =
+        refusal ?: composer.fallback.takeIf { composer.confirm == null }
+
     fun resolve(
         botName: String,
         turnRunning: Boolean,

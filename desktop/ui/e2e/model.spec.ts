@@ -370,6 +370,50 @@ test('a model that is refused is said with the reason, until his next choice or 
   await expect(why(app)).toHaveCount(0);
 });
 
+/** Opens a session through the finder. */
+async function find(app: Page, name: string) {
+  await app.keyboard.press('Control+k');
+  await app.keyboard.type(name);
+  await app.keyboard.press('Enter');
+  await expect(title(app)).toContainText(name);
+}
+
+test('the gateway’s question on a model is said in its words, and “Use it” takes the model', async ({
+  app,
+}) => {
+  await find(app, 'Rootless Docker migration');
+  await expect(why(app)).toContainText(
+    'GPT-6.2 Sol costs more than most models.\nUse it only if you mean to.',
+    { useInnerText: true },
+  );
+  await chips(app, 'Opus 5.6', 'High');
+
+  const yes = app.getByRole('button', { name: 'Use it' });
+  await field(app).press('Shift+Tab');
+  await expect(yes).toBeFocused();
+  await app.keyboard.press('Enter');
+
+  await chips(app, 'GPT-6.2 Sol', 'High');
+  await expect(why(app)).toHaveCount(0);
+  await expect(field(app)).toBeFocused();
+});
+
+test('a turn that another model took is said, and picking the held model keeps the line', async ({
+  app,
+}) => {
+  const said = 'GPT-6.2 Sol could not respond (authentication failed). Opus 5.6 answered.';
+  await find(app, 'Disk usage report');
+  await expect(why(app)).toHaveText(said);
+  await chips(app, 'Opus 5.6', 'High');
+
+  await take(app, 'GPT-6.2 Sol');
+  await expect(why(app)).toHaveText(said);
+  await chips(app, 'Opus 5.6', 'High');
+
+  await take(app, 'Fable 5.2');
+  await expect(why(app)).toHaveCount(0);
+});
+
 /** A page whose core answers one method with what the test says, in place of the core. */
 async function answering(
   page: Page,

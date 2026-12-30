@@ -83,6 +83,36 @@ pub struct State {
     pub used: HashMap<String, Value>,
     /// Session id → what it runs with, once a change of the model or the level was taken.
     pub picked: HashMap<String, Value>,
+    /// Model → what guards a change to it. Without its token nothing is changed.
+    pub guards: HashMap<String, Guard>,
+    /// A turn runs: a change of a session is stored for its end, neither guarded nor taken yet.
+    pub deferring: bool,
+}
+
+/// A selection guard of the gateway: on a price, on terms, or on a long context.
+pub struct Guard {
+    pub token: String,
+    pub message: String,
+}
+
+/// The answer to a change that a guard stops, as the real gateway gives it.
+fn guarded(state: &State, params: &Value) -> Option<Value> {
+    if params["operation"] != "model" {
+        return None;
+    }
+    let payload = &params["payload"];
+    let guard = state.guards.get(payload["model"].as_str()?)?;
+    if payload["confirm"] == guard.token.as_str() {
+        return None;
+    }
+    Some(json!({
+        "status": "confirmation_required",
+        "confirm_required": true,
+        "confirm": guard.token,
+        "target_model": payload["model"],
+        "target_provider": payload["provider"],
+        "confirm_message": guard.message,
+    }))
 }
 
 /// What a session runs with: what it started with, and what was taken since.
@@ -644,8 +674,14 @@ async fn socket(
                 // A mutation that names an old revision is told the present one.
                 let moved = frame["method"] == "session.mutate"
                     && state.lock().unwrap().revision.is_some_and(|r| frame["params"]["expected_revision"] != r);
+                let mut result = result;
                 if refusal.is_none() && !moved && frame["method"] == "session.mutate" {
-                    pick(&mut state.lock().unwrap(), &frame["params"]);
+                    let mut state = state.lock().unwrap();
+                    match guarded(&state, &frame["params"]) {
+                        _ if state.deferring => result = json!({"status": "deferred"}),
+                        Some(question) => result = question,
+                        None => pick(&mut state, &frame["params"]),
+                    }
                 }
                 let response = match refusal {
                     None if moved => json!({"jsonrpc": "2.0", "id": frame["id"],

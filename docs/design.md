@@ -182,6 +182,11 @@ On the desktop, in place of the picker of mock round 3, the composer of a chat a
 
 When the gateway refuses a model or a level, the chip keeps the old value and one grey line under the composer says why, with the gateway's reason, until his next choice or message in that conversation.
 
+**A guarded model and a fallback** (both shells, in the place of that grey line; no dialog and no colour):
+
+- When the gateway asks before it takes a model (a high price, terms on the data), the chips keep the old value, and the line is the gateway's own sentence with one quiet text button, "Use it" (Enter on the focused button; on the phone a 48 dp target). A long sentence scrolls. It goes with his yes, his next choice, or a message.
+- When the last turn ran on another model than the one he chose, the chips show the model that ran and the line says so, with the gateway's reason when it is known: "GPT-6.2 Sol could not respond (authentication failed). Opus 5.6 answered." It goes when the chosen model answers again, or with a new choice.
+
 On the phone these lines take the place of the ones above. The model and the effort are two selectors, decided by the owner on 2026-12-30:
 - Two quiet chips side by side in the composer, each with a chevron and a 48 dp target: the model ("Opus 5.6") and its effort ("High"). TalkBack says "Model: Opus 5.6" and "Effort: High". A long model name is cut with an ellipsis; the effort chip keeps its room. A model with no effort setting has no effort chip.
 - The effort chip always shows the level in use. After a change of model it is the one that the model remembers; else a chat keeps its own level, or the nearest that the model has, and a draft takes the one that the model starts with.
