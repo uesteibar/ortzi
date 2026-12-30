@@ -13,9 +13,15 @@ export function botOf(roster: Roster | null, conversationId: string | null): Bot
 /** It has a session or a project, maybe an empty one: then there is a column to show them. */
 export const hasColumn = (bot: BotRow) => bot.projects.length > 0;
 
-/** The bot on screen: that of the draft, else that of the open conversation. */
-export const shownBot = ({ roster, openId, draft }: CoreState): BotRow | undefined =>
-  draft ? roster?.bots.find((bot) => bot.id === draft.place.botId) : botOf(roster, openId);
+/**
+ * The bot on screen: that of the draft, else that of the open conversation. An archived session is
+ * in no list of the roster: then the conversation says whose it is.
+ */
+export function shownBot({ roster, openId, draft, conversation }: CoreState): BotRow | undefined {
+  const byId = (id?: string) => roster?.bots.find((bot) => bot.id === id);
+  if (draft) return byId(draft.place.botId);
+  return botOf(roster, openId) ?? (openId === null ? undefined : byId(conversation?.botId));
+}
 
 export const sessionRow = (roster: Roster | null, conversationId: string) =>
   roster?.bots

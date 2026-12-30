@@ -103,6 +103,14 @@ impl Change {
         }
     }
 
+    pub fn pinned(pinned: bool) -> Self {
+        Change {
+            operation: Self::SIDEBAR,
+            payload: json!({"pinned": pinned}),
+            for_model: None,
+        }
+    }
+
     pub fn archived(archived: bool) -> Self {
         Change {
             operation: Self::ARCHIVE,
@@ -259,6 +267,12 @@ struct Thread {
     /// What the gateway said when the last turn switched to a fallback model.
     fell: Option<Notice>,
     heard_archived: Option<bool>,
+    /// The pin as the gateway last gave it, or as it was before he first asked for another.
+    heard_pinned: Option<Option<bool>>,
+    /// The pins of his that the gateway has not answered.
+    pinning: usize,
+    /// When it last answered one.
+    pin_answered: Option<Instant>,
     /// The changes of settings that the gateway has not answered.
     changing: usize,
     /// His yes to a guard is on its way. An ask that passes it is the one that it answers.
@@ -697,6 +711,7 @@ struct Wanted {
     last_ms: i64,
     model: Option<String>,
     archived: bool,
+    pinned: Option<bool>,
     mark: Option<Mark>,
 }
 
@@ -1808,6 +1823,31 @@ impl Sessions {
         }
     }
 
+    /// He asked for another pin than `before`. It shows from now on.
+    pub fn pin_asked(&mut self, id: &str, before: Option<bool>) {
+        let thread = self.threads.entry(id.to_string()).or_default();
+        thread.heard_pinned.get_or_insert(before);
+        thread.pinning += 1;
+    }
+
+    /// The gateway has answered a pin of his. They go in the order of his calls, so once all are
+    /// answered the last one that it took stands.
+    pub fn pin_answered(&mut self, world: &mut World, id: &str, pinned: bool, taken: bool) {
+        let Some(thread) = self.threads.get_mut(id) else {
+            return;
+        };
+        thread.pinning = thread.pinning.saturating_sub(1);
+        thread.pin_answered = Some(Instant::now());
+        if taken {
+            thread.heard_pinned = Some(Some(pinned));
+        }
+        if let (0, Some(heard), Some(conv)) =
+            (thread.pinning, thread.heard_pinned, world.conv_mut(id))
+        {
+            conv.pinned = heard;
+        }
+    }
+
     /// The gateway has taken a new title of his.
     pub fn renamed(&mut self, id: &str) {
         let thread = self.threads.entry(id.to_string()).or_default();
@@ -2022,6 +2062,7 @@ impl Sessions {
                 effort: Effort::High,
                 unread: false,
                 archived: false,
+                pinned: None,
                 unread_before_archive: false,
                 created: 0,
                 first_new_item_id: None,
@@ -2043,6 +2084,13 @@ impl Sessions {
             if thread.heard_archived != Some(wanted.archived) {
                 thread.heard_archived = Some(wanted.archived);
                 conv.archived = wanted.archived;
+            }
+            // Nor does one from before the answer to a pin of his say anything of pins.
+            if thread.pin_answered.is_none_or(|at| at < listing.started) {
+                thread.heard_pinned = Some(wanted.pinned);
+                if thread.pinning == 0 {
+                    conv.pinned = wanted.pinned;
+                }
             }
             if thread.renamed.is_none_or(|at| at < listing.started) {
                 conv.title = wanted.title;
@@ -2203,6 +2251,8 @@ fn wanted(listing: &Listing, pictures: &Pictures) -> (Vec<Bot>, Vec<Project>, Ve
                 .unwrap_or_default(),
             model: None,
             archived: false,
+            // A bot has a pin of its own.
+            pinned: None,
             // The list of the sessions leaves it out: it is asked on its own.
             mark: None,
         });
@@ -2243,6 +2293,7 @@ fn wanted(listing: &Listing, pictures: &Pictures) -> (Vec<Bot>, Vec<Project>, Ve
                 last_ms: session.last_active.map(map::millis).unwrap_or_default(),
                 model: session.model.clone(),
                 archived: session.archived,
+                pinned: session.pinned,
                 mark: Mark::of(session.read),
             });
         }

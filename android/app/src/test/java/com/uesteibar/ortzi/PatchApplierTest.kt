@@ -22,6 +22,7 @@ import uniffi.ortzi_core.FaceShape
 import uniffi.ortzi_core.Item
 import uniffi.ortzi_core.ItemBody
 import uniffi.ortzi_core.Place
+import uniffi.ortzi_core.Pin
 import uniffi.ortzi_core.Queue
 import uniffi.ortzi_core.QueuedMessage
 import uniffi.ortzi_core.Request
@@ -62,8 +63,22 @@ class PatchApplierTest {
         request = null,
         composer = Composer("anthropic/opus-5.6", "Opus 5.6", Effort.HIGH, turnRunning = true),
         archive = Archive(archived = false, allowed = false, reason = "Working. Stop it first"),
+        pin = Pin(pinned = false, allowed = true),
         tasks = emptyList(),
     )
+
+    @Test
+    fun appliesPinChanged() {
+        val conv = sampleConversation(revision = 5UL)
+        val pinned = Pin(pinned = true, allowed = true)
+
+        val applied = PatchApplier.apply(
+            conv,
+            ConversationPatch(conv.id, 6UL, Change.PinChanged(pinned)),
+        ) as PatchResult.Applied
+
+        assertEquals(pinned, applied.conversation.pin)
+    }
 
     @Test
     fun ignoresPatchWhenNoConversationOrDifferentId() {

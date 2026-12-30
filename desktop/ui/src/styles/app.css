@@ -103,18 +103,19 @@ button:disabled.ib, button:disabled.searchbtn, button:disabled.newbtn, button:di
 .rm-bot { right: 8px; bottom: 8px; width: 7px; height: 7px; background: var(--ink3); }
 .rm-bot.att { background: var(--att); }
 
-/* Needs you */
-.needbtn { flex: none; align-self: center; width: 56px; height: 40px; margin-top: 10px; display: grid; place-items: center; border-radius: 14px; transition: background-color var(--t1); }
-.needbtn span { min-width: 24px; height: 24px; padding: 0 7px; display: grid; place-items: center; border-radius: 12px; background: var(--att); color: #fff; font-size: 12.5px; font-weight: 650; line-height: 1; }
-.needbtn[aria-expanded="true"] { background: var(--sel2); }
-@media (hover: hover) { .needbtn:hover { background: var(--sel); } }
+/* Needs you, and the other buttons of the rail that open a panel */
+.railbtn { flex: none; align-self: center; width: 56px; height: 40px; margin-top: 10px; display: grid; place-items: center; border-radius: 14px; color: var(--ink2); transition: background-color var(--t1); }
+.railbtn ~ .railbtn { margin-top: 2px; }
+.railbtn span { min-width: 24px; height: 24px; padding: 0 7px; display: grid; place-items: center; border-radius: 12px; background: var(--att); color: #fff; font-size: 12.5px; font-weight: 650; line-height: 1; }
+.railbtn[aria-expanded="true"] { background: var(--sel2); }
+@media (hover: hover) { .railbtn:hover { background: var(--sel); } }
 .nrow { align-items: flex-start; gap: 10px; padding: 8px 10px 9px 8px; border-radius: 12px; }
 .nrow .face { margin-top: 1px; }
 .nrow .mk { margin: 5px 0 0 2px; }
 .nx { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
 .nt { font-weight: 560; line-height: 1.35; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
 .nm { color: var(--ink3); font-size: 12px; }
-.npanel { position: fixed; z-index: 46; width: 304px; padding: 6px; border-radius: var(--r3); background: var(--bg); box-shadow: var(--sh-pop), 0 0 0 1px var(--sel); animation: from-left 120ms var(--out); }
+.npanel { position: fixed; z-index: 46; width: 304px; max-height: calc(100vh - 16px); overflow-y: auto; padding: 6px; border-radius: var(--r3); background: var(--bg); box-shadow: var(--sh-pop), 0 0 0 1px var(--sel); animation: from-left 120ms var(--out); }
 .npanel .sec-h { padding: 0 8px; }
 
 .rcard { position: fixed; z-index: 45; width: 304px; padding: 10px 12px 11px; border-radius: 12px; background: var(--bg); box-shadow: var(--sh-pop), 0 0 0 1px var(--sel); pointer-events: none; animation: from-left 120ms var(--out); }
@@ -139,6 +140,11 @@ button:disabled.ib, button:disabled.searchbtn, button:disabled.newbtn, button:di
 .srow:not([data-mark="none"]) .st, .srow.on .st { color: var(--ink); }
 .srow[data-mark="unread"] .st, .srow[data-mark="needs"] .st { font-weight: 560; }
 .srow .sat { flex: none; color: var(--ink3); font-size: 12px; }
+/* The pin of a pinned session stands after its title, as a bot's does after its name. */
+.srow .st:has(+ .pin) { flex-grow: 0; }
+.srow .pin { margin-left: -4px; }
+.srow .pin + .sat { margin-left: auto; }
+.srw > :is(.srow[data-pinned], .srow-pinned) { padding-left: 8px; gap: 10px; }
 .bcrow .st { color: var(--ink); font-weight: 560; }
 .bcrow { align-items: flex-start; padding-top: 7px; padding-bottom: 8px; }
 .bcrow > .mk { margin-top: 6px; }
@@ -266,6 +272,7 @@ button:disabled.gplus { cursor: default; }
 .foot-in { width: 100%; max-width: 760px; min-height: 0; margin: 0 auto; display: flex; flex-direction: column; gap: 8px; }
 /* When the window is low, the card gives way and scrolls. The rest keeps its size. */
 .foot-in > :not(.req) { flex: none; }
+.shelved { display: flex; align-items: center; justify-content: center; gap: 12px; min-height: 44px; color: var(--ink3); font-size: 13px; }
 .coreerr { padding: 0 6px; color: var(--bad); font-size: 12.5px; }
 
 .req { min-height: 120px; max-height: 60vh; padding: 13px 14px 12px 16px; display: flex; flex-direction: column; border-radius: var(--r3); border: 1px solid var(--att-line); background: var(--bg); }
@@ -372,7 +379,7 @@ button:disabled.gplus { cursor: default; }
 .arch { position: absolute; right: 4px; top: 50%; width: 26px; height: 26px; margin-top: -13px; display: none; place-items: center; border-radius: 7px; color: var(--ink2); transition: background-color var(--t1); }
 @media (hover: hover) {
   .srw.can:hover .arch { display: grid; }
-  .srw.can:hover :is(.sat, .rkeys) { visibility: hidden; }
+  .srw.can:hover :is(.sat, .rkeys, .srow[data-pinned] .mk) { visibility: hidden; }
   .arch:hover { background: var(--sel2); color: var(--ink); }
 }
 .toast { position: fixed; bottom: 14px; z-index: 44; width: 264px; display: flex; align-items: center; gap: 8px; min-height: 40px; padding: 0 6px 0 12px; border-radius: 12px; background: var(--bg); box-shadow: var(--sh-pop), 0 0 0 1px var(--sel); font-size: 13px; animation: rise 200ms var(--out); }
@@ -516,6 +523,7 @@ button.updateline:not(.ib) { height: 26px; padding: 0 8px; border-radius: var(--
 .f-at { flex: none; color: var(--ink3); font-size: 12px; }
 .f-plus { flex: none; width: 10px; display: grid; place-items: center; color: var(--ink3); }
 .f-more { cursor: default; }
+.f-more.f-open { cursor: pointer; }
 .f-more .f-t { color: var(--ink3); }
 .f-more .face { opacity: .4; }
 .f-more .f-p, .f-more .f-at { color: var(--ink4); }

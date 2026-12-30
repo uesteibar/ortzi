@@ -149,6 +149,10 @@ pub enum Call {
     MarkRead {
         conversation_id: String,
     },
+    SetSessionPinned {
+        conversation_id: String,
+        pinned: bool,
+    },
     RenameSession {
         conversation_id: String,
         title: String,
@@ -233,6 +237,10 @@ impl Call {
                 conversation_id,
                 title,
             } => waits(core, core.begin_rename(conversation_id, title)),
+            Call::SetSessionPinned {
+                conversation_id,
+                pinned,
+            } => waits(core, core.begin_pin(conversation_id, pinned)),
             Call::StopTask {
                 conversation_id,
                 task_id,
@@ -366,6 +374,10 @@ impl Call {
                 conversation_id,
                 title,
             } => done(core.rename_session(conversation_id, title)),
+            Call::SetSessionPinned {
+                conversation_id,
+                pinned,
+            } => done(core.set_session_pinned(conversation_id, pinned)),
             Call::SetPinnedBots { bot_ids } => done(core.set_pinned_bots(bot_ids)),
             Call::StopTask {
                 conversation_id,

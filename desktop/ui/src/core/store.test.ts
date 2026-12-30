@@ -72,6 +72,7 @@ function conversation(id: string, items: Item[], revision = 1): Conversation {
       fallback: null,
     },
     archive: { archived: false, allowed: false, reason: null },
+    pin: { pinned: false, allowed: false },
     tasks: [],
   };
 }
@@ -86,7 +87,7 @@ const bot = (id: string, preview: string): BotRow => ({
   pinned: false,
 });
 
-const roster = (revision: number, bots: BotRow[]): Roster => ({ revision, needsYou: [], bots });
+const roster = (revision: number, bots: BotRow[]): Roster => ({ revision, needsYou: [], pinned: [], bots });
 
 const patch = (revision: number, change: Change, conversationId = 'a'): Push => ({
   event: 'patch',

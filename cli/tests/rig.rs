@@ -916,3 +916,123 @@ async fn a_turn_that_fell_back_on_a_rig_gateway_says_so_also_later() {
     );
     assert_eq!(model_name(&later.model_id), model_name(&ran));
 }
+
+fn pinned_ids(roster: &Roster) -> Vec<&str> {
+    let ids = roster.pinned.iter();
+    ids.map(|row| row.session.conversation_id.as_str())
+        .collect()
+}
+
+/// Waits until a second client, which starts from nothing each time, sees it. A change shows
+/// where it was asked before the gateway has it.
+async fn stored(shell: &mut Shell, what: &str, seen: impl Fn() -> bool) {
+    let deadline = Instant::now() + PATIENCE;
+    while !seen() {
+        assert!(
+            Instant::now() < deadline,
+            "a second client never saw {what}"
+        );
+        shell.listen(Duration::from_millis(500)).await;
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "needs a rig: just core-rig-test"]
+async fn a_session_of_a_rig_gateway_is_pinned_archived_opened_and_restored() {
+    let rig = Rig::up();
+    let mut shell = Shell::start(&rig.url, &rig.token).await;
+    let place = json!({"botId": "alpha", "projectId": null});
+    let id = shell.new_session(&place, "[[say Kept.]]").await;
+    let id = id.as_str();
+    shell
+        .until("the turn to end", |s| over(s.conversation(id)))
+        .await;
+    let pinned_here = |s: &Shell| pinned_ids(s.roster()).contains(&id);
+
+    // Every read by `rig` is a second client, which starts from nothing.
+    let pin = json!({"pinned": true});
+    shell.intent("setSessionPinned", id, pin.clone()).await;
+    shell.until("the pin", pinned_here).await;
+    let pinned_there = || pinned_ids(&rig.roster()).contains(&id);
+    stored(&mut shell, "the pin", pinned_there).await;
+    println!("pinned, and a second client says so");
+
+    let unpin = json!({"pinned": false});
+    shell.intent("setSessionPinned", id, unpin).await;
+    shell.until("no pin", |s| !pinned_here(s)).await;
+    stored(&mut shell, "the unpin", || !pinned_there()).await;
+    println!("unpinned, and a second client says so");
+
+    // A pin of another device, while this one is up.
+    let mut other = Shell::start(&rig.url, &rig.token).await;
+    other.intent("setSessionPinned", id, pin).await;
+    shell
+        .until("the pin of the other device", pinned_here)
+        .await;
+    drop(other);
+
+    shell.intent("archive", id, json!({})).await;
+    shell
+        .until("out of Pinned", |s| {
+            !pinned_here(s) && s.conversation(id).archive.archived
+        })
+        .await;
+    // The first client goes only once the gateway has it.
+    let archived_there = || rig.conversation(id).archive.archived;
+    stored(&mut shell, "the archive", archived_there).await;
+    drop(shell);
+
+    // A client that starts while it is archived reads it, and that restores nothing.
+    let mut shell = Shell::start(&rig.url, &rig.token).await;
+    shell.open(id).await;
+    shell
+        .until("the transcript", |s| {
+            s.lines(id).iter().any(|line| line == "reply: Kept.")
+        })
+        .await;
+    shell.listen(Duration::from_secs(3)).await;
+    let open = shell.conversation(id);
+    assert!(open.archive.archived);
+    assert!(open.pin.pinned && !open.pin.allowed);
+    let text = json!({"conversationId": id, "text": "[[say No.]]"});
+    let refused = shell.ask("send", text).await.expect_err("a refusal");
+    println!("send to the archived session: {refused}");
+    assert!(refused.to_string().contains("Restore it first"));
+    let seen = rig.conversation(id);
+    assert!(seen.archive.archived, "opening restored it");
+    println!("opened, and still archived for a second client");
+
+    shell.intent("restore", id, json!({})).await;
+    shell
+        .until("back in Pinned", |s| {
+            !s.conversation(id).archive.archived && s.roster().pinned.len() == 1
+        })
+        .await;
+    let text = json!({"text": "[[say Back.]]"});
+    shell.intent("send", id, text).await;
+    shell
+        .until("a turn again", |s| {
+            over(s.conversation(id)) && s.lines(id).iter().any(|line| line == "reply: Back.")
+        })
+        .await;
+    stored(&mut shell, "the restore", || !archived_there()).await;
+    assert!(pinned_there());
+    println!("restored: it takes input, and a second client has it in Pinned");
+
+    // A pin while a turn runs.
+    let slow = json!({"text": "[[tool 8 | Working.]] [[say Done.]]"});
+    shell.intent("send", id, slow).await;
+    shell
+        .until("a running turn", |s| {
+            s.conversation(id).composer.turn_running
+        })
+        .await;
+    let unpin = json!({"pinned": false});
+    shell.intent("setSessionPinned", id, unpin).await;
+    stored(&mut shell, "the unpin", || !pinned_there()).await;
+    assert!(shell.conversation(id).composer.turn_running);
+    println!("unpinned while a turn ran, and a second client says so");
+    shell
+        .until("the slow turn to end", |s| over(s.conversation(id)))
+        .await;
+}

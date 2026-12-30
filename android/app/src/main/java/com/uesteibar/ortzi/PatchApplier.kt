@@ -42,6 +42,7 @@ object PatchApplier {
         var request = current.request
         var composer = current.composer
         var archive = current.archive
+        var pin = current.pin
         var tasks = current.tasks
         var appliedAny = false
 
@@ -120,6 +121,10 @@ object PatchApplier {
                     archive = change.archive
                 }
 
+                is Change.PinChanged -> {
+                    pin = change.pin
+                }
+
                 is Change.TitleChanged -> {
                     title = change.title
                 }
@@ -146,6 +151,7 @@ object PatchApplier {
                 request = request,
                 composer = composer,
                 archive = archive,
+                pin = pin,
                 tasks = tasks,
             ),
         )

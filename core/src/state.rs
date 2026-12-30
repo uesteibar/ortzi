@@ -81,6 +81,8 @@ pub(crate) struct Conv {
     pub effort: Effort,
     pub unread: bool,
     pub archived: bool,
+    /// `None`: it cannot be pinned, as a bot chat, or with a gateway that has no pins.
+    pub pinned: Option<bool>,
     pub unread_before_archive: bool,
     /// Above zero for a session created here. The newest has the highest.
     pub created: u64,
@@ -134,6 +136,13 @@ impl Conv {
             archived: self.archived,
             allowed: !self.archived && reason.is_none(),
             reason: reason.map(str::to_string),
+        }
+    }
+
+    pub fn pin_state(&self) -> Pin {
+        Pin {
+            pinned: self.pinned == Some(true),
+            allowed: !self.archived && self.pinned.is_some(),
         }
     }
 

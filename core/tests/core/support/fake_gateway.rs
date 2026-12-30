@@ -139,6 +139,13 @@ fn pick(state: &mut State, params: &Value) {
     let session = params["session_id"].as_str().unwrap_or_default();
     let payload = &params["payload"];
     let mut now = runs(state, session);
+    // A pin is stored with the session, so the list says it from then on.
+    if let Some(pinned) = payload.get("pinned") {
+        let stored = state.sessions.iter_mut().find(|s| s["id"] == session);
+        if let Some(stored) = stored {
+            stored["pinned"] = pinned.clone();
+        }
+    }
     match params["operation"].as_str() {
         Some("model") => {
             now["model"] = payload["model"].clone();

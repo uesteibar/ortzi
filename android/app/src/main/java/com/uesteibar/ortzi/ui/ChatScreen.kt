@@ -691,28 +691,30 @@ fun ChatScreen(
                 .fillMaxWidth()
                 .padding(start = 12.dp, end = 12.dp, bottom = 6.dp),
         ) {
-            val request = conversation.request
+            // An archived session takes no input until it is restored.
+            val archived = conversation.archive.archived
+            val shownRequest = conversation.request.takeIf { !archived }
             val chatVoiceRecording = state.voiceRecording?.takeIf {
                 it.target == VoiceTarget.Conversation(conversation.id)
             }
             val cursors = rememberChatCursors(
                 conversationId = conversation.id,
-                request = request,
+                request = shownRequest,
                 composerHolds = chatVoiceRecording != null ||
                     state.draftFor(conversation.id).isNotBlank() ||
                     state.attachedFilesFor(conversation.id).isNotEmpty(),
-                composerShown = chatVoiceRecording == null,
+                composerShown = chatVoiceRecording == null && !archived,
             )
-            val hasQueue = conversation.queue.messages.isNotEmpty()
+            val hasQueue = conversation.queue.messages.isNotEmpty() && !archived
             // Measured after what is below it, so neither a tall card nor a tall list pushes the
             // composer out. The list takes its height first, and the card has the rest.
             Column(modifier = Modifier.weight(1f, fill = false)) {
-                if (request != null) {
+                if (shownRequest != null) {
                     OpensNoKeyboard(cursors.card) {
                         RequestCard(
                             state = state,
                             conversationId = conversation.id,
-                            request = request,
+                            request = shownRequest,
                             cursor = cursors.card,
                             modifier = Modifier.weight(1f, fill = false),
                         )
@@ -724,11 +726,15 @@ fun ChatScreen(
                     TasksTray(
                         conversationId = conversation.id,
                         tasks = conversation.tasks,
-                        dockedToComposer = !hasQueue,
+                        dockedToComposer = !hasQueue && !archived,
                         isStopping = { taskId -> state.isTaskStopping(conversation.id, taskId) },
                         stopError = { taskId -> state.taskStopError(conversation.id, taskId) },
                         onStopTask = { taskId -> state.stopTask(conversation.id, taskId) },
-                        modifier = if (hasQueue) Modifier.padding(bottom = 6.dp) else Modifier.offset(y = 1.dp),
+                        modifier = if (hasQueue || archived) {
+                            Modifier.padding(bottom = 6.dp)
+                        } else {
+                            Modifier.offset(y = 1.dp)
+                        },
                     )
                 }
             }
@@ -743,14 +749,18 @@ fun ChatScreen(
                 )
             }
 
-            val startVoiceRecording = rememberVoiceMicStarter(state = state) {
-                state.startVoiceRecordingForConversation(conversation.id)
-            }
-            val pickFiles = rememberFilePickerLauncher(state = state) { uris ->
-                state.attachUrisForConversation(conversation.id, uris)
-            }
+            if (archived) {
+                // The composer is gone, so nothing on screen could stop a recording.
+                LaunchedEffect(Unit) { state.pauseVoiceRecording() }
+                ArchivedFoot(onRestore = { state.restoreSession(conversation.id) })
+            } else OpensNoKeyboard(cursors.composer) {
+                val startVoiceRecording = rememberVoiceMicStarter(state = state) {
+                    state.startVoiceRecordingForConversation(conversation.id)
+                }
+                val pickFiles = rememberFilePickerLauncher(state = state) { uris ->
+                    state.attachUrisForConversation(conversation.id, uris)
+                }
 
-            OpensNoKeyboard(cursors.composer) {
                 ComposerBox(
                     botName = conversation.botName,
                     composer = conversation.composer,
@@ -783,6 +793,31 @@ fun ChatScreen(
                 )
             }
         }
+    }
+}
+
+/// What stands in the composer's place in an archived session.
+@Composable
+private fun ArchivedFoot(onRestore: () -> Unit) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(start = 8.dp)
+            .testTag("chat_archived"),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            text = "Archived",
+            fontSize = 14.sp,
+            lineHeight = 20.sp,
+            color = OrtziColors.Ink3,
+            modifier = Modifier.weight(1f),
+        )
+        SecondaryButton(
+            label = "Restore",
+            onClick = onRestore,
+            modifier = Modifier.testTag("chat_restore"),
+        )
     }
 }
 
