@@ -88,6 +88,7 @@ Take every value from `mocks/r3/shared/tokens.css`. The main ones:
   - The rail also holds the Needs-you button, the finder button and "+".
 - **List mode** (248 px): the same column as bot rows. A button and ⌘B switch the modes. The rail is the default, and the choice is remembered.
 - **The sessions column** (280 px): the bot's face and name, a "+", a pinned two-line "Bot chat" row, a filter field, then every project with its sessions, active first, with sticky project headers.
+- **The Mac window has no title bar.** The window buttons sit over the top of the bots column, which starts below them (in full screen they are hidden and the space closes); every column runs to the top edge, and its top strip drags the window and zooms it on a double click, with controls still taking their presses. Other systems and the browser keep their frame.
 - ⌘\ closes and opens the sessions column. When it is closed, a breadcrumb in the chat header ("Orbit › Meridian › MER-378") shows the place and opens it again. The choice is kept per bot.
 - **A bot without sessions has no sessions column.** The chat takes the room, and its header has a "New session" button with a text label. When the first session starts, the column comes in.
 - **An empty project** shows like any other: its header (count 0) with no rows under it, so that "+" can start its first session. A bot with only empty projects has a sessions column. The filter keeps an empty project only when it names it.
@@ -131,10 +132,13 @@ Take every value from `mocks/r3/shared/tokens.css`. The main ones:
 
 A new session is a **draft**: an empty chat for one place, with the cursor in the composer. The first message creates the session. No dialog and nothing to confirm.
 
-- The draft: the face, the title "New session", the place as a quiet chip with a chevron ("Orbit › Meridian" or "Civic"), one grey line ("The session starts with your first message."), and the composer.
+- The draft: the face, the title "New session", one big sentence in the middle of the pane, one grey line under it ("The session starts with your first message."), and the composer.
+- The sentence is "Start a session with **Orbit** in **Meridian**." The two dark words are the selectors, the bot with its face and then a project of that bot; the other words are grey. With no project it reads "… in **no project**."
+- A press on a selector word opens a menu under that word: the bots in the roster's order, or every project of the chosen bot, also the empty ones, with "No project" last. The chosen row is marked.
+- A change of bot keeps the project when the new bot has one of that name, else it is no project. Typed text, attached files and a voice note go to the new place.
+- Keys: Tab reaches the two words, Enter or Space opens, arrows and Enter choose, Esc closes the menu first and leaves the draft second. A letter typed with no menu open goes to the composer.
 - After the first message, the conversation shows with his bubble and the status line. The session is first in its project and works. Back or Esc does not return to the empty draft.
 - Leaving an empty draft: Esc on desktop, Back on the phone. Typed text stays for that place during the visit.
-- A tap on the chip opens the place picker. A pick changes the bot and the project together, and the typed text stays.
 
 Entry points on the phone:
 - The "New session" row inside an open bot: that bot, no project.

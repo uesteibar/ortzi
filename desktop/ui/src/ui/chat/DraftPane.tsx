@@ -1,14 +1,14 @@
 // A new session before its first message: an empty chat for one place.
-import { ChevronDown } from 'lucide-react';
 import { draftKey } from '../../core/store';
 import { useCore } from '../core';
 import { Face } from '../Face';
+import { dragStrip } from '../frame';
 import { usePrefs } from '../prefs';
 import { hasColumn } from '../roster';
-import { finder } from '../screen';
 import { Toggle } from './ChatHead';
 import { Composer } from './Composer';
 import { ConnectionLine } from './ConnectionLine';
+import { Sentence } from './Sentence';
 import { useSent } from './sent';
 import { SentRow } from './SentRow';
 
@@ -24,34 +24,27 @@ export function DraftPane() {
   const making = useCore((s) => s.making.has(key));
   if (!place) return null;
   const held = making || sent.some((note) => note.reason === null);
-  const { botId, projectId, botName, face, label } = place;
+  const { botId, botName, face } = place;
 
   return (
     <main className="main">
       <ConnectionLine />
-      <header className="chead">
+      <header className="chead" {...dragStrip}>
         {has && <Toggle botId={botId} name={botName} off={closed} />}
         <span className={`hface${has ? '' : ' lone'}`}>
           <Face face={face} size={24} />
         </span>
         <div className="ctitle">
           <h1 className="ct">New session</h1>
-          <button
-            type="button"
-            className="pchip"
-            aria-haspopup="dialog"
-            aria-label={`Starts in ${label}. Change the place`}
-            title="Change the place"
-            onClick={() => finder.set({ mode: 'places', textFrom: { botId, projectId } })}
-          >
-            <span className="cut">{label}</span>
-            <ChevronDown size={13} />
-          </button>
         </div>
       </header>
       <div className="scroll">
         <div className="tr">
-          {sent.length ? (
+          <div className="opening">
+            <Sentence place={place} />
+            {!sent.length && <p className="hint">The session starts with your first message.</p>}
+          </div>
+          {sent.length > 0 && (
             <div className="waits">
               {sent.map((note) => (
                 <SentRow
@@ -63,8 +56,6 @@ export function DraftPane() {
                 />
               ))}
             </div>
-          ) : (
-            <p className="blank">The session starts with your first message.</p>
           )}
         </div>
       </div>

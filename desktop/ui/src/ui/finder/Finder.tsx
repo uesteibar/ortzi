@@ -3,9 +3,6 @@ import { Plus, Search } from 'lucide-react';
 import { Fragment, useEffect, useRef, useState, type ReactNode } from 'react';
 import { draftKey, type CoreStore } from '../../core/store';
 import type { FoundConversation, FoundMore, Place, Places, SearchResults } from '../../core/types';
-import { drafts } from '../chat/drafts';
-import { attached } from '../chat/attached';
-import { voiceNotes } from '../chat/voice';
 import { useCoreStore } from '../core';
 import { Face } from '../Face';
 import { when } from '../format';
@@ -54,23 +51,10 @@ function found(store: CoreStore, row: FoundConversation, now: number): Choice {
 
 const noProject = (place: Place) => (place.projectId === null ? 'No project' : '');
 
-function toPlace(store: CoreStore, { botId, projectId }: Place, opened: Opened) {
-  const place = { botId, projectId };
-  // A pick from the chip of a draft takes the typed text, the files and the voice note along.
-  const from = opened.mode === 'places' && opened.textFrom ? draftKey(opened.textFrom) : null;
-  const text = from && from !== draftKey(place) ? drafts.get(from) : undefined;
-  if (from && text) {
-    drafts.set(draftKey(place), text);
-    drafts.delete(from);
-  }
-  if (from) {
-    attached.move(from, draftKey(place));
-    voiceNotes.move(from, draftKey(place));
-  }
-  void store.startDraft(place);
-}
+const toPlace = (store: CoreStore, { botId, projectId }: Place) =>
+  void store.startDraft({ botId, projectId });
 
-function searchGroups(store: CoreStore, results: SearchResults, opened: Opened, now: number): Group[] {
+function searchGroups(store: CoreStore, results: SearchResults, now: number): Group[] {
   return [
     { label: 'Bot chats', rows: results.botChats.map((row) => found(store, row, now)) },
     { label: 'Sessions', rows: results.sessions.map((row) => found(store, row, now)) },
@@ -88,13 +72,13 @@ function searchGroups(store: CoreStore, results: SearchResults, opened: Opened, 
             <span className="f-p cut">{noProject(place)}</span>
           </>
         ),
-        pick: () => toPlace(store, place, opened),
+        pick: () => toPlace(store, place),
       })),
     },
   ];
 }
 
-function placeGroups(store: CoreStore, { recent, all }: Places, query: string, opened: Opened): Group[] {
+function placeGroups(store: CoreStore, { recent, all }: Places, query: string): Group[] {
   const row = (group: string) => (place: Place): Choice => ({
     key: `${group}|${draftKey(place)}`,
     content: (
@@ -104,7 +88,7 @@ function placeGroups(store: CoreStore, { recent, all }: Places, query: string, o
         <span className="f-p cut">{noProject(place)}</span>
       </>
     ),
-    pick: () => toPlace(store, place, opened),
+    pick: () => toPlace(store, place),
   });
   if (query) return [{ rows: all.map(row('match')) }];
   return [
@@ -164,8 +148,8 @@ function Panel({ opened }: { opened: Opened }) {
   const groupsOf = (result: SearchResults | Places | undefined, asked: string): Group[] => {
     if (!result) return [];
     return 'all' in result
-      ? placeGroups(store, result, asked, opened)
-      : searchGroups(store, result, opened, now);
+      ? placeGroups(store, result, asked)
+      : searchGroups(store, result, now);
   };
   const groups = groupsOf(answer.result, answer.query ?? '');
   const rows = groups.flatMap((group) => group.rows);

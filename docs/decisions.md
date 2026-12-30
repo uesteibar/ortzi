@@ -363,3 +363,14 @@ Choices made while building, where the documents did not decide. One line of rea
 - **With files there is no Queue button: the send button is the queue during a turn.** The queue call takes no files, and the core queues a send by itself.
 - **While he edits a queued message the files wait underneath, as the draft does.** The queue call takes no files.
 - **A level of effort outside Low, Medium and High shows by name in the chip and beside "Effort" in the picker, with no button pressed.** The new selector is another task.
+
+## Desktop 17: a new chat starts with a sentence
+
+- **The draft's header keeps the title "New session"; only the chip goes.** Nothing else about the draft changes.
+- **The sentence stays in the middle while a first message is on its way or was refused, without its grey line.** The place can still be changed, as with the chip.
+- **A voice note moves with the text and the files.** It belongs to the draft as they do.
+- **A bot row says how many projects the bot has, as on the mock; a menu under a word is never taller than the room below the word.** It scrolls instead of covering the word.
+- **`docs/design.md` now describes the sentence where it described the chip; the Android app is unchanged and still has the chip.** Its task is not this one.
+- **The window buttons are at x 10, y 18, inside the 72 px rail; a 38 px strip under them stays while the bots scroll.** The mock has no numbers for it, and only a Mac shows where they land.
+- **A screen with no header (Connect, the empty start) has an unseen 38 px strip to drag by.** The window has no title bar to take its place.
+- **The window permissions are granted on macOS only, in a capability of their own.** No other system needs them.

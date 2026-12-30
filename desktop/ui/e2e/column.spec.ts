@@ -73,7 +73,9 @@ test('an empty project shows its header, and its "+" starts a session there', as
   await expect(plus).toHaveCSS('opacity', '1');
 
   await plus.click();
-  await expect(app.getByRole('button', { name: /^Starts in / })).toHaveText('Orbit › Atlas');
+  await expect(app.getByRole('main').locator('.say')).toHaveText(
+    'Start a session with Orbit in Atlas.',
+  );
   await expect(app.getByRole('textbox', { name: 'Message' })).toBeFocused();
 });
 

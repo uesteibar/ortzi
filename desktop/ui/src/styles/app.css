@@ -59,6 +59,12 @@ button:disabled.ib, button:disabled.searchbtn, button:disabled.newbtn, button:di
 .bots-list .col1 { width: 248px; }
 /* 8 + 56 + 7 + the line is the whole rail: a bot row is 56 wide. */
 .bots-rail .col1 { padding-right: 7px; }
+/* The Mac app has no title bar (`ui/frame.tsx`). Its window buttons sit over the top of this column,
+   and the strip under them stays while the bots scroll. In full screen the buttons are hidden. */
+.winbar { position: sticky; top: 0; z-index: 2; flex: none; height: 38px; margin: 0 -8px; background: var(--sunk); }
+:root:not([data-fullscreen]) .col1:has(.winbar) { padding-top: 0; }
+:root[data-fullscreen] .winbar { display: none; }
+.winstrip { position: fixed; inset: 0 0 auto; z-index: 1; height: 38px; }
 .c1top { flex: none; display: flex; align-items: center; gap: 4px; }
 .searchbtn { flex: 1 1 auto; min-width: 0; display: flex; align-items: center; gap: 8px; height: 32px; padding: 0 10px; border-radius: var(--r2); background: #fff; box-shadow: inset 0 0 0 1px var(--line); color: var(--ink3); font-size: 13px; white-space: nowrap; }
 .searchbtn kbd { margin-left: auto; }
@@ -399,10 +405,22 @@ body:has(.toast) .jump { display: none; }
 .leavepop .btn { width: 100%; }
 
 /* ------------------------------------------------------------ the draft of a new session */
-.pchip { flex: 0 1 auto; min-width: 0; height: 26px; margin-left: 4px; padding: 0 7px 0 10px; display: inline-flex; align-items: center; gap: 4px; border-radius: 13px; box-shadow: inset 0 0 0 1px var(--line); color: var(--ink2); font-size: 12.5px; white-space: nowrap; transition: background-color var(--t1), color var(--t1); }
-.pchip .lucide { flex: none; color: var(--ink3); }
-@media (hover: hover) { .pchip:hover { background: var(--sel); color: var(--ink); } }
 .blank { align-self: center; margin-bottom: 26vh; color: var(--ink3); }
+.opening { margin: auto 0; text-align: center; }
+.opening .hint { margin-top: 14px; color: var(--ink3); }
+.say { color: var(--ink3); font-size: 30px; font-weight: 500; line-height: 1.45; letter-spacing: -.01em; }
+.w { display: inline-flex; align-items: baseline; gap: 7px; max-width: 100%; margin: 0 1px; padding: 1px 6px; border-radius: var(--r1); color: var(--ink); box-shadow: inset 0 -1.5px 0 var(--ink4); outline: 0; outline-offset: 2px; transition: background-color var(--t1); }
+.w[aria-expanded=true] { background: var(--sel); box-shadow: none; }
+.w:focus-visible { outline: 2px solid var(--ink); }
+@media (hover: hover) { .w:hover { background: var(--sel); box-shadow: none; } }
+.w .face { align-self: center; width: .8em; height: .8em; }
+.chev { flex: none; align-self: center; width: .3em; height: .3em; border: solid var(--ink3); border-width: 0 1.5px 1.5px 0; transform: translateY(-25%) rotate(45deg); }
+/* The menu under a word: it chooses one row, which carries a dot. */
+.menu.choose { min-width: 220px; max-width: 360px; padding: 6px; border-radius: var(--r3); font-size: 14px; overflow-y: auto; }
+.menu.choose button { display: flex; align-items: center; gap: 10px; height: 32px; }
+.menu.choose [aria-checked=true]::after { content: ''; flex: none; width: 6px; height: 6px; margin-left: auto; border-radius: 50%; background: var(--ink); }
+.menu-h { padding: 5px 10px 4px; color: var(--ink3); font-size: 11.5px; font-weight: 560; }
+.mi-n { margin-left: auto; color: var(--ink3); font-size: 12px; white-space: nowrap; }
 
 /* ------------------------------------------------------------ the finder and the place picker */
 .finder { position: fixed; inset: 0; z-index: 60; }

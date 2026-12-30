@@ -6,6 +6,7 @@ import { tauriTransport } from '../core/tauriTransport';
 import { App } from '../ui/App';
 import { Connect } from '../ui/connect/Connect';
 import { CoreContext } from '../ui/core';
+import { followFullScreen } from '../ui/frame';
 import { LeavingContext, type Leaving } from '../ui/leaving';
 import { pinnedBots } from '../ui/prefs';
 import { openLinksOutside } from './links';
@@ -13,6 +14,7 @@ import * as session from './session';
 
 export async function startDesktop(root: Root) {
   openLinksOutside();
+  followFullScreen();
   const render = (node: ReactNode) => root.render(<StrictMode>{node}</StrictMode>);
 
   function show({ mode, address, keychain }: session.Status) {
