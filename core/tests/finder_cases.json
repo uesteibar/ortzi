@@ -1,0 +1,31 @@
+{
+  "matches": [
+    { "query": "relno", "text": "Release notes", "matches": true, "why": "a chain of word starts" },
+    { "query": "mcp", "text": "Model Context Protocol", "matches": true, "why": "one letter for each neighbouring word" },
+    { "query": "ease", "text": "Release notes", "matches": true, "why": "a plain substring" },
+    { "query": "notes release", "text": "Release notes", "matches": true, "why": "terms in any order" },
+    { "query": "release plan", "text": "Release notes", "matches": false, "why": "every term must match" },
+    { "query": "notesrel", "text": "Release notes", "matches": false, "why": "the pieces of a term are in order" },
+    { "query": "reno", "text": "Release the notes", "matches": true, "why": "two letters may be far apart" },
+    { "query": "rn", "text": "Release the notes", "matches": false, "why": "one letter may not be far apart" },
+    { "query": "resume", "text": "Résumé draft", "matches": true, "why": "accents do not count" },
+    { "query": "résumé", "text": "resume draft", "matches": true, "why": "accents do not count in the query either" },
+    { "query": "REVUE", "text": "revue hebdomadaire", "matches": true, "why": "case does not count" },
+    { "query": "gs", "text": "getSettings", "matches": true, "why": "camelCase makes words" },
+    { "query": "hs", "text": "HTTPServer", "matches": true, "why": "an acronym is a word of its own" },
+    { "query": "core14", "text": "Core 14", "matches": true, "why": "letters and digits are words apart" },
+    { "query": "v2", "text": "version2", "matches": true, "why": "a border between letters and digits" },
+    { "query": "sc", "text": "snake_case", "matches": true, "why": "punctuation makes words" },
+    { "query": "14core", "text": "Core 14", "matches": false, "why": "the words are in order" },
+    { "query": "v1.1", "text": "Release v1.1 notes", "matches": true, "why": "punctuation in a term is a plain substring" }
+  ],
+  "order": [
+    { "query": "relno", "better": "Release notes", "worse": "Release of the notes", "why": "neighbouring words" },
+    { "query": "plan", "better": "Plan the week", "worse": "Week plan", "why": "early words" },
+    { "query": "note", "better": "Note", "worse": "Notes", "why": "a whole word" },
+    { "query": "rele", "better": "Release", "worse": "Red leaf", "why": "a longer piece" },
+    { "query": "mc", "better": "Mcp server", "worse": "Model Context", "why": "each extra piece costs" },
+    { "query": "ease", "better": "Ease of use", "worse": "Release", "why": "the start of a word" },
+    { "query": "mcp", "better": "Model Context Protocol", "worse": "xmcpx", "why": "word starts before the middle of a word" }
+  ]
+}
