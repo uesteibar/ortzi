@@ -179,6 +179,7 @@ fun HomeScreen(
                                             title = bot.name,
                                             face = bot.face,
                                             unread = bot.chat.unread,
+                                            pinned = bot.pinned,
                                         )
                                     },
                                     onToggleOpen = { state.toggleBot(bot.id) },
@@ -362,6 +363,7 @@ fun HomeScreen(
             onDismiss = { menuTarget = null },
             onOpenConversation = onOpenConversation,
             onToggleUnread = { id, unread -> state.toggleUnread(id, unread) },
+            onTogglePin = { botId -> state.togglePinBot(botId) },
             onRename = { id, title -> renameTarget = id to title },
             onArchive = { id, title -> state.archiveConversation(id, title) },
             onNewSession = onOpenDraft,
@@ -576,16 +578,31 @@ private fun BotRowItem(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    Text(
-                        text = bot.name,
-                        fontSize = 16.5.sp,
-                        lineHeight = 21.5.sp,
-                        fontWeight = OrtziWeights.Medium,
-                        color = OrtziColors.Ink,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
+                    Row(
                         modifier = Modifier.weight(1f),
-                    )
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(5.dp),
+                    ) {
+                        Text(
+                            text = bot.name,
+                            fontSize = 16.5.sp,
+                            lineHeight = 21.5.sp,
+                            fontWeight = OrtziWeights.Medium,
+                            color = OrtziColors.Ink,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f, fill = false),
+                        )
+                        if (bot.pinned) {
+                            OrtziIcon(
+                                resId = R.drawable.ic_pin,
+                                contentDescription = "Pinned",
+                                size = 13.dp,
+                                tint = OrtziColors.Ink3,
+                                modifier = Modifier.testTag("bot_pin_${bot.id}"),
+                            )
+                        }
+                    }
                     Text(
                         text = Formatting.formatRelativeTime(chat.timeMs, nowMs),
                         fontSize = 12.5.sp,

@@ -8,14 +8,14 @@ import { listKey } from './listKeys';
 import { composerField, leaveEmptyDraft, newHere } from './newSession';
 import { getPrefs } from './prefs';
 import { toggleBots } from './rail/BotColumn';
-import { hasSessions, shownBot } from './roster';
+import { hasColumn, shownBot } from './roster';
 import { finder } from './screen';
 import { escapeTop } from './useEscape';
 
-/** A bot without sessions has no column to close. */
+/** A bot without a session or a project has no column to close. */
 function toggleSessions(store: CoreStore) {
   const bot = shownBot(store.getState());
-  if (bot && hasSessions(bot)) setColumnClosed(bot.id, !getPrefs().closed[bot.id]);
+  if (bot && hasColumn(bot)) setColumnClosed(bot.id, !getPrefs().closed[bot.id]);
 }
 
 function openBotChat(store: CoreStore, index: number) {

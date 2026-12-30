@@ -300,14 +300,15 @@ class OrtziRigTest {
         connectToRig(url, token)
 
         val appState = appState()
-        openAlphaOnHome()
+        val alphaName = botName(appState, "alpha")
+        openAlphaOnHome(appState)
         val countBefore = atlasCount(appState)
 
-        rule.onNodeWithContentDescription("New session in alpha › Atlas").performClick()
+        rule.onNodeWithContentDescription("New session in $alphaName › Atlas").performClick()
         waitUntilOrExplain(5_000, "draft screen to open for Atlas") {
             rule.onAllNodes(hasTestTag("draft_screen")).fetchSemanticsNodes().isNotEmpty()
         }
-        rule.onNodeWithContentDescription("New session in alpha › Atlas. Change the place")
+        rule.onNodeWithContentDescription("New session in $alphaName › Atlas. Change the place")
             .assertIsDisplayed()
 
         val prompt = "[[say Started from Atlas draft.]]"
@@ -625,7 +626,7 @@ class OrtziRigTest {
         rule.onNodeWithText("rm -rf ./ortzi-rig-scratch-tag", substring = true).assertIsDisplayed()
         rule.onNodeWithText("Deny").assertIsDisplayed()
         rule.onNodeWithText("Allow once").assertIsDisplayed()
-        assertCalmComposer(expectedPlaceholder = "Message alpha")
+        assertCalmComposer(expectedPlaceholder = "Message ${botName(appState, "alpha")}")
 
         // Home shows the session under Needs you with the magenta mark
         rule.onNodeWithTag("chat_up").performClick()
@@ -687,7 +688,7 @@ class OrtziRigTest {
         }
         rule.onNodeWithText("Which colour?").assertIsDisplayed()
         rule.onNodeWithText("red (Recommended)").assertIsDisplayed()
-        assertCalmComposer(expectedPlaceholder = "Message alpha")
+        assertCalmComposer(expectedPlaceholder = "Message ${botName(appState, "alpha")}")
         rule.onNodeWithText("blue").assertIsDisplayed().performClick()
 
         waitUntilOrExplain(45_000, "question card to clear, turn to end, and 'Answered: blue' receipt on screen") {
@@ -723,7 +724,7 @@ class OrtziRigTest {
                 rule.onAllNodes(hasTestTag("request_card")).fetchSemanticsNodes().isNotEmpty()
         }
         rule.onNodeWithText("Which colour?").assertIsDisplayed()
-        assertCalmComposer(expectedPlaceholder = "Message alpha")
+        assertCalmComposer(expectedPlaceholder = "Message ${botName(appState, "alpha")}")
         rule.onNodeWithText("Another answer").assertIsDisplayed()
 
         // Type "green" in the card's "Another answer" field and send
@@ -766,7 +767,8 @@ class OrtziRigTest {
             appState.conversation?.request is Request.Approval &&
                 rule.onAllNodes(hasTestTag("request_card")).fetchSemanticsNodes().isNotEmpty()
         }
-        assertCalmComposer(expectedPlaceholder = "Message alpha")
+        val alphaName = botName(appState, "alpha")
+        assertCalmComposer(expectedPlaceholder = "Message $alphaName")
 
         rule.onNodeWithText("Deny").performClick()
 
@@ -778,10 +780,10 @@ class OrtziRigTest {
                 conv.composer.turnRunning &&
                 rule.onAllNodes(hasTestTag("request_card")).fetchSemanticsNodes().isEmpty() &&
                 rule.onAllNodes(hasContentDescription("Stop the turn")).fetchSemanticsNodes().isNotEmpty() &&
-                rule.onAllNodes(hasText("Steer alpha")).fetchSemanticsNodes().isNotEmpty()
+                rule.onAllNodes(hasText("Steer $alphaName")).fetchSemanticsNodes().isNotEmpty()
         }
         rule.onNodeWithContentDescription("Stop the turn").assertIsDisplayed()
-        rule.onNodeWithText("Steer alpha").assertIsDisplayed()
+        rule.onNodeWithText("Steer $alphaName").assertIsDisplayed()
         rule.onNodeWithTag("status_line").assertIsDisplayed()
 
         // Let the streamed continuation finish cleanly
@@ -896,7 +898,7 @@ class OrtziRigTest {
             rule.onAllNodes(hasTestTag("bot_row_alpha")).fetchSemanticsNodes().isNotEmpty() &&
                 rule.onAllNodes(hasTestTag("connection_bar")).fetchSemanticsNodes().isEmpty()
         }
-        openAlphaOnHome()
+        openAlphaOnHome(appState())
         waitUntilOrExplain(15_000, "session $sessionId under alpha after restart") {
             rule.onAllNodes(hasTestTag("session_$sessionId")).fetchSemanticsNodes().isNotEmpty()
         }
@@ -991,14 +993,21 @@ class OrtziRigTest {
         }
     }
 
-    private fun openAlphaOnHome() {
-        if (rule.onAllNodes(hasContentDescription("New session in alpha › Atlas"))
+    private fun botName(state: OrtziState, botId: String): String =
+        checkNotNull(state.roster?.bots?.firstOrNull { it.id == botId }?.name) {
+            "Bot '$botId' not found in roster: ${state.roster?.bots?.map { "${it.id}=${it.name}" }}"
+        }
+
+    private fun openAlphaOnHome(state: OrtziState = appState()) {
+        val alphaName = botName(state, "alpha")
+        val atlasDesc = "New session in $alphaName › Atlas"
+        if (rule.onAllNodes(hasContentDescription(atlasDesc))
                 .fetchSemanticsNodes().isEmpty()
         ) {
             rule.onNodeWithTag("bot_toggle_alpha").performClick()
         }
-        waitUntilOrExplain(10_000, "alpha › Atlas '+' button on Home") {
-            rule.onAllNodes(hasContentDescription("New session in alpha › Atlas"))
+        waitUntilOrExplain(10_000, "$alphaName › Atlas '+' button on Home") {
+            rule.onAllNodes(hasContentDescription(atlasDesc))
                 .fetchSemanticsNodes().isNotEmpty()
         }
     }
@@ -1015,8 +1024,9 @@ class OrtziRigTest {
         prompt: String,
         expectedReply: String? = null,
     ): String {
-        openAlphaOnHome()
-        rule.onNodeWithContentDescription("New session in alpha › Atlas").performClick()
+        val alphaName = botName(state, "alpha")
+        openAlphaOnHome(state)
+        rule.onNodeWithContentDescription("New session in $alphaName › Atlas").performClick()
         waitUntilOrExplain(5_000, "draft_screen for Atlas") {
             rule.onAllNodes(hasTestTag("draft_screen")).fetchSemanticsNodes().isNotEmpty()
         }

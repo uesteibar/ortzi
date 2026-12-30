@@ -82,7 +82,7 @@ test('going elsewhere with the keyboard saves what he typed', async ({ app }) =>
   await heading(app).click({ button: 'right' });
   await item(app, 'Rename').click();
   await app.keyboard.type('Kept anyway');
-  await app.keyboard.press('Control+1');
+  await app.keyboard.press('Control+3');
   await expect(heading(app)).toHaveText('Juno');
   await botRow(app, 'Orbit').click();
   await expect(row(app, 'Kept anyway')).toBeVisible();
@@ -122,7 +122,7 @@ test('a field left untouched is gone when he comes back', async ({ app }) => {
   await row(app, OLD).click();
   await heading(app).click({ button: 'right' });
   await item(app, 'Rename').click();
-  await app.keyboard.press('Control+1');
+  await app.keyboard.press('Control+3');
   await expect(heading(app)).toHaveText('Juno');
   await botRow(app, 'Orbit').click();
   await row(app, OLD).click();

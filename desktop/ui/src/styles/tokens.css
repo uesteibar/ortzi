@@ -42,13 +42,15 @@
   --font: "Allo", system-ui, sans-serif;
   --mono: ui-monospace, "SF Mono", "JetBrains Mono", Menlo, Consolas, monospace;
   --fs: 14px;           /* desktop base; phone layout sets 16px */
+  --rond: 30;           /* Allo's roundness axis */
+  --rond-chat: 100;     /* the same, for the text of a message in the transcript */
 }
 
 * { box-sizing: border-box; margin: 0; padding: 0; }
 html { -webkit-text-size-adjust: 100%; }
 body {
   font-family: var(--font); font-size: var(--fs); line-height: 1.5; color: var(--ink); background: var(--bg);
-  font-variation-settings: "ROND" 30; font-optical-sizing: auto; font-variant-numeric: tabular-nums;
+  font-variation-settings: "ROND" var(--rond); font-optical-sizing: auto; font-variant-numeric: tabular-nums;
   -webkit-font-smoothing: antialiased; text-rendering: optimizeLegibility;
 }
 button, input, textarea { font: inherit; color: inherit; }

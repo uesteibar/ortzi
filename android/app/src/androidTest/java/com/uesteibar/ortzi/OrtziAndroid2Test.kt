@@ -128,6 +128,7 @@ class OrtziAndroid2Test {
         waitForHome()
 
         // 5. "New session" in the long-press sheet of a bot row -> Juno
+        rule.onNodeWithTag("home_list").performScrollToNode(hasTestTag("bot_row_juno"))
         rule.onNodeWithTag("bot_hit_juno").performTouchInput { longClick() }
         rule.waitUntil(5_000) {
             rule.onAllNodes(hasTestTag("menu_new_session")).fetchSemanticsNodes().isNotEmpty()

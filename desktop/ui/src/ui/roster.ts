@@ -10,7 +10,8 @@ export function botOf(roster: Roster | null, conversationId: string | null): Bot
   );
 }
 
-export const hasSessions = (bot: BotRow) => bot.projects.length > 0;
+/** It has a session or a project, maybe an empty one: then there is a column to show them. */
+export const hasColumn = (bot: BotRow) => bot.projects.length > 0;
 
 /** The bot on screen: that of the draft, else that of the open conversation. */
 export const shownBot = ({ roster, openId, draft }: CoreState): BotRow | undefined =>

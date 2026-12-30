@@ -88,6 +88,26 @@ object Formatting {
 
     fun draftPlaceKey(botId: String, projectId: String?): String =
         "draft:$botId:${projectId ?: "none"}"
+
+    fun formatRunningTasksLabel(count: Int): String =
+        if (count == 1) "1 task running" else "$count tasks running"
+}
+
+object PinnedBotsPolicy {
+    fun toggle(current: List<String>, botId: String): List<String> =
+        if (botId in current) current.filterNot { it == botId } else current + botId
+
+    fun encode(ids: List<String>): String =
+        ids.asSequence().filter { it.isNotBlank() }.distinct().joinToString("\n")
+
+    fun decode(raw: String?): List<String> =
+        raw.orEmpty()
+            .split('\n')
+            .asSequence()
+            .map { it.trim() }
+            .filter { it.isNotEmpty() }
+            .distinct()
+            .toList()
 }
 
 enum class TranscriptEmptyState {

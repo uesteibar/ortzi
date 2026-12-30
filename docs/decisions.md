@@ -338,3 +338,18 @@ Choices made while building, where the documents did not decide. One line of rea
 - **The model list follows the composer menu of the official app where it can be read from the gateway.** What he hid, starred or added in that app is stored in the app itself, so Ortzi cannot see it.
 - **Providers keep the order of the gateway, not the app's own "Nous first, then by name".**
 - **The effort and price of a model that two bots list are those of the first.**
+
+## I3 · Android 15
+
+- **Pinned bot ids persist as a newline-delimited ordered string in `ortzi_ui_state` `SharedPreferences` and are pushed via `setPinnedBots` on connect, demo start, and every toggle.** Preserves the exact order in which bots were pinned (unlike `StringSet`) and keeps the core as the single ordering authority.
+- **Running tasks expand upward inside a `--sunk` tray above the composer (and above `QueueTray` when queued messages also exist), with its own 1-second elapsed timer.** Keeps the transcript strictly above the tray, keeps the toggle button anchored under the thumb, and avoids recomposing the transcript each second.
+- **Text selection wraps each user text bubble and `MarkdownReply` (replies, code blocks, opened peer blocks) in per-message `SelectionContainer`s rather than wrapping the whole `LazyColumn`.** Works safely with `LazyColumn` recycling while preserving tap-to-open links, timestamp taps, voice bubbles, and peer toggles.
+- **`Tokens.kt` defines `OrtziRoundness.Ui` (30) and `OrtziRoundness.Chat` (100) with `AlloChatFontFamily`, applied only to user message text, voice transcripts, and `MarkdownReply` (replies and opened peer blocks).** Keeps all chrome, headers, receipts, composer, and mono code at `ROND` 30 / mono without hardcoding axis numbers in components.
+
+## Desktop 15: empty projects, pinned bots, running tasks
+
+- **An empty project's header keeps its count, "0", and a bot with only empty projects has a sessions column.** Else there would be nowhere to start the first session from the column.
+- **In the rail the pin glyph is on the hover card, not on the face.** The corners of a face carry the two marks.
+- **The core is told the pins after each connect, so the roster can show for a moment without them.** The list is the screen's, and the order is the core's.
+- **The tasks line stays on the composer's edge, its list opens above it, and the queue tray stays above both.** The line does not move under the pointer that opened it.
+- **Buttons, and the times that show on hover, cannot be selected.** A selection over several messages takes what was said, not what was hidden.

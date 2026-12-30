@@ -10,7 +10,7 @@ import { type At, Menu } from '../Menu';
 import { newSessionTip } from '../newSession';
 import { usePrefs } from '../prefs';
 import { RenameField } from '../RenameField';
-import { hasSessions } from '../roster';
+import { hasColumn } from '../roster';
 
 export const Toggle = memo(function Toggle({ botId, name, off }: { botId: string; name: string; off: boolean }) {
   return (
@@ -89,7 +89,7 @@ export function ChatHead() {
   const projectName = useCore((s) => s.conversation?.projectName ?? null);
   const has = useCore((s) => {
     const bot = s.roster?.bots.find((b) => b.id === s.conversation?.botId);
-    return !!bot && hasSessions(bot);
+    return !!bot && hasColumn(bot);
   });
   const closed = usePrefs((p) => !!(botId && p.closed[botId]));
   if (!botId || !face) return <header className="chead" />;
