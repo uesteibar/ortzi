@@ -355,27 +355,38 @@ body:has(.toast) .jump { display: none; }
 
 /* ------------------------------------------------------------ the model picker */
 .chip[aria-expanded="true"] { background: var(--sel); }
-.pop[data-kind="model"] { width: 308px; height: 420px; max-height: calc(100vh - 150px); padding: 0; display: flex; flex-direction: column; overflow: hidden; }
+/* One size, with its list, without one and while it loads. */
+.pop[data-kind="model"] { width: 340px; height: 420px; max-height: calc(100vh - 150px); padding: 0; display: flex; flex-direction: column; overflow: hidden; animation: pop-model 140ms var(--out); }
+@keyframes pop-model { from { opacity: 0; transform: scale(.97) translateY(4px); } }
 .pm-search { flex: none; display: flex; align-items: center; gap: 9px; height: 42px; padding: 0 14px; border-bottom: 1px solid var(--line2); color: var(--ink3); }
 .pm-search .lucide { flex: none; }
 .pm-search input { flex: 1 1 auto; min-width: 0; height: 100%; border: 0; outline: 0; background: none; color: var(--ink); font-size: 13.5px; }
 .pm-search input::placeholder { color: var(--ink3); }
-.pm-list { flex: 1 1 auto; min-height: 0; overflow-y: auto; padding: 4px 6px 8px; scrollbar-width: thin; scrollbar-color: var(--ink4) transparent; }
-.pm-list .empty { padding: 14px 10px; }
+.pm-list { flex: 1 1 auto; min-height: 0; overflow-y: auto; padding: 6px; scrollbar-width: thin; scrollbar-color: var(--ink4) transparent; }
+.pm-empty { padding: 14px 10px; color: var(--ink3); font-size: 13px; }
 .pm-h { padding: 10px 10px 3px; color: var(--ink3); font-size: 11.5px; font-weight: 560; }
-.pm-h:first-child { padding-top: 6px; }
-.pm { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 32px; padding: 0 10px; border-radius: var(--r2); font-size: 13.5px; }
+.pm-h:first-child { padding-top: 4px; }
+.pm { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 34px; padding: 0 8px; border-radius: 8px; font-size: 13.5px; text-align: left; }
 .pm .pmn { flex: 1 1 auto; }
 .pm .by { flex: none; color: var(--ink3); font-size: 12.5px; }
-.pm .lucide { flex: none; color: var(--ink); }
-.pm:not([aria-selected="true"]) .lucide { visibility: hidden; }
+.pm-check { flex: none; color: var(--ink); }
+.pm:not([aria-selected="true"]) .pm-check { visibility: hidden; }
 @media (hover: hover) { .pm:hover { background: var(--sel); } }
-.pm.sel { background: var(--sel2); }
-.effort { flex: none; display: flex; align-items: center; gap: 12px; padding: 9px 12px 10px; border-top: 1px solid var(--line2); }
-.effort > span { color: var(--ink3); font-size: 12.5px; }
-.seg { flex: 1 1 auto; display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; padding: 2px; border-radius: var(--r2); background: var(--sunk); }
-.seg button { height: 26px; border-radius: 8px; text-align: center; color: var(--ink2); font-size: 12.5px; transition: background-color var(--t1), color var(--t1); }
-.seg button[aria-pressed="true"] { background: #fff; color: var(--ink); font-weight: 560; box-shadow: 0 0 0 1px var(--sel), 0 1px 2px rgba(0, 0, 0, .06); }
+.pm.sel { background: var(--sel); }
+.pm-box { flex: none; width: 15px; height: 15px; display: grid; place-items: center; border: 1px solid var(--ink4); border-radius: 4px; }
+.pm[aria-checked="true"] .pm-box { border-color: var(--ink); background: var(--ink); color: #fff; }
+.pm[aria-checked="false"] .pmn { color: var(--ink3); }
+.pm-effort { flex: none; padding: 10px 12px 12px; border-top: 1px solid var(--line2); }
+.pm-effort-h { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 18px; margin-bottom: 6px; color: var(--ink3); font-size: 11.5px; }
+.pm-none { display: flex; align-items: center; min-height: 32px; color: var(--ink3); font-size: 12.5px; }
+.pm-foot { flex: none; display: flex; align-items: center; gap: 8px; min-height: 38px; padding: 0 12px; border-top: 1px solid var(--line2); color: var(--ink3); font-size: 12.5px; }
+.pm-foot button { height: 28px; margin: 0 -6px; padding: 0 6px; border-radius: var(--r1); color: var(--ink2); }
+@media (hover: hover) { .pm-foot button:hover { background: var(--sel); color: var(--ink); } }
+.pm-foot kbd, .pm-effort-h kbd { display: inline-block; min-width: 18px; padding: 2px 4px; border: 1px solid var(--line); border-radius: 5px; text-align: center; }
+/* A model can have nine levels: they wrap. */
+.seg { display: flex; flex-wrap: wrap; gap: 2px; padding: 2px; border-radius: 9px; background: var(--sunk); }
+.seg button { flex: 1 0 auto; height: 28px; padding: 0 8px; border-radius: 7px; text-align: center; color: var(--ink2); font-size: 12.5px; transition: background-color var(--t1), color var(--t1); }
+.seg button[aria-pressed="true"] { background: #fff; color: var(--ink); box-shadow: 0 0 0 1px var(--line); }
 
 /* ------------------------------------------------------------ inside the app: Connect, and leaving */
 .connect { height: 100%; display: grid; place-items: safe center; padding: 24px; overflow-y: auto; }

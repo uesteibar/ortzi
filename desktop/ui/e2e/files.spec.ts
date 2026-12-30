@@ -29,8 +29,6 @@ interface Wire {
   hold: boolean;
   refuse(): Promise<void>;
   release(): Promise<void>;
-  /** Every conversation that the core shows is at this level of effort. */
-  effort?: string;
 }
 
 const test = base.extend<{ wire: Wire }>({
@@ -48,11 +46,6 @@ const test = base.extend<{ wire: Wire }>({
     wire.release = () => answer('release');
     await page.routeWebSocket(core, (socket) => {
       const server = socket.connectToServer();
-      server.onMessage((message) => {
-        const text = String(message);
-        const level = wire.effort && `"effort":"${wire.effort}"`;
-        socket.send(level ? text.replace(/"effort":"\w+"/g, level) : text);
-      });
       socket.onMessage((message) => {
         const call = JSON.parse(String(message)) as {
           id: number;
@@ -359,17 +352,4 @@ test('a new session takes files in its first message', async ({ app, wire }) => 
   await expect(title(app)).not.toHaveText('New session');
   await expect(mine(app)).toContainText('notes.txt');
   expect(wire.sent).toEqual([{ method: 'createSession', text: '', attachments: [attachedNotes] }]);
-});
-
-test('an effort that the control does not offer shows by its name', async ({ app, wire }) => {
-  wire.effort = 'xhigh';
-  await openIdle(app);
-  const chip = main(app).getByTitle('Model and effort');
-  await expect(chip).toContainText('Extra high');
-  await chip.click();
-  const picker = app.getByRole('dialog', { name: 'Model and effort' });
-  await expect(picker).toContainText('Effort · Extra high');
-  const levels = picker.getByRole('group', { name: 'Effort' }).getByRole('button');
-  await expect(levels).toHaveText(['Low', 'Medium', 'High']);
-  await expect(levels.and(picker.locator('[aria-pressed="true"]'))).toHaveCount(0);
 });

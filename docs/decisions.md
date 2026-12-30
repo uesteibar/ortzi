@@ -425,3 +425,13 @@ Choices made while building, where the documents did not decide. One line of rea
 - **Only `setEffort` remembers.** An effort given to `createSession` is not remembered.
 - **`setModelPrefs` with nothing stored changes nothing,** so the fixture keeps its own list and remembered effort.
 - **A choice of effort made during a turn also replaces the effort of the model change that is held,** so the older one cannot come back when both are sent again.
+
+## I2 desktop 20: the model and effort selector
+
+- **The effort labels stay the app's** ("Extra high", not the mock's "X-high"), so one level has one name everywhere.
+- **The popover has one size, 340 by 420,** also while it loads or finds nothing; nine levels wrap onto a second row.
+- **A draft's short list is cut in the shell** (`all: true`, then kept or in use): the core has no conversation to keep the draft's model in.
+- **`⇧⌘M` presses the composer's chip,** so it opens and closes the popover, and does nothing with no chip on screen.
+- **The pointer does not move the highlight;** only the keys and the search do, so the strip does not change on the way to it.
+- **The grey refusal line goes when the popover opens again.**
+- **The demo and a gateway share the stored model prefs,** as they share the pinned bots.

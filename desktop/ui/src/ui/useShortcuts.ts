@@ -23,6 +23,13 @@ function openBotChat(store: CoreStore, index: number) {
   if (bot) store.open(bot.chat.conversationId);
 }
 
+/** The model chip opens and closes its popover. Without a composer the key is not for this. */
+function toggleModel() {
+  const chip = document.querySelector<HTMLElement>('[data-model-chip]');
+  if (!chip) return false;
+  chip.click();
+}
+
 interface Binding {
   /** The letter, as `event.key` gives it in lower case, or a `event.code`. */
   key: string;
@@ -46,6 +53,7 @@ const KEYS: Binding[] = [
   { key: 'n', alt: true, run: newHere },
   { key: 'n', mod: true, shift: true, run: newPlace },
   { key: 'n', alt: true, shift: true, run: newPlace },
+  { key: 'm', mod: true, shift: true, run: toggleModel },
   { key: 'e', run: archiveFocused },
   { key: 'z', mod: true, run: undoArchive },
   { key: 'b', mod: true, run: toggleBots },

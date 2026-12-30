@@ -108,7 +108,7 @@ Take every value from `mocks/r3/shared/tokens.css`. The main ones:
 - **Queue:** a queued message sits in a tray directly above the composer, with edit and remove. It enters the transcript when its turn starts.
 - **Running tasks** (desktop): while processes or subagents run behind a conversation, one quiet grey line sits on the top edge of the composer: the working mark, "1 task running" or "N tasks running", and a chevron. A press opens one row per task above the line (a terminal or agent glyph, the title on one line, the time since it started), and a second press closes it. It is closed by default, takes its own room so that the transcript ends above it, offers no actions, and goes with the last task.
 - **Selecting text** (desktop): the text of every message, code block, receipt and opened "Message from" block can be selected and copied, also across messages. Controls and the times that show on hover are not selectable.
-- **Composer:** text field, attach, microphone, a model chip such as "Opus 5.6 · High", send. On the phone the microphone and send share one place (the microphone when the composer is empty, send when it has text), decided by the owner on 2026-12-29.
+- **Composer:** text field, attach, microphone, one chip for the model and its effort such as "Opus 5.6 · High", send. On the phone the microphone and send share one place (the microphone when the composer is empty, send when it has text), decided by the owner on 2026-12-29.
   - While a turn runs, Enter sends a steer. Queue is a visible second choice. With an empty composer, the send button is Stop.
   - Stop ends the turn, removes the status line and holds the queue ("Queue held", with Resume).
 - **Voice note:** a recording state with a timer, a live waveform, discard and send. Monochrome. On send the composer is free at once, and until the message is there the note stands at the end of the transcript as its bubble, dimmed, with "Transcribing…" (or, when it is refused, with the reason, "Try again" and "Discard").
@@ -162,12 +162,19 @@ Entry points on desktop:
 
 ## Model picker
 
-- A search field at the top, "Search models". Desktop: it has the focus. Phone: no focus, so the keyboard stays down.
-- Empty query: Recent (three models), then the providers as quiet group labels. The model of this conversation has a check mark.
-- With a query: a flat list of matches with the provider at the right. The first match is highlighted. ↑ ↓ move, Enter picks and closes, Esc clears the query first and then closes.
-- No match: one line, "No model matches" plus the query.
-- Effort is a segmented control below the list. It is always visible, and only the list scrolls. When the current effort is outside Low, Medium and High, the three segments stay unselected and a quiet line above them shows the current level by name.
-- Desktop: a popover of at most 420 px. Phone: a sheet of about 70 % of the screen.
+On the desktop, in place of the picker of mock round 3 (the owner chose this later), one popover of 340 by 420 px that grows from the composer's chip in 140 ms. The chip reads "Opus 5.6 · High", or only the name for a model with no effort setting. `⇧⌘M` or a press opens it, in a chat and in a new-session draft.
+
+- A search field at the top, "Search models". It has the focus.
+- The models that he keeps, in groups by provider: a check on the one in use, the name, and at the right in grey the effort that the model remembers.
+- The effort strip under the list: "Effort · " and the model's name, then one segment for each level that the model really has; many levels wrap onto a second row. A model with none shows one line, "Kimi K3 has no effort levels.".
+- A foot: "Edit list", and the keys.
+- A press on a model uses it, with its remembered effort, and closes. A press on a level uses the strip's model with that level and closes.
+- Keys: ↑ ↓ move, and the strip follows the row; ← → change that row's level, not yet sent; ↵ uses the row with the level shown; Esc closes and sends nothing. With text in the search field ← → move in the text.
+- Search reaches every model, to use one once without keeping it; a match shows its provider at the right. No match: "No model matches.".
+- "Edit list" turns the popover into all the models, each with a checkbox; search filters it; "Done" or Esc goes back. No strip here.
+- When the gateway refuses a model or a level, the chip keeps the old value and one grey line under the composer says why.
+
+Phone, until its own task: a sheet of about 70 % of the screen, search without focus, Recent and the providers, and an effort control below the list.
 
 ## Projects collapse
 
@@ -223,7 +230,7 @@ Only a release build checks for updates (at start, every six hours while open, a
 
 ## Desktop keys
 
-⌘K finder · ⌘N new session here · ⇧⌘N new session in a place · ⌘B rail or list · ⌘\ sessions column · `E` archive · ⌘Z undo archive · ⌘↵ allow once · ⌘1 to ⌘8 bot chats · arrows and Enter in lists · ← → between the columns · Esc closes.
+⌘K finder · ⌘N new session here · ⇧⌘N new session in a place · ⇧⌘M model and effort · ⌘B rail or list · ⌘\ sessions column · `E` archive · ⌘Z undo archive · ⌘↵ allow once · ⌘1 to ⌘8 bot chats · arrows and Enter in lists · ← → between the columns · Esc closes.
 
 The mock binds Ctrl for ⌘, and Alt+N and Alt+Shift+N for the two new-session keys, because the browser owns ⌘N.
 
