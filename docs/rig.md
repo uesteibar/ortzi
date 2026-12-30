@@ -2,7 +2,10 @@
 
 A rig is a throwaway Hermes gateway on loopback: its own checkout of upstream Hermes, its own
 virtual environment, its own `HERMES_HOME` and a scripted fake model. It never touches the live
-Hermes and calls no model service. Everything it creates is under `.rig/`, which Git ignores.
+Hermes and calls no model service. Shared downloads (`src/`, `venvs/`, `tools/`, `cache/` and
+their locks) live in the main checkout's `.rig/` (falling back to the tree's own `.rig/` outside
+a Git checkout); `homes/` and per-rig locks stay in each worktree's `.rig/`, which Git ignores,
+so two worktrees can use the same rig name without colliding.
 
 ## Use it
 
@@ -77,7 +80,9 @@ is a second one, on a Linux host with PipeWire or PulseAudio (`pactl`, `paplay`)
 
 For silence by hand: `pactl set-source-mute ortzi_test_mic.monitor 1` (`0` for sound again).
 
-Stop `emulator-5590` first. The AVD may hold a newer debug build than yours
+Only one sound emulator (port 5592) can run at a time, because the host sound device is shared;
+it starts with `-read-only` and can run alongside per-worktree emulators started with
+`just android-emulator`. The AVD may hold a newer debug build than yours
 (`INSTALL_FAILED_VERSION_DOWNGRADE`): install with `adb install -r -d`.
 
 ## The fake model
