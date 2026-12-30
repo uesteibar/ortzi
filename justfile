@@ -106,6 +106,9 @@ desktop-rig-e2e ref="": desktop-deps
     (cd desktop/ui && npm run build -- --logLevel error)
     name="desktop-rig-$$"
     trap 'just rig-down "$name" >/dev/null 2>&1 || true' EXIT
+    # A login to save and a one-time code need a browser on the rig: the one of these tests.
+    ORTZI_RIG_BROWSER="${ORTZI_RIG_BROWSER:-$(cd desktop/ui && node -p 'require("@playwright/test").chromium.executablePath()')}"
+    export ORTZI_RIG_BROWSER
     rig="$(just rig-up "$name" "{{ref}}" | tail -n 1)"
     # The rig's token goes to the tests through the environment, never to the screen.
     field() {
