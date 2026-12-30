@@ -427,3 +427,4 @@ Choices made while building, where the documents did not decide. One line of rea
 - **A choice of effort made during a turn also replaces the effort of the model change that is held,** so the older one cannot come back when both are sent again.
 - **A pick that the gateway takes to another provider shows that provider, with no notice.** The selector must not show a provider that is not in use.
 - **A pick of the model that runs sends no model change.** Asking again can move the session to another provider of the same model id.
+- **The demo's model preferences are not stored on the phone,** so its made-up models never replace his.

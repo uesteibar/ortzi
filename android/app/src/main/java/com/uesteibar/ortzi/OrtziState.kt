@@ -24,6 +24,7 @@ import uniffi.ortzi_core.Effort
 import uniffi.ortzi_core.ItemBody
 import uniffi.ortzi_core.ModelList
 import uniffi.ortzi_core.ModelOption
+import uniffi.ortzi_core.ModelPrefs
 import uniffi.ortzi_core.OrtziCore
 import uniffi.ortzi_core.OrtziException
 import uniffi.ortzi_core.Place
@@ -307,6 +308,7 @@ class OrtziState(
         val gen = ++coreGeneration
         val listener = listenerFor(gen)
         val initialPins = pinnedBots
+        val initialModelPrefs = loadModelPrefs()
         sessionMode = SessionMode.Gateway(stored.address)
         coreWorker.enqueue {
             if (gen != coreGeneration) return@enqueue
@@ -323,6 +325,7 @@ class OrtziState(
             if (initialPins.isNotEmpty()) {
                 safeCore { created.setPinnedBots(initialPins) }
             }
+            initialModelPrefs?.let { safeCore { created.setModelPrefs(it) } }
             val initial = try {
                 created.roster()
             } catch (_: OrtziException) {
@@ -381,6 +384,7 @@ class OrtziState(
                 val gen = ++coreGeneration
                 val listener = listenerFor(gen)
                 val initialPins = pinnedBots
+                val initialModelPrefs = loadModelPrefs()
                 coreWorker.enqueue {
                     if (gen != coreGeneration) return@enqueue
                     val candidate = try {
@@ -397,6 +401,7 @@ class OrtziState(
                     if (initialPins.isNotEmpty()) {
                         safeCore { candidate.setPinnedBots(initialPins) }
                     }
+                    initialModelPrefs?.let { safeCore { candidate.setModelPrefs(it) } }
                     val initial = try {
                         candidate.roster()
                     } catch (_: OrtziException) {
@@ -520,6 +525,14 @@ class OrtziState(
                     this@OrtziState.roster = roster
                     refreshActiveDraft()
                 }
+            }
+        }
+
+        override fun modelPrefsChanged(prefs: ModelPrefs) {
+            postMain {
+                // The demo's models are made up: they must not replace his.
+                if (generation != coreGeneration || sessionMode is SessionMode.Demo) return@postMain
+                saveModelPrefs(prefs)
             }
         }
 
@@ -761,7 +774,7 @@ class OrtziState(
         conversationId: String? = null,
     ): ModelList =
         core?.models(query, botId, conversationId)
-            ?: ModelList(emptyList(), emptyList(), emptyList(), emptyList())
+            ?: ModelList(emptyList(), emptyList(), emptyList())
 
     fun selectModel(model: ModelOption) {
         showModelSheet = false
@@ -2328,10 +2341,18 @@ class OrtziState(
         prefs.edit().putString(key, PinnedBotsPolicy.encode(values)).apply()
     }
 
+    private fun loadModelPrefs(): ModelPrefs? =
+        ModelPrefsPolicy.decode(prefs.getString(KEY_MODEL_PREFS, null))
+
+    private fun saveModelPrefs(value: ModelPrefs) {
+        prefs.edit().putString(KEY_MODEL_PREFS, ModelPrefsPolicy.encode(value)).apply()
+    }
+
     companion object {
         private const val PREFS_NAME = "ortzi_ui_state"
         private const val KEY_OPEN_BOTS = "open_bots"
         private const val KEY_PINNED_BOTS = "pinned_bots"
+        private const val KEY_MODEL_PREFS = "model_prefs"
         private const val KEY_COLLAPSED_PROJECTS = "collapsed_projects"
         private const val KEY_LAST_SEEN_VERSION = "last_seen_version"
     }

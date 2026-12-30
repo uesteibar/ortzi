@@ -101,25 +101,6 @@ fun ModelSheet(
                 contentPadding = PaddingValues(bottom = 8.dp),
             ) {
                 if (trimmed.isEmpty()) {
-                    if (modelList.recent.isNotEmpty()) {
-                        item(key = "h_recent") {
-                            SheetGroupLabel("Recent")
-                        }
-                        items(
-                            items = modelList.recent,
-                            key = { "rec_${it.id}" },
-                        ) { model ->
-                            ModelOptionRow(
-                                model = model,
-                                showProvider = true,
-                                selected = model.id == currentModelId,
-                                highlighted = false,
-                                testTag = "model_recent_${model.id}",
-                                onClick = { onSelectModel(model) },
-                            )
-                        }
-                    }
-
                     modelList.groups.forEach { group ->
                         item(key = "g_${group.provider}") {
                             SheetGroupLabel(group.provider)
