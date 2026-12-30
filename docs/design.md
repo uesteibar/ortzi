@@ -220,7 +220,8 @@ Desktop. Everything can be done without the mouse. The owner approved the map; i
 
 - **Two kinds of keys.** A single letter acts on what has the focus, and never fires in a text field, a menu search or anything else that is written in. A key with ⌘ (or Ctrl) works everywhere.
 - **Esc** leaves a field first, and closes a layer second. A filter with text in it clears first.
-- **One thing has the focus at a time, and it always shows:** a dark 2 px ink ring. A focused bot or session row also shows its keys as small caps.
+- **One thing has the focus at a time, and it always shows:** a dark 2 px ink ring.
+- **A focused row shows at most three key caps**, at its right end, in place of its time where it has one. They are the most used for that kind of row: a session ↵ E R (no E where it cannot be archived), a project header ↵ C, a bot ↵ P, the bot chat ↵ U. Every other key of the row still works and is in the help sheet. The rail has no room for caps.
 - **The help sheet** opens with `?` or ⌘/. It shows the group of where he is first. There is no hint bar.
 
 The browser owns ⌘N, so Alt+N and Alt+Shift+N also start a new session, in place and by choosing.

@@ -209,6 +209,9 @@ test.describe('in a chat', () => {
     await app.setViewportSize({ width: 1440, height: 420 });
     const scroller = main(app).locator('.scroll');
     const fromEnd = () => scroller.evaluate((n) => n.scrollHeight - n.scrollTop - n.clientHeight);
+    // It stays at the end through the resize, a frame later. A move up before that is no move.
+    await expect.poll(() => scroller.evaluate((n) => n.scrollTop)).toBeGreaterThan(50);
+    await expect.poll(fromEnd).toBeLessThan(2);
     await scroller.evaluate((n) => (n.scrollTop = 0));
     await expect.poll(fromEnd).toBeGreaterThan(50);
     await app.keyboard.press('Control+ArrowDown');
