@@ -19,6 +19,11 @@ use tokio_tungstenite::tungstenite::Message;
 use tokio_tungstenite::tungstenite::handshake::server::{ErrorResponse, Request, Response};
 use tokio_tungstenite::tungstenite::http::StatusCode;
 use tokio_tungstenite::tungstenite::http::header::ORIGIN;
+use tokio_tungstenite::tungstenite::protocol::WebSocketConfig;
+
+/// A browser sends a message as one frame. It has room for the most files that one message may
+/// have, as base64.
+const LARGEST_REQUEST: usize = 192 * 1024 * 1024;
 
 struct Client {
     outbox: UnboundedSender<String>,
@@ -197,7 +202,11 @@ fn greet(request: &Request, response: Response) -> Result<Response, ErrorRespons
 }
 
 async fn client(stream: TcpStream, core: Arc<OrtziCore>, hub: Arc<Hub>) {
-    let Ok(socket) = tokio_tungstenite::accept_hdr_async(stream, greet).await else {
+    let limits = WebSocketConfig::default()
+        .max_message_size(Some(LARGEST_REQUEST))
+        .max_frame_size(Some(LARGEST_REQUEST));
+    let accepted = tokio_tungstenite::accept_hdr_async_with_config(stream, greet, Some(limits));
+    let Ok(socket) = accepted.await else {
         return;
     };
     let (mut sink, mut stream) = socket.split();

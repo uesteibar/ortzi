@@ -49,6 +49,7 @@ He builds it even if the official apps fix their bugs. His navigation, noise lev
 - Archive a session. Mark a conversation unread or read.
 - The finder: ⌘K on desktop, search on the phone.
 - Voice notes, through the gateway's own transcription.
+- Files can be attached to a message. (Decided by the owner on 2026-12-29.)
 - Rename a session. A message from another bot shows as one quiet line that opens. (Both decided by the owner on 2026-12-29.)
 - The bot with the latest activity comes first, and he can pin bots to the top. A chat shows what runs for it: background processes and sub-agents. (Both decided by the owner on 2026-12-29.)
 

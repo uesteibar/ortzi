@@ -2,6 +2,7 @@
 
 use std::cmp::Reverse;
 
+use crate::files;
 use crate::state::{Bot, Conv, Model, World};
 use crate::view::*;
 
@@ -31,12 +32,15 @@ fn preview(conv: &Conv) -> String {
     }
     let mut finished = items(conv).rev().filter(|i| !Conv::is_streaming(i));
     let last = finished.find_map(|item| match &item.body {
-        ItemBody::User { text, .. } => Some(text),
-        ItemBody::Reply { markdown, .. } => Some(markdown),
+        // A message of files only is its files.
+        ItemBody::User { text, files, .. } if text.is_empty() => Some(files::names(files)),
+        ItemBody::User { text, .. } => Some(text.clone()),
+        ItemBody::Reply { markdown, .. } => Some(markdown.clone()),
         // A message of another bot is not the last word: the answer to it is.
         ItemBody::Receipt { .. } | ItemBody::Peer { .. } => None,
     });
     let line = last
+        .as_deref()
         .and_then(|text| text.lines().find(|l| !l.trim().is_empty()))
         .unwrap_or_default();
     line.trim_start_matches(['#', '-', '>', ' '])

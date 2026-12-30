@@ -59,6 +59,8 @@ pub struct State {
     pub refuses_host: bool,
     /// Method → the answer to give in place of the usual one.
     pub answers: HashMap<String, Value>,
+    /// Path → the data URL that `GET /api/fs/read-data-url` answers with. An upload puts it here.
+    pub files: HashMap<String, String>,
     /// The methods whose calls get no answer.
     pub unanswered: Vec<String>,
     /// Set: the gateway takes `USERNAME` with this password, and no token.
@@ -83,6 +85,10 @@ pub const TRANSCRIBE: &str = "transcribe";
 pub const READ_MARK: &str = "read mark";
 /// The name in `holding` under which the listing of the sessions waits, as it was when asked for.
 pub const LISTING: &str = "listing";
+
+/// The names by which the calls of the two file routes are recorded.
+pub const IMAGE_UPLOAD: &str = "image upload";
+pub const READ_DATA_URL: &str = "read data url";
 
 pub struct FakeGateway {
     pub url: String,
@@ -314,6 +320,24 @@ async fn http(
                 Some(session) => ("200 OK", String::new(), session.clone()),
                 None => ("404 Not Found", String::new(), json!({})),
             }
+        } else if request.starts_with("post /api/chat/image-upload") {
+            let target = head.split(' ').nth(1).unwrap_or_default();
+            let mut params: Value = serde_json::from_str(&sent).unwrap_or_default();
+            params["profile"] = target.split("profile=").nth(1).into();
+            let _ = seen.send((IMAGE_UPLOAD.to_string(), params.clone()));
+            upload(&mut state, &params)
+        } else if request.starts_with("get /api/fs/read-data-url") {
+            let target = head.split(' ').nth(1).unwrap_or_default();
+            let query = target.split_once('?').map_or("", |(_, query)| query);
+            let url = reqwest::Url::parse(&format!("http://gateway/?{query}"));
+            let params: HashMap<String, String> = url
+                .map(|url| url.query_pairs().into_owned().collect())
+                .unwrap_or_default();
+            let _ = seen.send((READ_DATA_URL.to_string(), json!(params)));
+            match params.get("path").and_then(|path| state.files.get(path)) {
+                Some(data) => ("200 OK", String::new(), json!({"dataUrl": data})),
+                None => ("404 Not Found", String::new(), json!({})),
+            }
         } else if request.starts_with("post /api/audio/transcribe") {
             let target = head.split(' ').nth(1).unwrap_or_default();
             let mut params: Value = serde_json::from_str(&sent).unwrap_or_default();
@@ -360,6 +384,39 @@ async fn http(
         body.len()
     );
     let _ = stream.write_all(response.as_bytes()).await;
+}
+
+/// As the image upload of a real gateway: it keeps the picture under a name of its own.
+fn upload(state: &mut State, params: &Value) -> (&'static str, String, Value) {
+    if let Some(reason) = state.refusals.get(IMAGE_UPLOAD) {
+        return ("400 Bad Request", String::new(), json!({"detail": reason}));
+    }
+    let name = params["filename"].as_str().unwrap_or_default();
+    let path = kept_picture(name);
+    let data = params["data_url"].as_str().unwrap_or_default().to_string();
+    state.files.insert(path.clone(), data);
+    let body = json!({"ok": true, "path": path, "name": name, "mime_type": "image/png"});
+    ("200 OK", String::new(), body)
+}
+
+/// As `file.attach` of a real gateway: the file is kept, and a message refers to it by `ref_text`.
+fn attached(params: &Value) -> Value {
+    let name = params["name"].as_str().unwrap_or_default();
+    let path = format!("/cache/documents/{name}");
+    let written = if name.contains(' ') {
+        format!("`{path}`")
+    } else {
+        path.clone()
+    };
+    json!({"attached": true, "name": name, "path": path, "ref_path": path,
+        "ref_text": format!("@file:{written}")})
+}
+
+/// Where the fake gateway keeps a picture of that name.
+pub fn kept_picture(name: &str) -> String {
+    let stem = name.rsplit_once('.').map_or(name, |(stem, _)| stem);
+    let stem = stem.replace(' ', "_");
+    format!("/cache/images/dashboard_20261230_120000_0a1b2c3d_{stem}.png")
 }
 
 /// As the real gateway does, newest first: at most `limit` rows, oldest first among them, and a
@@ -417,6 +474,7 @@ fn answer(state: &State, method: &str, params: &Value) -> Value {
             "info": {"model": "fake-model"},
         }),
         "session.transcript" => page(state.rows.get(session), params),
+        "file.attach" => attached(params),
         "prompt.submit" | "prompt.replace_queued" => json!({
             "status": "queued",
             "admission_id": format!("adm-{}", params["submission_id"].as_str().unwrap_or_default()),

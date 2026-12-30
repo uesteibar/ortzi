@@ -6,7 +6,9 @@ use std::time::Instant;
 
 use serde_json::{Value, json};
 
+use super::attach;
 use super::face::{self, face};
+use super::link::LinkError;
 use super::map::{self, Kept, WORKING, WRITING};
 use super::notes;
 use super::pictures::Pictures;
@@ -17,6 +19,7 @@ use super::wire::{
     Signal, StoredSession, TextPlace, Transcript, TreeProject,
 };
 use super::words::words;
+use crate::backend::Attached;
 use crate::state::{Bot, Conv, Model, Project, World};
 use crate::view::*;
 
@@ -371,8 +374,11 @@ impl Thread {
         let at = match self.turns.iter().position(|t| t.submission_id == id) {
             Some(at) => at,
             None => {
-                let text = input.text.clone().or(queued).unwrap_or_default();
-                let bubble = map::user_item(map::bubble_id(&id), now_ms, &text, false);
+                let (typed, files) = queued.unzip();
+                let text = input.text.clone().or(typed).unwrap_or_default();
+                let mut bubble = map::user_item(map::bubble_id(&id), now_ms, &text, false);
+                // The text of a waiting input does not name its pictures.
+                map::show_files(&mut bubble, files.unwrap_or_default());
                 self.retire_the_over();
                 let mut turn = Turn::new(bubble, id.clone());
                 turn.unsaid = !notes::is_his(input);
@@ -466,7 +472,7 @@ fn one_line(text: &str) -> String {
 
 /// The first line of a preview or a name of the gateway, which it may have cut from a note.
 fn listed_line(text: Option<&str>) -> String {
-    let line = one_line(&words(text.unwrap_or_default()));
+    let line = one_line(&words(attach::listed(text.unwrap_or_default())));
     if notes::opens_note(&line) {
         String::new()
     } else {
@@ -595,9 +601,25 @@ impl Sessions {
         }
     }
 
-    pub fn queue(&mut self, world: &mut World, id: &str, message_id: String, text: String) {
+    /// Notes what his files show, under the names by which a stored copy of the message gives
+    /// them back.
+    pub fn files_sent(&mut self, id: &str, attached: &Attached) {
+        if !attached.files.is_empty() {
+            let thread = self.threads.entry(id.to_string()).or_default();
+            thread.kept.knows(attached);
+        }
+    }
+
+    pub fn queue(
+        &mut self,
+        world: &mut World,
+        id: &str,
+        message_id: String,
+        text: String,
+        attached: Attached,
+    ) {
         let thread = self.threads.entry(id.to_string()).or_default();
-        thread.queue.add(message_id, text);
+        thread.queue.add(message_id, text, attached);
         self.compose(world, id);
     }
 
@@ -686,10 +708,11 @@ impl Sessions {
         let Some(thread) = self.threads.get_mut(id) else {
             return;
         };
-        let Some(text) = thread.queue.take(submission_id) else {
+        let Some((text, files)) = thread.queue.take(submission_id) else {
             return;
         };
-        let bubble = map::user_item(map::bubble_id(submission_id), now_ms, &text, false);
+        let mut bubble = map::user_item(map::bubble_id(submission_id), now_ms, &text, false);
+        map::show_files(&mut bubble, files);
         let mut turn = Turn::new(bubble, submission_id.to_string());
         turn.over = true;
         turn.failed = true;
@@ -918,6 +941,39 @@ impl Sessions {
         let cursor = thread.older.clone()?;
         thread.reading_older = true;
         Some(cursor)
+    }
+
+    /// The pictures of his messages to ask the gateway for, with the bot whose they are.
+    pub fn wanted_pictures(&mut self, id: &str) -> Option<(String, Vec<String>)> {
+        let thread = self.threads.get_mut(id)?;
+        let paths = thread.kept.unseen_pictures(&thread.rows);
+        (!paths.is_empty()).then(|| (thread.profile.clone(), paths))
+    }
+
+    /// What came of asking for one of them. One that the gateway does not serve keeps its name.
+    pub fn picture_read(
+        &mut self,
+        world: &mut World,
+        id: &str,
+        path: &str,
+        answer: Result<String, LinkError>,
+    ) {
+        let Some(thread) = self.threads.get_mut(id) else {
+            return;
+        };
+        match answer {
+            Ok(data_url) => {
+                let Some(size) = attach::shown_picture(&data_url) else {
+                    return;
+                };
+                thread.kept.pictured(path, data_url, size);
+                self.compose(world, id);
+            }
+            Err(LinkError::Unreachable | LinkError::Starting | LinkError::Busy) => {
+                thread.kept.not_asked(path);
+            }
+            Err(_) => {}
+        }
     }
 
     /// The rows that were read from `cursor`. `None`: the read failed.

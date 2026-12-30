@@ -213,3 +213,27 @@ async fn a_bad_request_gets_an_error_with_its_id() {
     let refused = client.until(|m| m["id"] == 2).await.pop().unwrap();
     assert_eq!(refused["error"]["reason"], "A bot chat stays");
 }
+
+/// A browser sends a message as one frame, and files of a message make a large one.
+#[tokio::test]
+async fn a_client_can_send_a_large_file() {
+    let server = Server::start();
+    let mut client = Client::connect(&server).await;
+    let file = json!({
+        "name": "notes.txt",
+        "mimeType": "text/plain",
+        "dataBase64": "A".repeat(24 * 1024 * 1024),
+    });
+
+    client
+        .call(
+            1,
+            "send",
+            json!({"conversationId": "c_civic", "text": "Read this", "attachments": [file]}),
+        )
+        .await;
+
+    let answered = client.until(|m| m["id"] == 1).await.pop().unwrap();
+    assert_eq!(answered["result"], Value::Null);
+    assert_eq!(answered["error"], Value::Null);
+}

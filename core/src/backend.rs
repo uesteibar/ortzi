@@ -10,8 +10,18 @@ use crate::view::{ApprovalDecision, Attachment, Effort, FileRef, PlaceRef, Voice
 /// The files of one message, ready to go with it.
 #[derive(Debug, Clone, Default)]
 pub(crate) struct Attached {
-    /// As his item shows them.
+    /// As his item shows them: the pictures that `carried` names, then its other files.
     pub files: Vec<FileRef>,
+    pub carried: Carried,
+}
+
+/// How the message that goes to the gateway refers to its files.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub(crate) struct Carried {
+    /// The path and type of each picture that the gateway keeps.
+    pub pictures: Vec<(String, String)>,
+    /// The reference to each other file, which goes into the text.
+    pub references: Vec<String>,
 }
 
 /// What the user did, for the gateway to carry out. A backend reads only some of the fields.
@@ -140,8 +150,9 @@ pub(crate) type SessionMaker = Box<dyn FnOnce() -> Result<String, OrtziError> + 
 /// Turns one voice note into its transcript.
 pub(crate) type Transcriber = Box<dyn FnOnce() -> Result<String, OrtziError> + Send>;
 
-/// Takes the files of one message to the gateway, or says why it is refused.
-pub(crate) type Stager = Box<dyn FnOnce() -> Result<Attached, OrtziError> + Send>;
+/// Takes the files of one message to the gateway, for the conversation of that id, or says why
+/// the message is refused.
+pub(crate) type Stager = Box<dyn FnOnce(&str) -> Result<Attached, OrtziError> + Send>;
 
 /// Gives a session its new title, or says why it is refused.
 pub(crate) type Renamer = Box<dyn FnOnce() -> Result<(), OrtziError> + Send>;

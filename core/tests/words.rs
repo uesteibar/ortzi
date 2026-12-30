@@ -32,10 +32,8 @@ const REFERENCES: [(&str, &str); 13] = [
     ),
     ("Look in @folder:\"/srv/my notes/\".", "Look in my notes/."),
     ("See @line:src/map.rs:12-14", "See map.rs:12-14"),
-    (
-        "This one\n\n@image:/srv/cache/shot.png",
-        "This one\n\nshot.png",
-    ),
+    // A picture of his shows as a file of the message, not in its words.
+    ("This one\n\n@image:/srv/cache/shot.png", "This one"),
     ("Use @tool:web_search for it", "Use web_search for it"),
     ("As in @terminal:2 just now", "As in terminal 2 just now"),
     (
@@ -68,7 +66,7 @@ fn added_blocks() -> Vec<(String, &'static str)> {
         ),
         (
             "A cat?\n\n[Image attached at: /srv/cache/cat.png]\n[screenshot]".to_string(),
-            "A cat?\n\ncat.png",
+            "A cat?",
         ),
     ]
 }

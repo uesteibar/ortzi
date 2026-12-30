@@ -1,6 +1,7 @@
 //! The backend of a real gateway. `engine` runs on a thread of its own and talks to the gateway.
 //! What it hears goes into the state through `OrtziCore::update`, where `session` applies it.
 
+mod attach;
 mod auth;
 mod dm;
 mod engine;
@@ -30,10 +31,12 @@ use self::auth::SignIn;
 use self::engine::{Answer, Engine, Order};
 use self::link::{Address, Credential};
 use self::session::Sessions;
-use crate::backend::{Backend, Command, Event, Renamer, SessionMaker, Transcriber};
+use crate::backend::{Backend, Command, Event, Renamer, SessionMaker, Stager, Transcriber};
 use crate::handle::{NOT_BUILT, refused};
 use crate::state::{Conv, World};
-use crate::view::{ApprovalDecision, Connection, ConnectionState, Effort, PlaceRef, VoiceNote};
+use crate::view::{
+    ApprovalDecision, Attachment, Connection, ConnectionState, Effort, PlaceRef, VoiceNote,
+};
 use crate::{CoreListener, OrtziCore, OrtziError, SystemClock};
 
 const NOT_CONNECTED: &str = "Not connected";
@@ -151,19 +154,22 @@ impl Backend for GatewayBackend {
                 item_id,
                 text,
                 voice_seconds,
-                attached: _,
+                attached,
             } => {
                 let submission_id = map::submission_of(&item_id).to_string();
                 {
                     let mut sessions = lock(&self.sessions);
                     sessions.voiced(&conversation_id, &item_id, voice_seconds);
-                    let bubble = map::user_item(item_id, now_ms, &text, false);
+                    sessions.files_sent(&conversation_id, &attached);
+                    let mut bubble = map::user_item(item_id, now_ms, &text, false);
+                    map::show_files(&mut bubble, attached.files);
                     sessions.begin(&conversation_id, &submission_id, bubble);
                 }
                 let _ = self.orders.send(Order::Submit {
                     conversation_id,
                     submission_id,
                     text,
+                    carried: attached.carried,
                 });
             }
             Command::CreateSession {
@@ -171,6 +177,7 @@ impl Backend for GatewayBackend {
                 place,
                 text,
                 voice_seconds,
+                attached,
                 ..
             } => {
                 let bubble = world
@@ -182,11 +189,13 @@ impl Backend for GatewayBackend {
                     let mut sessions = lock(&self.sessions);
                     sessions.created(&conversation_id, place.bot_id);
                     sessions.voiced(&conversation_id, &bubble.id, voice_seconds);
+                    sessions.files_sent(&conversation_id, &attached);
                     sessions.begin(&conversation_id, &submission_id, bubble);
                     let _ = self.orders.send(Order::Submit {
                         conversation_id,
                         submission_id,
                         text,
+                        carried: attached.carried,
                     });
                 }
             }
@@ -236,18 +245,22 @@ impl Backend for GatewayBackend {
                 message_id,
                 text,
                 voice_seconds,
-                attached: _,
+                attached,
             } => {
+                let carried = attached.carried.clone();
                 {
                     let mut sessions = lock(&self.sessions);
                     let item_id = map::bubble_id(&message_id);
                     sessions.voiced(&conversation_id, &item_id, voice_seconds);
-                    sessions.queue(world, &conversation_id, message_id.clone(), text.clone());
+                    sessions.files_sent(&conversation_id, &attached);
+                    let id = message_id.clone();
+                    sessions.queue(world, &conversation_id, id, text.clone(), attached);
                 }
                 let _ = self.orders.send(Order::Queue {
                     conversation_id,
                     submission_id: message_id,
                     text,
+                    carried,
                 });
             }
             Command::EditQueued {
@@ -381,6 +394,26 @@ impl Backend for GatewayBackend {
                 _ => Err(refused(NOT_RENAMED)),
             }
         })))
+    }
+
+    fn stager(&mut self, bot_id: &str, attachments: Vec<Attachment>) -> Result<Stager, OrtziError> {
+        let orders = self.orders.clone();
+        let profile = bot_id.to_string();
+        Ok(Box::new(move |conversation_id| {
+            let uploads = attach::uploads(attachments)?;
+            let (reply, answer) = std::sync::mpsc::channel();
+            let _ = orders.send(Order::Stage {
+                profile,
+                conversation_id: conversation_id.to_string(),
+                uploads,
+                reply,
+            });
+            // No time limit here: each call to the gateway has its own, by the size it takes.
+            let staged = answer.recv();
+            staged
+                .unwrap_or_else(|_| Err(NOT_CONNECTED.to_string()))
+                .map_err(refused)
+        }))
     }
 
     fn transcriber(&mut self, bot_id: &str, note: VoiceNote) -> Result<Transcriber, OrtziError> {

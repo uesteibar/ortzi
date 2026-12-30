@@ -36,11 +36,12 @@ pub(crate) enum Method {
     EventsSince,
     Processes,
     Subagents,
+    FileAttach,
 }
 
 impl Method {
     #[cfg(test)]
-    pub const ALL: [Method; 21] = [
+    pub const ALL: [Method; 22] = [
         Method::Hello,
         Method::Capabilities,
         Method::Profiles,
@@ -62,6 +63,7 @@ impl Method {
         Method::EventsSince,
         Method::Processes,
         Method::Subagents,
+        Method::FileAttach,
     ];
 
     pub fn name(self) -> &'static str {
@@ -87,6 +89,7 @@ impl Method {
             Method::EventsSince => "session.events.since",
             Method::Processes => "process.list",
             Method::Subagents => "subagent.list",
+            Method::FileAttach => "file.attach",
         }
     }
 }
@@ -289,6 +292,13 @@ pub(crate) struct Profile {
 pub(crate) struct Asset {
     /// A `data:` URL.
     pub data: Option<String>,
+}
+
+/// A file that the gateway serves. Not `Debug`: it is never written to a log.
+#[derive(Deserialize)]
+pub(crate) struct ServedFile {
+    #[serde(rename = "dataUrl")]
+    pub data_url: String,
 }
 
 #[derive(Debug, Clone, Deserialize)]

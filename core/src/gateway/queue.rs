@@ -1,10 +1,13 @@
 //! The messages that wait for their turn. The gateway runs them; this keeps what he sees of
 //! them, in his order and under ids that stay.
 
+use super::attach;
 use super::notes;
 use super::wire::PendingInput;
 use super::words::words;
-use crate::view::{Queue, QueuedMessage};
+use crate::backend::{Attached, Carried};
+use crate::files;
+use crate::view::{FileRef, Queue, QueuedMessage};
 
 const QUEUED: &str = "queued";
 
@@ -14,6 +17,8 @@ struct Entry {
     /// The submission id that the gateway holds it under. An edit gives it a new one.
     input_id: String,
     text: String,
+    /// Its files, which an edit of the words keeps.
+    attached: Attached,
     /// The gateway has listed it, so that its absence means that it is gone.
     seen: bool,
     /// What an edit replaces, until the gateway lists the new one. The old one may still run.
@@ -26,11 +31,12 @@ struct Before {
 }
 
 impl Entry {
-    fn new(input_id: String, text: String, seen: bool) -> Self {
+    fn new(input_id: String, text: String, attached: Attached, seen: bool) -> Self {
         Self {
             id: input_id.clone(),
             input_id,
             text,
+            attached,
             seen,
             before: None,
         }
@@ -52,6 +58,7 @@ pub(super) struct Replacement {
     pub old: String,
     pub input_id: String,
     pub text: String,
+    pub carried: Carried,
 }
 
 #[derive(Default)]
@@ -67,9 +74,17 @@ impl Waiting {
             messages: self
                 .entries
                 .iter()
-                .map(|e| QueuedMessage {
-                    id: e.id.clone(),
-                    text: words(&e.text),
+                .map(|e| {
+                    let text = words(&e.text);
+                    let text = if text.is_empty() {
+                        files::names(&e.attached.files)
+                    } else {
+                        text
+                    };
+                    QueuedMessage {
+                        id: e.id.clone(),
+                        text,
+                    }
                 })
                 .collect(),
         }
@@ -85,9 +100,9 @@ impl Waiting {
     }
 
     /// He added one. Any new message resumes a held queue.
-    pub fn add(&mut self, id: String, text: String) {
+    pub fn add(&mut self, id: String, text: String, attached: Attached) {
         self.held = false;
-        self.entries.push(Entry::new(id, text, false));
+        self.entries.push(Entry::new(id, text, attached, false));
     }
 
     pub fn resume(&mut self) {
@@ -99,13 +114,14 @@ impl Waiting {
     }
 
     /// The message that was sent under this id waits no more: it runs, or it failed.
-    pub fn take(&mut self, input_id: &str) -> Option<String> {
+    pub fn take(&mut self, input_id: &str) -> Option<(String, Vec<FileRef>)> {
         let at = self.entries.iter().position(|e| e.is_held_as(input_id))?;
         let entry = self.entries.remove(at);
-        match entry.before {
-            Some(before) if before.input_id == input_id => Some(before.text),
-            _ => Some(entry.text),
-        }
+        let text = match entry.before {
+            Some(before) if before.input_id == input_id => before.text,
+            _ => entry.text,
+        };
+        Some((text, entry.attached.files))
     }
 
     /// Takes a message out, and says what the gateway holds it under. The second id is the one
@@ -143,6 +159,7 @@ impl Waiting {
                     old: old.input_id.clone(),
                     input_id: entry.input_id.clone(),
                     text: entry.text.clone(),
+                    carried: entry.attached.carried.clone(),
                 };
                 entry.before = Some(old);
                 replacement
@@ -192,8 +209,10 @@ impl Waiting {
             let waits = input.status == QUEUED && !input.steering;
             let new = waits && !known(id) && notes::is_his(input);
             if new && !self.entries.iter().any(|e| e.is_held_as(id)) {
-                let text = input.text.clone().unwrap_or_default();
-                self.entries.push(Entry::new(id.clone(), text, true));
+                let text = input.text.as_deref().unwrap_or_default();
+                let (text, attached) = attach::of_another_client(text);
+                self.entries
+                    .push(Entry::new(id.clone(), text, attached, true));
             }
         }
     }
