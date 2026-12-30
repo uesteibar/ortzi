@@ -24,6 +24,7 @@ import { attached, pasted, useAttached, useAttachNote } from './attached';
 import { ComposerFiles } from './ComposerFiles';
 import { drafts } from './drafts';
 import { EFFORT_LABEL } from './effort';
+import { EffortPicker } from './EffortPicker';
 import { ModelPicker } from './ModelPicker';
 import { Recording } from './Recording';
 import { sentList, useSent } from './sent';
@@ -32,6 +33,9 @@ import { useFileDrop } from './useFileDrop';
 import { useTake, voiceNotes } from './voice';
 
 const MAX_PX = 180;
+
+/** The two choices under the field, each with a chip and a popover. */
+type Chip = 'model' | 'effort';
 
 interface Props {
   /** `null` in the draft of a new session: the first message creates it. */
@@ -61,23 +65,26 @@ export function Composer({ conversationId, editing, onEdited }: Props) {
   // A draft makes one session: while its first message or note is on its way, what comes after it
   // waits.
   const held = making || (!conversationId && sent.some((note) => note.reason === null));
-  /** The model chip, while its popover is open. */
-  const [picker, setPicker] = useState<HTMLElement | null>(null);
+  /** The popover that is open, and the chip that it grows from. */
+  const [picker, setPicker] = useState<{ kind: Chip; anchor: HTMLElement } | null>(null);
   /** Why the core did not take the last model or level, until he opens the popover again. */
   const [refusal, setRefusal] = useState<{ key: string; reason: string } | null>(null);
   /** What the core says of a choice that was not taken. It clears it. */
   const notTaken = useCore((s) => (s.draft ?? s.conversation)?.composer.refused);
   const why = refusal?.key === textKey ? refusal.reason : notTaken;
   const botId = place?.botId;
-  // The composer does not say whether its model has an effort setting: the list does.
+  // The composer does not say which levels its model has: the list does, also for a model that the
+  // bot no longer offers.
   const everyModel = useMemo(
-    () => ({ ...(conversationId ? { conversationId } : { botId, inUse: modelId }), all: true }),
+    () => ({ ...(conversationId ? { conversationId } : { botId }), inUse: modelId, all: true }),
     [conversationId, botId, modelId],
   );
   const offered = useAnswer<ModelList>('models', '', everyModel);
-  const levelless =
-    offered.result?.groups.flatMap((group) => group.models).find((m) => m.id === modelId)?.efforts
-      .length === 0;
+  const levels =
+    offered.result?.groups.flatMap((group) => group.models).find((m) => m.id === modelId)
+      ?.efforts ?? [];
+  // A model without levels takes the effort popover with it.
+  if (picker?.kind === 'effort' && !levels.length) setPicker(null);
 
   const tell = async (call: Call) => {
     const answer = await store.attempt(call);
@@ -86,17 +93,21 @@ export function Composer({ conversationId, editing, onEdited }: Props) {
     return false;
   };
 
-  /** A draft keeps the choice for its first message. A session takes it at once. */
-  const choose = async ({ id, name, startEffort }: ModelOption, level?: Effort) => {
+  // A draft keeps a choice for its first message. A session takes it at once.
+  const takeModel = ({ id, name, startEffort }: ModelOption) => {
     const another = id !== modelId;
-    if (!conversationId) {
-      const effort = level ?? (another ? startEffort : null);
-      return store.pickForDraft({ modelId: id, modelName: name, ...(effort && { effort }) });
+    if (conversationId) {
+      // The core brings back the effort that the model remembers.
+      if (another) void tell({ method: 'setModel', params: { conversationId, modelId: id } });
+      return;
     }
-    // The core brings back the effort that the model remembers; a level of his goes on top.
-    const params = { conversationId, modelId: id };
-    if (another && !(await tell({ method: 'setModel', params }))) return;
-    if (level) await tell({ method: 'setEffort', params: { conversationId, effort: level } });
+    const level = another ? startEffort : null;
+    store.pickForDraft({ modelId: id, modelName: name, ...(level && { effort: level }) });
+  };
+  const takeLevel = (level: Effort) => {
+    if (conversationId) {
+      void tell({ method: 'setEffort', params: { conversationId, effort: level } });
+    } else store.pickForDraft({ modelId, modelName: model!, effort: level });
   };
 
   const draft = useSyncExternalStore(drafts.subscribe, () => drafts.get(textKey) ?? '');
@@ -121,6 +132,12 @@ export function Composer({ conversationId, editing, onEdited }: Props) {
   const closePicker = () => {
     setPicker(null);
     field.current!.focus();
+  };
+  /** A press on a chip, and its key: opens its popover in place of the other, or closes it. */
+  const toggle = (kind: Chip) => (event: React.MouseEvent<HTMLButtonElement>) => {
+    if (picker?.kind === kind) return closePicker();
+    setRefusal(null);
+    setPicker({ kind, anchor: event.currentTarget });
   };
 
   const add = (chosen: File[]) => {
@@ -335,29 +352,49 @@ export function Composer({ conversationId, editing, onEdited }: Props) {
         <button
           type="button"
           className="chip"
-          title="Model and effort"
+          title="Model"
           data-act="model"
           aria-haspopup="dialog"
-          aria-expanded={picker !== null}
-          onClick={(e) => {
-            if (picker) return closePicker();
-            setRefusal(null);
-            setPicker(e.currentTarget);
-          }}
+          aria-expanded={picker?.kind === 'model'}
+          onClick={toggle('model')}
         >
-          <span className="cut">
-            {[model, !levelless && EFFORT_LABEL[effort]].filter(Boolean).join(' · ')}
-          </span>
+          {/* Until the gateway has listed its models there is none to name. */}
+          <span className="cut">{model || 'Model'}</span>
           <ChevronDown size={13} />
         </button>
-        {picker && (
+        {levels.length > 0 && (
+          <button
+            type="button"
+            className="chip"
+            data-kind="effort"
+            title="Effort"
+            data-act="effort"
+            aria-haspopup="dialog"
+            aria-expanded={picker?.kind === 'effort'}
+            onClick={toggle('effort')}
+          >
+            <span>{EFFORT_LABEL[effort]}</span>
+            <ChevronDown size={13} />
+          </button>
+        )}
+        {picker?.kind === 'model' && (
           <ModelPicker
-            anchor={picker}
+            anchor={picker.anchor}
             conversationId={conversationId}
             botId={botId}
             modelId={modelId}
             effort={effort}
-            onUse={(chosen, level) => void choose(chosen, level)}
+            onUse={takeModel}
+            onClose={closePicker}
+          />
+        )}
+        {picker?.kind === 'effort' && (
+          <EffortPicker
+            anchor={picker.anchor}
+            model={model!}
+            levels={levels}
+            effort={effort}
+            onUse={takeLevel}
             onClose={closePicker}
           />
         )}
