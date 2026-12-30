@@ -300,9 +300,11 @@ class OrtziAppTest {
         assertAllClickTargetsAtLeast48Dp("see_all", density)
         rule.onNodeWithTag("all_up").performClick()
         rule.waitUntil(5_000) {
-            rule.onAllNodes(hasTestTag("session_s_mer378")).fetchSemanticsNodes().isNotEmpty() &&
+            rule.onAllNodes(hasTestTag("home_list")).fetchSemanticsNodes().isNotEmpty() &&
                 rule.onAllNodes(hasTestTag("all_sessions")).fetchSemanticsNodes().isEmpty()
         }
+        // Home is where he left it, at "See all".
+        rule.onNodeWithTag("home_list").performScrollToNode(hasTestTag("session_s_mer378"))
 
         // Chat screen: running turn with steer, status line, queue tray, composer
         rule.onNodeWithTag("session_s_mer378").performClick()
@@ -314,8 +316,9 @@ class OrtziAppTest {
         // Approval card screen
         rule.onNodeWithTag("chat_up").performClick()
         rule.waitUntil(5_000) {
-            rule.onAllNodes(hasTestTag("need_s_mer377")).fetchSemanticsNodes().isNotEmpty()
+            rule.onAllNodes(hasTestTag("home_list")).fetchSemanticsNodes().isNotEmpty()
         }
+        rule.onNodeWithTag("home_list").performScrollToNode(hasTestTag("need_s_mer377"))
         rule.onNodeWithTag("need_s_mer377").performClick()
         rule.waitUntil(5_000) {
             rule.onAllNodes(hasTestTag("request_card")).fetchSemanticsNodes().isNotEmpty()
@@ -325,8 +328,9 @@ class OrtziAppTest {
         // Question card screen
         rule.onNodeWithTag("chat_up").performClick()
         rule.waitUntil(5_000) {
-            rule.onAllNodes(hasTestTag("need_c_juno")).fetchSemanticsNodes().isNotEmpty()
+            rule.onAllNodes(hasTestTag("home_list")).fetchSemanticsNodes().isNotEmpty()
         }
+        rule.onNodeWithTag("home_list").performScrollToNode(hasTestTag("need_c_juno"))
         rule.onNodeWithTag("need_c_juno").performClick()
         rule.waitUntil(5_000) {
             rule.onAllNodes(hasTestTag("request_card")).fetchSemanticsNodes().isNotEmpty()

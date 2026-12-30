@@ -125,7 +125,7 @@ class OrtziDraftSentenceAndTimeDragTest {
         }
         rule.onNodeWithText("Bots").assertIsDisplayed()
         rule.onNodeWithTag("draft_bot_option_orbit").assertIsSelected()
-        rule.onNodeWithText("4 projects").assertIsDisplayed()
+        rule.onNode(hasTestTag("draft_bot_option_orbit") and hasText("4 projects")).assertIsDisplayed()
         captureScreenshot("i3-android-17-draft-sheet.png")
 
         // Bot-change rule: picking Juno (no Meridian project) falls back to "no project"
