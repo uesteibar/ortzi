@@ -417,3 +417,16 @@ Choices made while building, where the documents did not decide. One line of rea
 - **A reply with words and a closing marker line is silent, as the brief says.** The gateway's own chats show the words.
 - **The bracketed-prefix and damaged-marker forms of scheduled jobs are not taken.** Ortzi lists no scheduled sessions.
 - **The gateway's unread mark is dropped when only markers are newer than the read time.** For that the unread sessions are read at the first listing.
+
+## I2 desktop 18: keyboard first, the finder, stop a task
+
+- **Typing with nothing focused writes in the composer only in a new session.** Everywhere else a letter is a command.
+- **A filter with text in it clears on Esc before it is left.** The text is the layer of that field.
+- **In the composer Esc leaves the field before it cancels the edit of a queued message.** A field is left first.
+- **Alt+N and Alt+Shift+N stay.** The browser owns ⌘N.
+- **⌘1 to ⌘9 open bots.** The map has nine; before it was eight.
+- **A command from the finder runs where he was before the finder, with the focus back there.** The row's commands then act on the open chat or the shown bot.
+- **The finder's commands are those that can be done when it opens.** A command that would do nothing is not offered.
+- **"Stopping…" stays until the task leaves or the gateway refuses.** An answer alone does not say that it ended.
+- **A focused task that ends passes its focus to the row beside it.** The focus must show.
+- **The test of the picker's scope gives one bot a model of its own at the wire.** The fixture offers every model to every bot.

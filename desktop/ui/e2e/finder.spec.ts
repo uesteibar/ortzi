@@ -10,7 +10,7 @@ test('Ctrl+K opens the finder, typing filters, ↓ and ↵ open the second row, 
 
   await app.keyboard.press('Control+k');
   await expect(field).toBeFocused();
-  await expect(finder.locator('.f-h')).toHaveText(['Bot chats', 'Sessions']);
+  await expect(finder.locator('.f-h')).toHaveText(['Bot chats', 'Sessions', 'Commands']);
   await expect(rows.first()).toHaveAttribute('aria-selected', 'true');
   const all = await rows.count();
 
@@ -55,4 +55,56 @@ test('opening a session opens its collapsed project', async ({ app }) => {
 
   await expect(header).toHaveAttribute('aria-expanded', 'true');
   await expect(sessions.getByRole('button', { name: /MER-377/ })).toBeVisible();
+});
+
+test('commands come first, ranked by the core, with their keys', async ({ app }) => {
+  const finder = app.getByRole('dialog', { name: 'Search' });
+  const rows = finder.getByRole('option');
+  const row = app.locator('.srow[data-session]', { hasText: 'MER-366' });
+  await row.focus();
+  await app.keyboard.press('Control+k');
+  // With nothing typed, only the sheet is offered, at the end.
+  await expect(finder.locator('.f-h')).toHaveText(['Bot chats', 'Sessions', 'Commands']);
+  await expect(rows.last()).toContainText('Keyboard shortcuts');
+
+  // A chain of word starts.
+  await app.keyboard.type('kesh');
+  await expect(finder.locator('.f-h').first()).toHaveText('Commands');
+  await expect(rows.first()).toContainText('Keyboard shortcuts');
+  await expect(rows.first().locator('kbd')).toHaveText(['?', 'Ctrl', '/']);
+  await app.keyboard.press('Enter');
+
+  // It runs for where he was before the finder.
+  const sheet = app.getByRole('dialog', { name: 'Keyboard shortcuts' });
+  await expect(sheet.getByRole('heading', { level: 3 }).first()).toHaveText(
+    'Lists: bots and sessions · where you are',
+  );
+  await app.keyboard.press('Escape');
+  await expect(row).toBeFocused();
+});
+
+test('a command of the open chat is offered and runs, ⌃N and ⌃P move', async ({ app }) => {
+  const finder = app.getByRole('dialog', { name: 'Search' });
+  const rows = finder.getByRole('option');
+  await app.keyboard.press('Control+k');
+  await app.keyboard.type('deny');
+  await expect(finder.getByRole('option', { name: /^Deny/ })).toHaveCount(0);
+
+  await app.keyboard.press('Escape');
+  await app.keyboard.press('Control+j');
+  await app.keyboard.press('Control+j');
+  const card = app.getByRole('group', { name: 'Approval waiting for you' });
+  await expect(card).toBeVisible();
+  await app.keyboard.press('Control+k');
+  await expect(rows.first()).toBeVisible();
+  await app.keyboard.press('Control+n');
+  await expect(rows.nth(1)).toHaveAttribute('aria-selected', 'true');
+  await app.keyboard.press('Control+p');
+  await expect(rows.first()).toHaveAttribute('aria-selected', 'true');
+
+  await app.keyboard.type('deny');
+  await expect(rows.first()).toContainText('Deny');
+  await app.keyboard.press('Enter');
+  await expect(card).toBeHidden();
+  await expect(app.getByRole('main').locator('.row.receipt').last()).toContainText('Denied');
 });

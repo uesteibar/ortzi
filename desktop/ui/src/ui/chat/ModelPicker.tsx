@@ -1,6 +1,6 @@
 // The popover of the model chip: search, the models, and the effort below them.
 import { Check, Search } from 'lucide-react';
-import { Fragment, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import type { Effort, ModelList, ModelOption } from '../../core/types';
 import { useAnswer } from '../useAnswer';
@@ -11,6 +11,9 @@ const HEADER_PX = 56;
 
 interface Props {
   anchor: HTMLElement;
+  /** Whose models it lists: the bot of the conversation, or in a draft the bot. */
+  conversationId: string | null;
+  botId: string | undefined;
   modelId: string;
   effort: Effort;
   onModel(model: ModelOption): void;
@@ -34,12 +37,17 @@ function groupsOf(list: ModelList | undefined, query: string) {
   ];
 }
 
-export function ModelPicker({ anchor, modelId, effort, onModel, onEffort, onClose }: Props) {
+export function ModelPicker(props: Props) {
+  const { anchor, conversationId, botId, modelId, effort, onModel, onEffort, onClose } = props;
   const [typed, setTyped] = useState('');
   /** -1 is no row: nothing is highlighted until he types or moves. */
   const [selected, setSelected] = useState(-1);
   const query = typed.trim();
-  const answer = useAnswer<ModelList>('models', query);
+  const scope = useMemo(
+    () => (conversationId ? { conversationId } : { botId }),
+    [conversationId, botId],
+  );
+  const answer = useAnswer<ModelList>('models', query, scope);
   const groups = groupsOf(answer.result, answer.query ?? '');
   const rows = groups.flatMap((group) => group.rows);
   const at = Math.min(selected, rows.length - 1);

@@ -84,3 +84,15 @@ test('a message starts a turn and the reply arrives', async ({ app }) => {
   await expect(main(app).locator('.row.bot').last()).toBeVisible();
   await expect(main(app).locator('.status')).toBeHidden({ timeout: 15_000 });
 });
+
+test('a turn with nothing to say is a quiet receipt and marks nothing', async ({ app }) => {
+  await botRow(app, 'Orbit').click();
+  const row = app
+    .getByRole('complementary', { name: 'Sessions' })
+    .locator('.srow', { hasText: 'Quick question about cron' });
+  await row.click();
+  const silent = app.getByRole('main').locator('.row.receipt', { hasText: 'Stayed silent' });
+  await expect(silent).toBeVisible();
+  await expect(silent.locator('.bubble, .face, .mk')).toHaveCount(0);
+  await expect(row.getByRole('img', { name: 'Unread' })).toHaveCount(0);
+});

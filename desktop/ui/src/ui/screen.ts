@@ -1,5 +1,6 @@
 // What is open over the screen. It is gone after a reload.
-import { useSyncExternalStore } from 'react';
+import { useEffect, useSyncExternalStore } from 'react';
+import type { GroupId } from './keymap';
 
 export function value<T>(initial: T) {
   let now = initial;
@@ -16,6 +17,8 @@ export function value<T>(initial: T) {
       for (const listener of listeners) listener();
     },
     use: () => useSyncExternalStore(subscribe, get),
+    /** Whether it is `one`. Only what this changes for is drawn again. */
+    useIs: (one: T) => useSyncExternalStore(subscribe, () => now === one),
   };
 }
 
@@ -25,3 +28,28 @@ export type Finder =
   | { mode: 'places' };
 
 export const finder = value<Finder | null>(null);
+
+/** The help sheet: the group that it shows first. */
+export const help = value<GroupId | null>(null);
+
+/** The session row whose title is being written. */
+export const renamingRow = value<string | null>(null);
+
+/** The session whose title is being written over its chat. */
+export const renamingChat = value<string | null>(null);
+
+/**
+ * The stops of tasks that are asked for, by `conversationId|taskId`: `null` while the order is out,
+ * else why the gateway refused it.
+ */
+export const stops = value<Readonly<Record<string, string | null>>>({});
+
+/** A field goes with its row or header: it is not there when he comes back. */
+export function useForgetRename(renaming: typeof renamingRow, id: string) {
+  useEffect(
+    () => () => {
+      if (renaming.get() === id) renaming.set(null);
+    },
+    [renaming, id],
+  );
+}

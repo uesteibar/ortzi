@@ -71,3 +71,66 @@ test('the line goes away when nothing runs', async ({ app, core }) => {
   await expect(line(app)).toHaveCount(0, ENDS);
   await expect(list(app)).toHaveCount(0);
 });
+
+const REFUSAL = 'The gateway cannot stop this one';
+
+/** Holds each `stopTask` until the test answers it: passed on, or refused. */
+async function holdStops(app: Page, core: string) {
+  const orders: { pass(): void; refuse(): void }[] = [];
+  await app.routeWebSocket(core, (socket) => {
+    const server = socket.connectToServer();
+    socket.onMessage((message) => {
+      const { id, method } = JSON.parse(String(message)) as { id: number; method: string };
+      if (method !== 'stopTask') return server.send(message);
+      const error = { type: 'refused', reason: REFUSAL };
+      orders.push({
+        pass: () => server.send(message),
+        refuse: () => socket.send(JSON.stringify({ id, error })),
+      });
+    });
+  });
+  await app.reload();
+  return orders;
+}
+
+test('X stops the focused task: it says so until the task leaves', async ({ app, core }) => {
+  const orders = await holdStops(app, core);
+  await openConversation(app);
+  await line(app).click();
+  const [tests, review] = [rows(app).nth(0), rows(app).nth(1)];
+  await expect(tests).toBeFocused();
+  // Only a task that the gateway can stop has the control.
+  await expect(tests.getByRole('button')).toHaveCount(0);
+  await expect(review.getByRole('button', { name: 'Stop' })).toBeVisible();
+  await app.keyboard.press('x');
+
+  await app.keyboard.press('ArrowDown');
+  await expect(review).toBeFocused();
+  await app.keyboard.press('x');
+  await expect(review.getByRole('button', { name: 'Stopping…' })).toBeDisabled();
+  await app.keyboard.press('x');
+  expect(orders).toHaveLength(1);
+
+  // Closed and opened again, the order is still out.
+  await app.keyboard.press('Escape');
+  await expect(list(app)).toHaveCount(0);
+  await line(app).click();
+  await expect(review.getByRole('button', { name: 'Stopping…' })).toBeDisabled();
+
+  orders[0]!.pass();
+  await expect(rows(app).filter({ hasText: 'Check the migration' })).toHaveCount(0);
+});
+
+test('a refused stop shows why on its row, and can be asked again', async ({ app, core }) => {
+  const orders = await holdStops(app, core);
+  await openConversation(app);
+  await line(app).click();
+  const review = rows(app).filter({ hasText: 'Check the migration' });
+  await review.getByRole('button', { name: 'Stop' }).click();
+  await expect(review.getByRole('button', { name: 'Stopping…' })).toBeDisabled();
+
+  orders[0]!.refuse();
+  await expect(review).toContainText(REFUSAL);
+  await expect(review.getByRole('button', { name: 'Stop' })).toBeEnabled();
+  await expect(review).toBeFocused();
+});
