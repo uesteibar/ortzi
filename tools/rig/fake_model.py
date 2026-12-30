@@ -8,13 +8,16 @@ in order; ``docs/rig.md`` has the grammar. Usage: fake_model.py <port> <requests
 import json
 import re
 import shlex
+import shutil
 import sys
 import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
 
 MODEL = "fake-model"
-STEP = re.compile(r"\[\[(say|stream|tool|later|run|ask|print|dm|echo)\b([^\]]*)\]\]")
+STAND_IN = Path(__file__).resolve().parent / "bin" / "sudo"
+STEP = re.compile(r"\[\[(say|stream|tool|later|run|ask|pick|print|dm|echo|key|sudo|vault|write)\b([^\]]*)\]\]")
 ECHO_CHARS = 1500
 STEER_LEAD = "[OUT-OF-BAND USER MESSAGE"
 CHUNK_CHARS = 8
@@ -95,7 +98,36 @@ def plan(messages):
         # does not exist, so an allowed run removes nothing.
         target = "./ortzi-rig-scratch-" + re.sub(r"[^a-z0-9]", "", args[0].lower())[:32]
         return {"chunks": text, "delay": 0.0, "tool": ("terminal", {"command": f"rm -rf {shlex.quote(target)}"})}
-    return {"chunks": [], "delay": 0.0, "tool": ("clarify", {"questions": [{"question": args[0], "choices": args[1:]}]})}
+    if kind == "key":
+        # A skill of the rig that lacks its key: opening it asks for the value.
+        return {"chunks": [], "delay": 0.0, "tool": ("skill_view", {"name": f"rig-key-{int(args[0])}"})}
+    if kind == "sudo":
+        return {"chunks": [], "delay": 0.0, "tool": ("terminal", {"command": sudo_command(args[0])})}
+    if kind == "vault":
+        return {"chunks": [], "delay": 0.0, "tool": ("browser_vault", vault_call(args[0]))}
+    if kind == "write":
+        call = {"path": args[0], "content": args[1] if len(args) > 1 else "rig\n"}
+        return {"chunks": [], "delay": 0.0, "tool": ("write_file", call)}
+    # `ask` and `pick`: a question, or several that `||` parts. `pick` takes more than one choice.
+    questions = [[part.strip() for part in asked.split("|")] for asked in rest.split("||")]
+    asked = [{"question": q[0], "choices": q[1:], "multi_select": kind == "pick"} for q in questions]
+    return {"chunks": [], "delay": 0.0, "tool": ("clarify", {"questions": asked})}
+
+
+def sudo_command(name):
+    """A command with `sudo` for the rig's stand-in (`bin/sudo`). Without a name it only says which `sudo`
+    the shell of the bot finds. This process has the environment and the limits of the gateway: when the
+    stand-in is not the one that would run, or the real one could work, there is no command with `sudo`."""
+    if not name:
+        return "type -P sudo; grep NoNewPrivs /proc/self/status"
+    limits = Path("/proc/self/status").read_text()
+    if shutil.which("sudo") != str(STAND_IN) or "NoNewPrivs:\t1" not in limits:
+        return "echo rig: refused, the stand-in for sudo is not in place"
+    return "sudo cat /etc/rig-" + re.sub(r"[^a-z0-9]", "", name.lower())[:32] + ".conf"
+
+
+def vault_call(action):
+    return {"action": action, **({"backend": "bitwarden"} if action == "unlock" else {})}
 
 
 def split(text):
