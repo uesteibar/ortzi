@@ -462,6 +462,8 @@ class OrtziTranscriptTest {
         val chipNode = rule.onNodeWithTag("model_chip").assertIsDisplayed().fetchSemanticsNode()
         assertTrue("Expected model chip tappable width >= 48dp", chipNode.layoutInfo.width / density >= 47.9f)
         assertTrue("Expected model chip single-line height <= 52dp", chipNode.layoutInfo.height / density <= 52.1f)
+        val effortNode = rule.onNodeWithTag("effort_chip").assertIsDisplayed().fetchSemanticsNode()
+        assertTrue("Expected effort chip tappable width >= 48dp", effortNode.layoutInfo.width / density >= 47.9f)
         rule.onNodeWithContentDescription("Attach a file").assertIsDisplayed()
 
         // State 3 & 4: running turn on s_mer378

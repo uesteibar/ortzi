@@ -1,6 +1,7 @@
 package com.uesteibar.ortzi
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Test
 import uniffi.ortzi_core.Composer
 import uniffi.ortzi_core.Draft
@@ -35,14 +36,14 @@ class ModelSelectorTest {
     )
 
     @Test
-    fun theChipNamesAnEffortOnlyForAModelThatHasOne() {
+    fun thereIsAnEffortChipOnlyForAModelThatHasLevels() {
         val large = option("maker/large", listOf(Effort.XHIGH), Effort.XHIGH)
         val plain = option("maker/plain", emptyList(), null)
 
-        assertEquals("Large · X-high", ModelSelector.chipLabel("Large", Effort.XHIGH, large))
-        assertEquals("Plain", ModelSelector.chipLabel("Plain", Effort.HIGH, plain))
+        assertEquals("X-high", ModelSelector.effortChipLabel(Effort.XHIGH, large))
+        assertNull(ModelSelector.effortChipLabel(Effort.HIGH, plain))
         // Before the models are listed nothing says that it has none.
-        assertEquals("Large · High", ModelSelector.chipLabel("Large", Effort.HIGH, null))
+        assertEquals("High", ModelSelector.effortChipLabel(Effort.HIGH, null))
     }
 
     @Test

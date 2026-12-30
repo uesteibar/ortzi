@@ -130,12 +130,12 @@ object ModelSelector {
     fun find(list: ModelList, modelId: String): ModelOption? =
         list.groups.firstNotNullOfOrNull { group -> group.models.find { it.id == modelId } }
 
-    /** [option] is null while the models are not listed: then nothing says a model has no effort. */
-    fun chipLabel(modelName: String, effort: Effort, option: ModelOption?): String = when {
-        modelName.isBlank() -> Formatting.effortLabel(effort)
-        option != null && option.efforts.isEmpty() -> modelName
-        else -> "$modelName · ${Formatting.effortLabel(effort)}"
-    }
+    /**
+     * What the effort chip says, or null for no chip: the model has no effort setting.
+     * [option] is null while the models are not listed: then nothing says a model has none.
+     */
+    fun effortChipLabel(effort: Effort, option: ModelOption?): String? =
+        if (option != null && option.efforts.isEmpty()) null else Formatting.effortLabel(effort)
 }
 
 /** The core's model preferences as one string: one entry per line, its fields split by tabs. */

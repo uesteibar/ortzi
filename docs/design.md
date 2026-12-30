@@ -109,7 +109,7 @@ Take every value from `mocks/r3/shared/tokens.css`. The main ones:
 - **Running tasks** (desktop): while processes or subagents run behind a conversation, one quiet grey line sits on the top edge of the composer: the working mark, "1 task running" or "N tasks running", and a chevron. A press opens one row per task above the line (a terminal or agent glyph, the title on one line, the time since it started), and a second press closes it. It is closed by default, takes its own room so that the transcript ends above it, and goes with the last task.
   - A task that the gateway can stop has a quiet grey "Stop" on its row, "Stopping…" and off while the order is out; a refusal shows its reason on the row. In the open list ↑ ↓ move, `X` stops the focused row, Esc closes.
 - **Selecting text** (desktop): the text of every message, code block, receipt and opened "Message from" block can be selected and copied, also across messages. Controls and the times that show on hover are not selectable.
-- **Composer:** text field, attach, microphone, one chip for the model and its effort such as "Opus 5.6 · High", send. On the phone the microphone and send share one place (the microphone when the composer is empty, send when it has text), decided by the owner on 2026-12-29.
+- **Composer:** text field, attach, microphone, one chip for the model and its effort such as "Opus 5.6 · High" (on the phone two chips, see "Model picker"), send. On the phone the microphone and send share one place (the microphone when the composer is empty, send when it has text), decided by the owner on 2026-12-29.
   - While a turn runs, Enter sends a steer. Queue is a visible second choice. With an empty composer, the send button is Stop.
   - Stop ends the turn, removes the status line and holds the queue ("Queue held", with Resume).
 - **Voice note:** a recording state with a timer, a live waveform, discard and send. The waveform follows the sound: soft and loud speech differ in height, and silence is a row of low, still dots. Monochrome. On send the composer is free at once, and until the message is there the note stands at the end of the transcript as its bubble, dimmed, with "Transcribing…" (or, when it is refused, with the reason, "Try again" and "Discard").
@@ -175,17 +175,16 @@ On the desktop, in place of the picker of mock round 3 (the owner chose this lat
 - "Edit list" turns the popover into all the models, each with a checkbox; search filters it; "Done" or Esc goes back. No strip here.
 - When the gateway refuses a model or a level, the chip keeps the old value and one grey line under the composer says why.
 
-Phone, until its own task: a sheet of about 70 % of the screen, search without focus, the providers, and an effort control of three levels below the list.
-
-On the phone these lines take the place of the ones above about what the picker holds:
-- The header row is the search field, without the focus, and the quiet text button "Edit list".
+On the phone these lines take the place of the ones above. The model and the effort are two selectors, decided by the owner on 2026-12-30:
+- Two quiet chips side by side in the composer, each with a chevron and a 48 dp target: the model ("Opus 5.6") and its effort ("High"). TalkBack says "Model: Opus 5.6" and "Effort: High". A long model name is cut with an ellipsis; the effort chip keeps its room. A model with no effort setting has no effort chip.
+- The effort chip always shows the level in use. After a change of model it is the one that the model remembers; else a chat keeps its own level, or the nearest that the model has, and a draft takes the one that the model starts with.
+- The model chip opens a sheet of about 70 % of the screen. The header row is the search field, without the focus, and the quiet text button "Edit list".
 - Empty query: the models that he keeps, in groups by provider as the core gives them: a check at the left of the one in use, the name, and at the right in grey the effort that the model remembers, or nothing. An empty list is one line, "No model is on your list."
 - With a query: every model, also one that he does not keep, each with its provider.
 - "Edit list": every model with a checkbox, the search field filters, "Done" goes back.
-- The effort strip is pinned at the foot, above the system bar, and is not shown in "Edit list": "Effort · <model>" and one segment for each level that the model has, "X-high" for extra high. Levels that do not fit scroll sideways, and the side that has more fades. A model with no levels has one grey line in its place.
-- A tap on a model uses it and closes the sheet; a tap on a level sets it and leaves the sheet open.
-- A refusal is one quiet grey line, in the sheet and above the composer's text field, for five seconds.
-- The composer's chip reads "Opus 5.6 · X-high", or only the name for a model with no effort setting.
+- A tap on a model uses it and closes the sheet.
+- The effort chip opens a small bottom sheet: one quiet title, "Effort · <model>", then one row for each level that the model has, in the gateway's order, "X-high" for extra high, with a check on the one in use. A tap takes it and closes the sheet. The rows scroll when they do not fit.
+- When the gateway refuses a model or a level, the chip keeps the old value and one grey line above the composer's text field says why, for five seconds.
 
 ## Projects collapse
 

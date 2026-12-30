@@ -486,3 +486,13 @@ Choices made while building, where the documents did not decide. One line of rea
 - **Age is told by time, not by the gateway's revision:** a listing carries no revision, so what was asked or heard before the answer to his last choice says nothing of the model or the effort.
 - **A refused model or level shows no reason.** No view model or listener carries a notice for it, and a new one needs both shells.
 - **A level stays remembered when the gateway refuses it.** He chose it for that model, and it is offered again with it.
+
+## I3 · Android 22: two selectors on the phone
+
+- **The effort chip is measured before the model chip,** so a long name is cut and the level is never pushed out; the model chip keeps 48 dp at any text size.
+- **A model with no name yet reads "Model",** so that the chip that opens the list is still there.
+- **While the models are not listed the effort chip shows the level, and its sheet says "Loading models…".** Nothing says yet that the model has none.
+- **The effort sheet closes by itself when the model in use changes to one with no effort setting.**
+- **The model sheet keeps its refusal line,** for a refusal that arrives after he has opened it again.
+- **The chip shows the level that the core sends.** In a chat a model with no remembered level keeps the chat's level, or the nearest one; the phone does not put the model's starting level in its place.
+- **The rig test of the effort keeps its old name,** because the `justfile` runs it by name.

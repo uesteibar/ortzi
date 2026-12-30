@@ -2,22 +2,26 @@ package com.uesteibar.ortzi
 
 import android.content.Context
 import android.os.ParcelFileDescriptor
+import androidx.compose.ui.test.assertContentDescriptionEquals
 import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotFocused
 import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertTextContains
+import androidx.compose.ui.test.assertWidthIsAtLeast
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isOff
-import androidx.compose.ui.test.isSelected
+import androidx.compose.ui.test.onChildren
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.unit.dp
 import androidx.test.espresso.Espresso
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
@@ -26,6 +30,9 @@ import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
+import uniffi.ortzi_core.Change
+import uniffi.ortzi_core.Composer
+import uniffi.ortzi_core.ConversationPatch
 import uniffi.ortzi_core.Effort
 import uniffi.ortzi_core.ModelList
 import uniffi.ortzi_core.ModelOption
@@ -39,7 +46,7 @@ private const val SOL = "openai/gpt-6.2-sol"
 private const val TERA = "openai/gpt-5.6-tera"
 private const val GEMMA = "openrouter/gemma-4-27b"
 
-/** The model and effort selector, against the fixture backend. */
+/** The model chip, the effort chip and their two sheets, against the fixture backend. */
 @RunWith(AndroidJUnit4::class)
 class OrtziModelTest {
 
@@ -66,8 +73,13 @@ class OrtziModelTest {
 
     private fun awaitGone(tag: String) = rule.waitUntil(5_000) { !exists(tag) }
 
-    private fun awaitChip(label: String) = rule.waitUntil(5_000) {
-        rule.onAllNodes(hasTestTag("model_chip") and hasText(label)).fetchSemanticsNodes().isNotEmpty()
+    private fun chipSays(tag: String, label: String) =
+        rule.onAllNodes(hasTestTag(tag) and hasText(label)).fetchSemanticsNodes().isNotEmpty()
+
+    /** What the two chips say; a null [effort] is no effort chip. */
+    private fun awaitChips(model: String, effort: String?) = rule.waitUntil(5_000) {
+        chipSays("model_chip", model) &&
+            if (effort == null) !exists("effort_chip") else chipSays("effort_chip", effort)
     }
 
     private fun openSession() {
@@ -87,34 +99,75 @@ class OrtziModelTest {
         Espresso.closeSoftKeyboard()
     }
 
-    private fun openSheet() {
+    private fun openModels() {
         rule.onNodeWithTag("model_chip").performClick()
         await("model_sheet")
     }
 
-    private fun closeSheet() {
+    private fun openEfforts() {
+        rule.onNodeWithTag("effort_chip").performClick()
+        await("effort_sheet")
+    }
+
+    private fun closeSheet(tag: String = "model_sheet") {
         Espresso.pressBack()
-        awaitGone("model_sheet")
+        awaitGone(tag)
     }
 
     private fun pick(modelId: String) {
-        openSheet()
+        openModels()
         rule.onNodeWithTag("model_opt_$modelId").performClick()
         awaitGone("model_sheet")
     }
 
-    private fun tapLevel(level: String) {
+    private fun takeLevel(level: String) {
+        openEfforts()
         rule.onNodeWithTag("effort_$level").performScrollTo().performClick()
-        rule.waitUntil(5_000) {
-            rule.onAllNodes(hasTestTag("effort_$level") and isSelected()).fetchSemanticsNodes().isNotEmpty()
+        awaitGone("effort_sheet")
+    }
+
+    private fun levelRows() = rule.onNodeWithTag("effort_list").onChildren()
+
+    /** The fixture's list, with [change] made to every model in it. */
+    private fun changeModels(change: (ModelOption) -> ModelOption) = onMain {
+        appState().wrapCoreForTest { delegate ->
+            object : CoreClient by delegate {
+                override fun models(
+                    query: String,
+                    botId: String?,
+                    conversationId: String?,
+                    all: Boolean,
+                ): ModelList {
+                    val list = delegate.models(query, botId, conversationId, all)
+                    return list.copy(
+                        groups = list.groups.map { group -> group.copy(models = group.models.map(change)) },
+                        matches = list.matches.map(change),
+                    )
+                }
+            }
         }
     }
 
     @Test
-    fun theSheetListsTheKeptModelsWithTheLevelThatEachRemembers() {
+    fun theComposerHasAChipForTheModelAndOneForItsEffort() {
         openSession()
-        awaitChip("Opus 5.6 · High")
-        openSheet()
+        awaitChips("Opus 5.6", "High")
+
+        for ((tag, spoken) in listOf("model_chip" to "Model: Opus 5.6", "effort_chip" to "Effort: High")) {
+            rule.onNodeWithTag(tag)
+                .assertIsDisplayed()
+                .assertContentDescriptionEquals(spoken)
+                .assertWidthIsAtLeast(48.dp)
+                .assertHeightIsAtLeast(48.dp)
+        }
+
+        captureScreenshot("composer_chips.png")
+    }
+
+    @Test
+    fun theModelSheetListsTheKeptModelsWithTheLevelThatEachRemembersAndNoLevels() {
+        openSession()
+        openModels()
 
         for (id in listOf(FABLE, OPUS, SOL, TERA, GEMMA)) {
             rule.onNodeWithTag("model_opt_$id").assertIsDisplayed()
@@ -122,58 +175,86 @@ class OrtziModelTest {
         rule.onAllNodes(hasTestTag("model_opt_$HAIKU")).assertCountEquals(0)
         rule.onNodeWithTag("model_opt_$OPUS").assertIsSelected()
         rule.onNodeWithTag("model_opt_$FABLE").assertTextContains("X-high")
-        rule.onNodeWithTag("effort_high").assertIsSelected()
+        rule.onAllNodes(hasTestTag("effort_high")).assertCountEquals(0)
         rule.onNodeWithTag("model_search_input").assertIsNotFocused()
 
         captureScreenshot("model_sheet.png")
     }
 
     @Test
-    fun theStripHasTheLevelsOfTheModelInUse() {
+    fun aTapOnAModelClosesTheSheetAndTheEffortChipFollowsTheModel() {
         openSession()
 
-        pick(TERA)
-        awaitChip("GPT-5.6 Tera · High")
-        openSheet()
-        rule.onNodeWithTag("effort_low").assertIsDisplayed()
-        rule.onNodeWithTag("effort_high").assertIsSelected()
-        rule.onAllNodes(hasTestTag("effort_medium")).assertCountEquals(0)
-        closeSheet()
+        pick(FABLE)
+        awaitChips("Fable 5.2", "X-high")
 
         pick(GEMMA)
-        awaitChip("Gemma 4 27B")
-        openSheet()
-        rule.onNodeWithTag("effort_none", useUnmergedTree = true).assertIsDisplayed()
-        rule.onAllNodes(hasTestTag("effort_strip")).assertCountEquals(0)
+        awaitChips("Gemma 4 27B", null)
+
+        pick(TERA)
+        awaitChips("GPT-5.6 Tera", "High")
     }
 
     @Test
-    fun aModelBringsItsLevelAndATappedLevelIsRemembered() {
+    fun aModelWithTwoLevelsHasTwoRows() {
+        openSession()
+        pick(TERA)
+        awaitChips("GPT-5.6 Tera", "High")
+
+        openEfforts()
+
+        rule.onNodeWithTag("effort_title", useUnmergedTree = true)
+            .assertTextContains("Effort · GPT-5.6 Tera")
+        levelRows().assertCountEquals(2)
+        rule.onNodeWithTag("effort_low").assertIsDisplayed()
+        rule.onNodeWithTag("effort_high").assertIsDisplayed().assertIsSelected()
+
+        captureScreenshot("effort_two.png")
+    }
+
+    /** No fixture model has every level. */
+    @Test
+    fun aModelWithNineLevelsHasNineRowsInTheCoresOrder() {
+        val nine = Effort.entries.toList()
+        changeModels { if (it.id == OPUS) it.copy(efforts = nine) else it }
         openSession()
 
+        openEfforts()
+
+        levelRows().assertCountEquals(nine.size)
+        val tops = nine.map {
+            rule.onNodeWithTag("effort_${it.name.lowercase()}").getUnclippedBoundsInRoot().top.value
+        }
+        assertEquals("rows are not in the core's order", tops.sorted(), tops)
+        rule.onNodeWithTag("effort_high").assertIsSelected()
+        captureScreenshot("effort_nine.png")
+        rule.onNodeWithTag("effort_persistent").performScrollTo().assertIsDisplayed()
+    }
+
+    @Test
+    fun aLevelTakenIsOnTheChipAndOnThatModelsRow() {
+        openSession()
         pick(FABLE)
-        awaitChip("Fable 5.2 · X-high")
+        awaitChips("Fable 5.2", "X-high")
 
-        openSheet()
-        tapLevel("max")
-        // The sheet stays open, and shows that the level was taken.
-        rule.onNodeWithTag("model_sheet").assertIsDisplayed()
-        closeSheet()
-        awaitChip("Fable 5.2 · Max")
+        takeLevel("max")
+        awaitChips("Fable 5.2", "Max")
 
-        openSheet()
+        openModels()
         rule.onNodeWithTag("model_opt_$FABLE").assertTextContains("Max")
-        rule.onNodeWithTag("model_opt_$OPUS").performClick()
-        awaitGone("model_sheet")
+        closeSheet()
 
+        // Another model brings the chip to a level that it has, and back again.
+        pick(TERA)
+        awaitChips("GPT-5.6 Tera", "High")
         pick(FABLE)
-        awaitChip("Fable 5.2 · Max")
+        awaitChips("Fable 5.2", "Max")
     }
 
     @Test
     fun aModelTakenOffTheListStaysOffAfterARestart() {
         openSession()
-        openSheet()
+        openModels()
         rule.onNodeWithTag("model_opt_$GEMMA").assertIsDisplayed()
 
         rule.onNodeWithTag("model_edit_list").performClick()
@@ -198,7 +279,7 @@ class OrtziModelTest {
         rule.activityRule.scenario.recreate()
 
         openSession()
-        openSheet()
+        openModels()
         rule.onNodeWithTag("model_opt_$TERA").assertIsDisplayed()
         rule.onAllNodes(hasTestTag("model_opt_$GEMMA")).assertCountEquals(0)
     }
@@ -206,14 +287,14 @@ class OrtziModelTest {
     @Test
     fun searchReachesAModelThatIsNotKept() {
         openSession()
-        openSheet()
+        openModels()
 
         rule.onNodeWithTag("model_search_input").performTextInput("haiku")
         await("model_match_$HAIKU")
         rule.onNodeWithTag("model_match_$HAIKU").assertTextContains("Anthropic")
         rule.onNodeWithTag("model_match_$HAIKU").performClick()
         awaitGone("model_sheet")
-        awaitChip("Haiku 5.5 · High")
+        awaitChips("Haiku 5.5", "High")
     }
 
     @Test
@@ -237,16 +318,14 @@ class OrtziModelTest {
         openDraft()
 
         pick(FABLE)
-        awaitChip("Fable 5.2 · X-high")
-        openSheet()
-        tapLevel("max")
-        closeSheet()
-        awaitChip("Fable 5.2 · Max")
+        awaitChips("Fable 5.2", "X-high")
+        takeLevel("max")
+        awaitChips("Fable 5.2", "Max")
 
         rule.onNodeWithTag("composer_input").performTextInput("Draft the release notes")
         rule.onNodeWithTag("composer_action").performClick()
         await("chat_screen")
-        awaitChip("Fable 5.2 · Max")
+        awaitChips("Fable 5.2", "Max")
         assertEquals(0, gatewayCalls.get())
     }
 
@@ -262,14 +341,52 @@ class OrtziModelTest {
             }
         }
         openSession()
-        openSheet()
 
-        rule.onNodeWithTag("effort_max").performScrollTo().performClick()
-        await("model_refusal")
-        rule.onNodeWithTag("model_refusal").assertTextContains("This model does not have that level")
-        rule.onNodeWithTag("effort_high").performScrollTo().assertIsSelected()
-        closeSheet()
-        awaitChip("Opus 5.6 · High")
+        takeLevel("max")
+
+        await("composer_model_refusal")
+        rule.onNodeWithTag("composer_model_refusal", useUnmergedTree = true)
+            .assertTextContains("This model does not have that level")
+        awaitChips("Opus 5.6", "High")
+    }
+
+    @Test
+    fun aLongModelNameIsCutAndTheEffortChipStaysWhole() {
+        openSession()
+        awaitChips("Opus 5.6", "High")
+        val before = rule.onNodeWithTag("effort_chip").getUnclippedBoundsInRoot()
+        val name = "A model with a very long name that no composer of a phone can hold in one line"
+
+        onMain {
+            val state = appState()
+            val conversation = checkNotNull(state.conversation)
+            state.applyTestPatches(
+                listOf(
+                    ConversationPatch(
+                        conversationId = conversation.id,
+                        revision = conversation.revision + 1UL,
+                        change = Change.ComposerChanged(
+                            Composer(modelId = name, modelName = name, effort = Effort.HIGH, turnRunning = false),
+                        ),
+                    ),
+                ),
+            )
+        }
+        awaitChips(name, "High")
+
+        val model = rule.onNodeWithTag("model_chip").getUnclippedBoundsInRoot()
+        val effort = rule.onNodeWithTag("effort_chip").assertIsDisplayed().getUnclippedBoundsInRoot()
+        val composer = rule.onNodeWithTag("composer_box").getUnclippedBoundsInRoot()
+        assertTrue("the chips overlap", model.right <= effort.left)
+        assertTrue("the effort chip leaves the composer", effort.right <= composer.right)
+        assertEquals(
+            "the effort chip is squeezed",
+            (before.right - before.left).value,
+            (effort.right - effort.left).value,
+            0.6f,
+        )
+
+        captureScreenshot("composer_long_name.png")
     }
 
     @Test
@@ -290,48 +407,9 @@ class OrtziModelTest {
             }
         }
         openSession()
-        openSheet()
+        openModels()
 
         rule.onNodeWithTag("model_empty", useUnmergedTree = true).assertIsDisplayed()
         rule.onNodeWithTag("model_edit_list").assertIsDisplayed()
-    }
-
-    /** No fixture model has five levels. Run on a 360 dp screen for the narrow case. */
-    @Test
-    fun fiveLevelsFitTheSheetWithoutScrolling() {
-        val five = listOf(Effort.LOW, Effort.MEDIUM, Effort.HIGH, Effort.XHIGH, Effort.MAX)
-        fun ModelOption.withFive() = if (id == OPUS) copy(efforts = five) else this
-        onMain {
-            appState().wrapCoreForTest { delegate ->
-                object : CoreClient by delegate {
-                    override fun models(
-                        query: String,
-                        botId: String?,
-                        conversationId: String?,
-                        all: Boolean,
-                    ): ModelList {
-                        val list = delegate.models(query, botId, conversationId, all)
-                        return list.copy(
-                            groups = list.groups.map { group ->
-                                group.copy(models = group.models.map { it.withFive() })
-                            },
-                            matches = list.matches.map { it.withFive() },
-                        )
-                    }
-                }
-            }
-        }
-        openSession()
-        openSheet()
-
-        val strip = rule.onNodeWithTag("effort_strip").getUnclippedBoundsInRoot()
-        for (level in five) {
-            val segment = rule.onNodeWithTag("effort_${level.name.lowercase()}")
-            segment.assertIsDisplayed()
-            val bounds = segment.getUnclippedBoundsInRoot()
-            assertTrue("$level is outside the strip", bounds.left >= strip.left && bounds.right <= strip.right)
-        }
-
-        captureScreenshot("model_five_levels.png")
     }
 }

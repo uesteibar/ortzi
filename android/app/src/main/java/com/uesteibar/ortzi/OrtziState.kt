@@ -155,6 +155,9 @@ class OrtziState(
     var showModelSheet: Boolean by mutableStateOf(false)
         private set
 
+    var showEffortSheet: Boolean by mutableStateOf(false)
+        private set
+
     var snackbar: SnackbarNotice? by mutableStateOf(null)
         private set
 
@@ -521,6 +524,7 @@ class OrtziState(
         searchOpen = false
         activeDraft = null
         showModelSheet = false
+        showEffortSheet = false
         snackbar = null
         drafts = emptyMap()
         attachedFiles = emptyMap()
@@ -796,6 +800,15 @@ class OrtziState(
         showModelSheet = false
     }
 
+    fun openEffortSheet() {
+        modelRefusal = null
+        showEffortSheet = true
+    }
+
+    fun closeEffortSheet() {
+        showEffortSheet = false
+    }
+
     fun models(
         query: String,
         botId: String? = null,
@@ -817,6 +830,7 @@ class OrtziState(
     }
 
     fun selectEffort(effort: Effort) {
+        showEffortSheet = false
         modelRefusal = null
         val convId = openConversationId
         if (convId != null) {
@@ -1336,6 +1350,7 @@ class OrtziState(
         }
         searchOpen = false
         showModelSheet = false
+        showEffortSheet = false
         sharedIncomingError = null
 
         val reader = attachmentReader

@@ -101,6 +101,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.max
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
 import com.uesteibar.ortzi.AttachmentPolicy
@@ -760,6 +761,7 @@ fun ChatScreen(
                 onQueue = { state.queueComposer(conversation.id) },
                 onCancelEdit = { state.cancelEditQueued(conversation.id) },
                 onOpenModelSheet = onOpenModelSheet,
+                onOpenEffortSheet = { state.openEffortSheet() },
                 voiceRecording = chatVoiceRecording,
                 onMicClick = startVoiceRecording,
                 onVoiceDiscard = { state.discardVoiceRecording() },
@@ -2259,6 +2261,7 @@ internal fun ComposerBox(
     onQueue: () -> Unit,
     onCancelEdit: () -> Unit,
     onOpenModelSheet: () -> Unit = {},
+    onOpenEffortSheet: () -> Unit = {},
     request: Request? = null,
     submitting: Boolean = false,
     focusRequester: FocusRequester? = null,
@@ -2398,36 +2401,29 @@ internal fun ComposerBox(
                     modifier = Modifier.testTag("composer_attach"),
                 )
 
-                Box(
+                BoxWithConstraints(
                     modifier = Modifier.weight(1f),
                     contentAlignment = Alignment.CenterStart,
                 ) {
-                    Row(
-                        modifier = Modifier
-                            .height(48.dp)
-                            .widthIn(min = 48.dp)
-                            .clip(RoundedCornerShape(8.dp))
-                            .clickable(role = Role.Button, onClick = onOpenModelSheet)
-                            .padding(horizontal = 6.dp)
-                            .testTag("model_chip"),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(5.dp),
-                    ) {
-                        Text(
-                            text = ModelSelector.chipLabel(composer.modelName, composer.effort, modelOption),
-                            fontSize = 14.sp,
-                            fontWeight = OrtziWeights.Medium,
-                            color = OrtziColors.Ink2,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
+                    // A long model name gives way to the effort chip, but never loses its own target.
+                    val effortRoom = max(48.dp, maxWidth - 48.dp)
+                    Row {
+                        ComposerChip(
+                            label = composer.modelName.ifBlank { "Model" },
+                            name = "Model",
+                            testTag = "model_chip",
+                            onClick = onOpenModelSheet,
                             modifier = Modifier.weight(1f, fill = false),
                         )
-                        OrtziIcon(
-                            resId = R.drawable.ic_chevron_down,
-                            contentDescription = null,
-                            size = 14.dp,
-                            tint = OrtziColors.Ink3,
-                        )
+                        ModelSelector.effortChipLabel(composer.effort, modelOption)?.let { effort ->
+                            ComposerChip(
+                                label = effort,
+                                name = "Effort",
+                                testTag = "effort_chip",
+                                onClick = onOpenEffortSheet,
+                                modifier = Modifier.widthIn(max = effortRoom),
+                            )
+                        }
                     }
                 }
 
@@ -2465,6 +2461,45 @@ internal fun ComposerBox(
                 }
             }
         }
+    }
+}
+
+/** One of the composer's two quiet chips. [name] is what TalkBack says before the label. */
+@Composable
+private fun ComposerChip(
+    label: String,
+    name: String,
+    testTag: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Row(
+        modifier = modifier
+            .height(48.dp)
+            .widthIn(min = 48.dp)
+            .clip(RoundedCornerShape(8.dp))
+            .clickable(role = Role.Button, onClick = onClick)
+            .padding(horizontal = 6.dp)
+            .semantics { contentDescription = "$name: $label" }
+            .testTag(testTag),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(5.dp),
+    ) {
+        Text(
+            text = label,
+            fontSize = 14.sp,
+            fontWeight = OrtziWeights.Medium,
+            color = OrtziColors.Ink2,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f, fill = false),
+        )
+        OrtziIcon(
+            resId = R.drawable.ic_chevron_down,
+            contentDescription = null,
+            size = 14.dp,
+            tint = OrtziColors.Ink3,
+        )
     }
 }
 
