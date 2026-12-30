@@ -1185,7 +1185,7 @@ private fun TranscriptRow(
                             .padding(horizontal = 14.dp, vertical = 12.dp)
                             .testTag("peer_body_${item.id}"),
                     ) {
-                        MarkdownReply(markdown = body.markdown)
+                        MarkdownReply(markdown = body.markdown, surface = OrtziColors.Sunk)
                     }
                 }
             }
@@ -2166,7 +2166,7 @@ private fun VoiceBubbleContent(
         }
         if (transcript.isNotBlank()) {
             Text(
-                text = formatInlineMarkdown(transcript, OrtziColors.BubbleInlineCodeBg, markdownLinks = false),
+                text = formatInlineMarkdown(transcript, OrtziColors.BubbleInlineCodeBg),
                 fontFamily = transcriptFontFamily,
                 fontSize = 16.sp,
                 lineHeight = 24.sp,
