@@ -1,5 +1,5 @@
-import { describe, expect, it } from 'vitest';
-import { elapsed, since, when } from './format';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { dayName, elapsed, sameDay, since, when } from './format';
 
 // A Tuesday at 23:38 local time.
 const now = new Date(2026, 11, 29, 23, 38).getTime();
@@ -30,4 +30,45 @@ it('says how long a request has waited', () => {
 it('counts a running turn in seconds', () => {
   expect(elapsed(now - 45_000, now)).toBe('45s');
   expect(elapsed(now - 662_000, now)).toBe('11m 02s');
+});
+
+describe('what a day of the chat is called', () => {
+  it.each([
+    [at(11, 29, 0), 'Today'],
+    [at(11, 28, 23), 'Yesterday'],
+    [at(11, 27), 'Sunday'],
+    [at(11, 23), 'Wednesday'],
+    [at(11, 22), '22 December'],
+    [new Date(2025, 11, 29).getTime(), '29 December 2025'],
+  ])('calls %d %s', (time, name) => {
+    expect(dayName(time, now)).toBe(name);
+  });
+
+  it('calls a time ahead of the clock today', () => {
+    expect(dayName(now + 60 * min, now)).toBe('Today');
+  });
+});
+
+// The clocks of Europe go forward on 29 March 2026 and back on 25 October.
+describe('days across a change of the clocks', () => {
+  afterEach(() => vi.unstubAllEnvs());
+
+  type Wall = [year: number, month: number, day: number, hour: number, minute: number];
+
+  it.each<[string, Wall, Wall]>([
+    ['a day of 23 hours', [2026, 2, 29, 0, 30], [2026, 2, 30, 0, 30]],
+    ['a day of 25 hours', [2026, 9, 24, 23, 30], [2026, 9, 25, 23, 30]],
+  ])('counts %s as one', (_, then, seen) => {
+    vi.stubEnv('TZ', 'Europe/Madrid');
+    const time = new Date(...then).getTime();
+    const at = new Date(...seen).getTime();
+
+    expect(dayName(time, at)).toBe('Yesterday');
+    expect(sameDay(time, at)).toBe(false);
+  });
+
+  it('goes by the calendar and not by 24 hours', () => {
+    expect(sameDay(at(11, 28, 23), at(11, 29, 0))).toBe(false);
+    expect(sameDay(at(11, 29, 0), at(11, 29, 23))).toBe(true);
+  });
 });

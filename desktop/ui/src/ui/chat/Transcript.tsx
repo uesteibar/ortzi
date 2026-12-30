@@ -2,18 +2,20 @@
 // is at the tail, and rows that come above the ones he reads do not move them.
 import { defaultRangeExtractor, useVirtualizer } from '@tanstack/react-virtual';
 import { ChevronDown } from 'lucide-react';
-import { useCallback, useEffect, useLayoutEffect, useReducer, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState } from 'react';
 import { useCore, useCoreStore } from '../core';
 import type { Item } from '../../core/types';
+import { Day } from './Day';
+import { linesOf, messageLines } from './lines';
 import { Row } from './Row';
 import { shownNotes } from './sentNotes';
 import { useSent } from './sent';
 import { SentRow } from './SentRow';
 import { Status } from './Status';
 
-const STATUS_KEY = 'status';
 const ROW_GAP = 18;
 const ROW_GUESS = 60;
+const DAY_GUESS = 26;
 /** This close to the end counts as being at the end. */
 const TAIL_PX = 40;
 /** Enough rows to fill a tall window, however short each is. */
@@ -46,7 +48,9 @@ export function Transcript() {
   latest.current = tail;
   /** The end as it was when he was last there. */
   const seen = useRef(tail);
-  const count = items.length + waiting.length + (status ? 1 : 0);
+  const messages = useMemo(() => messageLines(items), [items]);
+  const lines = linesOf(messages, waiting, !!status, Date.now());
+  const count = lines.length;
   /** Not yet put where he reads from: the end, or the first reply that he has not seen. */
   const opening = useRef(true);
   /** The rows of the last paint that reached into the view or below it, with where each stood. */
@@ -56,7 +60,6 @@ export function Transcript() {
   const [, redraw] = useReducer((n: number) => n + 1, 0);
   const first = items[0]?.id;
   const loading = hasOlder && online && first !== undefined && asked.current === first;
-  const noteAt = (i: number) => waiting[i - items.length];
   /** The messages from other bots that he opened. Kept here, as rows out of sight are not. */
   const [opened, setOpened] = useState<ReadonlySet<string>>(new Set());
   const toggle = useCallback((itemId: string) => {
@@ -72,8 +75,8 @@ export function Transcript() {
   const virtualizer = useVirtualizer({
     count,
     getScrollElement: () => scroller.current,
-    estimateSize: () => ROW_GUESS,
-    getItemKey: (i) => items[i]?.id ?? (noteAt(i) ? `note:${noteAt(i)!.id}` : STATUS_KEY),
+    estimateSize: (i) => (lines[i]!.kind === 'day' ? DAY_GUESS : ROW_GUESS),
+    getItemKey: (i) => lines[i]!.key,
     // The library rounds heights to whole pixels, which moves the gaps off the mock's.
     measureElement: (node) => node.getBoundingClientRect().height,
     gap: ROW_GAP,
@@ -91,16 +94,17 @@ export function Transcript() {
   // Rows came or went above the view. It has to move by as much, and the list has to know that
   // now, or it draws the rows of another place. The library can do this itself, but in WebKit it
   // waits for the wheel to rest, and shows those other rows until then.
-  let moveTo: number | undefined;
+  /** The row he reads that changed its place in the list, and where it stood in the view. */
+  let keep: { at: number; inView: number } | undefined;
   if (scroller.current) {
     for (const row of stood.current) {
       const at =
-        items[row.index]?.id === row.key ? row.index : items.findIndex((i) => i.id === row.key);
+        lines[row.index]?.key === row.key ? row.index : lines.findIndex((l) => l.key === row.key);
       if (at < 0) continue;
       if (at !== row.index) {
+        keep = { at, inView: row.start - scroller.current.scrollTop };
         virtualizer.getTotalSize();
-        moveTo = scroller.current.scrollTop + virtualizer.measurementsCache[at]!.start - row.start;
-        virtualizer.scrollOffset = moveTo;
+        virtualizer.scrollOffset = virtualizer.measurementsCache[at]!.start - keep.inView;
       }
       break;
     }
@@ -109,7 +113,8 @@ export function Transcript() {
     const from = scroller.current!.scrollTop;
     stood.current = virtualizer
       .getVirtualItems()
-      .filter((row) => row.end > from && row.index < items.length);
+      // A day moves up to older rows, so it says nothing about where he reads.
+      .filter((row) => row.end > from && lines[row.index]?.kind === 'item');
   };
   // At the tail only `follow` moves the view: the library would move it from where it last saw it.
   virtualizer.shouldAdjustScrollPositionOnItemSizeChange = (row, _delta, list) =>
@@ -144,13 +149,15 @@ export function Transcript() {
   const settle = () => {
     const node = scroller.current!;
     const list = sizer.current!;
-    const at = items.findIndex((i) => i.id === firstNewId);
+    const at = lines.findIndex((l) => l.kind === 'item' && l.item.id === firstNewId);
     if (firstNewId !== null && atTail.current) {
       // Its row has not arrived, or no row is drawn yet, or the page still has the heights from
       // before the measuring.
       if (at < 0 || list.childElementCount === 0) return;
       if (Math.abs(parseFloat(list.style.height) - virtualizer.getTotalSize()) > 1) return;
-      const start = virtualizer.measurementsCache[at]!.start;
+      // Its day, if it is the first of one, comes into view with it.
+      const from = lines[at - 1]?.kind === 'day' ? at - 1 : at;
+      const start = virtualizer.measurementsCache[from]!.start;
       const listTop =
         list.getBoundingClientRect().top - node.getBoundingClientRect().top + node.scrollTop;
       const top = listTop + start - ROW_GAP;
@@ -195,15 +202,16 @@ export function Transcript() {
   // before a row changed puts rows over each other, and the report of a new size comes late, or
   // never to a window that is hidden.
   useLayoutEffect(() => {
-    // Before the measuring, which corrects the view from where it stands.
-    if (moveTo !== undefined) {
-      scroller.current!.scrollTop = moveTo;
-      lastTop.current = scroller.current!.scrollTop;
-    }
     for (const node of sizer.current!.children) {
       // Not `measureElement`: it reads nothing while a scroll goes on, as when a reply streams.
       const index = virtualizer.indexFromElement(node as HTMLDivElement);
       virtualizer.resizeItem(index, node.getBoundingClientRect().height);
+    }
+    if (keep) {
+      // After the measuring: a new row can stand in the view, above the one he reads.
+      virtualizer.getTotalSize();
+      scroller.current!.scrollTop = virtualizer.measurementsCache[keep.at]!.start - keep.inView;
+      virtualizer.scrollOffset = lastTop.current = scroller.current!.scrollTop;
     }
     follow();
     if (opening.current && items.length > 0) settle();
@@ -241,25 +249,29 @@ export function Transcript() {
         )}
         <div className="sizer" ref={sizer} style={{ height: virtualizer.getTotalSize() }}>
           {virtualizer.getVirtualItems().map((row) => {
-            const item = items[row.index];
-            const note = noteAt(row.index);
+            const line = lines[row.index]!;
             return (
               <div
                 key={row.key}
-                className="slot"
+                className={line.kind === 'day' ? 'dayslot' : 'slot'}
                 data-index={row.index}
+                data-item={line.kind === 'item' ? line.at : undefined}
                 ref={virtualizer.measureElement}
                 style={{ transform: `translateY(${row.start}px)` }}
               >
-                {item && item.id === firstNewId && (
-                  <div className="newline" role="separator">
-                    <span>New</span>
-                  </div>
-                )}
-                {item ? (
-                  <Row item={item} open={opened.has(item.id)} toggle={toggle} />
-                ) : note ? (
-                  <SentRow note={note} textKey={id} conversationId={id} />
+                {line.kind === 'day' ? (
+                  <Day timeMs={line.timeMs} />
+                ) : line.kind === 'item' ? (
+                  <>
+                    {line.item.id === firstNewId && (
+                      <div className="newline" role="separator">
+                        <span>New</span>
+                      </div>
+                    )}
+                    <Row item={line.item} open={opened.has(line.item.id)} toggle={toggle} />
+                  </>
+                ) : line.kind === 'note' ? (
+                  <SentRow note={line.note} textKey={id} conversationId={id} />
                 ) : (
                   status && <Status status={status} />
                 )}

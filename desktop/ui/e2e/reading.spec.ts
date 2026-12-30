@@ -1,0 +1,159 @@
+// Reading a chat: the day above each day, tables, the copy of code and the size of the text.
+import type { Page } from '@playwright/test';
+import type { Conversation, Item, Push } from '../src/core/types';
+import { botRow, expect, test as base } from './harness';
+
+/** Noon of a day, so many days back, so that no test depends on the hour at which it runs. */
+const noon = (daysAgo: number) => {
+  const day = new Date();
+  day.setDate(day.getDate() - daysAgo);
+  return day.setHours(12, 0, 0, 0);
+};
+
+const reply = (id: string, markdown: string, timeMs = noon(0)): Item => ({
+  id,
+  timeMs,
+  body: { type: 'reply', markdown, streaming: false, to: null },
+});
+
+interface Wire {
+  /** Opens a session of the fixture that holds these rows. */
+  open(rows: Item[], more?: Partial<Conversation>): Promise<void>;
+  /** Rows above the ones that the page holds, as the core sends them. */
+  older(rows: Item[]): void;
+  /** How often the page asked for them. */
+  asked: number;
+}
+
+const test = base.extend<{ wire: Wire }>({
+  wire: async ({ page, site, core, problems }, use) => {
+    void problems;
+    let shaped: Partial<Conversation> = {};
+    let held: Conversation | undefined;
+    let send: (push: Push) => void = () => {};
+    const wire: Wire = {
+      asked: 0,
+      async open(rows, more = {}) {
+        shaped = { ...more, items: rows };
+        await botRow(page, 'Orbit').click();
+        await page
+          .getByRole('complementary', { name: 'Sessions' })
+          .getByRole('button', { name: /MER-366/ })
+          .click();
+        await expect(main(page).getByRole('heading', { name: /MER-366/ })).toBeVisible();
+      },
+      older(rows) {
+        const { id, revision } = held!;
+        send({
+          event: 'patch',
+          payload: {
+            conversationId: id,
+            revision: revision + 1,
+            change: { type: 'itemsInserted', items: rows, beforeItemId: held!.items[0]!.id },
+          },
+        });
+      },
+    };
+    await page.routeWebSocket(core, (socket) => {
+      const server = socket.connectToServer();
+      send = (push) => socket.send(JSON.stringify(push));
+      socket.onMessage((message) => {
+        // The test answers for the core.
+        if (String(message).includes('"method":"loadOlder"')) return void wire.asked++;
+        server.send(message);
+      });
+      server.onMessage((message) => {
+        const sent = JSON.parse(String(message)) as Push;
+        if (!('event' in sent) || sent.event !== 'conversation' || sent.payload.kind !== 'session') {
+          return socket.send(message);
+        }
+        held = { ...sent.payload, firstNewItemId: null, ...shaped };
+        send({ event: 'conversation', payload: held });
+      });
+    });
+    await page.goto(`${site}/?bridge=${encodeURIComponent(core)}`);
+    await expect(botRow(page, 'Orbit')).toBeVisible();
+    await use(wire);
+  },
+});
+
+const main = (page: Page) => page.getByRole('main');
+const days = (page: Page) => main(page).locator('.day');
+/** What stands in the conversation, from the top: the days, "New" and the words of the rows. */
+const outline = (page: Page) =>
+  main(page)
+    .locator('.day, .newline, .body p')
+    .evaluateAll((nodes) =>
+      nodes
+        .map((node) => ({ text: node.textContent, top: node.getBoundingClientRect().top }))
+        .sort((a, b) => a.top - b.top)
+        .map((node) => node.text),
+    );
+
+test('the day stands above its first message, and above "New"', async ({ page, wire }) => {
+  const long = new Date(2025, 11, 14, 12).getTime();
+  const weekday = new Date(noon(3)).toLocaleDateString('en-GB', { weekday: 'long' });
+  await wire.open(
+    [
+      reply('a', 'Long ago.', long),
+      reply('b', 'Some days ago.', noon(3)),
+      reply('c', 'The same day.', noon(3) + 60_000),
+      reply('d', 'The day before.', noon(1)),
+      reply('e', 'Now.'),
+    ],
+    { firstNewItemId: 'e' },
+  );
+
+  await expect(days(page)).toHaveCount(4);
+  expect(await outline(page)).toEqual([
+    '14 December 2025',
+    'Long ago.',
+    weekday,
+    'Some days ago.',
+    'The same day.',
+    'Yesterday',
+    'The day before.',
+    'Today',
+    'New',
+    'Now.',
+  ]);
+});
+
+test('the names of the days change when midnight passes', async ({ page, wire }) => {
+  const late = new Date(2026, 11, 29, 23, 59, 30).getTime();
+  await page.clock.install({ time: late });
+  await wire.open([reply('a', 'Late.', late - 60_000)]);
+  await expect(days(page)).toHaveText(['Today']);
+
+  await page.clock.fastForward(60_000);
+
+  await expect(days(page)).toHaveText(['Yesterday']);
+});
+
+test('the day moves up to older rows of the same day, and what he reads stays', async ({
+  page,
+  wire,
+}) => {
+  const rows = (from: number, to: number) =>
+    Array.from({ length: to - from }, (_, i) =>
+      reply(`r${from + i}`, `Message ${from + i}.`, noon(3) + (from + i) * 1000),
+    );
+  await wire.open(rows(40, 80), { hasOlder: true });
+  const view = main(page).locator('.scroll');
+  await expect(main(page).getByText('Message 79.')).toBeInViewport();
+  await view.evaluate((n) => void (n.scrollTop = 0));
+  await expect.poll(() => wire.asked).toBe(1);
+  const first = main(page).getByText('Message 40.');
+  await expect(days(page)).toBeInViewport();
+  const stood = (await first.boundingBox())!.y;
+
+  wire.older(rows(0, 40));
+
+  await expect(main(page).getByText('Message 39.')).toBeInViewport();
+  await page.waitForTimeout(100);
+  expect(Math.abs((await first.boundingBox())!.y - stood)).toBeLessThanOrEqual(1);
+  await view.evaluate((n) => void (n.scrollTop = 0));
+  await expect(main(page).getByText('Message 0.', { exact: true })).toBeInViewport();
+  expect((await outline(page)).slice(0, 2)).toEqual([expect.any(String), 'Message 0.']);
+  await expect(days(page)).toHaveCount(1);
+});
