@@ -73,7 +73,7 @@ Take every value from `mocks/r3/shared/tokens.css`. The main ones:
 - A session row shows the title and its mark. It shows no time.
 - A collapsed bot with work in its sessions shows one quiet line for it, only when there is something to say.
 - Every row and target is at least 48 px high.
-- A conversation takes the whole screen: a top bar with the Up arrow, the face, the title and "+". System Back returns to home.
+- A conversation takes the whole screen: a top bar with the Up arrow, the face, the title and "+". The Up arrow and system Back return to the chat he came from, else to home.
 - It must read as Android: no bottom tab bar, no "‹ Back" text button.
 - **Rename a session:** a long press on a session row offers "Rename" alongside "Archive" in the row sheet, opening a plain monochrome dialog with the title selected, "Cancel" and "Rename" (never offered on a bot chat; a refused rename shows the reason in the snackbar and keeps the old title).
 - **Empty projects:** every project header under an open bot—and in the new-session place picker—shows even when it has zero sessions, with a 48 dp "+" button at the right end that opens a draft for that place.
@@ -264,6 +264,12 @@ Desktop. Everything can be done without the mouse. The owner approved the map; i
 - **The help sheet** opens with `?` or ⌘/. It shows the group of where he is first. There is no hint bar.
 
 The browser owns ⌘N, so Alt+N and Alt+Shift+N also start a new session, in place and by choosing.
+
+**Back and forward.** ⌘[ goes back and ⌘] goes forward through the places of this visit: an open conversation or a new session draft. The finder, the help sheet, menus and popovers are not places. A new move after going back drops what was forward. A place that is gone (an archived session, a removed bot) is skipped, and so is a draft that was left empty. A draft that became a session is that session. At either end the keys do nothing. The finder offers Back and Forward when there is somewhere to go. The keys work by the character, so a layout that needs Option to type a bracket works, and by the physical bracket keys where they type nothing that another shortcut uses.
+
+**Tab in the finder** is ↓ and Shift+Tab is ↑, in every mode. Tab never takes the focus out of the finder.
+
+**Phone.** Back walks the same history, without forward. Home is the root: going there ends the history, so a chat opened from Home or from search goes back to Home.
 
 ## Accepted as built
 
