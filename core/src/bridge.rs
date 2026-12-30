@@ -113,6 +113,9 @@ pub enum Call {
         conversation_id: String,
         effort: Effort,
     },
+    ConfirmModel {
+        conversation_id: String,
+    },
     Archive {
         conversation_id: String,
     },
@@ -308,6 +311,7 @@ impl Call {
                 conversation_id,
                 effort,
             } => done(core.set_effort(conversation_id, effort)),
+            Call::ConfirmModel { conversation_id } => done(core.confirm_model(conversation_id)),
             Call::Archive { conversation_id } => done(core.archive(conversation_id)),
             Call::Restore { conversation_id } => done(core.restore(conversation_id)),
             Call::MarkUnread { conversation_id } => done(core.mark_unread(conversation_id)),

@@ -17,13 +17,18 @@ use super::queue::{Replacement, Waiting};
 use super::silent;
 use super::turn::Turn;
 use super::wire::{
-    Capability, Complete, Info, ModelOptions, PendingInput, PendingPrompt, Profile, ProviderModels,
-    ReadState, Row, Signal, StoredSession, TextPlace, Transcript, TreeProject, UsedModel,
+    Capability, Complete, Guard, Info, ModelOptions, PendingInput, PendingPrompt, Profile,
+    ProviderModels, ReadState, Row, Signal, StoredSession, TextPlace, Transcript, TreeProject,
+    UsedModel,
 };
 use super::words::words;
 use crate::backend::Attached;
-use crate::state::{Bot, Conv, Model, Offer, Project, World};
+use crate::state::{Bot, Conv, Model, Offer, Project, Question, World};
 use crate::view::*;
+
+/// How the gateway answered a change: taken, stopped by a guard, or refused, with the reason when
+/// it gave one.
+pub(crate) type Outcome = Result<Option<Guard>, Option<String>>;
 
 /// The sessions that he starts himself. Cron, chat platforms and subagents stay out.
 const KEPT_SOURCES: [&str; 6] = ["local", "desktop", "gui", "tui", "cli", "acp"];
@@ -74,6 +79,8 @@ impl Change {
     pub const EFFORT: &str = "reasoning";
     /// The effort in the payload of a change of the model.
     const MODEL_EFFORT: &str = "reasoning";
+    /// His yes to a guard, in the payload of a change of the model.
+    const CONFIRM: &str = "confirm";
     /// What the gateway files next to a session in its list: here, whether it is read.
     pub const SIDEBAR: &str = "sidebar";
     /// A new title. It is never held for later, and its answer is waited for.
@@ -111,6 +118,15 @@ impl Change {
         if let Some(effort) = effort {
             payload[Self::MODEL_EFFORT] = json!(effort);
         }
+        Change {
+            operation: Self::MODEL,
+            payload,
+            for_model: None,
+        }
+    }
+
+    /// A change of the model that carries his yes to a guard.
+    pub fn confirmed(payload: Value) -> Self {
         Change {
             operation: Self::MODEL,
             payload,
@@ -335,6 +351,54 @@ impl Thread {
             conv.model_id = model;
         }
     }
+
+    /// Shows what the gateway runs, in place of a choice of his. `refused`: that choice was not
+    /// taken.
+    fn show_runs(&self, models: &[Model], conv: &mut Conv, refused: bool) {
+        self.show_model(models, conv);
+        match self.heard_effort.as_deref().map(effort_named) {
+            Some(Some(effort)) => conv.effort = effort,
+            // The gateway names no level: after a refusal that is its default.
+            Some(None) if refused => conv.effort = Effort::High,
+            _ => {}
+        }
+    }
+}
+
+/// Puts the gateway's question on a change of the model to him. `payload`: the change it is about.
+fn ask(world: &mut World, id: &str, payload: &Value, guard: &Guard) {
+    let Some(token) = &guard.confirm else {
+        return;
+    };
+    let named = |field: &str| payload[field].as_str();
+    let model = guard.target_model.as_deref().or_else(|| named("model"));
+    let provider = guard
+        .target_provider
+        .as_deref()
+        .or_else(|| named("provider"));
+    let model_id = listed(&world.models, model.unwrap_or_default(), provider);
+    let mut yes = payload.clone();
+    yes[Change::CONFIRM] = json!(token);
+    let before = world.questions.get(id);
+    let dropped = before.is_some_and(|before| before.dropped && before.model_id == model_id);
+    let question = Question {
+        model_id,
+        effort: serde_json::from_value(payload[Change::MODEL_EFFORT].clone()).ok(),
+        text: plain(guard.confirm_message.as_deref().unwrap_or_default()),
+        payload: yes,
+        dropped,
+    };
+    world.questions.insert(id.to_string(), question);
+}
+
+/// The gateway's warning without the marks of its banners and its blank lines. Its words stay.
+fn plain(message: &str) -> String {
+    let lines = message.lines().map(|line| match line.trim() {
+        banner if banner.starts_with("!!!") => banner.trim_matches('!').trim(),
+        line => line,
+    });
+    let lines: Vec<_> = lines.filter(|line| !line.is_empty()).collect();
+    lines.join("\n")
 }
 
 /// The listed model that the gateway means by a name, and by a provider when it names one. A model
@@ -1281,6 +1345,7 @@ impl Sessions {
             turn.turn_id.is_none() || turn.turn_id == place.turn_id
         };
         let mut read = false;
+        let mut guard = None;
         match signal {
             Signal::TurnStarted {
                 admission_id,
@@ -1402,12 +1467,30 @@ impl Sessions {
                 thread.renamed = Some(at);
                 conv.title = title;
             }
+            Signal::Guarded(guarded) => guard = Some(guarded),
             // The engine reads the tasks again.
             Signal::RosterChanged | Signal::TasksStirred | Signal::Other => {}
         }
         // He stopped it: nothing that still arrives for it brings the status line back.
         if thread.receiving().is_some_and(|turn| turn.stopped) {
             conv.status = None;
+        }
+        // The guard on a pick that waited for a turn to end comes by itself.
+        if let Some(guarded) = guard {
+            let change = Change::confirmed(guarded.payload);
+            // Not on a pick that he has replaced since.
+            let chosen = thread.chose.get(Change::MODEL);
+            if chosen.is_none_or(|chosen| *chosen == change.choice()) {
+                let waits = thread
+                    .held
+                    .iter()
+                    .any(|held| held.operation == Change::MODEL);
+                let conv = world.convs.iter_mut().find(|c| c.id == id);
+                if let Some(conv) = conv.filter(|_| thread.changing == 0 && !waits) {
+                    thread.show_runs(&world.models, conv, true);
+                }
+                ask(world, id, &change.payload, &guarded.guard);
+            }
         }
         self.compose(world, id);
         read
@@ -1582,9 +1665,9 @@ impl Sessions {
         std::mem::take(&mut thread.held)
     }
 
-    /// The gateway has answered a change, at `answered`. One that it refused is taken back.
-    /// `outcome`: taken, or not, with the reason when the gateway gave one. `read`: what the
-    /// session runs with, asked for after that.
+    /// The gateway has answered a change, at `answered`. One that it did not take is taken back.
+    /// `outcome`: taken, guarded, or refused, with the reason when the gateway gave one. `read`:
+    /// what the session runs with, asked for after that.
     ///
     /// His last choice stands until the gateway has answered it. Then the conversation shows what
     /// the gateway runs, which can be another provider than the one asked for.
@@ -1593,7 +1676,7 @@ impl Sessions {
         world: &mut World,
         id: &str,
         change: &Change,
-        outcome: Result<(), Option<String>>,
+        outcome: Outcome,
         answered: Instant,
         read: Option<Reported>,
     ) {
@@ -1601,13 +1684,20 @@ impl Sessions {
             return;
         };
         thread.changing = thread.changing.saturating_sub(1);
-        let done = outcome.is_ok();
-        if let Err(reason) = &outcome {
+        let done = matches!(outcome, Ok(None));
+        if !done {
             // A choice that waits for the turn to end is not given up by the refusal of another.
             thread.held.retain(|held| held != change);
+            // Only his last choice is answered: an older one is over.
             let last = thread.chose.get(change.operation) == Some(&change.choice());
-            if let Some(what) = change.called().filter(|_| last) {
-                world.say_not_taken(id, &what, reason.as_deref());
+            match &outcome {
+                Err(reason) => {
+                    if let Some(what) = change.called().filter(|_| last) {
+                        world.say_not_taken(id, &what, reason.as_deref());
+                    }
+                }
+                Ok(Some(guard)) if last => ask(world, id, &change.payload, guard),
+                Ok(_) => {}
             }
         }
         if change.operation == Change::MODEL || change.operation == Change::EFFORT {
@@ -1666,13 +1756,7 @@ impl Sessions {
         if !std::mem::take(&mut thread.read_back) && !refused {
             return;
         }
-        thread.show_model(&world.models, conv);
-        match thread.heard_effort.as_deref().map(effort_named) {
-            Some(Some(effort)) => conv.effort = effort,
-            // The gateway names no level: after a refusal that is its default.
-            Some(None) if refused => conv.effort = Effort::High,
-            _ => {}
-        }
+        thread.show_runs(&world.models, conv, refused);
     }
 
     /// The gateway did not stop it: it goes on.

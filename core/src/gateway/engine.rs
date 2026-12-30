@@ -18,11 +18,14 @@ use super::attach::{self, Upload};
 use super::link::{self, Address, Incoming, LinkError, Rest, Rpc};
 use super::map;
 use super::queue::Replacement;
-use super::session::{ABOUT_TO_START, Change, Listing, Reported, Sessions, Statuses, WAITING};
+use super::session::{
+    ABOUT_TO_START, Change, Listing, Outcome, Reported, Sessions, Statuses, WAITING,
+};
 use super::tasks::{self, Processes, Stopped, Subagents};
 use super::wire::{
-    ActiveSessions, Asset, Event, Method, ModelOptions, ModelUsage, Profile, Profiles, ProjectTree,
-    ReadState, Replay, Resumed, ServedFile, SessionList, Signal, Submitted, Transcript, UsedModel,
+    ActiveSessions, Asset, Event, Guard, Method, ModelOptions, ModelUsage, Profile, Profiles,
+    ProjectTree, ReadState, Replay, Resumed, ServedFile, SessionList, Signal, Submitted,
+    Transcript, UsedModel,
 };
 use crate::OrtziCore;
 use crate::backend::{Attached, Carried};
@@ -218,8 +221,7 @@ enum Note {
     Changed {
         conversation_id: String,
         change: Change,
-        /// Taken, or not, with the reason when the gateway gave one.
-        outcome: Result<(), Option<String>>,
+        outcome: Outcome,
         /// When the gateway answered it.
         answered: Instant,
         /// What the session runs with, asked for after that.
@@ -414,7 +416,13 @@ impl Gateway {
     }
 
     /// Changes a setting of a session, naming the state that it is in.
-    async fn mutate(&self, profile: &str, id: &str, change: &Change) -> Result<(), LinkError> {
+    /// The guard that stopped the change, when one did: then nothing was changed.
+    async fn mutate(
+        &self,
+        profile: &str,
+        id: &str,
+        change: &Change,
+    ) -> Result<Option<Guard>, LinkError> {
         let resumed = self.attach(profile, id).await?;
         let mut fences = (
             resumed.state.revision.unwrap_or_default(),
@@ -436,7 +444,7 @@ impl Gateway {
                     moved = true;
                     fences = (revision, generation);
                 }
-                result => return result.map(|_| ()),
+                result => return result.map(|said| Guard::of(&said)),
             }
         }
     }

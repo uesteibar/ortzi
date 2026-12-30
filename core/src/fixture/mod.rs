@@ -242,6 +242,7 @@ impl Backend for FixtureBackend {
             | Command::EditQueued { .. }
             | Command::RemoveQueued { .. }
             | Command::SetModel { .. }
+            | Command::ConfirmModel { .. }
             | Command::SetArchived { .. }
             | Command::SetUnread { .. } => Vec::new(),
             // Nothing refuses a level here, so it is taken, and remembered, as it is chosen.

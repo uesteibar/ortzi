@@ -489,7 +489,7 @@ impl Inner {
         now_ms: i64,
     ) -> Result<(), OrtziError> {
         let text = self.taken(id, text)?;
-        self.world.refused.remove(id);
+        self.world.moved_on(id);
         let line = Line::Conversation(id.to_string());
         if self.lines.contains_key(&line) {
             self.hold(line, id, text, queued, now_ms);
@@ -1175,6 +1175,8 @@ impl OrtziCore {
                     effort: world.start_effort(model_id).unwrap_or(Effort::High),
                     turn_running: false,
                     refused: None,
+                    confirm: None,
+                    fallback: None,
                 },
             })
         })
@@ -1398,7 +1400,12 @@ impl OrtziCore {
             }
             let current = inner.reachable(&conversation_id)?.effort;
             let effort = inner.world.switched_effort(&model_id, current);
-            inner.world.refused.remove(&conversation_id);
+            inner.world.moved_on(&conversation_id);
+            // A new pick of the model that was asked about is a new question.
+            let asked = inner.world.questions.get(&conversation_id);
+            if asked.is_some_and(|question| question.model_id == model_id) {
+                inner.world.questions.remove(&conversation_id);
+            }
             if let Some(reason) = inner.backend.refusal(&model_id) {
                 let name = inner.world.model(&model_id).map(|m| m.name.clone());
                 let what = format!("model {}", name.unwrap_or_default());
@@ -1422,12 +1429,38 @@ impl OrtziCore {
         })
     }
 
+    /// Says yes to the question of `composer.confirm`: the change is sent again with the consent
+    /// that the gateway asks for. With no question, nothing happens.
+    pub fn confirm_model(&self, conversation_id: String) -> Result<(), OrtziError> {
+        self.run(|inner, now_ms| {
+            let current = inner.reachable(&conversation_id)?.effort;
+            if inner.world.question(&conversation_id).is_none() {
+                return Ok(());
+            }
+            let Some(question) = inner.world.questions.remove(&conversation_id) else {
+                return Ok(());
+            };
+            inner.world.refused.remove(&conversation_id);
+            let conv = inner.reachable(&conversation_id)?;
+            conv.model_id = question.model_id;
+            conv.effort = question.effort.unwrap_or(current);
+            inner.command(
+                Command::ConfirmModel {
+                    conversation_id,
+                    payload: question.payload,
+                },
+                now_ms,
+            );
+            Ok(())
+        })
+    }
+
     pub fn set_effort(&self, conversation_id: String, effort: Effort) -> Result<(), OrtziError> {
         self.run(|inner, now_ms| {
             let model_id = inner.reachable(&conversation_id)?.model_id.clone();
             offers(&inner.world, &model_id, effort)?;
             inner.reachable(&conversation_id)?.effort = effort;
-            inner.world.refused.remove(&conversation_id);
+            inner.world.moved_on(&conversation_id);
             // The backend remembers the level, once it knows that it is taken.
             inner.command(
                 Command::SetEffort {
@@ -1594,7 +1627,7 @@ impl OrtziCore {
             let stage = (!attachments.is_empty())
                 .then(|| inner.file_stager(&conversation_id, attachments))
                 .transpose()?;
-            inner.world.refused.remove(&conversation_id);
+            inner.world.moved_on(&conversation_id);
             let line = Line::Conversation(conversation_id.clone());
             Ok::<_, OrtziError>((words, stage, inner.line_up(line)))
         })?;

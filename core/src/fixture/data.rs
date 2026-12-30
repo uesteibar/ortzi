@@ -686,6 +686,7 @@ pub(super) fn world(now_ms: i64) -> World {
         used_model_ids: USED_MODELS.iter().map(|n| model_id(n)).collect(),
         listed_in_use: None,
         refused: HashMap::new(),
+        questions: HashMap::new(),
         default_model_id: model_id(DEFAULT_MODEL),
         bot_model_ids: Default::default(),
         recent_places: [

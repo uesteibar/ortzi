@@ -232,6 +232,12 @@ pub(crate) fn composer(world: &World, conv: &Conv) -> Composer {
         effort: conv.effort,
         turn_running: conv.status.is_some(),
         refused: world.refused.get(&conv.id).cloned(),
+        confirm: world.question(&conv.id).map(|question| Confirm {
+            text: question.text.clone(),
+            model_id: question.model_id.clone(),
+            effort: question.effort,
+        }),
+        fallback: None,
     }
 }
 

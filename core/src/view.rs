@@ -490,6 +490,17 @@ impl Effort {
     }
 }
 
+/// The gateway's question on a change that it guards.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS, uniffi::Record)]
+#[serde(rename_all = "camelCase")]
+pub struct Confirm {
+    /// The gateway's own words, a line each.
+    pub text: String,
+    /// What he gets when he says yes.
+    pub model_id: String,
+    pub effort: Option<Effort>,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS, uniffi::Record)]
 #[serde(rename_all = "camelCase")]
 pub struct Composer {
@@ -501,6 +512,13 @@ pub struct Composer {
     /// choice or message in this conversation.
     #[uniffi(default = None)]
     pub refused: Option<String>,
+    /// What the gateway asks before it takes the model that he picked. `confirm_model` says yes;
+    /// his next choice or message drops the question.
+    #[uniffi(default = None)]
+    pub confirm: Option<Confirm>,
+    /// One sentence while the last turn ran on another model than the one the session holds.
+    #[uniffi(default = None)]
+    pub fallback: Option<String>,
 }
 
 // ---- patches

@@ -203,6 +203,8 @@ pub(crate) struct World {
     pub listed_in_use: Option<String>,
     /// Conversation id → the sentence on his choice there that was not taken.
     pub refused: HashMap<String, String>,
+    /// Conversation id → what the gateway asks about a model that he picked there.
+    pub questions: HashMap<String, Question>,
     pub default_model_id: String,
     /// The bots whose default is not `default_model_id`.
     pub bot_model_ids: HashMap<String, String>,
@@ -212,6 +214,17 @@ pub(crate) struct World {
     pub next_id: u64,
     /// Grows each time the models and the defaults are listed anew.
     pub models_listed: u64,
+}
+
+/// What the gateway asks before it takes a model that he picked.
+pub(crate) struct Question {
+    pub model_id: String,
+    pub effort: Option<Effort>,
+    pub text: String,
+    /// What says yes to it: the change, with the gateway's token in it.
+    pub payload: serde_json::Value,
+    /// He moved on without a yes. The same question does not come back by itself.
+    pub dropped: bool,
 }
 
 pub(crate) const RECENT: usize = 3;
@@ -321,6 +334,20 @@ impl World {
         let effort = *self.prefs.efforts.get(model_id)?;
         let model = self.model(model_id)?;
         model.efforts.contains(&effort).then_some(effort)
+    }
+
+    /// The question that he has not answered or left behind.
+    pub fn question(&self, conversation_id: &str) -> Option<&Question> {
+        let question = self.questions.get(conversation_id);
+        question.filter(|question| !question.dropped)
+    }
+
+    /// He chose or wrote something in a conversation: what was said on his last choice is over.
+    pub fn moved_on(&mut self, conversation_id: &str) {
+        self.refused.remove(conversation_id);
+        if let Some(question) = self.questions.get_mut(conversation_id) {
+            question.dropped = true;
+        }
     }
 
     /// Says that a choice of his in a conversation was not taken. `what`: "model x", "effort Max".

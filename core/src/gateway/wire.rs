@@ -160,6 +160,7 @@ pub(crate) enum Signal {
     Renamed(String),
     /// A sub-agent started or ended, or the gateway told of a background process.
     TasksStirred,
+    Guarded(Box<Guarded>),
     Other,
 }
 
@@ -231,6 +232,35 @@ struct Tool {
 struct Updated {
     operation: Option<String>,
     title: Option<String>,
+    payload: Value,
+}
+
+/// The status of a change that a guard stops: nothing is changed until it carries the token.
+const CONFIRMATION_REQUIRED: &str = "confirmation_required";
+
+/// A selection guard of the gateway: on a price, on terms, or on a long context.
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(default)]
+pub(crate) struct Guard {
+    pub confirm: Option<String>,
+    pub confirm_message: Option<String>,
+    pub target_model: Option<String>,
+    pub target_provider: Option<String>,
+}
+
+impl Guard {
+    /// The guard that the answer to a change, or an event about one, holds.
+    pub fn of(said: &Value) -> Option<Guard> {
+        (said["status"] == CONFIRMATION_REQUIRED)
+            .then(|| Guard::deserialize(said).unwrap_or_default())
+    }
+}
+
+/// A guard on a pick that waited for a turn to end, with what the pick asked for.
+#[derive(Debug, Clone)]
+pub(crate) struct Guarded {
+    pub guard: Guard,
+    pub payload: Value,
 }
 
 impl Event {
@@ -244,9 +274,16 @@ impl Event {
             "session.updated" => {
                 let updated: Updated = read(&self.payload);
                 let renamed = updated.operation.as_deref() == Some(Change::RENAME);
+                let picked = updated.operation.as_deref() == Some(Change::MODEL);
                 match updated.title.filter(|title| renamed && !title.is_empty()) {
                     Some(title) => Signal::Renamed(title),
-                    None => Signal::Other,
+                    None => match Guard::of(&self.payload).filter(|_| picked) {
+                        Some(guard) => Signal::Guarded(Box::new(Guarded {
+                            guard,
+                            payload: updated.payload,
+                        })),
+                        None => Signal::Other,
+                    },
                 }
             }
             "message.start" => Signal::TurnStarted {
