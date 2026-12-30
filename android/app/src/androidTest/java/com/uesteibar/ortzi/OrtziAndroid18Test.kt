@@ -212,12 +212,13 @@ class OrtziAndroid18Test {
                         botId: String?,
                         conversationId: String?,
                         all: Boolean,
+                        inUse: String?,
                     ): ModelList {
                         seenScopes.add(botId to conversationId)
                         val chosen = when {
                             conversationId == "c_civic" || botId == "civic" -> civicOnly
                             conversationId == "c_orbit" || botId == "orbit" -> orbitOnly
-                            else -> return delegate.models(query, botId, conversationId, all)
+                            else -> return delegate.models(query, botId, conversationId, all, inUse)
                         }
                         return ModelList(
                             groups = listOf(ModelGroup(id = chosen.provider, provider = chosen.provider, models = listOf(chosen))),

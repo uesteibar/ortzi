@@ -62,7 +62,7 @@ fn listed_as(gateway: &FakeGateway, status: &str) {
 /// Waits until the models that the gateway offers can be picked from.
 fn offered(harness: &Harness) {
     wait_for("the models", || {
-        let list = harness.core.models(String::new(), None, None, false);
+        let list = harness.core.models(String::new(), None, None, false, None);
         !list.groups.is_empty()
     });
 }
@@ -284,7 +284,7 @@ fn an_answer_does_not_undo_what_the_gateway_said_while_it_was_on_the_way() {
     wait_for("the models", || {
         !harness
             .core
-            .models(String::new(), None, None, false)
+            .models(String::new(), None, None, false, None)
             .groups
             .is_empty()
     });

@@ -40,24 +40,18 @@ export function ModelPicker(props: Props) {
   /** The levels that ← → chose, by model. Nothing is told of them before it is used. */
   const [pending, setPending] = useState<Record<string, Effort>>({});
   const query = typed.trim();
-  // A new session is no conversation: the core can not keep its model in the short list.
   const draft = conversationId === null;
+  // A new session is no conversation: it names its bot and the model that it holds.
   const scope = useMemo(
-    () => ({ ...(draft ? { botId } : { conversationId }), all: draft || editing }),
-    [draft, botId, conversationId, editing],
+    () => ({ ...(draft ? { botId, inUse: modelId } : { conversationId }), all: editing }),
+    [draft, botId, modelId, conversationId, editing],
   );
   const answer = useAnswer<ModelList>('models', query, scope);
 
   const groupsOf = (list: ModelList | undefined, searched: string): Group[] => {
     if (!list) return [];
     if (searched) return [{ label: '', models: list.matches }];
-    return list.groups
-      .map(({ provider, models }) => ({
-        label: provider,
-        models:
-          draft && !editing ? models.filter((m) => m.kept || m.id === modelId) : models,
-      }))
-      .filter((group) => group.models.length);
+    return list.groups.map(({ provider, models }) => ({ label: provider, models }));
   };
   const highlightIn = (models: ModelOption[], searched: string) => {
     const chosen = models.find((m) => m.id === moved);
@@ -186,7 +180,8 @@ export function ModelPicker(props: Props) {
         </button>
       );
     }
-    const remembered = model.lastEffort ? EFFORT_LABEL[model.lastEffort] : '';
+    // A draft has chosen nothing yet, so its own level stands for the model that it holds.
+    const held = draft && model.id === modelId && model.efforts.length ? effort : model.lastEffort;
     return (
       <button
         {...shared}
@@ -197,7 +192,7 @@ export function ModelPicker(props: Props) {
       >
         <Check className="pm-check" size={14} strokeWidth={2} />
         {name}
-        <span className="by">{answer.query ? model.provider : remembered}</span>
+        <span className="by">{answer.query ? model.provider : held && EFFORT_LABEL[held]}</span>
       </button>
     );
   };

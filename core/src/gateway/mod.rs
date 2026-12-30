@@ -135,6 +135,7 @@ fn world(connection: Connection) -> World {
         prefs: Default::default(),
         used_model_ids: Vec::new(),
         listed_in_use: None,
+        refused: Default::default(),
         default_model_id: String::new(),
         bot_model_ids: Default::default(),
         recent_places: Vec::new(),
@@ -247,7 +248,11 @@ impl Backend for GatewayBackend {
             Command::SetEffort {
                 conversation_id,
                 effort,
-            } => self.change(conversation_id, session::Change::effort(effort)),
+            } => {
+                let shown = world.conv(&conversation_id).map(|c| c.model_id.clone());
+                let change = session::Change::effort(effort).chosen_for(shown);
+                self.change(conversation_id, change);
+            }
             Command::SetArchived {
                 conversation_id,
                 archived,
