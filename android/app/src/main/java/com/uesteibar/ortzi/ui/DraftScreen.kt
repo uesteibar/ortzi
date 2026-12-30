@@ -256,6 +256,8 @@ fun DraftScreen(
             ComposerBox(
                 botName = place.botName,
                 composer = composer,
+                modelOption = rememberModelOption(state, composer.modelId, botId = place.botId),
+                modelRefusal = state.modelRefusal,
                 draft = state.draftTextForPlace(place),
                 isEditingQueued = false,
                 onDraftChange = { state.updateDraftForPlace(place, it) },
