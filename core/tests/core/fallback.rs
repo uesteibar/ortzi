@@ -147,6 +147,39 @@ fn a_pick_of_the_model_that_is_held_changes_nothing_and_the_line_stays() {
 }
 
 #[test]
+fn a_pick_of_the_held_model_after_models_arrive_late_changes_nothing() {
+    let gateway = FakeGateway::start(state(SESSION));
+    {
+        let mut state = gateway.state.lock().unwrap();
+        let held = json!({"model": "other-model", "provider": "custom", "reasoning_effort": ""});
+        state.picked.insert(SESSION.into(), held);
+        state.holding.push("model.options".into());
+    }
+    row_names(&gateway, "fake-model");
+    let harness = opened(&gateway, SESSION);
+    // Fallback is recorded while `world.models` is still empty.
+    wait_for_line(&harness, BY_THE_ROW);
+
+    gateway.release();
+    wait_for("the models", || {
+        let list = harness.core.models(String::new(), None, None, false, None);
+        !list.groups.is_empty()
+    });
+    gateway.calls("session.mutate");
+
+    pick(&harness, HELD);
+
+    harness
+        .core
+        .send(SESSION.into(), "Go.".into(), None)
+        .unwrap();
+    let before = gateway.called_until("prompt.submit");
+    assert!(!before.iter().any(|(method, _)| method == "session.mutate"));
+    assert_eq!(line(&harness).as_deref(), Some(BY_THE_ROW));
+    assert_eq!(model(&harness), RAN);
+}
+
+#[test]
 fn a_pick_of_the_model_that_ran_is_sent_and_the_line_goes() {
     let (gateway, harness) = fallen_back();
     wait_for_line(&harness, BY_THE_ROW);

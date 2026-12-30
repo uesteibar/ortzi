@@ -72,6 +72,16 @@ fn needs(harness: &Harness) -> Vec<String> {
     needs.into_iter().map(|n| n.conversation_id).collect()
 }
 
+fn set_waiting(gateway: &FakeGateway, session: &str, waiting: bool) {
+    let mut state = gateway.state.lock().unwrap();
+    if waiting {
+        let row = json!({"id": session, "session_key": session, "status": "waiting"});
+        state.active.insert("alpha".into(), vec![row]);
+    } else {
+        state.active.remove("alpha");
+    }
+}
+
 #[test]
 fn an_approval_is_answered_and_its_receipt_stays_where_he_gave_it() {
     let answers = [
@@ -93,6 +103,7 @@ fn an_approval_is_answered_and_its_receipt_stays_where_he_gave_it() {
             let user = format!("user: {}", text(&sent, "text"));
 
             let answer_at = recording.at("approval.respond", 0);
+            set_waiting(&gateway, &session, true);
             emit(&gateway, recording.events(0..answer_at));
             wait_for("the request", || {
                 harness.conversation(&session).request.is_some()
@@ -119,7 +130,14 @@ fn an_approval_is_answered_and_its_receipt_stays_where_he_gave_it() {
                 .unwrap();
             assert_eq!(queued(&harness, &session), ["Later."], "{version}");
             assert_eq!(gateway.called("prompt.submit")["queued"], true);
+            // The recorded turn has no queued message after it, so clear it before finishing.
+            let queued_id = harness.conversation(&session).queue.messages[0].id.clone();
+            harness
+                .core
+                .remove_queued(session.clone(), queued_id)
+                .unwrap();
 
+            set_waiting(&gateway, &session, false);
             harness
                 .core
                 .answer_approval(session.clone(), id.clone(), decision)
@@ -169,6 +187,7 @@ fn a_question_is_answered_by_a_choice_or_by_what_he_types() {
             let user = format!("user: {}", text(&sent, "text"));
 
             let answer_at = recording.at("clarify.respond", 0);
+            set_waiting(&gateway, &session, true);
             emit(&gateway, recording.events(0..answer_at));
             wait_for("the question", || {
                 harness.conversation(&session).request.is_some()
@@ -183,6 +202,7 @@ fn a_question_is_answered_by_a_choice_or_by_what_he_types() {
             assert_eq!(choices, ["red (Recommended)", "blue"], "{version}");
             assert_eq!(needs(&harness), [session.as_str()], "{version}");
 
+            set_waiting(&gateway, &session, false);
             if typed {
                 harness
                     .core
@@ -235,6 +255,7 @@ fn a_request_that_is_settled_goes_and_does_not_come_back() {
 
     // A listing that is older than his answer still has it.
     let prompt = json!({"kind": "approval", "prompt_id": "p2", "command": "rm y"});
+    set_waiting(&gateway, "slow", true);
     gateway.event(Some("slow"), "approval.request", prompt.clone());
     wait_for("the request", waiting);
     harness

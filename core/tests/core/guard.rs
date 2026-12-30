@@ -263,3 +263,27 @@ fn the_guard_that_comes_after_a_turn_asks_too() {
     assert_eq!(sent["payload"]["confirm"], "yes-1");
     wait_for("the model", || model(&harness) == DEAR);
 }
+
+#[test]
+fn a_guard_heard_before_the_models_are_listed_resolves_its_model_id() {
+    let gateway = FakeGateway::start(state(SESSION));
+    guard(&gateway, "yes-1");
+    gateway
+        .state
+        .lock()
+        .unwrap()
+        .holding
+        .push("model.options".into());
+    let harness = opened(&gateway, SESSION);
+
+    ask_later(&gateway, "yes-1");
+    wait_for_question(&harness);
+
+    gateway.release();
+    wait_for("the models", || {
+        let list = harness.core.models(String::new(), None, None, false, None);
+        !list.groups.is_empty()
+    });
+
+    assert_eq!(wait_for_question(&harness).model_id, DEAR);
+}
