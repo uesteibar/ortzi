@@ -169,6 +169,11 @@ def commits_safe(wt: Path, branch: str) -> bool:
     head = git(wt, "rev-parse", "HEAD").stdout.strip()
     if git(wt, "merge-base", "--is-ancestor", head, "origin/main", check=False).returncode == 0:
         return True
+    # A squash merge leaves other commits on main. When a merge of the branch would change nothing
+    # there, all of its work is in main already.
+    merged = git(wt, "merge-tree", "--write-tree", "origin/main", head, check=False)
+    if merged.returncode == 0 and merged.stdout.strip() == git(wt, "rev-parse", "origin/main^{tree}").stdout.strip():
+        return True
     ref = f"refs/remotes/origin/{branch}" if branch and git(
         wt, "rev-parse", "--verify", "--quiet", f"refs/remotes/origin/{branch}", check=False
     ).returncode == 0 else ""
@@ -197,12 +202,13 @@ def cmd_worktree_rm(name: str, force: bool) -> None:
         if dirty := git(wt, "status", "--porcelain").stdout.strip():
             raise SystemExit(f"worktree-rm: refusing to remove '{name}': uncommitted changes:\n{dirty}\n"
                              f"Pass 'force' to remove anyway: just worktree-rm {name} force")
+        git(MAIN, "fetch", "--quiet", "origin", check=False)
         if not commits_safe(wt, branch):
             log = git(wt, "log", "--oneline", "origin/main..HEAD", check=False).stdout.strip()
             raise SystemExit(
-                f"worktree-rm: refusing to remove '{name}': commits are neither pushed to a live remote branch "
+                f"worktree-rm: refusing to remove '{name}': work is neither on a live remote branch "
                 f"nor in origin/main:\n{log}\n"
-                f"If this branch was squash-merged and its remote branch deleted, pass 'force': just worktree-rm {name} force"
+                f"Pass 'force' to lose them: just worktree-rm {name} force"
             )
 
     rig_py = wt / "tools/rig/rig.py"
