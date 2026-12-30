@@ -18,11 +18,22 @@ pub const CHAT: &str = "chat-alpha";
 /// 2026-12-28, in seconds, as the gateway gives times.
 pub const THEN: f64 = 1_798_490_000.0;
 
+/// Fast gateway loop intervals for tests; product defaults stay untouched.
+pub const FAST: GatewayTiming = GatewayTiming {
+    tick: Duration::from_millis(10),
+    refresh_gap: Duration::from_millis(20),
+    poll: Duration::from_millis(60),
+    first_retry: Duration::from_millis(10),
+    longest_retry: Duration::from_millis(40),
+    task_poll: Duration::from_millis(80),
+    task_gap: Duration::from_millis(30),
+};
+
 pub fn wait_for(what: &str, mut done: impl FnMut() -> bool) {
     let deadline = Instant::now() + PATIENCE;
     while !done() {
         assert!(Instant::now() < deadline, "never happened: {what}");
-        sleep(Duration::from_millis(10));
+        sleep(Duration::from_millis(5));
     }
 }
 
@@ -38,8 +49,29 @@ pub fn wait_for_lines(harness: &Harness, id: &str, lines: &[&str]) {
             Instant::now() < deadline,
             "the conversation never read {lines:#?}, it reads {now:#?}"
         );
-        sleep(Duration::from_millis(10));
+        sleep(Duration::from_millis(5));
     }
+}
+
+/// How many times the roster was listed.
+pub fn listings(gateway: &FakeGateway) -> usize {
+    let state = gateway.state.lock().unwrap();
+    state
+        .seen
+        .iter()
+        .filter(|r| r.starts_with("get /api/profiles/sessions"))
+        .count()
+}
+
+/// Triggers a listing and waits until a follow-up listing starts, proving the first listing was
+/// fetched and applied by the engine.
+pub fn wait_for_listing(gateway: &FakeGateway) {
+    let before = listings(gateway);
+    gateway.event(None, "sessions.changed", json!({}));
+    wait_for("a listing", || listings(gateway) > before);
+    let after_first = listings(gateway);
+    gateway.event(None, "sessions.changed", json!({}));
+    wait_for("the listing applied", || listings(gateway) > after_first);
 }
 
 pub fn ids(harness: &Harness, id: &str) -> Vec<String> {
@@ -107,8 +139,13 @@ pub fn state(extra_session: &str) -> State {
 
 pub fn connect(gateway: &FakeGateway) -> Harness {
     let recorder = Arc::new(Recorder::default());
-    let core = OrtziCore::gateway(recorder.clone(), gateway.url.clone(), TOKEN.to_string())
-        .expect("a core");
+    let core = OrtziCore::gateway_with_timing(
+        recorder.clone(),
+        gateway.url.clone(),
+        TOKEN.to_string(),
+        FAST,
+    )
+    .expect("a core");
     Harness {
         core,
         clock: Arc::new(ManualClock::new(0)),

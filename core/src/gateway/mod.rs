@@ -52,6 +52,7 @@ const SOURCE: &str = "gui";
 /// submission that starts a turn among them, and a moment for the answer to get here. To give up
 /// sooner leaves the gateway with a session and his first message nowhere.
 const CREATE_PATIENCE: Duration = link::TIMEOUT.saturating_add(Duration::from_secs(1));
+const _: () = assert!(CREATE_PATIENCE.as_secs() > link::TIMEOUT.as_secs());
 const TRANSCRIBE_PATIENCE: Duration = Duration::from_secs(25);
 const NOT_TRANSCRIBED: &str = "The gateway could not transcribe the note";
 const RENAME_PATIENCE: Duration = Duration::from_secs(4);
@@ -509,15 +510,52 @@ fn invalid(reason: &str) -> OrtziError {
     }
 }
 
+/// Internal pacing of the gateway loop, exposed only so tests do not wait on the product's
+/// wall-clock intervals. Not part of the shell API or generated bindings.
+#[doc(hidden)]
+#[derive(Debug, Clone, Copy)]
+pub struct GatewayTiming {
+    pub tick: Duration,
+    pub refresh_gap: Duration,
+    pub poll: Duration,
+    pub first_retry: Duration,
+    pub longest_retry: Duration,
+    pub task_poll: Duration,
+    pub task_gap: Duration,
+}
+
+impl Default for GatewayTiming {
+    fn default() -> Self {
+        Self {
+            tick: engine::TICK,
+            refresh_gap: engine::REFRESH_GAP,
+            poll: engine::POLL,
+            first_retry: engine::FIRST_RETRY,
+            longest_retry: engine::LONGEST_RETRY,
+            task_poll: tasks::POLL,
+            task_gap: tasks::GAP,
+        }
+    }
+}
+
 pub(crate) fn start(
     listener: Arc<dyn CoreListener>,
     url: &str,
     token: &str,
 ) -> Result<Arc<OrtziCore>, OrtziError> {
+    start_with_timing(listener, url, token, GatewayTiming::default())
+}
+
+pub(crate) fn start_with_timing(
+    listener: Arc<dyn CoreListener>,
+    url: &str,
+    token: &str,
+    timing: GatewayTiming,
+) -> Result<Arc<OrtziCore>, OrtziError> {
     let credential = Credential::Token(token.to_string());
     let address = Address::parse(url, credential).filter(|_| !token.is_empty());
     let address = address.ok_or_else(|| invalid(BAD_ADDRESS))?;
-    connect(listener, address)
+    connect(listener, address, timing)
 }
 
 pub(crate) fn start_with_password(
@@ -526,16 +564,27 @@ pub(crate) fn start_with_password(
     username: &str,
     password: &str,
 ) -> Result<Arc<OrtziCore>, OrtziError> {
+    start_with_password_and_timing(listener, url, username, password, GatewayTiming::default())
+}
+
+pub(crate) fn start_with_password_and_timing(
+    listener: Arc<dyn CoreListener>,
+    url: &str,
+    username: &str,
+    password: &str,
+    timing: GatewayTiming,
+) -> Result<Arc<OrtziCore>, OrtziError> {
     let credential = Credential::Password(Arc::new(SignIn::new(username, password)));
     let address =
         Address::parse(url, credential).filter(|_| !username.is_empty() && !password.is_empty());
     let address = address.ok_or_else(|| invalid(BAD_PASSWORD_ADDRESS))?;
-    connect(listener, address)
+    connect(listener, address, timing)
 }
 
 fn connect(
     listener: Arc<dyn CoreListener>,
     address: Address,
+    timing: GatewayTiming,
 ) -> Result<Arc<OrtziCore>, OrtziError> {
     let sessions = Arc::new(Mutex::new(Sessions::default()));
     let (orders, inbox) = mpsc::unbounded_channel();
@@ -544,7 +593,7 @@ fn connect(
         orders,
     };
     let core = OrtziCore::start(listener, Arc::new(SystemClock), Box::new(backend));
-    let engine = Engine::new(Arc::downgrade(&core), sessions, address);
+    let engine = Engine::new(Arc::downgrade(&core), sessions, address, timing);
     let runtime = tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()

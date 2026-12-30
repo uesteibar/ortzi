@@ -1,12 +1,10 @@
 //! Renaming a session: the gateway's own call, what a refusal says, and a name given elsewhere.
 
-mod support;
-
+use crate::support::Harness;
+use crate::support::fake_gateway::{FakeGateway, LISTING};
+use crate::support::scene::*;
 use ortzi_core::*;
 use serde_json::{Value, json};
-use support::Harness;
-use support::fake_gateway::{FakeGateway, LISTING};
-use support::scene::*;
 
 const SESSION: &str = "atlas-1";
 const NAMED: &str = "Plan the atlas index";

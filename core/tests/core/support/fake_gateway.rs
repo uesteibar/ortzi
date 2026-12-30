@@ -281,6 +281,22 @@ impl FakeGateway {
             }
         }
     }
+
+    /// Waits for `method` and returns all calls received before it, in order.
+    pub fn called_until(&self, method: &str) -> Vec<(String, Value)> {
+        let deadline = Instant::now() + Duration::from_secs(10);
+        let mut seen = Vec::new();
+        loop {
+            let (name, params) = self
+                .requests
+                .recv_timeout(deadline.saturating_duration_since(Instant::now()))
+                .unwrap_or_else(|_| panic!("{method} was never called"));
+            if name == method {
+                return seen;
+            }
+            seen.push((name, params));
+        }
+    }
 }
 
 async fn serve(
@@ -484,7 +500,7 @@ async fn http(
     };
     if let Some(releases) = slow {
         while state.lock().unwrap().releases == releases {
-            tokio::time::sleep(Duration::from_millis(10)).await;
+            tokio::time::sleep(Duration::from_millis(5)).await;
         }
     }
     let body = body.to_string();

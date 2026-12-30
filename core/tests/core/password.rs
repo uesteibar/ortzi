@@ -1,20 +1,18 @@
 //! Signing in to a gateway with a username and a password.
 
-mod support;
-
 use std::sync::Arc;
 use std::thread::sleep;
 use std::time::Duration;
 
+use crate::support::fake_gateway::{FakeGateway, PASSWORD, State, USERNAME};
+use crate::support::scene::*;
+use crate::support::{Harness, Recorder};
 use ortzi_core::*;
 use serde_json::json;
-use support::fake_gateway::{FakeGateway, PASSWORD, State, USERNAME};
-use support::scene::*;
-use support::{Harness, Recorder};
 
 const REFUSED: &str = "The gateway refused the username or the password";
-/// Long enough for the first tries to connect again, had there been any.
-const RETRIES: Duration = Duration::from_secs(1);
+/// Several `FAST` retry intervals: no signal arrives when the dialer stops retrying on refusal.
+const RETRIES: Duration = Duration::from_millis(150);
 
 fn gated(extra_session: &str) -> FakeGateway {
     FakeGateway::start(State {
@@ -25,11 +23,12 @@ fn gated(extra_session: &str) -> FakeGateway {
 
 fn connecting(gateway: &FakeGateway, password: &str) -> Harness {
     let recorder = Arc::new(Recorder::default());
-    let core = OrtziCore::gateway_with_password(
+    let core = OrtziCore::gateway_with_password_and_timing(
         recorder.clone(),
         gateway.url.clone(),
         USERNAME.to_string(),
         password.to_string(),
+        FAST,
     )
     .expect("a core");
     Harness {

@@ -223,7 +223,7 @@ oldest first, empty when nothing runs. A `title` is one line of at most 80 chara
 - A shell gives its own commands as `commands: { id, label, words? }[]`, where `words` are more
   words to match on. The result's `commands` holds the ids that match, the best first. Without a
   query it is empty.
-- The cases are in `core/tests/finder_cases.json`.
+- The cases are in `core/tests/core/finder_cases.json`.
 
 ## Silent replies
 

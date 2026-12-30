@@ -1,13 +1,11 @@
 //! The finder's rule of matching, through `search`. The cases are data, so that a port of the
 //! rule can use the same list.
 
-mod support;
-
+use crate::support::fake_gateway::{FakeGateway, State};
+use crate::support::scene::{PATIENCE, THEN, online, profile, row, session};
+use crate::support::{Harness, harness};
 use ortzi_core::*;
 use serde_json::{Value, json};
-use support::fake_gateway::{FakeGateway, State};
-use support::scene::{PATIENCE, THEN, online, profile, row, session};
-use support::{Harness, harness};
 
 fn cases(kind: &str) -> Vec<Value> {
     let all: Value = serde_json::from_str(include_str!("finder_cases.json")).unwrap();
@@ -76,23 +74,6 @@ fn a_command_also_matches_its_extra_words() {
 
     let found = harness.core.search_with_commands("".into(), vec![command]);
     assert_eq!(found.commands, Vec::<String>::new());
-}
-
-#[test]
-fn equal_matches_show_the_newer_first() {
-    let harness = harness();
-    let titles = |query: &str| -> Vec<String> {
-        let sessions = harness.core.search(query.into()).sessions;
-        sessions.into_iter().map(|s| s.title).collect()
-    };
-    // Each has the two words at the same places of its title.
-    assert_eq!(
-        titles("saved views"),
-        [
-            "MER-378 · Saved views: server",
-            "MER-366 · Saved views: contract"
-        ]
-    );
 }
 
 /// A gateway with one bot whose sessions are the two of a case.

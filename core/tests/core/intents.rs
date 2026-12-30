@@ -1,17 +1,13 @@
 //! Each intent against a fake gateway that replays what both gateway versions sent.
 
-mod support;
-
-use std::time::Duration;
-
+use crate::support::fake_gateway::{FakeGateway, NEW_SESSION};
+use crate::support::recording::Recording;
+use crate::support::scene::*;
+use crate::support::{Harness, transcript};
 use ortzi_core::{
     ApprovalDecision, Composer, Effort, ItemBody, ModelPrefs, OrtziError, PlaceRef, Request,
 };
 use serde_json::{Value, json};
-use support::fake_gateway::{FakeGateway, NEW_SESSION};
-use support::recording::Recording;
-use support::scene::*;
-use support::{Harness, transcript};
 
 fn text<'a>(params: &'a Value, key: &str) -> &'a str {
     params[key].as_str().expect("a text")
@@ -76,6 +72,16 @@ fn needs(harness: &Harness) -> Vec<String> {
     needs.into_iter().map(|n| n.conversation_id).collect()
 }
 
+fn set_waiting(gateway: &FakeGateway, session: &str, waiting: bool) {
+    let mut state = gateway.state.lock().unwrap();
+    if waiting {
+        let row = json!({"id": session, "session_key": session, "status": "waiting"});
+        state.active.insert("alpha".into(), vec![row]);
+    } else {
+        state.active.remove("alpha");
+    }
+}
+
 #[test]
 fn an_approval_is_answered_and_its_receipt_stays_where_he_gave_it() {
     let answers = [
@@ -97,6 +103,7 @@ fn an_approval_is_answered_and_its_receipt_stays_where_he_gave_it() {
             let user = format!("user: {}", text(&sent, "text"));
 
             let answer_at = recording.at("approval.respond", 0);
+            set_waiting(&gateway, &session, true);
             emit(&gateway, recording.events(0..answer_at));
             wait_for("the request", || {
                 harness.conversation(&session).request.is_some()
@@ -123,7 +130,14 @@ fn an_approval_is_answered_and_its_receipt_stays_where_he_gave_it() {
                 .unwrap();
             assert_eq!(queued(&harness, &session), ["Later."], "{version}");
             assert_eq!(gateway.called("prompt.submit")["queued"], true);
+            // The recorded turn has no queued message after it, so clear it before finishing.
+            let queued_id = harness.conversation(&session).queue.messages[0].id.clone();
+            harness
+                .core
+                .remove_queued(session.clone(), queued_id)
+                .unwrap();
 
+            set_waiting(&gateway, &session, false);
             harness
                 .core
                 .answer_approval(session.clone(), id.clone(), decision)
@@ -173,6 +187,7 @@ fn a_question_is_answered_by_a_choice_or_by_what_he_types() {
             let user = format!("user: {}", text(&sent, "text"));
 
             let answer_at = recording.at("clarify.respond", 0);
+            set_waiting(&gateway, &session, true);
             emit(&gateway, recording.events(0..answer_at));
             wait_for("the question", || {
                 harness.conversation(&session).request.is_some()
@@ -187,6 +202,7 @@ fn a_question_is_answered_by_a_choice_or_by_what_he_types() {
             assert_eq!(choices, ["red (Recommended)", "blue"], "{version}");
             assert_eq!(needs(&harness), [session.as_str()], "{version}");
 
+            set_waiting(&gateway, &session, false);
             if typed {
                 harness
                     .core
@@ -239,6 +255,7 @@ fn a_request_that_is_settled_goes_and_does_not_come_back() {
 
     // A listing that is older than his answer still has it.
     let prompt = json!({"kind": "approval", "prompt_id": "p2", "command": "rm y"});
+    set_waiting(&gateway, "slow", true);
     gateway.event(Some("slow"), "approval.request", prompt.clone());
     wait_for("the request", waiting);
     harness
@@ -1029,7 +1046,7 @@ fn atlas() -> PlaceRef {
 }
 
 /// Two routes with one name, and a model for each thing that the gateway says about its levels.
-fn levels_state() -> support::fake_gateway::State {
+fn levels_state() -> crate::support::fake_gateway::State {
     let mut state = state("slow");
     let options = json!({
         "providers": [
@@ -1203,9 +1220,6 @@ fn a_session_that_the_gateway_does_not_make_is_refused_and_leaves_nothing() {
     assert_eq!(in_atlas(&harness), before);
 }
 
-/// Longer than a click waits, and well within what the core gives a call of the gateway.
-const SLOW: Duration = Duration::from_secs(6);
-
 #[test]
 fn a_session_that_the_gateway_is_slow_to_make_still_gets_his_first_message() {
     let gateway = FakeGateway::start(state("slow"));
@@ -1217,7 +1231,8 @@ fn a_session_that_the_gateway_is_slow_to_make_still_gets_his_first_message() {
         let made =
             scope.spawn(move || core.create_session(atlas(), "Start it.".into(), None, None, None));
         gateway.called("session.create");
-        std::thread::sleep(SLOW);
+        // Other gateway work completes while `session.create` is still in flight.
+        wait_for_listing(&gateway);
         gateway.release();
         made.join().unwrap()
     })
@@ -1262,7 +1277,7 @@ fn a_session_is_archived_on_the_gateway_and_restore_puts_it_back() {
     assert!(harness.session("alpha", "atlas-1").is_none());
     set_archived(&gateway, "atlas-1", true);
     gateway.event(Some("slow"), "session.info", json!({"running": false}));
-    std::thread::sleep(std::time::Duration::from_millis(1500));
+    wait_for_listing(&gateway);
     assert!(harness.session("alpha", "atlas-1").is_none());
 }
 

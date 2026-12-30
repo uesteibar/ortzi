@@ -10,9 +10,9 @@ use serde::Deserialize;
 use crate::view::{Task, TaskKind};
 
 /// How long an open chat with tasks goes without a reading. The official app takes the same.
-const POLL: Duration = Duration::from_secs(5);
+pub(super) const POLL: Duration = Duration::from_secs(5);
 /// The least time between two readings of one conversation: a turn can end many tools in a row.
-const GAP: Duration = Duration::from_secs(1);
+pub(super) const GAP: Duration = Duration::from_secs(1);
 /// The most characters of a title.
 const TITLE: usize = 80;
 const RUNNING: &str = "running";
@@ -199,11 +199,11 @@ impl Reads {
     }
 
     /// The conversations that something happened to and that can be asked now.
-    pub fn changed(&mut self, now: Instant) -> Vec<String> {
+    pub fn changed(&mut self, now: Instant, gap: Duration) -> Vec<String> {
         let ready: Vec<String> = self
             .due
             .iter()
-            .filter(|id| !self.out.contains(*id) && self.waited(id, now, GAP))
+            .filter(|id| !self.out.contains(*id) && self.waited(id, now, gap))
             .cloned()
             .collect();
         for id in &ready {
@@ -213,11 +213,11 @@ impl Reads {
     }
 
     /// The conversations with tasks whose turn has come again.
-    pub fn polled(&mut self, now: Instant) -> Vec<String> {
+    pub fn polled(&mut self, now: Instant, poll: Duration) -> Vec<String> {
         let ready: Vec<String> = self
             .running
             .iter()
-            .filter(|id| !self.out.contains(*id) && self.waited(id, now, POLL))
+            .filter(|id| !self.out.contains(*id) && self.waited(id, now, poll))
             .cloned()
             .collect();
         // Also one that nobody looks at waits this long to be considered again.

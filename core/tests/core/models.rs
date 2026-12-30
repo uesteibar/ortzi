@@ -1,16 +1,12 @@
 //! The model list: what the official picker of the gateway offers for a bot, in its order.
 
-mod support;
-
 use std::collections::HashMap;
-use std::thread::sleep;
-use std::time::Duration;
 
+use crate::support::Harness;
+use crate::support::fake_gateway::{FakeGateway, State, runs};
+use crate::support::scene::*;
 use ortzi_core::{Effort, ModelList, ModelPrefs, ModelPrice, PlaceRef};
 use serde_json::{Value, json};
-use support::Harness;
-use support::fake_gateway::{FakeGateway, State, runs};
-use support::scene::*;
 
 const SESSION: &str = "slow";
 
@@ -554,21 +550,19 @@ fn a_model_then_a_level(newest_first: bool) {
     core.set_model(SESSION.into(), "custom/other-model".into())
         .unwrap();
     core.set_effort(SESSION.into(), Effort::Max).unwrap();
-    // Long enough for all that is asked at once to have arrived.
-    for _ in 0..10 {
-        sleep(Duration::from_millis(100));
-        gateway.let_go(newest_first);
-    }
+    let efforts = remembering(&[("custom/other-model", Effort::Max)]);
+    wait_for("the efforts to store", || {
+        if !gateway.state.lock().unwrap().held.is_empty() {
+            gateway.let_go(newest_first);
+        }
+        harness.stored_prefs().as_ref() == Some(&efforts)
+    });
     gateway.release();
 
     assert_eq!(gateway_runs(&gateway), (json!("other-model"), json!("max")));
     let composer = harness.conversation(SESSION).composer;
     assert_eq!(composer.model_id, "custom/other-model");
     assert_eq!(composer.effort, Effort::Max);
-    let efforts = remembering(&[("custom/other-model", Effort::Max)]);
-    wait_for("the efforts to store", || {
-        harness.stored_prefs().as_ref() == Some(&efforts)
-    });
 }
 
 #[test]
@@ -598,14 +592,16 @@ fn a_refused_model_is_taken_back_and_the_level_chosen_after_it_stays() {
         .unwrap();
     core.set_effort(SESSION.into(), Effort::Max).unwrap();
     gateway.called("session.mutate");
-    sleep(Duration::from_millis(200));
     gateway.release();
 
     wait_for_model(&harness, "custom/fake-model");
     wait_for("the level on the gateway", || {
         gateway_runs(&gateway) == (json!("fake-model"), json!("max"))
     });
-    sleep(Duration::from_millis(200));
+    let efforts = remembering(&[("custom/fake-model", Effort::Max)]);
+    wait_for("the level stored", || {
+        harness.stored_prefs().as_ref() == Some(&efforts)
+    });
     let composer = harness.conversation(SESSION).composer;
     assert_eq!(composer.model_id, "custom/fake-model");
     assert_eq!(composer.effort, Effort::Max);
@@ -635,10 +631,12 @@ fn a_refusal_of_an_older_pick_keeps_the_pick_that_waits_for_the_turn_to_end() {
     gateway.state.lock().unwrap().refusals.clear();
     core.set_model(SESSION.into(), "custom/fake-model".into())
         .unwrap();
-    sleep(Duration::from_millis(200));
     gateway.release();
     gateway.called("session.mutate");
-    sleep(Duration::from_millis(200));
+    // Queue behind the picks in `in_order` and flush the engine so `Note::Changed` has run.
+    core.queue(SESSION.into(), "Hold.".into()).unwrap();
+    gateway.called("prompt.submit");
+    wait_for_listing(&gateway);
     info(json!({"running": false}));
 
     let again = gateway.called("session.mutate");
@@ -759,7 +757,9 @@ fn a_level_chosen_during_a_turn_is_remembered_once_the_model_that_takes_it_is_kn
     core.set_effort(SESSION.into(), Effort::Max).unwrap();
     gateway.called("session.mutate");
     gateway.called("session.mutate");
-    sleep(Duration::from_millis(200));
+    core.queue(SESSION.into(), "Hold.".into()).unwrap();
+    gateway.called("prompt.submit");
+    wait_for_listing(&gateway);
     assert_eq!(harness.stored_prefs(), None);
 
     gateway
@@ -787,11 +787,14 @@ fn a_message_sent_right_after_a_pick_reaches_the_gateway_after_it() {
         .unwrap();
     core.send(SESSION.into(), "Go.".into(), None).unwrap();
     gateway.called("session.mutate");
-    sleep(Duration::from_millis(300));
-    assert_eq!(gateway.calls("prompt.submit"), 0);
+    // Another conversation does not wait; seeing its submit first proves `SESSION` is waiting.
+    core.send(CHAT.into(), "Other.".into(), None).unwrap();
+    let first = gateway.called("prompt.submit");
+    assert_eq!(first["session_id"], CHAT);
     gateway.release();
 
-    gateway.called("prompt.submit");
+    let second = gateway.called("prompt.submit");
+    assert_eq!(second["session_id"], SESSION);
 }
 
 #[test]

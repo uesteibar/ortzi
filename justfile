@@ -20,7 +20,7 @@ release-test:
 
 # Rewrite the generated TypeScript types in core/bindings/ts.
 bindings:
-    ORTZI_WRITE_BINDINGS=1 cargo test -p ortzi-core --locked --test bindings
+    ORTZI_WRITE_BINDINGS=1 cargo test -p ortzi-core --locked --test core bindings
 
 # Prove that the Kotlin bindings generate. The output goes to a temporary folder.
 kotlin:
