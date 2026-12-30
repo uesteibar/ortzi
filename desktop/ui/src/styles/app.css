@@ -234,6 +234,16 @@ button:disabled.gplus { cursor: default; }
 .body code, .bubble code { padding: 1px 5px; border-radius: 5px; background: var(--sunk); font-family: var(--mono); font-size: .87em; }
 .bubble code { background: var(--sunk2); }
 .body pre { padding: 12px 14px; border-radius: var(--r2); background: var(--sunk); overflow-x: auto; font-size: 12.5px; line-height: 1.6; }
+/* The copy of a code block: at its top right, on hover and on keyboard focus. The room beside the
+   code lets the end of a long line be scrolled clear of it. */
+.body .code { position: relative; }
+.body .code > pre { padding-right: 44px; }
+.codecopy { position: absolute; top: 6px; right: 6px; width: 30px; height: 30px; display: grid; place-items: center; border-radius: 8px; background: var(--sunk); color: var(--ink3); opacity: 0; }
+.code:hover > .codecopy, .codecopy:focus-visible, .codecopy.done { opacity: 1; }
+.codecopy.done { color: var(--ink); }
+@media (hover: hover) { .codecopy:hover { background: var(--sunk2); color: var(--ink); } }
+.codecopy .done-icon, .codecopy.done .copy-icon { display: none; }
+.codecopy.done .done-icon { display: block; }
 .body pre code { padding: 0; background: none; font-size: inherit; }
 .at { flex: none; padding-top: 4px; color: var(--ink3); font-size: 11.5px; white-space: nowrap; opacity: 0; transition: opacity var(--t1); }
 .row.me .at { padding-top: 0; }

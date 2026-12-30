@@ -1,6 +1,6 @@
 // Reading a chat: the day above each day, tables, the copy of code and the size of the text.
 import type { Page } from '@playwright/test';
-import type { Conversation, Item, Push } from '../src/core/types';
+import type { Change, Conversation, Item, Push } from '../src/core/types';
 import { botRow, expect, test as base } from './harness';
 
 /** Noon of a day, so many days back, so that no test depends on the hour at which it runs. */
@@ -19,7 +19,9 @@ const reply = (id: string, markdown: string, timeMs = noon(0)): Item => ({
 interface Wire {
   /** Opens a session of the fixture that holds these rows. */
   open(rows: Item[], more?: Partial<Conversation>): Promise<void>;
-  /** Rows above the ones that the page holds, as the core sends them. */
+  /** A change to the open conversation, as the core sends it. */
+  change(change: Change): void;
+  /** Rows above the ones that the page holds. */
   older(rows: Item[]): void;
   /** How often the page asked for them. */
   asked: number;
@@ -42,16 +44,15 @@ const test = base.extend<{ wire: Wire }>({
           .click();
         await expect(main(page).getByRole('heading', { name: /MER-366/ })).toBeVisible();
       },
-      older(rows) {
-        const { id, revision } = held!;
+      change(change) {
+        held = { ...held!, revision: held!.revision + 1 };
         send({
           event: 'patch',
-          payload: {
-            conversationId: id,
-            revision: revision + 1,
-            change: { type: 'itemsInserted', items: rows, beforeItemId: held!.items[0]!.id },
-          },
+          payload: { conversationId: held.id, revision: held.revision, change },
         });
+      },
+      older(rows) {
+        wire.change({ type: 'itemsInserted', items: rows, beforeItemId: held!.items[0]!.id });
       },
     };
     await page.routeWebSocket(core, (socket) => {
@@ -224,4 +225,92 @@ test('a column stands to the side that its author gave it', async ({ page, wire 
     'text-align',
     'left',
   );
+});
+
+const CODE = 'Run this:\n\n```sh\ncd /srv\nmake publish\n```';
+const copy = (page: Page) => main(page).getByRole('button', { name: 'Copy code' });
+const copied = (page: Page) => main(page).getByRole('button', { name: 'Copied' });
+const clipboard = (page: Page) => page.evaluate(() => navigator.clipboard.readText());
+
+test.describe('a code block', () => {
+  test.use({ permissions: ['clipboard-read', 'clipboard-write'] });
+
+  test('shows its copy on hover, copies the code alone and says that it did', async ({
+    page,
+    wire,
+  }) => {
+    await wire.open([reply('c', CODE)]);
+    await expect(copy(page)).toHaveCSS('opacity', '0');
+
+    await main(page).getByText('make publish').hover();
+    await expect(copy(page)).toHaveCSS('opacity', '1');
+    await copy(page).click();
+
+    await expect(copied(page)).toBeVisible();
+    expect(await clipboard(page)).toBe('cd /srv\nmake publish');
+    await expect(copy(page)).toBeAttached();
+    await expect(copied(page)).toHaveCount(0);
+  });
+
+  test('can be copied with the keyboard', async ({ page, wire }) => {
+    await wire.open([reply('c', CODE)]);
+    await page.keyboard.press('Shift');
+    await copy(page).focus();
+    await expect(copy(page)).toHaveCSS('opacity', '1');
+
+    await page.keyboard.press('Enter');
+
+    await expect(copied(page)).toBeVisible();
+    expect(await clipboard(page)).toBe('cd /srv\nmake publish');
+  });
+
+  test('keeps its check while the reply grows', async ({ page, wire }) => {
+    await wire.open([reply('c', CODE)]);
+    await copy(page).click();
+    await expect(copied(page)).toBeVisible();
+
+    wire.change({ type: 'itemReplaced', item: reply('c', `${CODE}\n\nThen wait.`) });
+
+    await expect(main(page).getByText('Then wait.')).toBeVisible();
+    await expect(copied(page)).toBeVisible({ timeout: 100 });
+  });
+
+  test('shows no check when the copy is refused', async ({ page, wire }) => {
+    await wire.open([reply('c', CODE)]);
+    await page.evaluate(() => {
+      navigator.clipboard.writeText = () => Promise.reject(new DOMException('NotAllowedError'));
+    });
+
+    await copy(page).click();
+    await page.waitForTimeout(200);
+
+    await expect(copied(page)).toHaveCount(0);
+  });
+
+  test('lets the end of a long line be read beside its copy', async ({ page, wire }) => {
+    await wire.open([reply('c', `\`\`\`\n${'long '.repeat(60)}end\n\`\`\``)]);
+    const block = main(page).locator('pre');
+    await block.hover();
+    await block.evaluate((n) => void (n.scrollLeft = n.scrollWidth));
+
+    const end = await block.evaluate((n) => {
+      const text = n.querySelector('code')!.firstChild!;
+      const range = document.createRange();
+      range.setStart(text, text.textContent!.indexOf('end'));
+      range.setEnd(text, text.textContent!.indexOf('end') + 3);
+      return range.getBoundingClientRect().right;
+    });
+    expect(end).toBeLessThanOrEqual((await copy(page).boundingBox())!.x);
+  });
+
+  test('has its copy in a message from another bot too', async ({ page, wire }) => {
+    await wire.open([
+      { id: 'p', timeMs: noon(0), body: { type: 'peer', from: 'Juno', markdown: CODE } },
+    ]);
+    await main(page).getByRole('button', { name: 'Message from Juno' }).click();
+
+    await copy(page).click();
+
+    expect(await clipboard(page)).toBe('cd /srv\nmake publish');
+  });
 });
