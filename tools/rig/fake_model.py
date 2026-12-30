@@ -14,7 +14,7 @@ import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 MODEL = "fake-model"
-STEP = re.compile(r"\[\[(say|stream|tool|later|run|ask|print|dm|echo)\b([^\]]*)\]\]")
+STEP = re.compile(r"\[\[(say|stream|tool|later|run|ask|print|dm|echo|background)\b([^\]]*)\]\]")
 ECHO_CHARS = 1500
 STEER_LEAD = "[OUT-OF-BAND USER MESSAGE"
 CHUNK_CHARS = 8
@@ -89,6 +89,10 @@ def plan(messages):
         seconds = min(float(args[0]), MAX_TOOL_SECONDS)
         command = f"sleep {seconds:g} && echo rig-process-finished"
         args = {"command": command, "background": True, "notify_on_complete": True}
+        return {"chunks": [], "delay": 0.0, "tool": ("terminal", args)}
+    if kind == "background":
+        # A process with any command, of any length and several lines. It may hold no "]".
+        args = {"command": rest.strip(), "background": True}
         return {"chunks": [], "delay": 0.0, "tool": ("terminal", args)}
     if kind == "run":
         # The only destructive-looking command the rig can produce: a relative scratch name that
