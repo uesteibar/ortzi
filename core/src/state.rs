@@ -24,6 +24,8 @@ pub(crate) struct Model {
     pub provider: String,
     /// The id of its provider as the gateway groups them.
     pub group: String,
+    /// The other names of that provider.
+    pub spellings: Vec<String>,
     /// The levels it offers, from the least to the most. Empty: it has no effort setting.
     pub efforts: Vec<Effort>,
     pub price: Option<ModelPrice>,

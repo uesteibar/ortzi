@@ -383,6 +383,10 @@ pub(crate) struct ModelOptions {
 pub(crate) struct ProviderModels {
     pub slug: String,
     pub name: String,
+    /// The other names that the gateway gives this provider.
+    pub aliases: Vec<String>,
+    /// Where the gateway has it from, such as [`ProviderModels::DEFAULT_ENDPOINT`].
+    pub source: String,
     pub models: Vec<String>,
     /// Per model name. A model with no entry has nothing said about it.
     pub capabilities: HashMap<String, Capability>,
@@ -394,6 +398,21 @@ pub(crate) struct ProviderModels {
     pub is_current: bool,
     /// Per model name.
     pub pricing: HashMap<String, Price>,
+}
+
+impl ProviderModels {
+    /// The `source` of the endpoint that the profile sets for its own model, with no name of its own.
+    pub const DEFAULT_ENDPOINT: &str = "model-config";
+    /// What an alias of an endpoint that he named starts with.
+    pub const NAMED_ENDPOINT: &str = "custom:";
+
+    /// Whether it is an endpoint of his that has a name.
+    pub fn is_named_endpoint(&self) -> bool {
+        self.source != Self::DEFAULT_ENDPOINT
+            && std::iter::once(&self.slug)
+                .chain(&self.aliases)
+                .any(|name| name.starts_with(Self::NAMED_ENDPOINT))
+    }
 }
 
 #[derive(Debug, Default, Deserialize)]

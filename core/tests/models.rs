@@ -425,6 +425,114 @@ fn a_model_and_an_effort_chosen_for_a_new_session_are_remembered() {
     assert_eq!(stored.efforts.get("custom/fake-model"), Some(&Effort::Low));
 }
 
+/// The default endpoint and a named one that offer the same model, as `model.options` says it.
+fn shared() -> State {
+    let providers = json!([
+        {"slug": "custom", "name": "Custom endpoint", "source": "model-config",
+         "models": ["fake-model", "only-default"], "aliases": ["custom"]},
+        {"slug": "second", "name": "second", "source": "user-config",
+         "models": ["fake-model"], "aliases": ["custom:second", "second"]},
+    ]);
+    offering(providers, "custom", "fake-model")
+}
+
+/// `state`, where `session.resume` says that the session runs `fake-model` of this provider.
+fn running(mut state: State, provider: &str) -> State {
+    let answer = json!({
+        "session_id": SESSION, "prompts": [], "revision": 1, "execution_generation": 1,
+        "info": {"model": "fake-model", "provider": provider, "reasoning_effort": ""},
+    });
+    state.answers.insert("session.resume".into(), answer);
+    state
+}
+
+fn wait_for_model(harness: &Harness, id: &str) {
+    wait_for(id, || harness.conversation(SESSION).composer.model_id == id);
+}
+
+#[test]
+fn the_provider_shown_is_the_one_that_the_gateway_names_in_any_spelling() {
+    let gateway = FakeGateway::start(running(shared(), "custom:second"));
+    let harness = switching(&gateway);
+    wait_for_model(&harness, "second/fake-model");
+
+    // A model that the named provider does not list is not one of another provider.
+    let info = json!({"model": "only-default", "provider": "custom:second"});
+    gateway.event(Some(SESSION), "session.info", info);
+    wait_for_model(&harness, "only-default");
+}
+
+#[test]
+fn a_provider_that_changes_is_shown_when_the_model_keeps_its_name() {
+    let gateway = FakeGateway::start(shared());
+    let harness = switching(&gateway);
+    wait_for_model(&harness, "custom/fake-model");
+
+    let info = json!({"model": "fake-model", "provider": "second"});
+    gateway.event(Some(SESSION), "session.info", info);
+
+    wait_for_model(&harness, "second/fake-model");
+}
+
+#[test]
+fn a_pick_that_the_gateway_did_not_follow_shows_the_provider_in_use() {
+    // Hermes takes a change to `custom` for the named provider, and stays on it.
+    let gateway = FakeGateway::start(running(shared(), "custom:second"));
+    let harness = switching(&gateway);
+    wait_for_model(&harness, "second/fake-model");
+
+    harness
+        .core
+        .set_model(SESSION.into(), "custom/fake-model".into())
+        .unwrap();
+
+    assert_eq!(
+        gateway.called("session.mutate")["payload"]["provider"],
+        "custom"
+    );
+    wait_for_model(&harness, "second/fake-model");
+}
+
+#[test]
+fn another_model_of_the_default_endpoint_is_asked_for_without_its_provider() {
+    // By the name `custom` the gateway would take the session to the named provider.
+    let gateway = FakeGateway::start(shared());
+    let harness = switching(&gateway);
+    wait_for_model(&harness, "custom/fake-model");
+
+    harness
+        .core
+        .set_model(SESSION.into(), "custom/only-default".into())
+        .unwrap();
+
+    let payload = gateway.called("session.mutate")["payload"].clone();
+    assert_eq!(payload["model"], "only-default");
+    assert_eq!(payload.get("provider"), None);
+}
+
+#[test]
+fn a_pick_of_the_model_that_runs_sends_no_model_change() {
+    // A request for a model that a named provider offers too takes the session there.
+    let gateway = FakeGateway::start(shared());
+    let harness = switching(&gateway);
+    wait_for_model(&harness, "custom/fake-model");
+
+    let pick = |model: &str| {
+        harness
+            .core
+            .set_model(SESSION.into(), model.into())
+            .unwrap();
+    };
+    pick("custom/fake-model");
+    pick("custom/only-default");
+
+    // A pick carries its effort, which goes out alone.
+    let asked = std::iter::repeat_with(|| gateway.called("session.mutate"))
+        .find(|change| change["operation"] == "model")
+        .unwrap();
+    assert_eq!(asked["payload"]["model"], "only-default");
+}
+
 /// An open session, on a gateway with two plain models.
 fn switching(gateway: &FakeGateway) -> Harness {
     let harness = opened(gateway, SESSION);

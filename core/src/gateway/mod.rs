@@ -236,8 +236,13 @@ impl Backend for GatewayBackend {
                 model_id,
                 effort,
             } => {
-                let change = session::Change::model(&model_id, effort);
-                self.change(conversation_id, change);
+                let sessions = lock(&self.sessions);
+                let change =
+                    sessions.model_change(&world.models, &conversation_id, &model_id, effort);
+                drop(sessions);
+                if let Some(change) = change {
+                    self.change(conversation_id, change);
+                }
             }
             Command::SetEffort {
                 conversation_id,
