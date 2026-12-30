@@ -714,8 +714,13 @@ class OrtziState(
         showModelSheet = false
     }
 
-    fun models(query: String): ModelList =
-        core?.models(query) ?: ModelList(emptyList(), emptyList(), emptyList(), emptyList())
+    fun models(
+        query: String,
+        botId: String? = null,
+        conversationId: String? = null,
+    ): ModelList =
+        core?.models(query, botId, conversationId)
+            ?: ModelList(emptyList(), emptyList(), emptyList(), emptyList())
 
     fun selectModel(model: ModelOption) {
         showModelSheet = false

@@ -292,15 +292,19 @@ fun OrtziRoot(state: OrtziState) {
     }
 
     if (state.showModelSheet) {
-        val currentModelId = state.conversation?.composer?.modelId
-            ?: state.activeDraft?.modelId
-        val currentEffort = state.conversation?.composer?.effort
-            ?: state.activeDraft?.effort
+        val openConv = state.conversation
+        val activeDraft = state.activeDraft
+        val currentModelId = openConv?.composer?.modelId ?: activeDraft?.modelId
+        val currentEffort = openConv?.composer?.effort ?: activeDraft?.effort
+        val scopeConversationId = openConv?.id
+        val scopeBotId = if (scopeConversationId == null) activeDraft?.draft?.place?.botId else null
         if (currentModelId != null && currentEffort != null) {
             ModelSheet(
                 state = state,
                 currentModelId = currentModelId,
                 currentEffort = currentEffort,
+                botId = scopeBotId,
+                conversationId = scopeConversationId,
                 onDismiss = { state.closeModelSheet() },
                 onSelectModel = { model -> state.selectModel(model) },
                 onSelectEffort = { effort -> state.selectEffort(effort) },

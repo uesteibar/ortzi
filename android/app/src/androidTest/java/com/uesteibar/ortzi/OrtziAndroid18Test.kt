@@ -23,7 +23,11 @@ import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
+import uniffi.ortzi_core.Effort
 import uniffi.ortzi_core.ItemBody
+import uniffi.ortzi_core.ModelGroup
+import uniffi.ortzi_core.ModelList
+import uniffi.ortzi_core.ModelOption
 import uniffi.ortzi_core.OrtziException
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
@@ -172,5 +176,87 @@ class OrtziAndroid18Test {
         val firstTop = rule.onNodeWithTag("search_conv_${expectedIds[0]}").fetchSemanticsNode().boundsInRoot.top
         val secondTop = rule.onNodeWithTag("search_conv_${expectedIds[1]}").fetchSemanticsNode().boundsInRoot.top
         assertTrue("Sessions must appear in core order ($firstTop < $secondTop)", firstTop < secondTop)
+    }
+
+    @Test
+    fun modelPicker_scopesToConversationOrDraftBotAndHidesOtherBotsModels() {
+        val civicOnly = ModelOption(
+            id = "civic/civic-only",
+            name = "Civic Exclusive",
+            provider = "CivicCloud",
+            recent = false,
+            efforts = listOf(Effort.LOW, Effort.MEDIUM, Effort.HIGH),
+            price = null,
+        )
+        val orbitOnly = ModelOption(
+            id = "orbit/orbit-only",
+            name = "Orbit Exclusive",
+            provider = "OrbitCloud",
+            recent = false,
+            efforts = listOf(Effort.LOW, Effort.MEDIUM, Effort.HIGH),
+            price = null,
+        )
+        val seenScopes = java.util.Collections.synchronizedList(mutableListOf<Pair<String?, String?>>())
+
+        InstrumentationRegistry.getInstrumentation().runOnMainSync {
+            appState().wrapCoreForTest { delegate ->
+                object : CoreClient by delegate {
+                    override fun models(
+                        query: String,
+                        botId: String?,
+                        conversationId: String?,
+                    ): ModelList {
+                        seenScopes.add(botId to conversationId)
+                        val chosen = when {
+                            conversationId == "c_civic" || botId == "civic" -> civicOnly
+                            conversationId == "c_orbit" || botId == "orbit" -> orbitOnly
+                            else -> return delegate.models(query, botId, conversationId)
+                        }
+                        return ModelList(
+                            recent = emptyList(),
+                            groups = listOf(ModelGroup(id = chosen.provider, provider = chosen.provider, models = listOf(chosen))),
+                            matches = if (query.isBlank()) emptyList() else listOf(chosen),
+                            efforts = listOf(Effort.LOW, Effort.MEDIUM, Effort.HIGH),
+                        )
+                    }
+                }
+            }
+        }
+
+        // Open Civic's bot chat -> model picker receives conversationId="c_civic" and shows Civic's model only
+        rule.onNodeWithTag("home_list").performScrollToNode(hasTestTag("bot_hit_civic"))
+        rule.onNodeWithTag("bot_hit_civic").performClick()
+        rule.waitUntil(5_000) {
+            rule.onAllNodes(hasTestTag("model_chip")).fetchSemanticsNodes().isNotEmpty()
+        }
+        rule.onNodeWithTag("model_chip").performClick()
+        rule.waitUntil(5_000) {
+            rule.onAllNodes(hasTestTag("model_sheet")).fetchSemanticsNodes().isNotEmpty()
+        }
+        rule.onNodeWithText("Civic Exclusive").assertIsDisplayed()
+        rule.onAllNodes(hasText("Orbit Exclusive")).assertCountEquals(0)
+        assertTrue("Expected conversationId=c_civic scope, got $seenScopes", (null to "c_civic") in seenScopes)
+
+        // Close sheet, return home, open draft for Orbit -> model picker receives botId="orbit" and shows Orbit's model only
+        Espresso.pressBack()
+        rule.waitUntil(5_000) {
+            rule.onAllNodes(hasTestTag("model_sheet")).fetchSemanticsNodes().isEmpty()
+        }
+        rule.onNodeWithTag("chat_up").performClick()
+        rule.waitUntil(5_000) {
+            rule.onAllNodes(hasTestTag("home_plus")).fetchSemanticsNodes().isNotEmpty()
+        }
+        rule.onNodeWithTag("home_plus").performClick()
+        rule.waitUntil(5_000) {
+            rule.onAllNodes(hasTestTag("draft_screen")).fetchSemanticsNodes().isNotEmpty()
+        }
+        Espresso.closeSoftKeyboard()
+        rule.onNodeWithTag("model_chip").performClick()
+        rule.waitUntil(5_000) {
+            rule.onAllNodes(hasTestTag("model_sheet")).fetchSemanticsNodes().isNotEmpty()
+        }
+        rule.onNodeWithText("Orbit Exclusive").assertIsDisplayed()
+        rule.onAllNodes(hasText("Civic Exclusive")).assertCountEquals(0)
+        assertTrue("Expected botId=orbit scope, got $seenScopes", ("orbit" to null) in seenScopes)
     }
 }

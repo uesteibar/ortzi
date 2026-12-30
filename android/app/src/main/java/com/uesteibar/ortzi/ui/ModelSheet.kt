@@ -55,6 +55,8 @@ fun ModelSheet(
     state: OrtziState,
     currentModelId: String,
     currentEffort: Effort,
+    botId: String? = null,
+    conversationId: String? = null,
     onDismiss: () -> Unit,
     onSelectModel: (ModelOption) -> Unit,
     onSelectEffort: (Effort) -> Unit,
@@ -62,7 +64,9 @@ fun ModelSheet(
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     var query by remember { mutableStateOf("") }
     val trimmed = query.trim()
-    val modelList = remember(query, currentModelId, state.roster?.revision) { state.models(query) }
+    val modelList = remember(query, currentModelId, botId, conversationId, state.roster?.revision) {
+        state.models(query, botId = botId, conversationId = conversationId)
+    }
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
