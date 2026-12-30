@@ -2,17 +2,25 @@
 import { Plus, Search } from 'lucide-react';
 import { Fragment, useEffect, useRef, useState, type ReactNode } from 'react';
 import { draftKey, type CoreStore } from '../../core/store';
-import type { FoundConversation, FoundMore, Place, Places, SearchResults } from '../../core/types';
+import type {
+  FoundConversation,
+  FoundMore,
+  Place,
+  Places,
+  SearchCommand,
+  SearchResults,
+} from '../../core/types';
 import { useCoreStore } from '../core';
 import { Face } from '../Face';
 import { when } from '../format';
+import { Caps } from '../HelpSheet';
+import { type Command, COMMANDS } from '../keymap';
 import { Mark, MARK_CLASS } from '../Mark';
 import { unfold } from '../prefs';
 import { placeOf } from '../roster';
 import { finder, type Finder as Opened } from '../screen';
 import { useAnswer } from '../useAnswer';
 import { useEscape } from '../useEscape';
-import { showNews, updates } from '../../update/store';
 
 /** A row that ↑ ↓ can reach. */
 interface Choice {
@@ -98,21 +106,15 @@ function placeGroups(store: CoreStore, { recent, all }: Places, query: string): 
   ];
 }
 
-const WHATS_NEW = 'What’s new';
+/** With nothing typed, these are offered, at the end. */
+const AT_REST = ['help', 'news'];
 
-const letters = (text: string) => text.toLowerCase().replace(/[^a-z]/g, '');
-
-/** A release build can say what it got. The row is there when the search could mean it. */
-function newsGroups(query: string): Group[] {
-  if (!updates.get().version || !letters(WHATS_NEW).includes(letters(query))) return [];
-  if (query && !letters(query)) return [];
-  const row = {
-    key: 'news',
-    content: <span className="f-t cut">{WHATS_NEW}</span>,
-    pick: showNews,
-  };
-  return [{ label: 'Ortzi', rows: [row] }];
-}
+/** A command of the keymap, as `search` takes it. */
+const asked = ({ id, name, label, words }: Command): SearchCommand => ({
+  id,
+  label: name ?? label,
+  words: words ?? null,
+});
 
 function More({ rows, now }: { rows: FoundMore[]; now: number }) {
   if (!rows.length) return null;
@@ -148,13 +150,19 @@ function Panel({ opened }: { opened: Opened }) {
   const input = useRef<HTMLInputElement>(null);
   const before = useRef<Element | null>(null);
   const query = typed.trim();
-  const answer = useAnswer<SearchResults | Places>(places ? 'places' : 'search', query);
+  // What he can do now, as it was when he opened this: the field takes the focus after.
+  const [offered] = useState(() => COMMANDS.filter((c) => !places && c.offered?.(store)));
+  const [search] = useState(() => (places ? undefined : { commands: offered.map(asked) }));
+  const answer = useAnswer<SearchResults | Places>(places ? 'places' : 'search', query, search);
   const [now] = useState(() => Date.now()); // as of when he opened it
 
   const close = () => finder.set(null);
+  const giveBack = () => {
+    if (before.current instanceof HTMLElement) before.current.focus();
+  };
   useEscape(true, () => {
     close();
-    if (before.current instanceof HTMLElement) before.current.focus();
+    giveBack();
   });
 
   useEffect(() => {
@@ -162,11 +170,35 @@ function Panel({ opened }: { opened: Opened }) {
     input.current!.focus();
   }, []);
 
+  /** A command acts where he was: the focus goes back there first. */
+  const commandGroup = (ids: readonly string[]): Group => ({
+    label: 'Commands',
+    rows: ids.flatMap((id) => {
+      const command = offered.find((c) => c.id === id);
+      if (!command) return [];
+      return {
+        key: `command|${id}`,
+        content: (
+          <>
+            <span className="f-t cut">{command.name ?? command.label}</span>
+            <Caps command={command} />
+          </>
+        ),
+        pick: () => {
+          giveBack();
+          command.run!(store);
+        },
+      };
+    }),
+  });
+
   const groupsOf = (result: SearchResults | Places | undefined, asked: string): Group[] => {
     if (!result) return [];
-    return 'all' in result
-      ? placeGroups(store, result, asked)
-      : [...searchGroups(store, result, now), ...newsGroups(asked)];
+    if ('all' in result) return placeGroups(store, result, asked);
+    const found = searchGroups(store, result, now);
+    return asked
+      ? [commandGroup(result.commands), ...found]
+      : [...found, commandGroup(AT_REST)];
   };
   const groups = groupsOf(answer.result, answer.query ?? '');
   const rows = groups.flatMap((group) => group.rows);
@@ -184,9 +216,12 @@ function Panel({ opened }: { opened: Opened }) {
   };
 
   const onKeyDown = async (event: React.KeyboardEvent) => {
-    if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+    // ⌃N and ⌃P move as ↓ and ↑ do.
+    const ctrl = event.ctrlKey && !event.metaKey && !event.altKey;
+    const down = event.key === 'ArrowDown' || (ctrl && event.key === 'n');
+    if (down || event.key === 'ArrowUp' || (ctrl && event.key === 'p')) {
       event.preventDefault();
-      const step = event.key === 'ArrowDown' ? 1 : -1;
+      const step = down ? 1 : -1;
       setSelected(Math.max(0, Math.min(rows.length - 1, at + step)));
     } else if (event.key === 'Enter' && !event.nativeEvent.isComposing) {
       event.preventDefault();
