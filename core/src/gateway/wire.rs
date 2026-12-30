@@ -383,6 +383,10 @@ pub(crate) struct ModelOptions {
 pub(crate) struct ProviderModels {
     pub slug: String,
     pub name: String,
+    /// The other names that the gateway gives this provider.
+    pub aliases: Vec<String>,
+    /// Where the gateway has it from, such as [`ProviderModels::DEFAULT_ENDPOINT`].
+    pub source: String,
     pub models: Vec<String>,
     /// Per model name. A model with no entry has nothing said about it.
     pub capabilities: HashMap<String, Capability>,
@@ -394,6 +398,21 @@ pub(crate) struct ProviderModels {
     pub is_current: bool,
     /// Per model name.
     pub pricing: HashMap<String, Price>,
+}
+
+impl ProviderModels {
+    /// The `source` of the endpoint that the profile sets for its own model, with no name of its own.
+    pub const DEFAULT_ENDPOINT: &str = "model-config";
+    /// What an alias of an endpoint that he named starts with.
+    pub const NAMED_ENDPOINT: &str = "custom:";
+
+    /// Whether it is an endpoint of his that has a name.
+    pub fn is_named_endpoint(&self) -> bool {
+        self.source != Self::DEFAULT_ENDPOINT
+            && std::iter::once(&self.slug)
+                .chain(&self.aliases)
+                .any(|name| name.starts_with(Self::NAMED_ENDPOINT))
+    }
 }
 
 #[derive(Debug, Default, Deserialize)]
@@ -528,6 +547,35 @@ pub(crate) struct ReadState {
     pub unread: Option<bool>,
     /// When it was read last. 0: marked unread. Missing: never marked.
     pub last_read_at: Option<f64>,
+}
+
+/// `GET /api/analytics/models`: the models that the sessions of a profile talked with.
+#[derive(Debug, Deserialize)]
+pub(crate) struct ModelUsage {
+    pub models: Vec<UsedModel>,
+}
+
+#[derive(Debug, Deserialize)]
+pub(crate) struct UsedModel {
+    pub model: String,
+    /// The provider that billed it, empty when the gateway does not know.
+    #[serde(default)]
+    pub provider: String,
+    #[serde(default)]
+    input_tokens: Option<f64>,
+    #[serde(default)]
+    output_tokens: Option<f64>,
+    #[serde(default)]
+    avg_tokens_per_session: Option<f64>,
+}
+
+impl UsedModel {
+    /// Whether a conversation was held with it. The gateway also lists a model that only did
+    /// errands, such as naming sessions, and gives that row tokens and no average.
+    pub fn chosen(&self) -> bool {
+        let tokens = self.input_tokens.unwrap_or_default() + self.output_tokens.unwrap_or_default();
+        self.avg_tokens_per_session.unwrap_or_default() > 0.0 || tokens == 0.0
+    }
 }
 
 /// `GET /api/profiles/projects/tree`

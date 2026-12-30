@@ -92,7 +92,10 @@ export function createCoreStore(transport: CoreTransport, pinned?: () => readonl
   /** One call and its answer. `null` when it failed: `onRefused` then hears why. */
   async function ask<T>(call: Call): Promise<{ result: T } | null> {
     const answer = await attempt<T>(call);
-    if ('result' in answer) return answer;
+    if ('result' in answer) {
+      const listed = call.method === 'models';
+      return listed ? { result: { recent: [], ...answer.result } as T } : answer;
+    }
     announce(answer.reason);
     return null;
   }

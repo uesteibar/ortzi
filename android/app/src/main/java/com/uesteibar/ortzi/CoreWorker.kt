@@ -6,6 +6,7 @@ import uniffi.ortzi_core.Conversation
 import uniffi.ortzi_core.Draft
 import uniffi.ortzi_core.Effort
 import uniffi.ortzi_core.ModelList
+import uniffi.ortzi_core.ModelPrefs
 import uniffi.ortzi_core.OrtziCore
 import uniffi.ortzi_core.PlaceRef
 import uniffi.ortzi_core.Places
@@ -80,6 +81,7 @@ internal interface CoreClient {
     fun restore(conversationId: String)
     fun renameSession(conversationId: String, title: String)
     fun setPinnedBots(botIds: List<String>)
+    fun setModelPrefs(prefs: ModelPrefs)
     fun markUnread(conversationId: String)
     fun markRead(conversationId: String)
     fun createSession(
@@ -105,7 +107,8 @@ internal class RealCoreClient(
         query: String,
         botId: String?,
         conversationId: String?,
-    ): ModelList = raw.models(query, botId, conversationId)
+        // The phone's picker lists every model, not only the ones that he keeps.
+    ): ModelList = raw.models(query, botId, conversationId, all = true)
     override fun draft(place: PlaceRef): Draft = raw.draft(place)
     override fun openConversation(conversationId: String) = raw.openConversation(conversationId)
     override fun loadOlder(conversationId: String) = raw.loadOlder(conversationId)
@@ -142,6 +145,7 @@ internal class RealCoreClient(
         raw.renameSession(conversationId, title)
 
     override fun setPinnedBots(botIds: List<String>) = raw.setPinnedBots(botIds)
+    override fun setModelPrefs(prefs: ModelPrefs) = raw.setModelPrefs(prefs)
     override fun markUnread(conversationId: String) = raw.markUnread(conversationId)
     override fun markRead(conversationId: String) = raw.markRead(conversationId)
     override fun createSession(

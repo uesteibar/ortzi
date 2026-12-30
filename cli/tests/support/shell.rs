@@ -111,6 +111,7 @@ impl Shell {
                 let conversation = conversation.expect("a snapshot comes first");
                 assert!(conversation.apply(&patch), "a patch does not fit");
             }
+            Push::ModelPrefsChanged(_) => {}
         }
     }
 

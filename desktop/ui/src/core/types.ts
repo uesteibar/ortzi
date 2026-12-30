@@ -29,7 +29,10 @@ export type { QueuedMessage } from '@bindings/QueuedMessage';
 export type { Draft } from '@bindings/Draft';
 export type { FoundConversation } from '@bindings/FoundConversation';
 export type { FoundMore } from '@bindings/FoundMore';
-export type { ModelList } from '@bindings/ModelList';
+/** The core gives no `recent` now; `store.ask` leaves it empty until the picker drops it. */
+export type ModelList = import('@bindings/ModelList').ModelList & {
+  recent: import('@bindings/ModelOption').ModelOption[];
+};
 export type { ModelOption } from '@bindings/ModelOption';
 export type { Place } from '@bindings/Place';
 export type { PlaceRef } from '@bindings/PlaceRef';

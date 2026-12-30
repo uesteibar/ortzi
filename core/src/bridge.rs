@@ -9,7 +9,8 @@ use ts_rs::TS;
 
 use crate::handle::Rest;
 use crate::{
-    ApprovalDecision, Attachment, Effort, OrtziCore, OrtziError, PlaceRef, SearchCommand, VoiceNote,
+    ApprovalDecision, Attachment, Effort, ModelPrefs, OrtziCore, OrtziError, PlaceRef,
+    SearchCommand, VoiceNote,
 };
 
 #[derive(Debug, Clone, Serialize, Deserialize, TS)]
@@ -41,6 +42,16 @@ pub enum Call {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         #[ts(optional)]
         conversation_id: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[ts(optional)]
+        all: Option<bool>,
+    },
+    SetModelPrefs {
+        prefs: ModelPrefs,
+    },
+    KeepModel {
+        model_id: String,
+        kept: bool,
     },
     Draft {
         place: PlaceRef,
@@ -239,7 +250,10 @@ impl Call {
                 query,
                 bot_id,
                 conversation_id,
-            } => value(core.models(query, bot_id, conversation_id)),
+                all,
+            } => value(core.models(query, bot_id, conversation_id, all.unwrap_or(false))),
+            Call::SetModelPrefs { prefs } => done(core.set_model_prefs(prefs)),
+            Call::KeepModel { model_id, kept } => done(core.keep_model(model_id, kept)),
             Call::Draft { place } => value(core.draft(place)?),
             Call::OpenConversation { conversation_id } => {
                 done(core.open_conversation(conversation_id))

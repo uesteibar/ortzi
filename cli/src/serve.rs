@@ -10,7 +10,7 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use futures_util::{SinkExt, StreamExt};
 use ortzi_core::bridge::Call;
 use ortzi_core::{
-    Conversation, ConversationPatch, CoreListener, OrtziCore, OrtziError, Push, Roster,
+    Conversation, ConversationPatch, CoreListener, ModelPrefs, OrtziCore, OrtziError, Push, Roster,
 };
 use serde_json::{Value, json};
 use tokio::net::{TcpListener, TcpStream};
@@ -112,6 +112,13 @@ impl CoreListener for Hub {
                 *has_snapshot = true;
                 let _ = client.outbox.send(message.clone());
             }
+        }
+    }
+
+    fn model_prefs_changed(&self, prefs: ModelPrefs) {
+        let message = text(&Push::ModelPrefsChanged(prefs));
+        for client in self.clients().values() {
+            let _ = client.outbox.send(message.clone());
         }
     }
 

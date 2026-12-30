@@ -456,10 +456,10 @@ fn fresh_until(rig: &Rig, id: &str, ready: impl Fn(&Conversation) -> bool) -> Co
     }
 }
 
-/// The models of the picker of `bot`.
+/// Every model that the gateway offers `bot`.
 async fn picker(shell: &mut Shell, bot: &str) -> ModelList {
     let listed = shell
-        .ask("models", json!({"query": "", "botId": bot}))
+        .ask("models", json!({"query": "", "botId": bot, "all": true}))
         .await
         .expect("models");
     serde_json::from_value(listed).expect("a model list")

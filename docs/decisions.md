@@ -440,3 +440,14 @@ Choices made while building, where the documents did not decide. One line of rea
 
 - **Every row under "More" follows the new order,** also one that is not an archived session: it is one list with one rule.
 - **In the fixture "Gift ideas" is ten minutes old instead of three hours.** So "Recent" shows more than one bot.
+
+## I1 · core 15: the models that he keeps
+
+- **A model with no remembered effort takes the conversation's, else the offered level fewest steps of the scale away, the lower of two.** The lower one costs less.
+- **A model that only did errands is not one that he used.** The gateway lists title and compression models with tokens and no average per session; the first list leaves them out.
+- **`createSession` remembers an effort only with a `modelId` beside it,** and only once the session is made: a model that the gateway refuses leaves nothing behind.
+- **`setModelPrefs` with nothing stored changes nothing,** so the fixture keeps its own list and remembered effort.
+- **A choice of effort made during a turn also replaces the effort of the model change that is held,** so the older one cannot come back when both are sent again.
+- **A pick that the gateway takes to another provider shows that provider, with no notice.** The selector must not show a provider that is not in use.
+- **A pick of the model that runs sends no model change.** Asking again can move the session to another provider of the same model id.
+- **The demo's model preferences are not stored on the phone,** so its made-up models never replace his.

@@ -22,6 +22,7 @@ fn generate(dir: &Path) {
     PlaceRef::export_all(&config).unwrap();
     Draft::export_all(&config).unwrap();
     ModelList::export_all(&config).unwrap();
+    ModelPrefs::export_all(&config).unwrap();
     ApprovalDecision::export_all(&config).unwrap();
     OrtziError::export_all(&config).unwrap();
 }

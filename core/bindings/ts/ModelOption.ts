@@ -2,12 +2,26 @@
 import type { Effort } from "./Effort";
 import type { ModelPrice } from "./ModelPrice";
 
-export type ModelOption = { id: string, name: string, provider: string, recent: boolean, 
+export type ModelOption = { id: string, name: string, provider: string, 
+/**
+ * It is on the list that he keeps.
+ */
+kept: boolean, 
 /**
  * The effort levels that the model offers, from the least to the most. Empty when it has no
  * effort setting.
  */
 efforts: Array<Effort>, 
+/**
+ * The effort that he last used with this model. Null when there is none, or when the model
+ * does not offer that level any more.
+ */
+lastEffort: Effort | null, 
+/**
+ * The effort that a new session with this model starts with: `last_effort`, else the usual
+ * one. Null when the model has no effort setting.
+ */
+startEffort: Effort | null, 
 /**
  * Null when the gateway does not say.
  */

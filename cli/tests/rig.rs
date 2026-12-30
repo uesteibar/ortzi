@@ -154,7 +154,7 @@ impl Turn {
                 let state = self.state.as_mut().expect("a snapshot comes first");
                 assert!(state.apply(&patch), "a patch is missing or does not fit");
             }
-            Push::Roster(_) => panic!("send prints one conversation"),
+            Push::Roster(_) | Push::ModelPrefsChanged(_) => panic!("send prints one conversation"),
         }
         if let Some(status) = self.state.as_ref().and_then(|s| s.status.as_ref())
             && self.statuses.last() != Some(&status.text)

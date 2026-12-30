@@ -7,8 +7,8 @@ use std::time::{Duration, Instant};
 
 use ortzi_core::bridge::{Begun, Call};
 use ortzi_core::{
-    ConnectionState, Conversation, ConversationPatch, CoreListener, OrtziCore, OrtziError, Push,
-    Roster,
+    ConnectionState, Conversation, ConversationPatch, CoreListener, ModelPrefs, OrtziCore,
+    OrtziError, Push, Roster,
 };
 use serde::Serialize;
 use serde_json::Value;
@@ -73,6 +73,10 @@ impl CoreListener for Listener {
 
     fn conversation_changed(&self, patch: ConversationPatch) {
         self.push(Push::Patch(patch));
+    }
+
+    fn model_prefs_changed(&self, prefs: ModelPrefs) {
+        self.push(Push::ModelPrefsChanged(prefs));
     }
 }
 

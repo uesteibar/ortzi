@@ -79,6 +79,8 @@ pub struct State {
     pub pictures: HashMap<String, String>,
     /// Profile → what `model.options` says for it. Others get two models of one provider.
     pub options: HashMap<String, Value>,
+    /// Profile → the rows of `GET /api/analytics/models`: the models that its sessions used.
+    pub used: HashMap<String, Value>,
 }
 
 /// As `model.options` of a real gateway: with `explicit_only`, a provider that he did not set up
@@ -348,6 +350,15 @@ async fn http(
             params["profile"] = target.split("profile=").nth(1).into();
             let _ = seen.send((IMAGE_UPLOAD.to_string(), params.clone()));
             upload(&mut state, &params)
+        } else if request.starts_with("get /api/analytics/models") {
+            let profile = request.split("profile=").nth(1).unwrap_or_default();
+            let profile = profile.split([' ', '&']).next().unwrap_or_default();
+            let rows = state
+                .used
+                .get(profile)
+                .cloned()
+                .unwrap_or_else(|| json!([]));
+            ("200 OK", String::new(), json!({"models": rows}))
         } else if request.starts_with("get /api/fs/read-data-url") {
             let target = head.split(' ').nth(1).unwrap_or_default();
             let query = target.split_once('?').map_or("", |(_, query)| query);

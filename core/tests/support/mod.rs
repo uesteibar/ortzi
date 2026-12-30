@@ -28,6 +28,10 @@ impl CoreListener for Recorder {
     fn conversation_changed(&self, patch: ConversationPatch) {
         self.pushes.lock().unwrap().push(Push::Patch(patch));
     }
+    fn model_prefs_changed(&self, prefs: ModelPrefs) {
+        let mut pushes = self.pushes.lock().unwrap();
+        pushes.push(Push::ModelPrefsChanged(prefs));
+    }
 }
 
 pub struct Harness {
@@ -114,6 +118,15 @@ impl Harness {
             .iter()
             .filter(|p| matches!(p, Push::Conversation(c) if c.id == id))
             .count()
+    }
+
+    /// What the shell was last told to store of his models.
+    pub fn stored_prefs(&self) -> Option<ModelPrefs> {
+        let pushes = self.recorder.pushes.lock().unwrap();
+        pushes.iter().rev().find_map(|p| match p {
+            Push::ModelPrefsChanged(prefs) => Some(prefs.clone()),
+            _ => None,
+        })
     }
 
     pub fn roster_pushes(&self) -> usize {

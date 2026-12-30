@@ -1,7 +1,9 @@
 //! The sample content of `docs/mocks/r3/shared/data.js`. All of it is invented. In the mock it is
 //! true at one moment, so here every time is counted back from the moment the core starts.
 
-use crate::state::{Bot, Conv, Model, OtherResult, Project, World};
+use std::collections::HashMap;
+
+use crate::state::{Bot, Conv, Model, Offer, OtherResult, Project, World};
 use crate::view::*;
 
 const MINUTE: i64 = 60_000;
@@ -307,14 +309,14 @@ const MODELS: [(&str, &[&str]); 3] = [
     ),
 ];
 /// The other models of the list offer every level.
-const SOME_LEVELS: [&str; 6] = [
+const SOME_LEVELS: [&str; 5] = [
     "Haiku 5.5",
     "GPT-5.6 Sol",
-    "GPT-5.6 Tera",
     "Grok 4.6",
     "Gemini 3.5 Flash",
     "DeepSeek R3",
 ];
+const TWO_LEVELS: [&str; 1] = ["GPT-5.6 Tera"];
 const NO_LEVELS: [&str; 6] = [
     "Gemma 4 27B",
     "Llama 5 8B",
@@ -323,7 +325,37 @@ const NO_LEVELS: [&str; 6] = [
     "Phi 5",
     "Granite 4",
 ];
-const RECENT_MODELS: [&str; 3] = [DEFAULT_MODEL, "Fable 5.2", "GPT-6.2 Sol"];
+/// What he used lately, which makes the list that he keeps until he edits it.
+const USED_MODELS: [&str; 5] = [
+    DEFAULT_MODEL,
+    "Fable 5.2",
+    "GPT-6.2 Sol",
+    "GPT-5.6 Tera",
+    "Gemma 4 27B",
+];
+/// The one that starts with an effort of its own.
+const REMEMBERED: (&str, Effort) = ("Fable 5.2", Effort::Xhigh);
+/// The bot that offers fewer models than the others, and from which providers it offers them.
+const NARROW_BOT: (&str, [&str; 2]) = ("sentinel", ["anthropic", "openai"]);
+
+/// What each bot offers: all the models, except for one.
+fn bot_offers() -> HashMap<String, Vec<Offer>> {
+    let offers = |narrow: bool| {
+        let groups = MODELS
+            .iter()
+            .filter(|(provider, _)| !narrow || NARROW_BOT.1.contains(&slug(provider).as_str()));
+        groups
+            .flat_map(|(_, names)| names.iter())
+            .map(|name| Offer {
+                model_id: model_id(name),
+                shown: true,
+            })
+            .collect()
+    };
+    let bots = BOTS.iter().map(|bot| bot.0);
+    bots.map(|bot| (bot.to_string(), offers(bot == NARROW_BOT.0)))
+        .collect()
+}
 
 fn slug(text: &str) -> String {
     text.to_lowercase()
@@ -342,6 +374,8 @@ fn model_id(name: &str) -> String {
 fn efforts(name: &str) -> Vec<Effort> {
     if NO_LEVELS.contains(&name) {
         Vec::new()
+    } else if TWO_LEVELS.contains(&name) {
+        vec![Effort::Low, Effort::High]
     } else if SOME_LEVELS.contains(&name) {
         vec![Effort::Low, Effort::Medium, Effort::High]
     } else {
@@ -631,14 +665,19 @@ pub(super) fn world(now_ms: i64) -> World {
                     name: name.to_string(),
                     provider: provider.to_string(),
                     group: slug(provider),
+                    spellings: Vec::new(),
                     efforts: efforts(name),
                     price: None,
                 })
             })
             .collect(),
-        // Every bot of the fixture offers all the models.
-        bot_offers: Default::default(),
-        recent_model_ids: RECENT_MODELS.iter().map(|n| model_id(n)).collect(),
+        bot_offers: bot_offers(),
+        prefs: ModelPrefs {
+            kept: None,
+            efforts: HashMap::from([(model_id(REMEMBERED.0), REMEMBERED.1)]),
+        },
+        used_model_ids: USED_MODELS.iter().map(|n| model_id(n)).collect(),
+        listed_in_use: None,
         default_model_id: model_id(DEFAULT_MODEL),
         bot_model_ids: Default::default(),
         recent_places: [

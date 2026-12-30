@@ -344,28 +344,35 @@ pub(crate) fn models(
     query: &str,
     bot_id: Option<&str>,
     conversation_id: Option<&str>,
+    all: bool,
 ) -> ModelList {
     let conv = conversation_id.and_then(|id| world.conv(id));
     let offered = world.offered(
         conv.map(|c| c.bot_id.as_str()).or(bot_id),
         conv.map(|c| c.model_id.as_str()),
     );
+    let in_use = conv.map(|c| c.model_id.as_str());
+    let mut kept = world.kept_models();
+    if world.prefs.kept.is_none() {
+        kept.extend(in_use);
+    }
     let option = |m: &Model| ModelOption {
         id: m.id.clone(),
         name: m.name.clone(),
         provider: m.provider.clone(),
-        recent: world.recent_model_ids.contains(&m.id),
+        kept: kept.contains(m.id.as_str()),
         efforts: m.efforts.clone(),
+        last_effort: world.remembered(&m.id),
+        start_effort: world.start_effort(&m.id),
         price: m.price.clone(),
     };
     let mut list = ModelList {
-        recent: Vec::new(),
         groups: Vec::new(),
         matches: Vec::new(),
         efforts: Effort::ALL.to_vec(),
     };
     if !query.trim().is_empty() {
-        // A search finds those too that the groups leave out.
+        // A search reaches every model, kept or not.
         list.matches = offered
             .iter()
             .filter(|(m, _)| matches(query, &format!("{} {}", m.name, m.provider)))
@@ -373,13 +380,8 @@ pub(crate) fn models(
             .collect();
         return list;
     }
-    list.recent = world
-        .recent_model_ids
-        .iter()
-        .filter_map(|id| offered.iter().find(|(m, _)| &m.id == id))
-        .map(|(m, _)| option(m))
-        .collect();
-    for (model, _) in offered.iter().filter(|(_, shown)| *shown) {
+    let listed = |m: &Model| all || kept.contains(m.id.as_str()) || in_use == Some(m.id.as_str());
+    for (model, _) in offered.iter().filter(|(m, _)| listed(m)) {
         match list.groups.iter_mut().find(|g| g.id == model.group) {
             Some(group) => group.models.push(option(model)),
             None => list.groups.push(ModelGroup {

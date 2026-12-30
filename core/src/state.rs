@@ -1,6 +1,6 @@
 //! What the core knows. The view models are projections of this.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use crate::view::*;
 
@@ -24,6 +24,8 @@ pub(crate) struct Model {
     pub provider: String,
     /// The id of its provider as the gateway groups them.
     pub group: String,
+    /// The other names of that provider.
+    pub spellings: Vec<String>,
     /// The levels it offers, from the least to the most. Empty: it has no effort setting.
     pub efforts: Vec<Effort>,
     pub price: Option<ModelPrice>,
@@ -43,6 +45,13 @@ impl Model {
         let below = self.efforts.iter().rev().find(|e| **e <= Effort::High);
         let nearest = below.or_else(|| self.efforts.first());
         nearest.copied().unwrap_or(Effort::High)
+    }
+
+    /// The offered level that is the fewest steps of the scale away. Of two as near, the lower.
+    pub fn nearest_effort(&self, wanted: Effort) -> Option<Effort> {
+        let step = |effort: Effort| Effort::ALL.iter().position(|e| *e == effort).unwrap_or(0);
+        let away = |effort: &&Effort| (step(**effort).abs_diff(step(wanted)), step(**effort));
+        self.efforts.iter().min_by_key(away).copied()
     }
 }
 
@@ -185,8 +194,13 @@ pub(crate) struct World {
     pub models: Vec<Model>,
     /// What each bot offers, in its order. Empty: every bot offers all of `models`.
     pub bot_offers: HashMap<String, Vec<Offer>>,
-    /// Newest first, at most three.
-    pub recent_model_ids: Vec<String>,
+    /// What the device keeps of his choices of models.
+    pub prefs: ModelPrefs,
+    /// The models that he used on this gateway lately. Empty when it knows of none.
+    pub used_model_ids: Vec<String>,
+    /// The model of the conversation that the models were last listed for. It is part of the list
+    /// that the core makes, so his first edit takes it along.
+    pub listed_in_use: Option<String>,
     pub default_model_id: String,
     /// The bots whose default is not `default_model_id`.
     pub bot_model_ids: HashMap<String, String>,
@@ -199,6 +213,8 @@ pub(crate) struct World {
 }
 
 pub(crate) const RECENT: usize = 3;
+/// How many models of each provider the first-time list takes when nothing was used.
+const FIRST_KEPT: usize = 3;
 
 pub(crate) fn remember<T: PartialEq>(recent: &mut Vec<T>, value: T) {
     recent.retain(|v| *v != value);
@@ -263,6 +279,67 @@ impl World {
             }
         }
         offered
+    }
+
+    /// The list that he keeps. Until he edits it, the core makes one: what he used lately, or
+    /// the first three of each provider when the gateway knows of no use.
+    pub fn kept_models(&self) -> HashSet<&str> {
+        if let Some(kept) = &self.prefs.kept {
+            return kept.iter().map(String::as_str).collect();
+        }
+        let used = self.used_model_ids.iter().map(String::as_str);
+        let mut kept: HashSet<&str> = used.filter(|id| self.model(id).is_some()).collect();
+        if kept.is_empty() {
+            kept = self.first_of_each_provider();
+        }
+        kept
+    }
+
+    fn first_of_each_provider(&self) -> HashSet<&str> {
+        let bots: Vec<Option<&str>> = match self.bot_offers.is_empty() {
+            true => vec![None],
+            false => self.bot_offers.keys().map(|b| Some(b.as_str())).collect(),
+        };
+        let mut first = HashSet::new();
+        for bot in bots {
+            let mut taken: HashMap<&str, usize> = HashMap::new();
+            for (model, _) in self.offered(bot, None).into_iter().filter(|o| o.1) {
+                let count = taken.entry(model.group.as_str()).or_default();
+                *count += 1;
+                if *count <= FIRST_KEPT {
+                    first.insert(model.id.as_str());
+                }
+            }
+        }
+        first
+    }
+
+    /// The effort that he last used with a model, when the model still offers it.
+    pub fn remembered(&self, model_id: &str) -> Option<Effort> {
+        let effort = *self.prefs.efforts.get(model_id)?;
+        let model = self.model(model_id)?;
+        model.efforts.contains(&effort).then_some(effort)
+    }
+
+    /// The effort that a new session with a model starts with. `None` without an effort setting.
+    pub fn start_effort(&self, model_id: &str) -> Option<Effort> {
+        let model = self.model(model_id)?;
+        if model.efforts.is_empty() {
+            return None;
+        }
+        Some(
+            self.remembered(model_id)
+                .unwrap_or_else(|| model.usual_effort()),
+        )
+    }
+
+    /// The effort that a conversation gets with a model that it changes to: the remembered one,
+    /// else its own if the model offers it, else the nearest one. `None` without an effort
+    /// setting.
+    pub fn switched_effort(&self, model_id: &str, current: Effort) -> Option<Effort> {
+        let model = self.model(model_id)?;
+        self.remembered(model_id)
+            .or_else(|| model.nearest_effort(current))
     }
 
     pub fn default_model(&self, bot_id: &str) -> &str {
