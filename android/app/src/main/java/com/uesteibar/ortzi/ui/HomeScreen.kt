@@ -76,7 +76,7 @@ fun HomeScreen(
     onOpenConversation: (String) -> Unit,
     onOpenSearch: () -> Unit,
     onOpenDraft: (PlaceRef) -> Unit,
-    onOpenPlaceSheet: () -> Unit = {},
+    onOpenNewDraft: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val roster = state.roster
@@ -100,7 +100,7 @@ fun HomeScreen(
         Column(modifier = Modifier.fillMaxSize()) {
             HomeTopBar(
                 onOpenSearch = onOpenSearch,
-                onOpenPlaceSheet = onOpenPlaceSheet,
+                onOpenNewDraft = onOpenNewDraft,
                 onTitleLongPress = { showGatewaySheet = true },
             )
             ConnectionBanner(connection = roster?.connection)
@@ -405,7 +405,7 @@ fun HomeScreen(
 @Composable
 private fun HomeTopBar(
     onOpenSearch: () -> Unit,
-    onOpenPlaceSheet: () -> Unit,
+    onOpenNewDraft: () -> Unit,
     onTitleLongPress: () -> Unit,
 ) {
     Row(
@@ -449,7 +449,7 @@ private fun HomeTopBar(
         OrtziIconButton(
             resId = R.drawable.ic_plus,
             contentDescription = "New session",
-            onClick = onOpenPlaceSheet,
+            onClick = onOpenNewDraft,
             iconSize = 22.dp,
             tint = OrtziColors.Ink,
             modifier = Modifier.testTag("home_plus"),

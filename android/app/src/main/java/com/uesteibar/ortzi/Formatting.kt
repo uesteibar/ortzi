@@ -1,12 +1,18 @@
 package com.uesteibar.ortzi
 
+import uniffi.ortzi_core.BotRow
 import uniffi.ortzi_core.Effort
+import uniffi.ortzi_core.PlaceRef
+import uniffi.ortzi_core.Places
 import uniffi.ortzi_core.Request
+import uniffi.ortzi_core.Roster
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.time.temporal.ChronoUnit
 import java.util.Locale
+import kotlin.math.abs
+import kotlin.math.exp
 
 data class SessionTitleParts(
     val key: String?,
@@ -297,5 +303,74 @@ object ComposerPolicy {
             showActionButton = showActionButton,
             actionEnabled = !submitting && showActionButton,
         )
+    }
+}
+
+object DraftPlacePolicy {
+    fun resolvePlaceForBotChange(
+        currentProjectName: String?,
+        targetBot: BotRow,
+    ): PlaceRef {
+        val matched = if (currentProjectName != null) {
+            targetBot.projects.firstOrNull { it.id != null && it.name == currentProjectName }
+        } else {
+            null
+        }
+        return PlaceRef(botId = targetBot.id, projectId = matched?.id)
+    }
+
+    fun namedProjects(bot: BotRow): List<uniffi.ortzi_core.ProjectRow> =
+        bot.projects.filter { it.id != null }
+
+    fun projectCountLabel(count: Int): String = when (count) {
+        0 -> "no projects"
+        1 -> "1 project"
+        else -> "$count projects"
+    }
+
+    fun botAccessibilityLabel(botName: String): String = "Bot: $botName. Change"
+
+    fun projectAccessibilityLabel(projectName: String?): String =
+        "Project: ${projectName ?: "No project"}. Change"
+
+    fun defaultPlace(places: Places, roster: Roster?): PlaceRef? {
+        places.recent.firstOrNull()?.let { return PlaceRef(it.botId, it.projectId) }
+        places.all.firstOrNull()?.let { return PlaceRef(it.botId, it.projectId) }
+        roster?.bots?.firstOrNull()?.let { bot ->
+            return PlaceRef(bot.id, bot.projects.firstOrNull()?.id)
+        }
+        return null
+    }
+}
+
+object TranscriptTimeDragMath {
+    const val MAX_REVEAL_DP: Float = 64f
+    const val EDGE_GUARD_DP: Float = 24f
+    const val DRAG_SLOP_DP: Float = 10f
+    const val RELEASE_ANIM_MS: Int = 200
+
+    fun isInLeftEdgeGuard(downX: Float, edgeGuardPx: Float): Boolean =
+        downX <= edgeGuardPx
+
+    fun shouldYieldToVerticalScroll(dx: Float, dy: Float, slopPx: Float): Boolean =
+        abs(dy) > slopPx && abs(dy) >= abs(dx)
+
+    fun shouldStartLeftDrag(dx: Float, dy: Float, slopPx: Float): Boolean =
+        dx < -slopPx && abs(dx) > abs(dy)
+
+    /**
+     * Maps a raw horizontal drag delta [dx] (negative when dragging left) to a smooth,
+     * resistance-damped leftward translation in `[-maxRevealPx, 0f]`.
+     */
+    fun computeTranslationX(dx: Float, maxRevealPx: Float): Float {
+        if (dx >= 0f || maxRevealPx <= 0f) return 0f
+        val pull = -dx
+        val revealed = maxRevealPx * (1f - exp(-pull / maxRevealPx))
+        return -revealed.coerceIn(0f, maxRevealPx)
+    }
+
+    fun revealAlpha(translationX: Float, maxRevealPx: Float): Float {
+        if (translationX >= 0f || maxRevealPx <= 0f) return 0f
+        return ((-translationX) / (maxRevealPx * 0.45f)).coerceIn(0f, 1f)
     }
 }

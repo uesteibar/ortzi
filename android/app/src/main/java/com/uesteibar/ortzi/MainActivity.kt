@@ -52,7 +52,6 @@ import com.uesteibar.ortzi.ui.DraftScreen
 import com.uesteibar.ortzi.ui.HomeScreen
 import com.uesteibar.ortzi.ui.ModelSheet
 import com.uesteibar.ortzi.ui.OrtziIconButton
-import com.uesteibar.ortzi.ui.PlaceSheet
 import com.uesteibar.ortzi.ui.SearchScreen
 import kotlinx.coroutines.delay
 import uniffi.ortzi_core.PlaceRef
@@ -238,7 +237,7 @@ fun OrtziRoot(state: OrtziState) {
                             activeDraft = active,
                             state = state,
                             onBack = { state.closeDraft() },
-                            onOpenPlaceSheet = { state.openPlaceSheet() },
+                            onChangePlace = { ref -> state.changeDraftPlace(ref) },
                             onOpenModelSheet = { state.openModelSheet() },
                         )
                     } else {
@@ -269,7 +268,7 @@ fun OrtziRoot(state: OrtziState) {
                         onOpenConversation = { id -> state.openConversation(id) },
                         onOpenSearch = { state.openSearch() },
                         onOpenDraft = { place -> state.openDraft(place) },
-                        onOpenPlaceSheet = { state.openPlaceSheet() },
+                        onOpenNewDraft = { state.openDefaultDraft() },
                     )
                 }
             }
@@ -290,14 +289,6 @@ fun OrtziRoot(state: OrtziState) {
                     .padding(start = 12.dp, end = 12.dp, bottom = bottomOffset),
             )
         }
-    }
-
-    if (state.showPlaceSheet) {
-        PlaceSheet(
-            state = state,
-            onDismiss = { state.closePlaceSheet() },
-            onPickPlace = { place -> state.pickPlace(place) },
-        )
     }
 
     if (state.showModelSheet) {
