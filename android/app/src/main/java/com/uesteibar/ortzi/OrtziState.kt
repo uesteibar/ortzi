@@ -141,6 +141,8 @@ class OrtziState(
     var searchOpen: Boolean by mutableStateOf(false)
         private set
 
+    private var trail: List<String> = emptyList()
+
     var activeDraft: ActiveDraft? by mutableStateOf(null)
         private set
 
@@ -526,6 +528,7 @@ class OrtziState(
         loadingOlderConversationId = null
         searchOpen = false
         activeDraft = null
+        trail = emptyList()
         showModelSheet = false
         showEffortSheet = false
         snackbar = null
@@ -963,6 +966,7 @@ class OrtziState(
             }
         }
         discardVoiceRecording()
+        forgetTrailAtHome()
         searchOpen = false
         closedForBackground = false
         editingQueuedId = null
@@ -1029,11 +1033,44 @@ class OrtziState(
     fun closeDraft() {
         val current = activeDraft ?: return
         discardVoiceRecording()
-        activeDraft = null
         val returnId = current.returnToConversationId
-        if (returnId != null) {
-            openConversation(returnId)
+        when {
+            returnId == null -> activeDraft = null
+            exists(returnId) -> openConversation(returnId)
+            else -> {
+                activeDraft = null
+                back()
+            }
         }
+    }
+
+    /** Back from a chat: to the chat he came from, else to Home. */
+    fun back() {
+        val (target, rest) = BackTrail.pop(trail, openConversationId, ::exists)
+        if (target == null) {
+            closeConversation()
+        } else {
+            trail = rest
+            openConversation(target)
+        }
+    }
+
+    private fun exists(conversationId: String): Boolean =
+        roster?.bots.orEmpty().any { bot ->
+            bot.chat.conversationId == conversationId ||
+                bot.projects.any { project ->
+                    project.sessions.any { it.conversationId == conversationId }
+                }
+        }
+
+    /** A move that starts at Home starts a new trail. */
+    private fun forgetTrailAtHome() {
+        if (openConversationId == null && activeDraft == null) trail = emptyList()
+    }
+
+    /** The draft became a session: the chat that it was started from is now under it. */
+    private fun leaveTrailBehindDraft() {
+        activeDraft?.returnToConversationId?.let { trail = BackTrail.push(trail, it) }
     }
 
     fun draftTextForPlace(place: Place): String =
@@ -1121,6 +1158,7 @@ class OrtziState(
                         Formatting.draftPlaceKey(it.draft.place.botId, it.draft.place.projectId) == placeKey
                     } == true
                     if (stillOnDraft) {
+                        leaveTrailBehindDraft()
                         activeDraft = null
                         searchOpen = false
                         closedForBackground = false
@@ -1142,6 +1180,7 @@ class OrtziState(
         val active = core ?: return
         val previous = openConversationId
         discardVoiceRecording()
+        forgetTrailAtHome()
         clearPendingPatches()
         loadingOlderConversationId = null
         searchOpen = false
@@ -1216,6 +1255,7 @@ class OrtziState(
         val current = openConversationId ?: return
         discardVoiceRecording()
         clearPendingPatches()
+        trail = emptyList()
         loadingOlderConversationId = null
         editingQueuedId = null
         openConversationId = null
@@ -1938,6 +1978,7 @@ class OrtziState(
                                 Formatting.draftPlaceKey(it.draft.place.botId, it.draft.place.projectId) == target.placeKey
                             } == true
                             if (stillOnDraft) {
+                                leaveTrailBehindDraft()
                                 activeDraft = null
                                 searchOpen = false
                                 closedForBackground = false
