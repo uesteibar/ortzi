@@ -4,7 +4,9 @@ mod support;
 
 use std::time::Duration;
 
-use ortzi_core::{ApprovalDecision, Composer, Effort, ItemBody, OrtziError, PlaceRef, Request};
+use ortzi_core::{
+    ApprovalDecision, Composer, Effort, ItemBody, ModelPrefs, OrtziError, PlaceRef, Request,
+};
 use serde_json::{Value, json};
 use support::fake_gateway::{FakeGateway, NEW_SESSION};
 use support::recording::Recording;
@@ -928,7 +930,7 @@ fn the_model_and_the_effort_of_a_conversation_change_on_the_gateway() {
     assert_eq!(sent["operation"], "model");
     assert_eq!(
         sent["payload"],
-        json!({"model": "other-model", "provider": "custom"})
+        json!({"model": "other-model", "provider": "custom", "reasoning": "high"})
     );
     assert_eq!(sent["expected_revision"], 1);
 
@@ -983,7 +985,12 @@ fn a_change_at_a_passed_revision_is_sent_at_the_present_one() {
 
 #[test]
 fn a_change_that_the_gateway_refuses_is_taken_back() {
-    let gateway = FakeGateway::start(state("slow"));
+    let mut held = state("slow");
+    let info = json!({"model": "fake-model", "provider": "custom", "reasoning_effort": "medium"});
+    let resumed = json!({"session_id": "slow", "revision": 1, "execution_generation": 1,
+                         "info": info});
+    held.answers.insert("session.resume".into(), resumed);
+    let gateway = FakeGateway::start(held);
     let harness = choosing(&gateway);
     gateway
         .state
@@ -991,11 +998,21 @@ fn a_change_that_the_gateway_refuses_is_taken_back() {
         .unwrap()
         .refusals
         .insert("session.mutate".into(), "not_allowed".into());
+    wait_for("the effort of the session", || {
+        composer(&harness, "slow").effort == Effort::Medium
+    });
+    let prefs = ModelPrefs {
+        kept: None,
+        efforts: [(OTHER.to_string(), Effort::Low)].into(),
+    };
+    harness.core.set_model_prefs(prefs).unwrap();
 
     harness.core.set_model("slow".into(), OTHER.into()).unwrap();
 
-    wait_for("the model that it has", || {
-        composer(&harness, "slow").model_id == "custom/fake-model"
+    // Neither the model nor the effort that it would have brought.
+    wait_for("the model and the effort that it has", || {
+        let now = composer(&harness, "slow");
+        now.model_id == "custom/fake-model" && now.effort == Effort::Medium
     });
 }
 

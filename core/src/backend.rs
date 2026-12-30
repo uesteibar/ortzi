@@ -95,7 +95,8 @@ pub(crate) enum Command {
     SetModel {
         conversation_id: String,
         model_id: String,
-        /// The effort that the change of model brings, when it differs from the present one.
+        /// The effort of the conversation with this model. `None`: the model has no effort setting.
+        /// Both are one change: a backend that cannot take the model takes neither.
         effort: Option<Effort>,
     },
     SetEffort {

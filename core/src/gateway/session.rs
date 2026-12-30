@@ -18,7 +18,7 @@ use super::silent;
 use super::turn::Turn;
 use super::wire::{
     Capability, Complete, Info, ModelOptions, PendingInput, PendingPrompt, Profile, ProviderModels,
-    ReadState, Row, Signal, StoredSession, TextPlace, Transcript, TreeProject,
+    ReadState, Row, Signal, StoredSession, TextPlace, Transcript, TreeProject, UsedModel,
 };
 use super::words::words;
 use crate::backend::Attached;
@@ -69,6 +69,9 @@ pub(crate) struct Change {
 impl Change {
     pub const MODEL: &str = "model";
     pub const ARCHIVE: &str = "archive";
+    pub const EFFORT: &str = "reasoning";
+    /// The effort in the payload of a change of the model.
+    const MODEL_EFFORT: &str = "reasoning";
     /// What the gateway files next to a session in its list: here, whether it is read.
     pub const SIDEBAR: &str = "sidebar";
     /// A new title. It is never held for later, and its answer is waited for.
@@ -96,17 +99,22 @@ impl Change {
     }
 
     /// To a model that is named as [`model_id`] names it.
-    pub fn model(id: &str) -> Self {
+    /// The model, and the effort to use it with. The gateway takes both or none.
+    pub fn model(id: &str, effort: Option<Effort>) -> Self {
         let (provider, model) = id.split_once('/').unwrap_or(("", id));
+        let mut payload = json!({"model": model, "provider": provider});
+        if let Some(effort) = effort {
+            payload[Self::MODEL_EFFORT] = json!(effort);
+        }
         Change {
             operation: Self::MODEL,
-            payload: json!({"model": model, "provider": provider}),
+            payload,
         }
     }
 
     pub fn effort(effort: Effort) -> Self {
         Change {
-            operation: "reasoning",
+            operation: Self::EFFORT,
             payload: json!({"effort": effort}),
         }
     }
@@ -1354,7 +1362,12 @@ impl Sessions {
     }
 
     /// The models that the bots offer, and what each uses when nothing else is chosen.
-    pub fn apply_models(&mut self, world: &mut World, offered: Vec<(String, ModelOptions)>) {
+    pub fn apply_models(
+        &mut self,
+        world: &mut World,
+        offered: Vec<(String, ModelOptions)>,
+        used: &[UsedModel],
+    ) {
         world.models_listed += 1;
         world.models.clear();
         world.bot_offers.clear();
@@ -1382,6 +1395,10 @@ impl Sessions {
                 world.bot_model_ids.insert(profile, id);
             }
         }
+        let used = used.iter();
+        world.used_model_ids = used
+            .map(|u| listed(&world.models, &u.model, Some(&u.provider)))
+            .collect();
         // The conversations that were read before this name their models as the gateway does.
         for conv in &mut world.convs {
             if conv.model_id.is_empty() {
@@ -1403,9 +1420,20 @@ impl Sessions {
             // A listing that still says what it was is from before this.
             thread.heard_archived = Some(!archived);
         }
-        thread
-            .held
-            .retain(|held| held.operation != change.operation);
+        // The model's change carries an effort too: of two choices of it the later one counts.
+        if change.operation == Change::EFFORT {
+            for held in &mut thread.held {
+                if held.operation == Change::MODEL
+                    && held.payload.get(Change::MODEL_EFFORT).is_some()
+                {
+                    held.payload[Change::MODEL_EFFORT] = change.payload["effort"].clone();
+                }
+            }
+        }
+        let with_effort = change.payload.get(Change::MODEL_EFFORT).is_some();
+        thread.held.retain(|held| {
+            held.operation != change.operation && !(with_effort && held.operation == Change::EFFORT)
+        });
         if thread.busy {
             thread.held.push(change.clone());
         }
@@ -1444,12 +1472,16 @@ impl Sessions {
                 conv.archived = archived;
                 conv.unread = !archived && conv.unread_before_archive;
             }
-        } else if operation == Change::MODEL {
-            if let Some(model) = &thread.heard_model {
+        } else {
+            // A change of the model carries the effort, so its refusal takes both back.
+            if operation == Change::MODEL
+                && let Some(model) = &thread.heard_model
+            {
                 conv.model_id = listed(&world.models, model, thread.heard_provider.as_deref());
             }
-        } else if let Some(effort) = &thread.heard_effort {
-            conv.effort = effort_named(effort).unwrap_or(Effort::High);
+            if let Some(effort) = &thread.heard_effort {
+                conv.effort = effort_named(effort).unwrap_or(Effort::High);
+            }
         }
     }
 

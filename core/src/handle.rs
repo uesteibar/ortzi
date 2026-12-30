@@ -1392,7 +1392,7 @@ impl OrtziCore {
                 Command::SetModel {
                     conversation_id,
                     model_id,
-                    effort: effort.filter(|effort| *effort != current),
+                    effort,
                 },
                 now_ms,
             );

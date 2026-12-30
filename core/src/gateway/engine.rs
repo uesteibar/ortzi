@@ -20,8 +20,8 @@ use super::queue::Replacement;
 use super::session::{ABOUT_TO_START, Change, Listing, Reported, Sessions, Statuses, WAITING};
 use super::tasks::{self, Processes, Stopped, Subagents};
 use super::wire::{
-    ActiveSessions, Asset, Event, Method, ModelOptions, Profile, Profiles, ProjectTree, ReadState,
-    Replay, Resumed, ServedFile, SessionList, Signal, Submitted, Transcript,
+    ActiveSessions, Asset, Event, Method, ModelOptions, ModelUsage, Profile, Profiles, ProjectTree,
+    ReadState, Replay, Resumed, ServedFile, SessionList, Signal, Submitted, Transcript, UsedModel,
 };
 use crate::OrtziCore;
 use crate::backend::{Attached, Carried};
@@ -34,6 +34,9 @@ const NOT_TAKEN: &str = "The gateway could not take";
 
 const SESSIONS_PATH: &str = "api/profiles/sessions?profile=all&limit=500&archived=include";
 const TREE_PATH: &str = "api/profiles/projects/tree";
+const USAGE_PATH: &str = "api/analytics/models";
+/// How far back the models that he used count for the first list of them.
+const USAGE_DAYS: &str = "90";
 /// The rows that an opened conversation starts with, and that each older page adds.
 const NEWEST_ROWS: u32 = 200;
 /// The rows that show first: some screens of them, a fraction of the whole page to send.
@@ -201,7 +204,8 @@ enum Note {
         /// What runs and what waits at the moment of attaching.
         answer: Box<Reported>,
     },
-    Models(Vec<(String, ModelOptions)>),
+    /// What each profile is offered, and what the sessions of all of them used.
+    Models(Vec<(String, ModelOptions)>, Vec<UsedModel>),
     /// What runs for a conversation. A list that could not be read is missing.
     Tasks(String, Option<Processes>, Option<Subagents>),
     /// What came of stopping a task, by conversation and task, and who waits to hear it.
@@ -441,6 +445,20 @@ impl Gateway {
             }
         }
         options
+    }
+
+    /// The models that conversations of these profiles were held with. A gateway that does not
+    /// say has none.
+    async fn used_models(&self, profiles: &[String]) -> Vec<UsedModel> {
+        let mut used = Vec::new();
+        for profile in profiles {
+            let query = [("profile", profile.as_str()), ("days", USAGE_DAYS)];
+            let found = self.rest.get_with::<ModelUsage>(USAGE_PATH, &query).await;
+            if let Ok(found) = found {
+                used.extend(found.models.into_iter().filter(UsedModel::chosen));
+            }
+        }
+        used
     }
 
     /// Makes a session and returns its id. The gateway attaches its maker to it.
@@ -1747,8 +1765,11 @@ impl Engine {
                     let gateway = gateway.clone();
                     let profiles = self.profiles.clone();
                     tokio::spawn(async move {
-                        let options = gateway.model_options(&profiles).await;
-                        gateway.note(Note::Models(options));
+                        let (options, used) = tokio::join!(
+                            gateway.model_options(&profiles),
+                            gateway.used_models(&profiles),
+                        );
+                        gateway.note(Note::Models(options, used));
                     });
                 }
             }
@@ -1823,8 +1844,8 @@ impl Engine {
                 self.tasks.stirred(&conversation_id);
                 self.attached.insert(live_id, conversation_id);
             }
-            Note::Models(options) => {
-                core.update(|world, _, _| self.sessions().apply_models(world, options));
+            Note::Models(options, used) => {
+                core.update(|world, _, _| self.sessions().apply_models(world, options, &used));
             }
             Note::Picture(bot, Ok(asset)) => {
                 core.update(|world, _, _| self.sessions().pictured(world, &bot, asset.data));

@@ -417,3 +417,11 @@ Choices made while building, where the documents did not decide. One line of rea
 - **A reply with words and a closing marker line is silent, as the brief says.** The gateway's own chats show the words.
 - **The bracketed-prefix and damaged-marker forms of scheduled jobs are not taken.** Ortzi lists no scheduled sessions.
 - **The gateway's unread mark is dropped when only markers are newer than the read time.** For that the unread sessions are read at the first listing.
+
+## I1 · core 15: the models that he keeps
+
+- **A model with no remembered effort takes the conversation's, else the offered level fewest steps of the scale away, the lower of two.** The lower one costs less.
+- **A model that only did errands is not one that he used.** The gateway lists title and compression models with tokens and no average per session; the first list leaves them out.
+- **Only `setEffort` remembers.** An effort given to `createSession` is not remembered.
+- **`setModelPrefs` with nothing stored changes nothing,** so the fixture keeps its own list and remembered effort.
+- **A choice of effort made during a turn also replaces the effort of the model change that is held,** so the older one cannot come back when both are sent again.

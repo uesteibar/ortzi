@@ -257,6 +257,11 @@ held back. A message that names the marker inside a sentence shows as it is.
 - What a bot is offered is what the model picker of the official app can reach for it, in the
   order of the gateway: the providers that are set up; a fast, large or dated form of a listed
   model is left out, unless it is in use.
+- The first list of the models that he keeps comes from `GET /api/analytics/models` of each bot
+  over 90 days, asked once per connection with the model options. A model that only did errands,
+  such as naming sessions, does not count. A gateway that does not answer has no use.
+- `setModel` is one `session.mutate` of the model with its `reasoning`, so a gateway that refuses
+  the model keeps the effort too.
 - `ModelOption.price` is what the gateway says a million tokens cost, or null. The gateway may
   learn prices after the first listing.
 - Every intent works. `search` and `places` work on what the core holds.

@@ -2,7 +2,9 @@
 
 mod support;
 
-use ortzi_core::{ModelList, ModelPrice};
+use std::collections::HashMap;
+
+use ortzi_core::{Effort, ModelList, ModelPrefs, ModelPrice, PlaceRef};
 use serde_json::{Value, json};
 use support::Harness;
 use support::fake_gateway::{FakeGateway, State};
@@ -176,4 +178,243 @@ fn a_model_carries_the_price_that_the_gateway_says() {
         free: false,
     };
     assert_eq!(prices, [&Some(dear), &None]);
+}
+
+/// A row of the gateway's usage: a model that sessions of a bot talked with.
+fn used(provider: &str, model: &str) -> Value {
+    json!({"model": model, "provider": provider, "input_tokens": 900, "output_tokens": 100,
+           "avg_tokens_per_session": 1000.0, "sessions": 1})
+}
+
+/// A row for a model that only did errands, such as naming sessions. Nobody chose it.
+fn aside(provider: &str, model: &str) -> Value {
+    json!({"model": model, "provider": provider, "input_tokens": 900, "output_tokens": 100,
+           "avg_tokens_per_session": 0, "sessions": 1})
+}
+
+/// `alpha` is offered five models of each of two providers, and `beta` one of another.
+fn two_providers() -> State {
+    let providers = json!([
+        {"slug": "zed", "name": "Zed", "models": ["a1", "a2", "a3", "a4", "a5"]},
+        {"slug": "amp", "name": "Amp", "models": ["b1", "b2", "b3", "b4", "b5"]},
+    ]);
+    let mut state = offering(providers, "zed", "a1");
+    let other = json!({
+        "providers": [{"slug": "theirs", "name": "Theirs", "models": ["for-beta"]}],
+        "provider": "theirs",
+        "model": "for-beta",
+    });
+    state.options.insert("beta".into(), other);
+    state
+}
+
+/// The names in the list of a draft of `alpha`, as the selector shows it.
+fn shown(harness: &Harness) -> Vec<String> {
+    let list = harness
+        .core
+        .models(String::new(), Some("alpha".into()), None, false);
+    names(&list).into_iter().map(String::from).collect()
+}
+
+fn keeping(ids: &[&str]) -> ModelPrefs {
+    ModelPrefs {
+        kept: Some(ids.iter().map(|id| id.to_string()).collect()),
+        efforts: HashMap::new(),
+    }
+}
+
+fn remembering(efforts: &[(&str, Effort)]) -> ModelPrefs {
+    ModelPrefs {
+        kept: None,
+        efforts: efforts.iter().map(|(id, e)| (id.to_string(), *e)).collect(),
+    }
+}
+
+#[test]
+fn the_first_list_holds_what_he_chose_on_the_gateway_lately() {
+    let mut state = two_providers();
+    let rows = json!([
+        used("zed", "a4"),
+        aside("zed", "a5"),
+        used("gone", "retired")
+    ]);
+    state.used.insert("alpha".into(), rows);
+    state.used.insert("beta".into(), json!([used("amp", "b5")]));
+    let gateway = FakeGateway::start(state);
+    let harness = choosing(&gateway);
+
+    assert_eq!(shown(&harness), ["a4", "b5"]);
+    assert_eq!(shown(&harness), ["a4", "b5"]);
+    // Once for each profile, however often the list is looked at.
+    let seen = gateway.state.lock().unwrap().seen.clone();
+    let asked = seen
+        .iter()
+        .filter(|r| r.starts_with("get /api/analytics/models"));
+    let asked: Vec<_> = asked.collect();
+    assert_eq!(asked.len(), 3, "{asked:?}");
+    assert!(asked.iter().all(|r| r.contains("days=90")), "{asked:?}");
+}
+
+#[test]
+fn with_no_use_the_first_list_is_the_first_three_of_each_provider() {
+    let gateway = FakeGateway::start(two_providers());
+    let harness = choosing(&gateway);
+
+    assert_eq!(shown(&harness), ["a1", "a2", "a3", "b1", "b2", "b3"]);
+}
+
+#[test]
+fn the_list_that_he_keeps_holds_those_and_the_model_of_the_conversation() {
+    let gateway = FakeGateway::start(two_providers());
+    let harness = choosing(&gateway);
+    let core = &harness.core;
+
+    core.set_model_prefs(keeping(&["zed/a5", "amp/b4"]))
+        .unwrap();
+
+    assert_eq!(shown(&harness), ["a5", "b4"]);
+    let of_session = core.models(String::new(), None, Some(SESSION.into()), false);
+    assert_eq!(names(&of_session), ["a5", "b4", "fake-model"]);
+    // Everything of this bot, and nothing of another.
+    let all = of_bot(&harness, "alpha");
+    let expected = ["a1", "a2", "a3", "a4", "a5", "b1", "b2", "b3", "b4", "b5"];
+    assert_eq!(names(&all), expected);
+    let found = core.models("a2".into(), Some("alpha".into()), None, false);
+    let found: Vec<_> = found.matches.iter().map(|m| (&*m.name, m.kept)).collect();
+    assert_eq!(found, [("a2", false)]);
+}
+
+#[test]
+fn the_first_change_of_the_list_makes_it_his_own_and_the_shell_is_told() {
+    let mut state = two_providers();
+    state
+        .used
+        .insert("alpha".into(), json!([used("zed", "a4")]));
+    let gateway = FakeGateway::start(state);
+    let harness = choosing(&gateway);
+
+    harness.core.keep_model("amp/b2".into(), true).unwrap();
+
+    assert_eq!(shown(&harness), ["a4", "b2"]);
+    wait_for("the list to store", || {
+        harness.stored_prefs() == Some(keeping(&["zed/a4", "amp/b2"]))
+    });
+}
+
+#[test]
+fn a_model_brings_back_the_effort_that_he_used_with_it() {
+    let gateway = FakeGateway::start(state(SESSION));
+    let harness = switching(&gateway);
+    let core = &harness.core;
+
+    core.set_effort(SESSION.into(), Effort::Low).unwrap();
+    gateway.called("session.mutate");
+    core.set_model(SESSION.into(), "custom/other-model".into())
+        .unwrap();
+    gateway.called("session.mutate");
+    core.set_effort(SESSION.into(), Effort::Max).unwrap();
+    gateway.called("session.mutate");
+    core.set_model(SESSION.into(), "custom/fake-model".into())
+        .unwrap();
+
+    // The model and its effort are one change: the gateway takes both or none.
+    let sent = gateway.called("session.mutate");
+    assert_eq!(sent["operation"], "model");
+    let payload = json!({"model": "fake-model", "provider": "custom", "reasoning": "low"});
+    assert_eq!(sent["payload"], payload);
+    assert_eq!(harness.conversation(SESSION).composer.effort, Effort::Low);
+    let efforts = remembering(&[
+        ("custom/fake-model", Effort::Low),
+        ("custom/other-model", Effort::Max),
+    ]);
+    wait_for("the efforts to store", || {
+        harness.stored_prefs().as_ref() == Some(&efforts)
+    });
+}
+
+#[test]
+fn a_model_with_no_effort_of_his_gets_the_nearest_that_it_offers() {
+    let providers = json!([{"slug": "custom", "name": "Custom",
+    "models": ["fake-model", "two", "plain"],
+    "capabilities": {
+        "two": {"reasoning": true, "reasoning_efforts": ["low", "high"],
+                "can_disable_reasoning": false},
+        "plain": {"reasoning": false},
+    }}]);
+    let gateway = FakeGateway::start(offering(providers, "custom", "fake-model"));
+    let harness = switching(&gateway);
+    let info = json!({"reasoning_effort": "medium"});
+    gateway.event(Some(SESSION), "session.info", info);
+    wait_for("the effort of the session", || {
+        harness.conversation(SESSION).composer.effort == Effort::Medium
+    });
+    let sent = |model: &str| {
+        harness
+            .core
+            .set_model(SESSION.into(), model.into())
+            .unwrap();
+        gateway.called("session.mutate")["payload"].clone()
+    };
+
+    // `low` and `high` are as near to `medium`: the lower one.
+    assert_eq!(sent("custom/two")["reasoning"], "low");
+    assert_eq!(sent("custom/plain").get("reasoning"), None);
+}
+
+#[test]
+fn a_choice_of_effort_during_a_turn_is_not_undone_by_the_model_chosen_before_it() {
+    let gateway = FakeGateway::start(state(SESSION));
+    let harness = switching(&gateway);
+    let info = |payload| gateway.event(Some(SESSION), "session.info", payload);
+    info(json!({"running": true, "reasoning_effort": "medium"}));
+    wait_for("the turn", || {
+        harness.conversation(SESSION).composer.effort == Effort::Medium
+    });
+    let core = &harness.core;
+
+    core.set_model(SESSION.into(), "custom/other-model".into())
+        .unwrap();
+    gateway.called("session.mutate");
+    core.set_effort(SESSION.into(), Effort::Max).unwrap();
+    gateway.called("session.mutate");
+    info(json!({"running": false}));
+
+    let again = [(); 2].map(|_| gateway.called("session.mutate"));
+    let model = again.iter().find(|s| s["operation"] == "model").unwrap();
+    assert_eq!(model["payload"]["reasoning"], "max");
+}
+
+#[test]
+fn a_new_session_starts_with_the_effort_that_its_model_remembers() {
+    let gateway = FakeGateway::start(state(SESSION));
+    let harness = switching(&gateway);
+    let core = &harness.core;
+    core.set_model_prefs(remembering(&[("custom/fake-model", Effort::Low)]))
+        .unwrap();
+    let place = PlaceRef {
+        bot_id: "alpha".into(),
+        project_id: None,
+    };
+
+    assert_eq!(
+        core.draft(place.clone()).unwrap().composer.effort,
+        Effort::Low
+    );
+    core.create_session(place, "Go.".into(), None, None, None)
+        .unwrap();
+
+    assert_eq!(gateway.called("session.create")["reasoning"], "low");
+}
+
+/// An open session, on a gateway with two plain models.
+fn switching(gateway: &FakeGateway) -> Harness {
+    let harness = opened(gateway, SESSION);
+    wait_for("the models", || {
+        !harness
+            .core
+            .models(String::new(), None, None, false)
+            .groups
+            .is_empty()
+    });
+    harness
 }

@@ -236,10 +236,8 @@ impl Backend for GatewayBackend {
                 model_id,
                 effort,
             } => {
-                self.change(conversation_id.clone(), session::Change::model(&model_id));
-                if let Some(effort) = effort {
-                    self.change(conversation_id, session::Change::effort(effort));
-                }
+                let change = session::Change::model(&model_id, effort);
+                self.change(conversation_id, change);
             }
             Command::SetEffort {
                 conversation_id,

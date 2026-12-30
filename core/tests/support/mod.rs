@@ -120,6 +120,15 @@ impl Harness {
             .count()
     }
 
+    /// What the shell was last told to store of his models.
+    pub fn stored_prefs(&self) -> Option<ModelPrefs> {
+        let pushes = self.recorder.pushes.lock().unwrap();
+        pushes.iter().rev().find_map(|p| match p {
+            Push::ModelPrefsChanged(prefs) => Some(prefs.clone()),
+            _ => None,
+        })
+    }
+
     pub fn roster_pushes(&self) -> usize {
         self.recorder
             .pushes

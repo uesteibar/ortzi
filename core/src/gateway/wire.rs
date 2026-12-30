@@ -530,6 +530,35 @@ pub(crate) struct ReadState {
     pub last_read_at: Option<f64>,
 }
 
+/// `GET /api/analytics/models`: the models that the sessions of a profile talked with.
+#[derive(Debug, Deserialize)]
+pub(crate) struct ModelUsage {
+    pub models: Vec<UsedModel>,
+}
+
+#[derive(Debug, Deserialize)]
+pub(crate) struct UsedModel {
+    pub model: String,
+    /// The provider that billed it, empty when the gateway does not know.
+    #[serde(default)]
+    pub provider: String,
+    #[serde(default)]
+    input_tokens: Option<f64>,
+    #[serde(default)]
+    output_tokens: Option<f64>,
+    #[serde(default)]
+    avg_tokens_per_session: Option<f64>,
+}
+
+impl UsedModel {
+    /// Whether a conversation was held with it. The gateway also lists a model that only did
+    /// errands, such as naming sessions, and gives that row tokens and no average.
+    pub fn chosen(&self) -> bool {
+        let tokens = self.input_tokens.unwrap_or_default() + self.output_tokens.unwrap_or_default();
+        self.avg_tokens_per_session.unwrap_or_default() > 0.0 || tokens == 0.0
+    }
+}
+
 /// `GET /api/profiles/projects/tree`
 #[derive(Debug, Deserialize)]
 pub(crate) struct ProjectTree {
