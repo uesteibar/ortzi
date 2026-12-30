@@ -32,7 +32,7 @@ One handle, `OrtziCore`, and one listener, `CoreListener`.
 | `stopTask(conversationId, taskId)` | stops a running task. See "Tasks" |
 | `search(query, commands?)` | `SearchResults`, grouped. See "The finder" |
 | `places(query)` | `Places` |
-| `models(query, botId?, conversationId?, all?)` | `ModelList` of the bot of the conversation, or of `botId` for a draft. With neither, of every bot. See "The models that he keeps" |
+| `models(query, botId?, conversationId?, all?, inUse?)` | `ModelList` of the bot of the conversation, or of `botId` for a draft, with `inUse` the model that the draft holds. With neither, of every bot. See "The models that he keeps" |
 | `setModelPrefs(prefs)` | what the device stored of his models, given at start. With nothing stored (`kept: null`, no efforts) it changes nothing |
 | `keepModel(modelId, kept)` | puts a model on the list that he keeps, or takes it off |
 | `setPinnedBots(botIds)` | the bots pinned to the top, in order. The shell keeps the list and gives it after each connect and on each change. Unknown ids are ignored |
@@ -104,6 +104,14 @@ running turn is a steer.
 - `setEffort` and `createSession` refuse a level that the model does not offer, with a reason such
   as `plain has no effort setting`. `createSession` with a model that has no effort setting ignores
   the effort.
+- **A choice that was not taken is said in `composer.refused`**: one sentence, `The gateway refused
+  the model <name>: <reason>.` (or `level <label>`), or `The model was not changed.` (or `The level
+  was not changed.`) when no answer came. It is about a choice that the intent had already accepted;
+  a call that is turned down at once gives `refused` as before. It comes with the conversation's
+  patch and stays until his next `setModel` or `setEffort` in that conversation, or the next message
+  that he sends there. When two choices fail in a row it keeps the first.
+- **A message does not overtake a pick.** `send`, `queue`, `editQueued` and `removeQueued` that
+  follow a change of the model or effort wait until the gateway has answered the change.
 
 ## The models that he keeps
 
@@ -113,10 +121,10 @@ start, and never edits it.
 
 - `ModelPrefs` is `{ kept: string[] | null, efforts: { [modelId]: Effort } }`. `kept` is null until
   he edits the list. `modelPrefsChanged` carries the whole value each time it changes.
-- `models` without a query: `groups` holds the models that he keeps and, with a `conversationId`,
-  the model of that conversation, in the gateway's order. A group with no model is left out. With
-  `all: true` it holds every model that the gateway offers this bot, for "Edit list". With a query,
-  `matches` searches every one of them, kept or not.
+- `models` without a query: `groups` holds the models that he keeps and the model in use (that of
+  the `conversationId`, or `inUse` for a draft), in the gateway's order. A group with no model is
+  left out. With `all: true` it holds every model that the gateway offers this bot, for "Edit list".
+  With a query, `matches` searches every one of them, kept or not.
 - `ModelOption.kept` says whether the model is on the list. `lastEffort` is the effort that he last
   used with it, null when there is none or the model does not offer that level any more.
   `startEffort` is what a new session with it starts with: `lastEffort`, else the usual one; null
@@ -127,7 +135,10 @@ start, and never edits it.
 - `setModel` also sets the conversation's effort: the remembered one of the new model; else the
   present one, if the model offers it; else the offered level that is the fewest steps of the scale
   away, the lower of two as near. A model without an effort setting changes no effort.
-- `setEffort` remembers the level for the model of the conversation.
+- **What is remembered is what ran.** A level is remembered when the gateway has taken it, for the
+  model that runs then: after a pick that the gateway takes to another id, for that id and not for
+  the row that he pressed. A refused level leaves what was remembered before. During a turn, when
+  the gateway holds a pick back, a level is remembered only if it was for the model that still runs.
 - `createSession` with a `modelId` and an `effort` remembers that level for that model, as
   `setEffort` does: a draft is where he often chooses. Without an `effort` it uses the remembered
   effort of its model. A draft's `composer.effort` is that model's `startEffort`.
@@ -271,8 +282,8 @@ held back. A message that names the marker inside a sentence shows as it is.
 - The changes of one conversation are sent one after the other, in the order of the intents. The
   conversation shows his last choice until the gateway has answered it: nothing that the gateway
   said before then moves the model or the effort. After that answer it shows what the gateway runs.
-  A refused model or effort goes back to what runs, **with no reason**: the intent has returned by
-  then, and no view model carries a notice.
+  A refused model or effort goes back to what runs, and `composer.refused` gives the gateway's own
+  reason.
 - **A gateway with a named provider (`providers` or `custom_providers`) cannot take a session back
   to the default endpoint (`model.base_url`) for a model that both offer** (Hermes 1.0.5 and
   1.1.2): it takes `custom`, or no provider, to the named one. `createSession` can start on the
