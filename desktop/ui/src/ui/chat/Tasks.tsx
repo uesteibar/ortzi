@@ -62,6 +62,10 @@ function TaskItem({ task }: { task: Task }) {
   const toggle = () => setOpen((was) => !was);
   const { out, why, stop } = useStop(task.id);
   const row = useRef<HTMLLIElement>(null);
+  // Opened text comes into view. A row taller than the list starts at its line. It does not glide.
+  useLayoutEffect(() => {
+    if (open) row.current!.scrollIntoView({ block: 'nearest' });
+  }, [open]);
   // The focus of a task that ends goes to the row beside it.
   useLayoutEffect(() => {
     const own = row.current!;

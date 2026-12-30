@@ -10,6 +10,7 @@ import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.getBoundsInRoot
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -18,6 +19,7 @@ import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.height
 import com.uesteibar.ortzi.ui.TasksTray
+import kotlin.math.abs
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -37,7 +39,7 @@ class OrtziTaskRowTest {
     )
     private val stopped = mutableListOf<String>()
 
-    private fun show() {
+    private fun show(tasks: List<Task> = this.tasks) {
         rule.setContent {
             Column(Modifier.height(420.dp)) {
                 TasksTray(
@@ -97,5 +99,30 @@ class OrtziTaskRowTest {
         rule.onNodeWithTag("tasks_toggle").performClick()
         rule.onNodeWithTag("tasks_toggle").performClick()
         assertTrue(!shown("task_detail_look"))
+    }
+
+    private fun top(tag: String) = rule.onNodeWithTag(tag, useUnmergedTree = true).getUnclippedBoundsInRoot().top
+    private fun bottom(tag: String) =
+        rule.onNodeWithTag(tag, useUnmergedTree = true).getUnclippedBoundsInRoot().bottom
+
+    @Test
+    fun openingARowBringsItsTextIntoView() {
+        show()
+        rule.onNodeWithTag("task_toggle_run").performClick()
+        // Below the tall text of the first row: in view is only its line, at the bottom edge.
+        rule.onNodeWithTag("task_toggle_look").performScrollTo().performClick()
+        rule.waitForIdle()
+        assertTrue(bottom("task_detail_look") <= bottom("tasks_list") + 1.dp)
+        assertTrue(top("task_toggle_look") >= top("tasks_list") - 1.dp)
+    }
+
+    @Test
+    fun aTextTallerThanTheListStartsAtItsRowAndTheListLeavesRoomAbove() {
+        show(tasks.reversed())
+        rule.onNodeWithTag("task_toggle_run").performClick()
+        rule.waitForIdle()
+        assertTrue(abs((top("task_row_run") - top("tasks_list")).value) <= 5f)
+        // 420 dp of chat and 96 dp of composer: the tray takes at most 60 % of the rest.
+        assertTrue(rule.onNodeWithTag("tasks_tray").getBoundsInRoot().height <= (324 * 0.6f + 1f).dp)
     }
 }

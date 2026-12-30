@@ -237,3 +237,29 @@ test('a command that is only known in part says so', async ({ app, core }) => {
   await expect(rows(app).nth(0)).toContainText('The gateway sent only the start');
   await expect(rows(app).nth(1)).not.toContainText('The gateway sent only the start');
 });
+
+test('opening a row brings its text into view, and a text taller than the list starts at the row', async ({ app, core }) => {
+  const goal = Array.from({ length: 12 }, (_, i) => `Step ${i + 1} of the check.`).join('\n');
+  await holdTasks(app, core, (task) => (task.kind === 'subagent' ? { ...task, detail: goal } : task));
+  await app.setViewportSize({ width: 1440, height: 700 });
+  await openConversation(app);
+  await line(app).click();
+  const [tests, review] = [rows(app).nth(0), rows(app).nth(1)];
+  const scrolled = () => list(app).evaluate((el) => el.scrollTop);
+
+  // What is in view stays where it is.
+  await toggle(tests).click();
+  await expect(block(tests)).toBeInViewport({ ratio: 1 });
+  expect(await scrolled()).toBe(0);
+
+  await toggle(review).click();
+  await expect(block(review)).toBeInViewport({ ratio: 1 });
+
+  await toggle(review).click();
+  await app.setViewportSize({ width: 1440, height: 400 });
+  await list(app).evaluate((el) => (el.scrollTop = 0));
+  await toggle(review).click();
+  await expect
+    .poll(async () => Math.abs((await review.boundingBox())!.y - (await list(app).boundingBox())!.y))
+    .toBeLessThanOrEqual(2);
+});
