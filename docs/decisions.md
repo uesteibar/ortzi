@@ -486,3 +486,10 @@ Choices made while building, where the documents did not decide. One line of rea
 - **Age is told by time, not by the gateway's revision:** a listing carries no revision, so what was asked or heard before the answer to his last choice says nothing of the model or the effort.
 - **A refused model or level shows no reason.** No view model or listener carries a notice for it, and a new one needs both shells.
 - **A level stays remembered when the gateway refuses it.** He chose it for that model, and it is offered again with it.
+
+## I1 · core 18: why a pick does not seem to stay (facts from rigs, 1.0.5 and 1.1.2; no change made)
+
+- **The gateway keeps a session's model and level.** Both outlive leaving the session and a gateway restart when set by `session.mutate`; a model also when set at `session.create`.
+- **A guarded model change writes nothing and still answers with success:** `status: "confirmation_required"` and a `confirm` token, which a second `session.mutate` sends back in its payload. The core reads this as taken. Seen for a model with data-training terms and for a session over the context threshold. `session.create` asks nothing.
+- **`session.list` names the model that ran the last turn, `session.resume` the model that the session holds.** They differ after the gateway's `fallback_providers` took a turn. The core shows the list's model.
+- **What to do about either is the owner's choice,** so nothing was built: a confirmation is consent to a price or to terms, and a line about a fallback is new in both shells.
