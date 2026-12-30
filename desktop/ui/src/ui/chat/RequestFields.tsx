@@ -28,6 +28,7 @@ function Masked(props: { label: string; field: RefObject<HTMLInputElement | null
     <input
       ref={props.field}
       type="password"
+      data-value=""
       aria-label={props.label}
       placeholder={props.label}
       onInput={(event) => props.onHas(event.currentTarget.value.length > 0)}
@@ -99,6 +100,7 @@ export function LoginFields({ conversationId, request }: Of<'login'>) {
       <div className="req-f">
         <input
           type="text"
+          data-value=""
           aria-label="Email or user name"
           placeholder="Email or user name"
           value={identifier}

@@ -65,6 +65,7 @@ test('under a masked field the composer is calm, and its text is queued', async 
   const asked = await ask(app, 'sudo');
   await expect(asked).toContainText('sudo systemctl restart example.service');
   await expectCalm(app, 'Message Civic');
+  await composer(app).click();
   await composer(app).fill('Restart the other one too');
   await composer(app).press('Enter');
   await expect(app.getByRole('group', { name: 'Queued messages' })).toContainText('Restart the other');

@@ -30,6 +30,7 @@ import { Recording } from './Recording';
 import { sentList, useSent } from './sent';
 import { filesRoute, startSession, voiceRoute } from './sentNotes';
 import { useFileDrop } from './useFileDrop';
+import { useValueFocus } from './useValueFocus';
 import { useTake, voiceNotes } from './voice';
 
 const MAX_PX = 180;
@@ -58,6 +59,11 @@ export function Composer({ conversationId, editing, onEdited }: Props) {
   const effort = useCore((s) => (s.draft ?? s.conversation)?.composer.effort ?? 'high');
   const modelId = useCore((s) => (s.draft ?? s.conversation)?.composer.modelId ?? '');
   const question = useCore((s) => s.conversation?.request?.type === 'question');
+  /** The card that asks for a value. */
+  const asks = useCore((s) => {
+    const request = s.conversation?.request;
+    return request?.type === 'secret' || request?.type === 'login' ? request.id : undefined;
+  });
   const place = useCore((s) => s.draft?.place);
   const textKey = conversationId ?? (place ? draftKey(place) : '');
   const sent = useSent(textKey);
@@ -190,6 +196,8 @@ export function Composer({ conversationId, editing, onEdited }: Props) {
   useLayoutEffect(() => {
     if (place) field.current?.focus();
   }, [place]);
+  // After the two above: a card that asks for a value comes before them.
+  const intoField = useValueFocus(field, asks, has || voicing);
 
   const record = async () => {
     const failure = await voiceNotes.start(textKey);
@@ -306,6 +314,8 @@ export function Composer({ conversationId, editing, onEdited }: Props) {
         placeholder={placeholder}
         value={text}
         onChange={(e) => write(e.target.value)}
+        // A file that was added just now is not in `has` yet.
+        onFocus={() => (editing || !attached.list(textKey).length) && intoField()}
         onPaste={(e) => {
           if (editing) return;
           const { clipboardData } = e;
