@@ -1668,6 +1668,14 @@ class OrtziState(
         voiceRecording = null
     }
 
+    /** For Settings in debug builds: where the level of the last recording got to. */
+    val lastRecordingLine: String?
+        get() = if (BuildConfig.DEBUG) {
+            voiceController.lastRecording?.line() ?: "Last recording: none yet"
+        } else {
+            null
+        }
+
     fun pendingSendsForConversation(conversationId: String): List<PendingSend> =
         pendingSends.filter { it.target == VoiceTarget.Conversation(conversationId) }
 

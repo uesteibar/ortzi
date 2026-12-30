@@ -1,6 +1,7 @@
 package com.uesteibar.ortzi
 
 import android.content.Context
+import android.media.AudioRecord
 import android.media.MediaRecorder
 import android.os.Build
 import uniffi.ortzi_core.Attachment
@@ -242,6 +243,12 @@ interface VoiceRecorderSession {
     fun pollAmplitude(): Float
     fun stop(): RecordedVoiceFile
     fun cancel()
+
+    /** The level from the last [pollAmplitude] is now in the screen state. */
+    fun onLevelShown() {}
+
+    /** What this recording measured, still readable after it ends. */
+    fun stats(): RecordingStats? = null
 }
 
 fun interface VoiceRecorderFactory {
@@ -280,6 +287,11 @@ class VoiceRecordingController(
     private var recordedFile: RecordedVoiceFile? = null
     private var startedAtMs: Long = 0L
 
+    private var lastSession: VoiceRecorderSession? = null
+
+    val lastRecording: RecordingStats?
+        get() = lastSession?.stats()
+
     fun hasRecordedFile(): Boolean = recordedFile != null
 
     fun start(target: VoiceTarget): VoiceStartResult {
@@ -290,6 +302,7 @@ class VoiceRecordingController(
             return VoiceStartResult.Failed(e.message?.takeIf { it.isNotBlank() } ?: "Could not start recording.")
         }
         activeSession = session
+        lastSession = session
         startedAtMs = clockMs()
         state = VoiceRecordingUiState(
             phase = VoiceRecordingPhase.RECORDING,
@@ -316,10 +329,12 @@ class VoiceRecordingController(
      */
     fun recordSample(level: Float): Boolean {
         val current = state ?: return false
-        if (activeSession == null || current.phase != VoiceRecordingPhase.RECORDING) return false
+        val session = activeSession ?: return false
+        if (current.phase != VoiceRecordingPhase.RECORDING) return false
 
         val rawElapsed = (clockMs() - startedAtMs).coerceAtLeast(0L)
         val nextLevels = VoiceRecordingMath.appendLevel(current.levels, level)
+        session.onLevelShown()
 
         if (rawElapsed >= VoiceNoteDefaults.MAX_DURATION_MS) {
             return stopForLimit(current, nextLevels)
@@ -502,15 +517,33 @@ class VoiceRecordingController(
     }
 }
 
-class AndroidVoiceRecorderFactory(context: Context) : VoiceRecorderFactory {
-    private val appContext = context.applicationContext
+/**
+ * Records from the microphone signal ([MicRecorderSession]). `MediaRecorder` records the note on a
+ * phone where that cannot start.
+ */
+class AndroidVoiceRecorderFactory internal constructor(
+    context: Context,
+    openMicrophone: () -> AudioRecord,
+) : VoiceRecorderFactory {
+    constructor(context: Context) : this(context, ::openMicrophone)
 
-    override fun start(): VoiceRecorderSession {
+    private val appContext = context.applicationContext
+    private val recorders = FallbackVoiceRecorderFactory(
+        primary = { MicRecorderSession.start(newNoteFile(), openMicrophone) },
+        fallback = { startMediaRecorder(newNoteFile()) },
+    )
+
+    override fun start(): VoiceRecorderSession = recorders.start()
+
+    private fun newNoteFile(): File {
         val dir = voiceNotesDir(appContext)
         if (!dir.exists()) {
             dir.mkdirs()
         }
-        val outputFile = File(dir, "voice_${System.currentTimeMillis()}_${UUID.randomUUID()}.m4a")
+        return File(dir, "voice_${System.currentTimeMillis()}_${UUID.randomUUID()}.m4a")
+    }
+
+    private fun startMediaRecorder(outputFile: File): VoiceRecorderSession {
         val recorder = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             MediaRecorder(appContext)
         } else {
@@ -568,6 +601,7 @@ private class AndroidVoiceRecorderSession(
 ) : VoiceRecorderSession {
     private val lock = Any()
     private var released = false
+    private val meter = LevelMeter(RecorderKind.FALLBACK)
 
     override fun pollAmplitude(): Float {
         val raw = synchronized(lock) {
@@ -578,8 +612,13 @@ private class AndroidVoiceRecorderSession(
                 0
             }
         }
-        return VoiceRecordingMath.normalizeAmplitude(raw)
+        meter.add(raw)
+        return meter.take()
     }
+
+    override fun onLevelShown() = meter.shown()
+
+    override fun stats(): RecordingStats = meter.stats()
 
     override fun stop(): RecordedVoiceFile = synchronized(lock) {
         if (released) {

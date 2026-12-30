@@ -232,6 +232,7 @@ Only a release build checks for updates (at start, every six hours while open, a
 - **The sheet:** the notes of every version between installed and target (newest first), a one-line notice before Android's first-time "allow installs from Ortzi" prompt, and "Later" (hides the line until the next start) with "Update".
 - **Download and install:** downloads the APK into app cache with progress in the sheet, then hands it to the system installer through `FileProvider`; a failed download says why and leaves the app as it was.
 - **"What's new":** shown once at the first start after a version change with the new version's notes, and available in Settings showing the whole bundled changelog.
+- **"Last recording":** in a debug build only, one quiet grey line in Settings under the version: the recorder that ran, how many level samples it took, the lowest and highest raw peak, and how many samples reached the screen.
 
 ## Finder
 
