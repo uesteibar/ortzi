@@ -467,3 +467,10 @@ Choices made while building, where the documents did not decide. One line of rea
 - **Age is told by time, not by the gateway's revision:** a listing carries no revision, so what was asked or heard before the answer to his last choice says nothing of the model or the effort.
 - **A refused model or level shows no reason.** No view model or listener carries a notice for it, and a new one needs both shells.
 - **A level stays remembered when the gateway refuses it.** He chose it for that model, and it is offered again with it.
+
+## I3 · Android 21: the level from the microphone signal
+
+- **The note is recorded with `AudioRecord` and encoded by the app, and each bar is a peak of the PCM.** On the owner's phone the bars stayed flat with `MediaRecorder`; one loop that reads, measures and encodes cannot record sound without a level. The file is the same kind as before.
+- **`MediaRecorder` takes over when the first 100 ms cannot be read and encoded within 2 s.** A later failure, such as a lost microphone, keeps what was recorded until then.
+- **A poll draws the loudest stretch since the last one.** Stretches are 100 ms and polls 125 ms, so no peak is dropped and the screen's rhythm stays.
+- **The counts in "Last recording" are stretches, so "taken" and "on screen" can be compared.** A recording ends with up to two that the screen never asked for.

@@ -37,6 +37,7 @@ fun GatewaySheet(
     mode: SessionMode,
     versionName: String = "",
     selfUpdateEnabled: Boolean = false,
+    lastRecordingLine: String? = null,
     manualCheckState: ManualUpdateCheckState = ManualUpdateCheckState.Idle,
     onCheckForUpdates: () -> Unit = {},
     onOpenWhatsNew: () -> Unit = {},
@@ -108,6 +109,16 @@ fun GatewaySheet(
                         color = OrtziColors.Ink3,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                if (lastRecordingLine != null) {
+                    Spacer(modifier = Modifier.height(3.dp))
+                    Text(
+                        text = lastRecordingLine,
+                        fontSize = 13.sp,
+                        lineHeight = 18.sp,
+                        color = OrtziColors.Ink3,
+                        modifier = Modifier.testTag("settings_last_recording"),
                     )
                 }
             }

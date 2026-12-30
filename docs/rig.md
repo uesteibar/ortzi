@@ -71,7 +71,8 @@ is a second one, on a Linux host with PipeWire or PulseAudio (`pactl`, `paplay`)
   emulator, the loop and the sink go away.
 - `just android-audio-test` starts it, runs `OrtziRealMicTest` with the real recorder, and stops
   it. It clears the debug app's data on that emulator. The test says when the sound must be on or
-  off, and the recipe mutes the monitor to match.
+  off, and the recipe mutes the monitor to match. It checks the bars, then records a file and
+  decodes it.
   In every other run that test is skipped.
 
 For silence by hand: `pactl set-source-mute ortzi_test_mic.monitor 1` (`0` for sound again).

@@ -17,6 +17,7 @@ import androidx.compose.ui.test.performTextInput
 import androidx.test.espresso.Espresso
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
@@ -91,6 +92,29 @@ class OrtziVoiceTest {
         rule.waitUntil(5_000) {
             rule.onAllNodes(hasTestTag("chat_screen")).fetchSemanticsNodes().isNotEmpty()
         }
+    }
+
+    @Test
+    fun aMicrophoneThatCannotStart_theNoteIsRecordedByTheOldPath() {
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        instrumentation.uiAutomation.grantRuntimePermission(
+            instrumentation.targetContext.packageName,
+            Manifest.permission.RECORD_AUDIO,
+        )
+        // An AudioRecord that was released already: startRecording throws.
+        val factory = AndroidVoiceRecorderFactory(instrumentation.targetContext) {
+            openMicrophone().apply { release() }
+        }
+
+        val session = factory.start()
+        Thread.sleep(1_500)
+        session.pollAmplitude()
+        val note = session.stop()
+
+        assertEquals(RecorderKind.FALLBACK, session.stats()?.recorder)
+        assertFalse(note.isEmpty())
+        note.delete()
+        assertEquals(0, voiceDir().listFiles().orEmpty().size)
     }
 
     @Test

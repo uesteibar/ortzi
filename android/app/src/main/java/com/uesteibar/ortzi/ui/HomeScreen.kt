@@ -423,6 +423,7 @@ fun HomeScreen(
             mode = state.sessionMode,
             versionName = state.installedVersionName,
             selfUpdateEnabled = state.selfUpdateEnabled,
+            lastRecordingLine = state.lastRecordingLine,
             manualCheckState = state.manualUpdateCheckState,
             onCheckForUpdates = { state.checkForUpdates(userInitiated = true) },
             onOpenWhatsNew = {
