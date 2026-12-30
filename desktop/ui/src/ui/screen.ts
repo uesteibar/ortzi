@@ -38,6 +38,12 @@ export const renamingRow = value<string | null>(null);
 /** The session whose title is being written over its chat. */
 export const renamingChat = value<string | null>(null);
 
+/**
+ * The stops of tasks that are asked for, by `conversationId|taskId`: `null` while the order is out,
+ * else why the gateway refused it.
+ */
+export const stops = value<Readonly<Record<string, string | null>>>({});
+
 /** A field goes with its row or header: it is not there when he comes back. */
 export function useForgetRename(renaming: typeof renamingRow, id: string) {
   useEffect(

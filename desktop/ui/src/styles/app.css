@@ -281,6 +281,12 @@ button:disabled.gplus { cursor: default; }
 .task { display: flex; align-items: center; gap: 8px; min-height: 28px; color: var(--ink2); font-size: 13px; }
 .task-k { flex: none; display: inline-grid; place-items: center; color: var(--ink3); }
 .task-el { flex: none; margin-left: auto; color: var(--ink3); font-size: 12px; font-variant-numeric: tabular-nums; }
+.task-why { max-width: 45%; margin-left: auto; font-size: 12px; }
+.task-why + .task-el { margin-left: 0; }
+.task-stop { flex: none; padding: 2px 6px; border-radius: var(--r1); color: var(--ink3); font-size: 12px; }
+.task-stop:disabled { cursor: default; }
+@media (hover: hover) { .task-stop:enabled:hover { background: var(--sel); color: var(--ink); } }
+.task:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
 .task-line { align-self: flex-start; display: inline-flex; align-items: center; gap: 7px; height: 26px; padding: 0 8px; border-radius: var(--r1); color: var(--ink3); font-size: 12.5px; }
 .task-line svg { transition: transform var(--t1); }
 .task-line[aria-expanded="true"] svg { transform: rotate(180deg); }
