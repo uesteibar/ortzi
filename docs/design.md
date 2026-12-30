@@ -175,7 +175,7 @@ On the desktop, in place of the picker of mock round 3 (the owner chose this lat
 - "Edit list" turns the popover into all the models, each with a checkbox; search filters it; "Done" or Esc goes back. No strip here.
 - When the gateway refuses a model or a level, the chip keeps the old value and one grey line under the composer says why.
 
-Phone, until its own task: a sheet of about 70 % of the screen, search without focus, Recent and the providers, and an effort control below the list.
+Phone, until its own task: a sheet of about 70 % of the screen, search without focus, the providers, and an effort control of three levels below the list.
 
 ## Projects collapse
 
