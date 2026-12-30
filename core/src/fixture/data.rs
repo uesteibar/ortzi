@@ -338,6 +338,13 @@ const REMEMBERED: (&str, Effort) = ("Fable 5.2", Effort::Xhigh);
 /// The bot that offers fewer models than the others, and from which providers it offers them.
 const NARROW_BOT: (&str, [&str; 2]) = ("sentinel", ["anthropic", "openai"]);
 
+/// The one that is refused, so that a shell can show how that looks, and the reason given.
+const REFUSED: (&str, &str) = ("Nova Lite 2", "model_unavailable");
+
+pub(super) fn refusal(id: &str) -> Option<&'static str> {
+    (id == model_id(REFUSED.0)).then_some(REFUSED.1)
+}
+
 /// What each bot offers: all the models, except for one.
 fn bot_offers() -> HashMap<String, Vec<Offer>> {
     let offers = |narrow: bool| {
@@ -678,6 +685,7 @@ pub(super) fn world(now_ms: i64) -> World {
         },
         used_model_ids: USED_MODELS.iter().map(|n| model_id(n)).collect(),
         listed_in_use: None,
+        refused: HashMap::new(),
         default_model_id: model_id(DEFAULT_MODEL),
         bot_model_ids: Default::default(),
         recent_places: [

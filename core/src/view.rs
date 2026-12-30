@@ -470,6 +470,21 @@ impl Effort {
         }
     }
 
+    /// The short label, as the shells write it.
+    pub(crate) fn label(self) -> &'static str {
+        match self {
+            Effort::None => "Off",
+            Effort::Minimal => "Minimal",
+            Effort::Low => "Low",
+            Effort::Medium => "Medium",
+            Effort::High => "High",
+            Effort::Xhigh => "X-high",
+            Effort::Max => "Max",
+            Effort::Ultra => "Ultra",
+            Effort::Persistent => "Persistent",
+        }
+    }
+
     pub(crate) fn named(word: &str) -> Option<Effort> {
         Effort::ALL.into_iter().find(|effort| effort.word() == word)
     }
@@ -482,6 +497,10 @@ pub struct Composer {
     pub model_name: String,
     pub effort: Effort,
     pub turn_running: bool,
+    /// One sentence on the last choice of a model or a level that was not taken, until his next
+    /// choice or message in this conversation.
+    #[uniffi(default = None)]
+    pub refused: Option<String>,
 }
 
 // ---- patches

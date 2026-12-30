@@ -231,6 +231,7 @@ pub(crate) fn composer(world: &World, conv: &Conv) -> Composer {
         model_name: model_name(world, &conv.model_id),
         effort: conv.effort,
         turn_running: conv.status.is_some(),
+        refused: world.refused.get(&conv.id).cloned(),
     }
 }
 
@@ -345,13 +346,10 @@ pub(crate) fn models(
     bot_id: Option<&str>,
     conversation_id: Option<&str>,
     all: bool,
+    in_use: Option<&str>,
 ) -> ModelList {
     let conv = conversation_id.and_then(|id| world.conv(id));
-    let offered = world.offered(
-        conv.map(|c| c.bot_id.as_str()).or(bot_id),
-        conv.map(|c| c.model_id.as_str()),
-    );
-    let in_use = conv.map(|c| c.model_id.as_str());
+    let offered = world.offered(conv.map(|c| c.bot_id.as_str()).or(bot_id), in_use);
     let mut kept = world.kept_models();
     if world.prefs.kept.is_none() {
         kept.extend(in_use);
