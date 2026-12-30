@@ -304,6 +304,8 @@ export function Composer({ conversationId, editing, onEdited }: Props) {
         {picker && (
           <ModelPicker
             anchor={picker}
+            conversationId={conversationId}
+            botId={place?.botId}
             modelId={modelId}
             effort={effort}
             onModel={({ id, name }) => choose({ modelId: id, modelName: name })}
