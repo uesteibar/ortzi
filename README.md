@@ -44,6 +44,7 @@ The app tells you when a newer release exists, and installs it when you say so.
 
 - **Gateway address:** the address of your gateway, for example `http://host:9119`.
 - **Sign in:** the username and password of your gateway, or a session token.
+- **No gateway at hand:** "Try the demo" shows the app on made-up data.
 
 ## Development
 

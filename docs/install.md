@@ -31,6 +31,7 @@ Ortzi is two apps, one for the Mac and one for Android. Both connect to a Hermes
 - **Gateway address:** the address of your gateway, for example `http://host:9119`.
 - **Sign in:** with the username and password, or choose "Use a session token instead".
 - **Plain `http` is allowed.** Use it only on a network that you trust, such as your own VPN.
+- **"Try the demo"** shows the app on made-up data, with no gateway.
 
 ## Not there yet
 
