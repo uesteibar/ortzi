@@ -237,7 +237,7 @@ pub(crate) fn composer(world: &World, conv: &Conv) -> Composer {
             model_id: question.model_id.clone(),
             effort: question.effort,
         }),
-        fallback: None,
+        fallback: world.fallbacks.get(&conv.id).map(|it| it.line.clone()),
     }
 }
 

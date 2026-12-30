@@ -137,6 +137,7 @@ fn world(connection: Connection) -> World {
         listed_in_use: None,
         refused: Default::default(),
         questions: Default::default(),
+        fallbacks: Default::default(),
         default_model_id: String::new(),
         bot_model_ids: Default::default(),
         recent_places: Vec::new(),

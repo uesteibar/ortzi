@@ -161,6 +161,13 @@ pub(crate) enum Signal {
     /// A sub-agent started or ended, or the gateway told of a background process.
     TasksStirred,
     Guarded(Box<Guarded>),
+    /// The session holds another model now, or another provider of it.
+    Switched {
+        model: String,
+        provider: Option<String>,
+    },
+    /// The model that the session holds does not answer: another one does.
+    FellBack(Box<Notice>),
     Other,
 }
 
@@ -233,6 +240,18 @@ struct Updated {
     operation: Option<String>,
     title: Option<String>,
     payload: Value,
+    /// A change that was taken has none.
+    status: Option<String>,
+    model: Option<String>,
+    provider: Option<String>,
+}
+
+/// A line that the gateway shows while a turn runs.
+#[derive(Debug, Default, Deserialize)]
+#[serde(default)]
+struct Status {
+    kind: String,
+    text: String,
 }
 
 /// The status of a change that a guard stops: nothing is changed until it carries the token.
@@ -253,6 +272,35 @@ impl Guard {
     pub fn of(said: &Value) -> Option<Guard> {
         (said["status"] == CONFIRMATION_REQUIRED)
             .then(|| Guard::deserialize(said).unwrap_or_default())
+    }
+}
+
+/// The kind of the status that tells of a switch to a fallback model.
+const FALLBACK_STATUS: &str = "fallback";
+
+/// A switch to a fallback model, as the gateway words it: "Model fallback: <from> via <provider>
+/// could not respond (<reason>[: <detail>]); using <to> via <provider>."
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct Notice {
+    pub from: (String, String),
+    pub to: (String, String),
+    pub reason: String,
+}
+
+impl Notice {
+    fn of(text: &str) -> Option<Notice> {
+        let (_, told) = text.split_once("Model fallback: ")?;
+        let (from, told) = told.split_once(" via ")?;
+        let (from_provider, why) = told.split_once(" could not respond (")?;
+        // The provider's own words can follow the reason, and hold anything.
+        let (why, using) = why.rsplit_once("; using ")?;
+        let (to, to_provider) = using.split_once(" via ")?;
+        let to_provider = to_provider.split(" Primary retry").next()?;
+        Some(Notice {
+            from: (from.into(), from_provider.into()),
+            to: (to.into(), to_provider.trim_end_matches('.').into()),
+            reason: why.split([':', ')']).next()?.into(),
+        })
     }
 }
 
@@ -282,7 +330,15 @@ impl Event {
                             guard,
                             payload: updated.payload,
                         })),
-                        None => Signal::Other,
+                        None => {
+                            match updated.model.filter(|_| picked && updated.status.is_none()) {
+                                Some(model) => Signal::Switched {
+                                    model,
+                                    provider: updated.provider,
+                                },
+                                None => Signal::Other,
+                            }
+                        }
                     },
                 }
             }
@@ -300,7 +356,15 @@ impl Event {
                 }
             }
             "tool.complete" => Signal::ToolEnded,
-            "subagent.start" | "subagent.complete" | "status.update" => Signal::TasksStirred,
+            "subagent.start" | "subagent.complete" => Signal::TasksStirred,
+            "status.update" => {
+                let status: Status = read(&self.payload);
+                let notice = (status.kind == FALLBACK_STATUS).then(|| Notice::of(&status.text));
+                match notice.flatten() {
+                    Some(notice) => Signal::FellBack(Box::new(notice)),
+                    None => Signal::TasksStirred,
+                }
+            }
             "session.info" => Signal::Info(read(&self.payload)),
             "approval.request" | "clarify.request" => Signal::Asked(read(&self.payload)),
             "approval.settled" | "clarify.settled" => {

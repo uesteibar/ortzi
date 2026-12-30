@@ -17,13 +17,13 @@ use super::queue::{Replacement, Waiting};
 use super::silent;
 use super::turn::Turn;
 use super::wire::{
-    Capability, Complete, Guard, Info, ModelOptions, PendingInput, PendingPrompt, Profile,
+    Capability, Complete, Guard, Info, ModelOptions, Notice, PendingInput, PendingPrompt, Profile,
     ProviderModels, ReadState, Row, Signal, StoredSession, TextPlace, Transcript, TreeProject,
     UsedModel,
 };
 use super::words::words;
 use crate::backend::Attached;
-use crate::state::{Bot, Conv, Model, Offer, Project, Question, World};
+use crate::state::{Bot, Conv, Fallback, Model, Offer, Project, Question, World};
 use crate::view::*;
 
 /// How the gateway answered a change: taken, stopped by a guard, or refused, with the reason when
@@ -241,6 +241,13 @@ struct Thread {
     heard_model: Option<String>,
     heard_provider: Option<String>,
     heard_effort: Option<String>,
+    /// The model and provider that the session holds, as a resume, a change or a fallback notice
+    /// said. A turn can run on another one.
+    holds: Option<(String, Option<String>)>,
+    /// The model that the listing names: the one that ran the last turn.
+    row: Option<String>,
+    /// What the gateway said when the last turn switched to a fallback model.
+    fell: Option<Notice>,
     heard_archived: Option<bool>,
     /// The changes of settings that the gateway has not answered.
     changing: usize,
@@ -329,15 +336,54 @@ impl Thread {
         }
     }
 
+    /// Takes the model that a resume names, asked for at `asked`: the one the session holds.
+    fn hold(&mut self, asked: Instant, state: &Info) {
+        if self.answered.is_none_or(|answered| answered <= asked)
+            && let Some(model) = &state.model
+        {
+            self.holds = Some((model.clone(), state.provider.clone()));
+        }
+    }
+
+    /// Whether a choice of a model waits for the turn to end.
+    fn waits(&self) -> bool {
+        self.held.iter().any(|held| held.operation == Change::MODEL)
+    }
+
     /// Whether the session runs this model and no other choice of one is on its way.
     fn settled_on(&self, models: &[Model], model_id: &str) -> bool {
-        let chosen = self.held.iter().any(|held| held.operation == Change::MODEL);
+        // A turn that fell back does not change what the session holds.
+        let held = self.holds.as_ref().filter(|_| self.fallen().is_some());
+        let (model, provider) = match held {
+            Some((model, provider)) => (Some(model), provider.as_deref()),
+            None => (self.heard_model.as_ref(), self.heard_provider.as_deref()),
+        };
         self.changing == 0
-            && !chosen
-            && self.heard_provider.is_some()
-            && self.heard_model.as_ref().is_some_and(|model| {
-                listed(models, model, self.heard_provider.as_deref()) == model_id
-            })
+            && !self.waits()
+            && provider.is_some()
+            && model.is_some_and(|model| listed(models, model, provider) == model_id)
+    }
+
+    /// The last turn, when it ran on another model than the one held. The live notice says more
+    /// than the listing, which names the model only.
+    fn fallen(&self) -> Option<Fallen<'_>> {
+        if self.changing > 0 || self.waits() {
+            return None;
+        }
+        if let Some(notice) = &self.fell {
+            return Some(Fallen {
+                held: (&notice.from.0, Some(&notice.from.1)),
+                ran: (&notice.to.0, Some(&notice.to.1)),
+                reason: Some(&notice.reason),
+            });
+        }
+        let (model, provider) = self.holds.as_ref()?;
+        let ran = self.row.as_ref().filter(|ran| *ran != model)?;
+        Some(Fallen {
+            held: (model, provider.as_deref()),
+            ran: (ran, None),
+            reason: None,
+        })
     }
 
     /// The model that the gateway last named, if it named one.
@@ -363,6 +409,13 @@ impl Thread {
             _ => {}
         }
     }
+}
+
+/// A turn that ran on another model than the one the session holds: each as name and provider.
+struct Fallen<'a> {
+    held: (&'a str, Option<&'a str>),
+    ran: (&'a str, Option<&'a str>),
+    reason: Option<&'a str>,
 }
 
 /// Puts the gateway's question on a change of the model to him. `payload`: the change it is about.
@@ -764,6 +817,49 @@ impl Sessions {
         }
     }
 
+    /// Says, or stops saying, that the last turn of a conversation ran on another model than the
+    /// one its session holds. The conversation shows the model that ran.
+    fn say_fallback(&self, world: &mut World, id: &str) {
+        // Until his change is answered, the conversation shows his choice.
+        let Some(thread) = self.threads.get(id).filter(|thread| thread.changing == 0) else {
+            return;
+        };
+        let Some(conv) = world.convs.iter_mut().find(|c| c.id == id) else {
+            return;
+        };
+        let models = &world.models;
+        let Some(Fallen { held, ran, reason }) = thread.fallen() else {
+            if world.fallbacks.remove(id).is_some() {
+                match &thread.holds {
+                    Some((model, provider)) => {
+                        conv.model_id = listed(models, model, provider.as_deref());
+                    }
+                    None => thread.show_model(models, conv),
+                }
+            }
+            return;
+        };
+        conv.model_id = listed(models, ran.0, ran.1);
+        let line = match reason {
+            Some(reason) => {
+                let answers = if thread.busy {
+                    "is answering"
+                } else {
+                    "answered"
+                };
+                format!(
+                    "{} could not respond ({reason}). {} {answers}.",
+                    held.0, ran.0
+                )
+            }
+            None => format!("{} answered in place of {}.", ran.0, held.0),
+        };
+        let held_id = listed(models, held.0, held.1);
+        world
+            .fallbacks
+            .insert(id.to_string(), Fallback { held_id, line });
+    }
+
     pub fn folder(&self, project_id: &str) -> Option<String> {
         self.folders.get(project_id).cloned()
     }
@@ -1096,6 +1192,8 @@ impl Sessions {
         now_ms: i64,
     ) -> bool {
         let Reported { asked, mut state } = answer;
+        let thread = self.threads.entry(id.to_string()).or_default();
+        thread.hold(asked, &state);
         if let Some(thread) = self.threads.get(id) {
             let since = |at: Option<Instant>| at.is_some_and(|at| at > asked);
             let began = since(thread.began);
@@ -1320,16 +1418,26 @@ impl Sessions {
         now_ms: i64,
     ) -> bool {
         let thread = self.threads.entry(id.to_string()).or_default();
-        if let Signal::Info(info) = &signal {
-            let conv = world.convs.iter_mut().find(|c| c.id == id);
-            thread.hear(
+        let conv = world.convs.iter_mut().find(|c| c.id == id);
+        match &signal {
+            Signal::Info(info) => thread.hear(
                 &world.models,
                 conv,
                 at,
                 info.model.as_deref(),
                 info.provider.as_deref(),
                 info.reasoning_effort.as_deref(),
-            );
+            ),
+            // Somebody changed it: what was listed or said about a fallback is from before.
+            Signal::Switched { model, provider } => {
+                thread.holds = Some((model.clone(), provider.clone()));
+                thread.row = None;
+                thread.fell = None;
+                thread.answered = thread.answered.max(Some(at));
+                let provider = provider.as_deref();
+                thread.hear(&world.models, conv, at, Some(model), provider, None);
+            }
+            _ => {}
         }
         let bot_name = world
             .conv(id)
@@ -1352,6 +1460,7 @@ impl Sessions {
                 turn_id,
             } => {
                 thread.busy = true;
+                thread.fell = None;
                 thread.began = thread.began.max(Some(at));
                 thread.turn_id.clone_from(&turn_id);
                 let input = thread
@@ -1468,8 +1577,15 @@ impl Sessions {
                 conv.title = title;
             }
             Signal::Guarded(guarded) => guard = Some(guarded),
-            // The engine reads the tasks again.
-            Signal::RosterChanged | Signal::TasksStirred | Signal::Other => {}
+            Signal::FellBack(notice) => {
+                thread.holds = Some((notice.from.0.clone(), Some(notice.from.1.clone())));
+                thread.fell = Some(*notice);
+            }
+            // The engine reads the tasks again. A switch was taken above.
+            Signal::RosterChanged
+            | Signal::TasksStirred
+            | Signal::Switched { .. }
+            | Signal::Other => {}
         }
         // He stopped it: nothing that still arrives for it brings the status line back.
         if thread.receiving().is_some_and(|turn| turn.stopped) {
@@ -1493,6 +1609,7 @@ impl Sessions {
             }
         }
         self.compose(world, id);
+        self.say_fallback(world, id);
         read
     }
 
@@ -1680,6 +1797,19 @@ impl Sessions {
         answered: Instant,
         read: Option<Reported>,
     ) {
+        self.take_answer(world, id, change, outcome, answered, read);
+        self.say_fallback(world, id);
+    }
+
+    fn take_answer(
+        &mut self,
+        world: &mut World,
+        id: &str,
+        change: &Change,
+        outcome: Outcome,
+        answered: Instant,
+        read: Option<Reported>,
+    ) {
         let Some(thread) = self.threads.get_mut(id) else {
             return;
         };
@@ -1700,9 +1830,18 @@ impl Sessions {
                 Ok(_) => {}
             }
         }
+        if done && change.operation == Change::MODEL {
+            // The session holds another model now, and no turn has run on it.
+            thread.holds = None;
+            thread.row = None;
+            thread.fell = None;
+        }
         if change.operation == Change::MODEL || change.operation == Change::EFFORT {
             thread.answered = thread.answered.max(Some(answered));
             thread.refused |= !done;
+            if let Some(Reported { asked, state }) = &read {
+                thread.hold(*asked, state);
+            }
             // During a turn the gateway still names what runs now, and the choice is sent again
             // after it.
             thread.read_back = !thread.busy
@@ -1870,6 +2009,12 @@ impl Sessions {
             if let Some(last) = conv.items.last() {
                 conv.updated_ms = conv.updated_ms.max(last.time_ms);
             }
+            if thread
+                .answered
+                .is_none_or(|answered| answered <= listing.started)
+            {
+                thread.row = wanted.model.clone().filter(|model| !model.is_empty());
+            }
             let older = thread.told.is_some_and(|told| told >= listing.started);
             let model = wanted.model.as_deref().filter(|_| !older);
             let asked = listing.started;
@@ -1958,6 +2103,9 @@ impl Sessions {
         }
         for (id, page) in listing.pages {
             self.apply_page(world, &id, page, true, listing.started, is_open);
+        }
+        for id in self.threads.keys() {
+            self.say_fallback(world, id);
         }
         read
     }

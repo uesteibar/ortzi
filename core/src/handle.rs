@@ -1401,6 +1401,11 @@ impl OrtziCore {
             let current = inner.reachable(&conversation_id)?.effort;
             let effort = inner.world.switched_effort(&model_id, current);
             inner.world.moved_on(&conversation_id);
+            // The session holds that model already: what ran stays shown, and the line names it.
+            let fallback = inner.world.fallbacks.get(&conversation_id);
+            if fallback.is_some_and(|fallback| fallback.held_id == model_id) {
+                return Ok(());
+            }
             // A new pick of the model that was asked about is a new question.
             let asked = inner.world.questions.get(&conversation_id);
             if asked.is_some_and(|question| question.model_id == model_id) {
@@ -1414,6 +1419,7 @@ impl OrtziCore {
                     .say_not_taken(&conversation_id, &what, Some(reason));
                 return Ok(());
             }
+            inner.world.fallbacks.remove(&conversation_id);
             let conv = inner.reachable(&conversation_id)?;
             conv.model_id = model_id.clone();
             conv.effort = effort.unwrap_or(current);
@@ -1441,6 +1447,7 @@ impl OrtziCore {
                 return Ok(());
             };
             inner.world.refused.remove(&conversation_id);
+            inner.world.fallbacks.remove(&conversation_id);
             let conv = inner.reachable(&conversation_id)?;
             conv.model_id = question.model_id;
             conv.effort = question.effort.unwrap_or(current);

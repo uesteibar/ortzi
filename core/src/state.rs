@@ -205,6 +205,8 @@ pub(crate) struct World {
     pub refused: HashMap<String, String>,
     /// Conversation id → what the gateway asks about a model that he picked there.
     pub questions: HashMap<String, Question>,
+    /// Conversation id → a turn that ran on another model than the one the session holds.
+    pub fallbacks: HashMap<String, Fallback>,
     pub default_model_id: String,
     /// The bots whose default is not `default_model_id`.
     pub bot_model_ids: HashMap<String, String>,
@@ -214,6 +216,13 @@ pub(crate) struct World {
     pub next_id: u64,
     /// Grows each time the models and the defaults are listed anew.
     pub models_listed: u64,
+}
+
+/// A conversation whose last turn ran on another model than the one its session holds.
+pub(crate) struct Fallback {
+    /// The model that the session holds, which did not answer.
+    pub held_id: String,
+    pub line: String,
 }
 
 /// What the gateway asks before it takes a model that he picked.
