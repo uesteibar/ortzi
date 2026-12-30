@@ -36,12 +36,14 @@ pub(crate) enum Method {
     EventsSince,
     Processes,
     Subagents,
+    StopProcess,
+    StopSubagent,
     FileAttach,
 }
 
 impl Method {
     #[cfg(test)]
-    pub const ALL: [Method; 22] = [
+    pub const ALL: [Method; 24] = [
         Method::Hello,
         Method::Capabilities,
         Method::Profiles,
@@ -63,6 +65,8 @@ impl Method {
         Method::EventsSince,
         Method::Processes,
         Method::Subagents,
+        Method::StopProcess,
+        Method::StopSubagent,
         Method::FileAttach,
     ];
 
@@ -89,6 +93,8 @@ impl Method {
             Method::EventsSince => "session.events.since",
             Method::Processes => "process.list",
             Method::Subagents => "subagent.list",
+            Method::StopProcess => "process.kill",
+            Method::StopSubagent => "subagent.interrupt",
             Method::FileAttach => "file.attach",
         }
     }

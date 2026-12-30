@@ -16,8 +16,39 @@ const GAP: Duration = Duration::from_secs(1);
 /// The most characters of a title.
 const TITLE: usize = 80;
 const RUNNING: &str = "running";
+/// The status with which the gateway answers a kill that did not work.
+const FAILED: &str = "error";
 /// A sub-agent that waits for its turn is work that is not over.
 const QUEUED: &str = "queued";
+
+/// What came of the order to stop a task.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Stopped {
+    /// The gateway took the order, or the task has ended already.
+    Taken,
+    Failed,
+    /// The task runs and the gateway does not let this connection stop it.
+    NotHere,
+}
+
+/// What `process.kill` and `subagent.interrupt` answer, together.
+#[derive(Default, Deserialize)]
+#[serde(default)]
+pub(crate) struct Ordered {
+    /// Of a process.
+    status: String,
+    /// Of a sub-agent.
+    found: bool,
+}
+
+impl Ordered {
+    pub fn taken(&self, kind: TaskKind) -> bool {
+        match kind {
+            TaskKind::Process => self.status != FAILED,
+            TaskKind::Subagent => self.found,
+        }
+    }
+}
 
 #[derive(Default, Deserialize)]
 #[serde(default)]
@@ -50,6 +81,26 @@ struct Subagent {
     started_at: f64,
 }
 
+impl Processes {
+    pub fn runs(&self, id: &str) -> bool {
+        let mut running = self.processes.iter().filter(|p| p.status == RUNNING);
+        running.any(|p| p.session_id == id)
+    }
+}
+
+impl Subagents {
+    pub fn runs(&self, id: &str) -> bool {
+        let mut running = self.subagents.iter().filter(|s| s.runs());
+        running.any(|s| s.subagent_id == id)
+    }
+}
+
+impl Subagent {
+    fn runs(&self) -> bool {
+        matches!(self.status.as_str(), "" | RUNNING | QUEUED)
+    }
+}
+
 /// The tasks of one reading, the oldest first. `held` are those shown: a list that could not be
 /// read keeps its own, and a process keeps the start that was first worked out for it.
 pub(crate) fn read(
@@ -73,26 +124,27 @@ pub(crate) fn read(
                     title: title(&p.command),
                     kind: TaskKind::Process,
                     id: p.session_id,
-                    can_stop: false,
+                    can_stop: true,
                 }
             })
             .collect(),
     };
     match subagents {
         None => tasks.extend(kept(TaskKind::Subagent)),
-        Some(listed) => tasks.extend(
-            listed
-                .subagents
-                .into_iter()
-                .filter(|s| matches!(s.status.as_str(), "" | RUNNING | QUEUED))
-                .map(|s| Task {
+        Some(listed) => tasks.extend(listed.subagents.into_iter().filter(Subagent::runs).map(
+            |s| {
+                Task {
                     started_ms: super::map::millis(s.started_at),
                     title: title(&s.goal),
                     kind: TaskKind::Subagent,
+                    // One that the gateway would not stop before stays so.
+                    can_stop: kept(TaskKind::Subagent)
+                        .find(|t| t.id == s.subagent_id)
+                        .is_none_or(|t| t.can_stop),
                     id: s.subagent_id,
-                    can_stop: false,
-                }),
-        ),
+                }
+            },
+        )),
     }
     tasks.sort_by(|a, b| (a.started_ms, &a.id).cmp(&(b.started_ms, &b.id)));
     tasks
@@ -135,6 +187,11 @@ impl Reads {
     pub fn attached(&mut self, conversation_id: &str, live_id: &str) {
         self.live
             .insert(conversation_id.to_string(), live_id.to_string());
+    }
+
+    /// The live session under which the tasks of this conversation are listed.
+    pub fn live_id(&self, conversation_id: &str) -> Option<&str> {
+        self.live.get(conversation_id).map(String::as_str)
     }
 
     pub fn stirred(&mut self, conversation_id: &str) {

@@ -32,11 +32,14 @@ use self::auth::SignIn;
 use self::engine::{Answer, Engine, Order};
 use self::link::{Address, Credential};
 use self::session::Sessions;
-use crate::backend::{Backend, Command, Event, Renamer, SessionMaker, Stager, Transcriber};
+use self::tasks::Stopped;
+use crate::backend::{
+    Backend, Command, Event, Renamer, SessionMaker, Stager, Stopper, Transcriber,
+};
 use crate::handle::{NOT_BUILT, refused};
 use crate::state::{Conv, World};
 use crate::view::{
-    ApprovalDecision, Attachment, Connection, ConnectionState, Effort, PlaceRef, VoiceNote,
+    ApprovalDecision, Attachment, Connection, ConnectionState, Effort, PlaceRef, Task, VoiceNote,
 };
 use crate::{CoreListener, OrtziCore, OrtziError, SystemClock};
 
@@ -55,6 +58,10 @@ const RENAME_PATIENCE: Duration = Duration::from_secs(4);
 const TITLE_LIMIT: usize = 100;
 const TITLE_TOO_LONG: &str = "A name has 100 characters at most";
 const NOT_RENAMED: &str = "The gateway did not take that name. Another session may have it";
+/// A stop is the order and, when it is not taken, one reading of the list.
+const STOP_PATIENCE: Duration = link::TIMEOUT.saturating_mul(2);
+const NOT_STOPPED: &str = "The gateway did not stop it";
+const NOT_STOPPABLE_HERE: &str = "This sub-agent cannot be stopped from here";
 const BAD_ADDRESS: &str = "A gateway needs an http or https address and a token";
 const BAD_PASSWORD_ADDRESS: &str =
     "A gateway needs an http or https address, a username and a password";
@@ -396,6 +403,22 @@ impl Backend for GatewayBackend {
                 _ => Err(refused(NOT_RENAMED)),
             }
         })))
+    }
+
+    fn stopper(&mut self, conv: &Conv, task: &Task, _now_ms: i64) -> Result<Stopper, OrtziError> {
+        // Sent as the call is taken, like a rename.
+        let (reply, answer) = std::sync::mpsc::channel();
+        let _ = self.orders.send(Order::StopTask {
+            conversation_id: conv.id.clone(),
+            task_id: task.id.clone(),
+            kind: task.kind,
+            reply,
+        });
+        Ok(Box::new(move || match answer.recv_timeout(STOP_PATIENCE) {
+            Ok(Stopped::Taken) => Ok(()),
+            Ok(Stopped::NotHere) => Err(refused(NOT_STOPPABLE_HERE)),
+            Ok(Stopped::Failed) | Err(_) => Err(refused(NOT_STOPPED)),
+        }))
     }
 
     fn stager(&mut self, bot_id: &str, attachments: Vec<Attachment>) -> Result<Stager, OrtziError> {
