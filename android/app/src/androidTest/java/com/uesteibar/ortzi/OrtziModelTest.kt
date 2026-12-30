@@ -38,6 +38,7 @@ private const val HAIKU = "anthropic/haiku-5.5"
 private const val SOL = "openai/gpt-6.2-sol"
 private const val TERA = "openai/gpt-5.6-tera"
 private const val GEMMA = "openrouter/gemma-4-27b"
+private const val REFUSED = "openrouter/nova-lite-2"
 
 /** The model and effort selector, against the fixture backend. */
 @RunWith(AndroidJUnit4::class)
@@ -273,6 +274,43 @@ class OrtziModelTest {
     }
 
     @Test
+    fun aModelThatIsRefusedIsSaidWithTheReasonUntilHisNextChoice() {
+        val said = "The gateway refused the model Nova Lite 2: model_unavailable."
+        openSession()
+        openSheet()
+        rule.onNodeWithTag("model_search_input").performTextInput("nova lite")
+        await("model_match_$REFUSED")
+        rule.onNodeWithTag("model_match_$REFUSED").performClick()
+        awaitGone("model_sheet")
+
+        await("composer_model_refusal")
+        rule.onNodeWithTag("composer_model_refusal").assertTextContains(said)
+        awaitChip("Opus 5.6 · High")
+        openSheet()
+        rule.onNodeWithTag("model_refusal").assertTextContains(said)
+
+        tapLevel("low")
+        awaitGone("model_refusal")
+        closeSheet()
+        awaitGone("composer_model_refusal")
+    }
+
+    @Test
+    fun theShortListOfADraftHoldsAModelPickedFromSearch() {
+        openDraft()
+        openSheet()
+        rule.onNodeWithTag("model_search_input").performTextInput("haiku")
+        await("model_match_$HAIKU")
+        rule.onNodeWithTag("model_match_$HAIKU").performClick()
+        awaitGone("model_sheet")
+        awaitChip("Haiku 5.5 · High")
+
+        openSheet()
+        rule.onNodeWithTag("model_list").performScrollToNode(hasTestTag("model_opt_$HAIKU"))
+        rule.onNodeWithTag("model_opt_$HAIKU").assertIsSelected()
+    }
+
+    @Test
     fun anEmptyListSaysSoAndOffersToEditIt() {
         onMain {
             appState().wrapCoreForTest { delegate ->
@@ -282,8 +320,9 @@ class OrtziModelTest {
                         botId: String?,
                         conversationId: String?,
                         all: Boolean,
+                        inUse: String?,
                     ): ModelList {
-                        val list = delegate.models(query, botId, conversationId, all)
+                        val list = delegate.models(query, botId, conversationId, all, inUse)
                         return if (all) list else ModelList(emptyList(), emptyList(), list.efforts)
                     }
                 }
@@ -309,8 +348,9 @@ class OrtziModelTest {
                         botId: String?,
                         conversationId: String?,
                         all: Boolean,
+                        inUse: String?,
                     ): ModelList {
-                        val list = delegate.models(query, botId, conversationId, all)
+                        val list = delegate.models(query, botId, conversationId, all, inUse)
                         return list.copy(
                             groups = list.groups.map { group ->
                                 group.copy(models = group.models.map { it.withFive() })
