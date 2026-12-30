@@ -1,9 +1,6 @@
 //! An answer that was asked before something newer was heard does not undo it. Each test holds
 //! one answer of the fake gateway back, says something newer, and then lets the old answer in.
 
-use std::thread::sleep;
-use std::time::Duration;
-
 use crate::support::Harness;
 use crate::support::fake_gateway::FakeGateway;
 use crate::support::scene::*;
@@ -140,8 +137,10 @@ fn a_replayed_report_from_before_a_pick_does_not_undo_it() {
     pick(&harness);
     gateway.called("session.mutate");
     gateway.called("session.resume");
-    // The read after the answer is on its way to the core.
-    sleep(Duration::from_millis(300));
+    // Queue behind `pick` in `in_order` and flush the engine loop so `Note::Changed` has run.
+    harness.core.queue(SESSION.into(), "Hold.".into()).unwrap();
+    gateway.called("prompt.submit");
+    wait_for_listing(&gateway);
     // The turn had run when he picked, so the pick is sent again. Its answer is held, so that
     // what shows is what the replay leaves.
     gateway

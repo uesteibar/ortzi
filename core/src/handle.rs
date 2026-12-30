@@ -860,6 +860,29 @@ impl OrtziCore {
         Self::start(listener, clock, Box::<FixtureBackend>::default())
     }
 
+    /// A gateway backend with test-controlled intervals. Not part of the shell API.
+    #[doc(hidden)]
+    pub fn gateway_with_timing(
+        listener: Arc<dyn CoreListener>,
+        url: String,
+        token: String,
+        timing: crate::GatewayTiming,
+    ) -> Result<Arc<Self>, OrtziError> {
+        crate::gateway::start_with_timing(listener, &url, &token, timing)
+    }
+
+    /// Password-authenticated gateway backend with test-controlled intervals.
+    #[doc(hidden)]
+    pub fn gateway_with_password_and_timing(
+        listener: Arc<dyn CoreListener>,
+        url: String,
+        username: String,
+        password: String,
+        timing: crate::GatewayTiming,
+    ) -> Result<Arc<Self>, OrtziError> {
+        crate::gateway::start_with_password_and_timing(listener, &url, &username, &password, timing)
+    }
+
     /// Applies what has become due.
     pub fn tick(&self) {
         self.run(|_, _| ());

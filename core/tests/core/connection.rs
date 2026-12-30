@@ -22,7 +22,8 @@ fn refused(reason: &str) -> Result<(), OrtziError> {
 
 fn connecting(url: &str, token: &str) -> Arc<OrtziCore> {
     let recorder = Arc::new(Recorder::default());
-    OrtziCore::gateway(recorder, url.to_string(), token.to_string()).expect("a core")
+    OrtziCore::gateway_with_timing(recorder, url.to_string(), token.to_string(), FAST)
+        .expect("a core")
 }
 
 #[test]
@@ -204,6 +205,9 @@ fn a_connection_that_drops_mid_turn_comes_back_without_a_wrong_transcript() {
             "{version}"
         );
 
+        // The reconnect replay is over; later `session.resume` calls (such as `mark_read`) must
+        // not keep seeing the canned mid-turn `running: true` answer.
+        run.gateway.state.lock().unwrap().answers.clear();
         run.store();
         let live = run.second.events(0..run.second.end());
         emit(

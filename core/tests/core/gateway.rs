@@ -2,10 +2,10 @@
 //! recorded ones of both gateway versions.
 
 use std::sync::Arc;
-use std::thread::sleep;
-use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use crate::support::fake_gateway::{FakeGateway, State, TOKEN};
+use crate::support::scene::{FAST, wait_for, wait_for_listing};
 use crate::support::{Harness, Recorder, transcript};
 use ortzi_core::*;
 use serde_json::{Value, json};
@@ -15,14 +15,6 @@ const PATIENCE: Duration = Duration::from_secs(10);
 const CHAT: &str = "chat-alpha";
 /// 2026-12-28, in seconds, as the gateway gives times.
 const THEN: f64 = 1_798_490_000.0;
-
-fn wait_for(what: &str, mut done: impl FnMut() -> bool) {
-    let deadline = Instant::now() + PATIENCE;
-    while !done() {
-        assert!(Instant::now() < deadline, "never happened: {what}");
-        sleep(Duration::from_millis(10));
-    }
-}
 
 fn profile(name: &str, chat: Option<&str>) -> Value {
     let canonical = chat.map(|id| json!({"id": id, "preview": "Hi.", "last_active": THEN}));
@@ -80,8 +72,13 @@ fn state(extra_session: &str) -> State {
 
 fn connect(gateway: &FakeGateway) -> Harness {
     let recorder = Arc::new(Recorder::default());
-    let core = OrtziCore::gateway(recorder.clone(), gateway.url.clone(), TOKEN.to_string())
-        .expect("a core");
+    let core = OrtziCore::gateway_with_timing(
+        recorder.clone(),
+        gateway.url.clone(),
+        TOKEN.to_string(),
+        FAST,
+    )
+    .expect("a core");
     Harness {
         core,
         clock: Arc::new(ManualClock::new(0)),
@@ -238,8 +235,7 @@ fn the_pinned_bots_lead_and_the_others_follow_their_latest_activity() {
     });
 
     let bots = harness.roster().bots;
-    gateway.event(None, "sessions.changed", json!({}));
-    sleep(Duration::from_millis(300));
+    wait_for_listing(&gateway);
     assert_eq!(
         harness.roster().bots,
         bots,
@@ -833,9 +829,18 @@ fn a_sub_agent_that_the_gateway_will_not_stop_says_so_from_then_on() {
         tasks.iter().map(|t| t.can_stop).collect()
     };
     assert_eq!(can_stop(), [true, false]);
-    // And after the next reading.
+    // And after the next reading (proven by the changed process title reaching the chat).
+    runs(
+        &gateway,
+        vec![process("proc-1", "sleep 90", "running", 1)],
+        vec![subagent("sub-1", "Check the index", now_ms())],
+    );
     gateway.event(Some(CHAT), "tool.complete", json!({"name": "terminal"}));
-    sleep(Duration::from_millis(1_200));
+    wait_for("the next reading", || {
+        tasks(&harness)
+            .first()
+            .is_some_and(|(_, _, title)| title == "sleep 90")
+    });
     assert_eq!(can_stop(), [true, false]);
 }
 
@@ -893,7 +898,6 @@ fn a_task_shows_when_a_tool_ends_and_leaves_when_the_gateway_drops_it() {
         vec![process("proc-1", "sleep 60", "running", 1)],
         vec![subagent("sub-1", "Check the index", now_ms())],
     );
-    sleep(Duration::from_millis(1_100));
     gateway.event(
         Some(CHAT),
         "subagent.start",

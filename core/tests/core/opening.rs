@@ -122,10 +122,12 @@ fn older_messages_come_when_they_are_asked_for_and_stay() {
     // With nothing before the first message, asking again asks the gateway nothing.
     gateway.calls("session.transcript");
     harness.core.load_older(LONG.to_string()).unwrap();
-    std::thread::sleep(std::time::Duration::from_millis(200));
-    assert_eq!(gateway.calls("session.transcript"), 0);
     now_holds(&gateway, 451);
-    reopened(&gateway, &harness);
+    harness.core.close_conversation(LONG.to_string()).unwrap();
+    harness.core.open_conversation(LONG.to_string()).unwrap();
+    let before = gateway.called_until("session.resume");
+    assert!(!before.iter().any(|(m, _)| m == "session.transcript"));
+    gateway.called("session.transcript");
     wait_for_newest(&harness, 451);
     assert_eq!(shown(&harness), lines(1..=451));
     assert_eq!(gateway.calls("session.transcript"), 0);

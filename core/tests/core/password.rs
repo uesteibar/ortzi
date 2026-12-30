@@ -11,8 +11,8 @@ use ortzi_core::*;
 use serde_json::json;
 
 const REFUSED: &str = "The gateway refused the username or the password";
-/// Long enough for the first tries to connect again, had there been any.
-const RETRIES: Duration = Duration::from_secs(1);
+/// Several `FAST` retry intervals: no signal arrives when the dialer stops retrying on refusal.
+const RETRIES: Duration = Duration::from_millis(150);
 
 fn gated(extra_session: &str) -> FakeGateway {
     FakeGateway::start(State {
@@ -23,11 +23,12 @@ fn gated(extra_session: &str) -> FakeGateway {
 
 fn connecting(gateway: &FakeGateway, password: &str) -> Harness {
     let recorder = Arc::new(Recorder::default());
-    let core = OrtziCore::gateway_with_password(
+    let core = OrtziCore::gateway_with_password_and_timing(
         recorder.clone(),
         gateway.url.clone(),
         USERNAME.to_string(),
         password.to_string(),
+        FAST,
     )
     .expect("a core");
     Harness {

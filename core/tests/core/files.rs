@@ -276,14 +276,17 @@ fn a_picture_that_the_gateway_still_serves_is_fetched_again() {
         said(&harness, CHAT)[0].1[0].image == Some(data_url("image/png", PNG))
     });
 
-    // The one that it does not serve keeps its name. Each is asked for once.
-    let settle = std::time::Duration::from_millis(300);
-    std::thread::sleep(settle);
+    // Both pictures are asked for once; the one it does not serve keeps its name.
+    gateway.called(READ_DATA_URL);
+    gateway.called(READ_DATA_URL);
     assert_eq!(said(&harness, CHAT)[1].1[0].image, None);
-    assert_eq!(gateway.calls(READ_DATA_URL), 2);
+    assert_eq!(gateway.calls(READ_DATA_URL), 0);
     harness.core.open_conversation(CHAT.to_string()).unwrap();
     gateway.called("session.transcript");
-    std::thread::sleep(settle);
+    wait_for_listing(&gateway);
+    // Skipped picture fetches emit no signal; waiting past the listing plus a brief gap covers
+    // any spawned HTTP fetch.
+    std::thread::sleep(std::time::Duration::from_millis(50));
     assert_eq!(gateway.calls(READ_DATA_URL), 0);
 }
 
@@ -317,7 +320,10 @@ fn a_picture_that_he_just_sent_is_not_fetched_back() {
         let said = said(&harness, CHAT);
         said.iter().any(|(text, _)| text == "Look, as stored.")
     });
-    std::thread::sleep(std::time::Duration::from_millis(300));
+    wait_for_listing(&gateway);
+    // Skipped picture fetches emit no signal; waiting past the listing plus a brief gap covers
+    // any spawned HTTP fetch.
+    std::thread::sleep(std::time::Duration::from_millis(50));
     let (_, files) = said(&harness, CHAT).pop().unwrap();
     assert_eq!(names(&files), ["shot.png"]);
     assert_eq!(files[0].image, Some(data_url("image/png", PNG)));

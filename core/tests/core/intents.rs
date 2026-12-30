@@ -1,7 +1,5 @@
 //! Each intent against a fake gateway that replays what both gateway versions sent.
 
-use std::time::Duration;
-
 use crate::support::fake_gateway::{FakeGateway, NEW_SESSION};
 use crate::support::recording::Recording;
 use crate::support::scene::*;
@@ -1201,9 +1199,6 @@ fn a_session_that_the_gateway_does_not_make_is_refused_and_leaves_nothing() {
     assert_eq!(in_atlas(&harness), before);
 }
 
-/// Longer than a click waits, and well within what the core gives a call of the gateway.
-const SLOW: Duration = Duration::from_secs(6);
-
 #[test]
 fn a_session_that_the_gateway_is_slow_to_make_still_gets_his_first_message() {
     let gateway = FakeGateway::start(state("slow"));
@@ -1215,7 +1210,8 @@ fn a_session_that_the_gateway_is_slow_to_make_still_gets_his_first_message() {
         let made =
             scope.spawn(move || core.create_session(atlas(), "Start it.".into(), None, None, None));
         gateway.called("session.create");
-        std::thread::sleep(SLOW);
+        // Other gateway work completes while `session.create` is still in flight.
+        wait_for_listing(&gateway);
         gateway.release();
         made.join().unwrap()
     })
@@ -1260,7 +1256,7 @@ fn a_session_is_archived_on_the_gateway_and_restore_puts_it_back() {
     assert!(harness.session("alpha", "atlas-1").is_none());
     set_archived(&gateway, "atlas-1", true);
     gateway.event(Some("slow"), "session.info", json!({"running": false}));
-    std::thread::sleep(std::time::Duration::from_millis(1500));
+    wait_for_listing(&gateway);
     assert!(harness.session("alpha", "atlas-1").is_none());
 }
 

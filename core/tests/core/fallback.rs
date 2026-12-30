@@ -1,12 +1,10 @@
 //! A turn that ran on another model than the one the session holds: the selector shows what ran,
 //! and one line says so.
 
-use std::thread::sleep;
-use std::time::Duration;
-
 use crate::support::Harness;
 use crate::support::fake_gateway::FakeGateway;
 use crate::support::scene::*;
+use ortzi_core::Effort;
 use serde_json::{Value, json};
 
 const SESSION: &str = "slow";
@@ -56,8 +54,14 @@ fn wait_for_line(harness: &Harness, wanted: &str) {
     wait_for(wanted, || line(harness).as_deref() == Some(wanted));
 }
 
-fn settle() {
-    sleep(Duration::from_millis(300));
+/// Waits for all earlier `in_order` changes on `SESSION` to finish their `Note::Changed` by
+/// queueing an effort change behind them and waiting for its preference push.
+fn wait_for_change_applied(harness: &Harness) {
+    harness
+        .core
+        .set_effort(SESSION.into(), Effort::Low)
+        .unwrap();
+    wait_for("the change applied", || harness.stored_prefs().is_some());
 }
 
 /// A turn that says why it fell back, as the gateway words it.
@@ -127,11 +131,17 @@ fn the_line_goes_when_a_turn_runs_on_the_model_that_is_held_again() {
 fn a_pick_of_the_model_that_is_held_changes_nothing_and_the_line_stays() {
     let (gateway, harness) = fallen_back();
     wait_for_line(&harness, BY_THE_ROW);
+    gateway.calls("session.mutate");
 
     pick(&harness, HELD);
 
-    settle();
-    assert_eq!(gateway.calls("session.mutate"), 0);
+    // A later `in_order` call reaches the gateway after any `session.mutate` that `pick` queued.
+    harness
+        .core
+        .send(SESSION.into(), "Go.".into(), None)
+        .unwrap();
+    let before = gateway.called_until("prompt.submit");
+    assert!(!before.iter().any(|(method, _)| method == "session.mutate"));
     assert_eq!(line(&harness).as_deref(), Some(BY_THE_ROW));
     assert_eq!(model(&harness), RAN);
 }
@@ -145,7 +155,7 @@ fn a_pick_of_the_model_that_ran_is_sent_and_the_line_goes() {
 
     let sent = gateway.called("session.mutate");
     assert_eq!(sent["payload"]["model"], "fake-model");
-    settle();
+    wait_for_change_applied(&harness);
     assert_eq!(line(&harness), None);
     assert_eq!(model(&harness), RAN);
 }
@@ -158,8 +168,10 @@ fn a_session_info_that_names_the_model_that_ran_does_not_make_it_the_held_one() 
     // Hermes 1.0.5 names the model of the last turn here, 1.1.2 the held one.
     let info = json!({"model": "fake-model", "provider": "custom"});
     gateway.event(Some(SESSION), "session.info", info);
+    // A later event on the same socket proves `session.info` was already applied.
+    gateway.event(Some(SESSION), "tool.start", json!({"name": "terminal"}));
+    wait_for("the mark", || status(&harness, SESSION).is_some());
 
-    settle();
     assert_eq!(line(&harness).as_deref(), Some(BY_THE_ROW));
     pick(&harness, RAN);
     gateway.called("session.mutate");
@@ -192,7 +204,7 @@ fn a_change_from_another_device_is_not_a_fallback() {
     gateway.event(None, "sessions.changed", json!({}));
 
     wait_for("no line", || line(&harness).is_none());
-    settle();
+    wait_for_listing(&gateway);
     assert_eq!(line(&harness), None);
     assert_eq!(model(&harness), RAN);
 }
