@@ -120,7 +120,7 @@ Take every value from `mocks/r3/shared/tokens.css`. The main ones:
   - In the transcript a message of his shows its files above its text: a picture as a picture, 320 px wide at most, rounded as the bubbles, in its own proportions; another file as a chip with an icon, its name on one line and its size. A press does nothing yet. Until the message is there it waits as a voice note does.
 - **Attached files:** the paperclip opens the system file picker for multiple files of any kind, and other apps can share files to Ortzi (Home shows one quiet top bar, "N files to send: choose a chat" with "Discard", attaching them to the next opened chat or draft). Attached files sit inside the composer above the text field in a horizontally scrolling strip—rounded thumbnails for pictures and monochrome chips with icon, name and size for other files, each with a 48 dp remove target—owned by that conversation or draft; Send is active with files and no text, the microphone is hidden while files are attached, files over 64 MiB are refused immediately via metadata ("<name> is larger than 64 MB") without reading bytes, and sending reuses the dimmed pending/refusal row mechanism ("Sending…", or reason with "Try again" and "Discard"). In the transcript, his files render above his bubble text: pictures at most 240 dp wide with bubble-matched corners and real proportions (or a chip with the name when `image` is null), and other files as monochrome chips with icon, single-line name and size.
 - **Messages between bots:** a message from another bot renders as a centred quiet grey line ("Message from <bot>") with a small chevron, closed by default, opening in place as markdown in a sunk rounded block (never a user bubble); a reply to another bot shows one quiet grey line ("Replied to <bot>") above the full reply.
-- **Running tasks:** when background tasks run, one quiet grey line sits on the top edge of the composer (working mark, "1 task running" or "N tasks running", chevron), closed by default; tapping opens the read-only list in place above the composer (process/subagent glyph, single-line ellipsised title, elapsed time) without covering the transcript, and disappears when empty.
+- **Running tasks:** when background tasks run, one quiet grey line sits on the top edge of the composer (working mark, "1 task running" or "N tasks running", chevron), closed by default; tapping opens the list in place above the composer (process/subagent glyph, single-line ellipsised title, elapsed time) without covering the transcript, and disappears when empty. A row with `canStop` adds a quiet grey "Stop" text control (48 dp touch height, no red or magenta, TalkBack "Stop <title>"), which shows "Stopping…" while pending and displays any refusal reason on the row; a row without `canStop` has no control.
 - **Selectable chat text:** long-pressing text in a user bubble, bot reply, code block or opened peer block starts native system text selection with handles and Copy within that message, while taps on links, timestamps, voice bubbles and peer toggles keep their actions.
 
 ## Requests
@@ -200,6 +200,15 @@ Only a release build looks for updates: at start, every six hours, and from "Che
 - **Download:** a thin bar and the percent take the place of the actions, and the panel cannot be closed. A failure says why in the panel, and the app stays as it was.
 - **"What's new":** the same panel, once at the first start after an update, with the new notes. It is also a row in the finder, with the whole changelog.
 - **"Check for updates…"** opens the panel with what came of it, also before a sign-in.
+
+## Updates on the phone
+
+Only a release build checks for updates (at start, every six hours while open, and from "Check for updates" in Settings); a debug build shows none of this except "What's new". White and grey only.
+
+- **The line:** "Update available · 1.2.3", one quiet grey line at the foot of the home list.
+- **The sheet:** the notes of every version between installed and target (newest first), a one-line notice before Android's first-time "allow installs from Ortzi" prompt, and "Later" (hides the line until the next start) with "Update".
+- **Download and install:** downloads the APK into app cache with progress in the sheet, then hands it to the system installer through `FileProvider`; a failed download says why and leaves the app as it was.
+- **"What's new":** shown once at the first start after a version change with the new version's notes, and available in Settings showing the whole bundled changelog.
 
 ## Finder
 

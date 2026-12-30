@@ -19,6 +19,9 @@ val commitName = git("rev-parse", "--short", "HEAD")
 // A release is named by its tag (`-PortziVersion=1.2.3`). Its keystore is the owner's and only the
 // release workflow has it: without it `assembleRelease` makes an unsigned APK.
 val releaseVersion = providers.gradleProperty("ortziVersion").orNull
+val releasesUrl = providers.gradleProperty("ortziReleasesUrl")
+    .orElse("https://api.github.com/repos/uesteibar/ortzi/releases?per_page=30")
+    .get()
 val keystorePath = providers.environmentVariable("ANDROID_KEYSTORE_PATH").orNull
 
 android {
@@ -32,6 +35,7 @@ android {
         versionCode = commitCount
         versionName = releaseVersion
             ?: if (commitName.isEmpty()) "0.1.0" else "0.1.0 ($commitName)"
+        buildConfigField("String", "RELEASES_URL", "\"$releasesUrl\"")
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         testInstrumentationRunnerArguments["clearPackageData"] = "true"
     }
@@ -50,8 +54,10 @@ android {
     buildTypes {
         debug {
             applicationIdSuffix = ".debug"
+            buildConfigField("Boolean", "SELF_UPDATE_ENABLED", "false")
         }
         release {
+            buildConfigField("Boolean", "SELF_UPDATE_ENABLED", "true")
             signingConfig = signingConfigs.findByName("release")
         }
     }
@@ -69,6 +75,7 @@ android {
 
     buildFeatures {
         compose = true
+        buildConfig = true
     }
 
     testOptions {

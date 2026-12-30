@@ -29,7 +29,8 @@ One handle, `OrtziCore`, and one listener, `CoreListener`.
 | `markUnread(id)` / `markRead(id)` | closing a conversation also marks it read |
 | `draft(place)` | `Draft`: the new session screen |
 | `createSession(place, text, modelId?, effort?, voice?, attachments?)` | the new conversation's id; it is opened already |
-| `search(query)` | `SearchResults`, grouped |
+| `stopTask(conversationId, taskId)` | stops a running task. See "Tasks" |
+| `search(query, commands?)` | `SearchResults`, grouped. See "The finder" |
 | `places(query)` | `Places` |
 | `models(query, botId?, conversationId?)` | `ModelList` of the bot of the conversation, or of `botId` for a draft. With neither, of every bot |
 | `setPinnedBots(botIds)` | the bots pinned to the top, in order. The shell keeps the list and gives it after each connect and on each change. Unknown ids are ignored |
@@ -129,8 +130,6 @@ The roster's `bots` come in the order to draw: the pinned ones (`BotRow.pinned`)
 sessions), newest first. A bot that needs him does not move up: `needsYou` shows it. `projects`
 holds every project of the bot, also one with no session (`count` 0).
 
-`Conversation.tasks` is what runs for the chat now: background processes and sub-agents, the
-oldest first, empty when nothing runs. A `title` is one line of at most 80 characters.
 `Conversation::apply` in `core/src/patch.rs` is this in Rust.
 
 While a request waits, `status` is null and `composer.turnRunning` stays true: the turn does run.
@@ -139,6 +138,40 @@ card. The status line returns when the request is answered or settled.
 
 A bot's `name` is the one the official apps show: the title of the bot, else the display name of its
 profile, else `Hermes` for the `default` profile and the profile's name with capitals for another.
+
+## Tasks
+
+`Conversation.tasks` is what runs for the chat now: background processes and sub-agents, the
+oldest first, empty when nothing runs. A `title` is one line of at most 80 characters.
+
+- `stopTask` waits for the gateway: call it off the thread that draws. It returns when the gateway
+  has taken the order. The task leaves `tasks` through `tasksChanged` when it has ended. A task
+  that is not there any more has ended, and the call succeeds.
+- A shell offers to stop a task only when its `canStop` is true. A process always can. A sub-agent
+  can until the gateway has refused once, with `This sub-agent cannot be stopped from here`; then
+  its `canStop` is false. Any other refusal is `The gateway did not stop it`.
+
+## The finder
+
+- The query is split into terms on spaces. **Every term has to match, in any order**, as a chain of
+  word starts in order (`relno` matches `Release notes`, `mcp` matches `Model Context Protocol`) or
+  as a plain substring. Words end at spaces, punctuation, camelCase and between letters and digits.
+  Accents and case do not count.
+- Longer pieces rank above shorter ones, neighbouring words above distant ones, early words above
+  late ones and a whole word above a part. A piece away from the one before needs two letters.
+  Of equal rows the newer is first. `places` ranks by the same rule. `models` is as before.
+- A shell gives its own commands as `commands: { id, label, words? }[]`, where `words` are more
+  words to match on. The result's `commands` holds the ids that match, the best first. Without a
+  query it is empty.
+- The cases are in `core/tests/finder_cases.json`.
+
+## Silent replies
+
+The gateway has words that mean "nothing to say", `[SILENT]` among them
+(`core/src/gateway/silent.rs`). A reply that is one, or begins or ends with a line that is one, is
+no message: the transcript has a `receipt` with `Stayed silent` in its place, and it is no preview,
+no unread mark and no `peer` item. While a reply streams, a line that may still become the marker is
+held back. A message that names the marker inside a sentence shows as it is.
 
 ## Messages between bots
 
@@ -280,6 +313,9 @@ moment it starts. Nothing is kept: a restart gives the same content again.
 - `s_mer377` waits for an approval and `c_juno` for an answer to a question. Their turns run, so
   they show no status line until you answer.
 - `c_orbit` and `s_ortzi_stack` are unread.
+- `s_mer378` has two tasks: a process that cannot be stopped and ends by itself, and a sub-agent
+  that runs until `stopTask` ends it, after a moment.
+- `s_cron` ends with a silent turn.
 - A message to an idle conversation starts a turn: a status line, then a reply in word chunks,
   then the turn ends. A steer closes the reply and a new one follows it.
 - Every scripted reply is the same sample text.

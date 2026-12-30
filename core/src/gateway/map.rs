@@ -6,12 +6,13 @@ use std::time::{Duration, Instant};
 use super::attach;
 use super::dm::{self, Asked};
 use super::notes::{self, Ends, Note, Peer, STEER};
+use super::silent;
 use super::turn::{Turn, not_sent};
 use super::wire::Row;
 use super::words::words;
 use crate::backend::Attached;
 use crate::state::Bot;
-use crate::view::{FileRef, Item, ItemBody};
+use crate::view::{FileRef, Item, ItemBody, STAYED_SILENT};
 
 pub(crate) const WORKING: &str = "Working";
 pub(crate) const WRITING: &str = "Writing the reply";
@@ -65,11 +66,36 @@ fn is_said(row: &Row) -> bool {
 /// When the bot last said something, leaving out the running turn. A reply item has the time it
 /// began, so this is what tells whether there is something new.
 pub(crate) fn last_reply_ms(rows: &BTreeMap<i64, Row>, running: Option<i64>) -> Option<i64> {
-    rows.iter()
-        .take_while(|(id, _)| Some(**id) != running)
-        .filter(|(_, row)| is_said(row))
-        .filter_map(|(_, row)| row.timestamp.map(millis))
+    stored_replies(rows, running)
+        .filter_map(|(silent, at)| (!silent).then_some(at))
         .max()
+}
+
+/// Whether the bot has said nothing since then and stayed silent at least once, so that only the
+/// marker is what the gateway counts as new.
+pub(crate) fn only_silent_since(
+    rows: &BTreeMap<i64, Row>,
+    running: Option<i64>,
+    since_ms: i64,
+) -> bool {
+    let mut since = stored_replies(rows, running)
+        .filter(|(_, at)| *at > since_ms)
+        .peekable();
+    since.peek().is_some() && since.all(|(silent, _)| silent)
+}
+
+/// The stored replies before the running turn: whether each is the marker, and when.
+fn stored_replies(
+    rows: &BTreeMap<i64, Row>,
+    running: Option<i64>,
+) -> impl Iterator<Item = (bool, i64)> {
+    rows.iter()
+        .take_while(move |(id, _)| Some(**id) != running)
+        .filter(|(_, row)| is_said(row))
+        .filter_map(|(_, row)| {
+            let text = row.text.as_deref().unwrap_or_default();
+            Some((silent::is_silent(text), millis(row.timestamp?)))
+        })
 }
 
 /// Whether a row holds these words of a bubble.
@@ -179,7 +205,7 @@ pub(crate) fn peer_item(id: String, time_ms: i64, peer: &Peer, bots: &[Bot]) -> 
 pub(crate) fn end_items(id: &str, time_ms: i64, ends: Ends, bots: &[Bot]) -> Vec<Item> {
     let answers = ends.answers.into_iter().map(|answer| {
         let from = dm::shown(bots, &answer.to);
-        match answer.reply {
+        match answer.reply.filter(|markdown| !silent::is_silent(markdown)) {
             Some(markdown) => ItemBody::Peer { from, markdown },
             None => ItemBody::Receipt {
                 text: format!("{NO_REPLY_FROM}{from}"),
@@ -388,15 +414,19 @@ pub(crate) fn items(
 
     let close = |said: &mut Vec<&str>, reply: &mut Option<_>, items: &mut Vec<_>| {
         if let Some((id, time_ms, to)) = reply.take() {
-            items.push(Item {
-                id,
-                time_ms,
-                body: ItemBody::Reply {
+            // Every row of it was the marker: the turn leaves one quiet line.
+            let body = if said.is_empty() {
+                ItemBody::Receipt {
+                    text: STAYED_SILENT.to_string(),
+                }
+            } else {
+                ItemBody::Reply {
                     markdown: paragraphs(said.drain(..)),
                     streaming: false,
                     to,
-                },
-            });
+                }
+            };
+            items.push(Item { id, time_ms, body });
         }
     };
 
@@ -451,7 +481,9 @@ pub(crate) fn items(
                 .unwrap_or_else(|| format!("r:{row_id}"));
             answering = asked.hear(&peer, bots);
             last_user = Some(id.clone());
-            items.push(peer_item(id, time_ms, &peer, bots));
+            if !silent::is_silent(peer.markdown) {
+                items.push(peer_item(id, time_ms, &peer, bots));
+            }
             continue;
         }
         match row.role.as_str() {
@@ -500,7 +532,9 @@ pub(crate) fn items(
                         .map_or_else(|| reply_id(&format!("r{row_id}")), reply_id);
                     (id, time_ms, answering.take())
                 });
-                said.push(stored);
+                if !silent::is_silent(stored) {
+                    said.push(stored);
+                }
             }
             _ => {}
         }

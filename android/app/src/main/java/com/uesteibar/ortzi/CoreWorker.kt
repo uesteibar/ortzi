@@ -51,7 +51,11 @@ internal interface CoreClient {
     fun conversation(conversationId: String): Conversation
     fun search(query: String): SearchResults
     fun places(query: String): Places
-    fun models(query: String): ModelList
+    fun models(
+        query: String,
+        botId: String? = null,
+        conversationId: String? = null,
+    ): ModelList
     fun draft(place: PlaceRef): Draft
     fun openConversation(conversationId: String)
     fun loadOlder(conversationId: String)
@@ -66,6 +70,7 @@ internal interface CoreClient {
     fun editQueued(conversationId: String, messageId: String, text: String)
     fun removeQueued(conversationId: String, messageId: String)
     fun stop(conversationId: String)
+    fun stopTask(conversationId: String, taskId: String)
     fun resumeQueue(conversationId: String)
     fun answerApproval(conversationId: String, requestId: String, decision: ApprovalDecision)
     fun answerQuestion(conversationId: String, requestId: String, answer: String)
@@ -96,7 +101,11 @@ internal class RealCoreClient(
     override fun conversation(conversationId: String): Conversation = raw.conversation(conversationId)
     override fun search(query: String): SearchResults = raw.search(query)
     override fun places(query: String): Places = raw.places(query)
-    override fun models(query: String): ModelList = raw.models(query)
+    override fun models(
+        query: String,
+        botId: String?,
+        conversationId: String?,
+    ): ModelList = raw.models(query, botId, conversationId)
     override fun draft(place: PlaceRef): Draft = raw.draft(place)
     override fun openConversation(conversationId: String) = raw.openConversation(conversationId)
     override fun loadOlder(conversationId: String) = raw.loadOlder(conversationId)
@@ -116,6 +125,8 @@ internal class RealCoreClient(
         raw.removeQueued(conversationId, messageId)
 
     override fun stop(conversationId: String) = raw.stop(conversationId)
+    override fun stopTask(conversationId: String, taskId: String) =
+        raw.stopTask(conversationId, taskId)
     override fun resumeQueue(conversationId: String) = raw.resumeQueue(conversationId)
     override fun answerApproval(conversationId: String, requestId: String, decision: ApprovalDecision) =
         raw.answerApproval(conversationId, requestId, decision)

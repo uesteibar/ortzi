@@ -65,6 +65,7 @@ Details and evidence are in the research notes.
 - **Controls:** `session.interrupt`, `session.steer`, `prompt.submit` with its queue methods, and `session.mutate` for the model, the effort and the archive (W4).
 - **Requests:** approvals and questions arrive as events (`approval.request`, `clarify.request`, `<kind>.settled`), and are answered with `approval.respond` and `clarify.respond`. Sudo, secret and batch prompts arrive as JSON-RPC server requests. Call `client.capabilities {server_requests: true}`, or the gateway withdraws the approvals (W5).
 - **New session:** `session.create` with `source: "gui"` and `client: {name: "ortzi", …}`. `gui` adds the `desktop_ui` toolset: answer its requests with `-32601` (W14).
+- **Stopping a task:** `process.kill` for a background process, `subagent.interrupt` for a sub-agent. The second answers `found: false` for one that this connection may not stop.
 - **Voice:** REST `/api/audio/transcribe` runs the bot's own speech-to-text (W7).
 - **Shared state:** the model, the effort, the busy mode and `show_reasoning` belong to the session, not to the client. Do not change `show_reasoning` to hide noise: it changes every viewer. Hide noise in the client (W6, W14).
 
@@ -82,6 +83,7 @@ From the research notes, where each rule has its evidence.
 8. A `message.start` with a new `turn_id` always opens a new turn.
 9. Working is per session, keyed by the stored id. The bot-chat mark reads the canonical session only.
 10. Keep the render path flat: a virtualized list, markdown parsed only for the streaming block, a status store apart from the transcript store, events before polls.
+11. A reply that is the gateway's silence marker is no message. The gateway stores it, and streams it outside bot chats, so the core knows its forms (`gateway/response_filters.py`).
 
 ## Known gateway defects
 

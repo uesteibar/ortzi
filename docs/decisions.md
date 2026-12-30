@@ -398,8 +398,25 @@ Choices made while building, where the documents did not decide. One line of rea
 
 - **Home's top-bar `"+"` opens the sentence draft directly on the first recent place (`places("").recent.firstOrNull()`, falling back to `places.all` then the first roster bot), replacing the phone `PlaceSheet`.** Matches the new sentence-first draft flow with no extra picker step.
 - **The draft sentence uses a `FlowRow` with `48 dp` minimum-height selector buttons and `"."` bound to the project button, opening monochrome `ModalBottomSheet`s (`Bots` and `Projects of <bot>` with `No project` last) while filtering out any null-id project group from counts and rows.** Keeps natural wrapping, TalkBack labels, and clean touch targets without an orphaned period.
+
+## I3 · Android 18
+
+- **Stopping a running task runs off the main thread on `CoreCommandWorker`, tracking pending (`"Stopping…"`) and refusal state per `(conversationId, taskId)` until `tasksChanged` removes the task.** Keeps the main thread responsive and clears stale per-row errors automatically.
+- **In-app updates are gated by `BuildConfig.SELF_UPDATE_ENABLED` (`true` in release, `false` in debug) with the GitHub releases endpoint in `BuildConfig.RELEASES_URL` and a pure-Kotlin JSON parser.** Keeps URLs out of Kotlin source, hides update UI in debug builds, and lets JVM tests run without Android `org.json` stubs.
+- **`"What's new"` (all builds) and `"Check for updates"` (release builds only) live in `GatewaySheet` (Settings) rather than adding a new button to Home's top bar.** Keeps Home chrome minimal while surfacing manual update checks and changelog history.
+- **Release APKs download to `cacheDir/updates/` and launch Android's package installer via a scoped `FileProvider` (`${applicationId}.fileprovider`) and `ACTION_VIEW` with `REQUEST_INSTALL_PACKAGES`.** Needs no storage permission, never installs without a tap, and leaves signature verification to Android.
 - **Transcript time reveal listens on `PointerEventPass.Main` with a 24 dp left-edge guard, yielding to vertical scrolling and any horizontally-scrollable child (e.g. code blocks), translating rows via `graphicsLayer` with exponential resistance (`M * (1 - exp(-pull / M))`, `M = 64 dp`) and sliding back in `200 ms`; TalkBack reads each message's time via `stateDescription`.** Avoids fighting system back, vertical scrolling, code blocks, links, or text selection while avoiding per-frame recomposition.
 - **Voice level polling runs off the main thread on `ortzi-voice-level-worker` every `125 ms` (priming `MediaRecorder.maxAmplitude` right after `start()`, locking against `stop()`/`cancel()`, widening the dB floor to `-58 dB`, and drawing 30 dp calm grey bars with `3 dp` silence bars).** Fixes main-thread polling, unprimed first-call zero reads, and overly clipped low speech levels.
+
+## I1 · core 14: stopping a task, the finder, silent replies
+
+- **`stopTask` of a task that is gone succeeds.** What he wanted is true.
+- **A sub-agent has `canStop` true until the gateway refuses once.** The gateway lists no word on who may stop it.
+- **The finder matches a row's title, place and preview as separate texts, and `places` ranks by the same rule.** A chain across two of them would be chance. The model search is as before.
+- **A silent reply is judged per stored row, or per stretch of the live reply.** A marker row of the gateway's own after a real reply then adds nothing.
+- **A reply with words and a closing marker line is silent, as the brief says.** The gateway's own chats show the words.
+- **The bracketed-prefix and damaged-marker forms of scheduled jobs are not taken.** Ortzi lists no scheduled sessions.
+- **The gateway's unread mark is dropped when only markers are newer than the read time.** For that the unread sessions are read at the first listing.
 
 ## I2 desktop 18: keyboard first, the finder, stop a task
 
