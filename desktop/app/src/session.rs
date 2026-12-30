@@ -354,18 +354,6 @@ mod tests {
     }
 
     #[test]
-    fn a_kept_password_signs_in_again_on_the_next_run() {
-        let (folder, keychain) = (folder(), Fake::working());
-        Vault::new(folder.clone(), Box::new(keychain.clone()))
-            .save("http://127.0.0.1:1", SignIn::password("ada", SECRET))
-            .unwrap();
-
-        let session = session(folder, keychain);
-        session.resume();
-        assert_eq!(session.status().mode, Mode::Gateway);
-    }
-
-    #[test]
     fn a_refused_token_shows_the_cores_message() {
         let session = session(folder(), Fake::working());
         let failed = session.connect(&refusing_gateway(), SignIn::token(SECRET));

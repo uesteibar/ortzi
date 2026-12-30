@@ -184,11 +184,8 @@ fn a_session_that_the_gateway_names_after_a_note_has_no_name_and_no_preview_of_i
 
     let session = harness.session("alpha", "atlas-1").expect("the session");
     assert!(!session.title.starts_with('['), "{}", session.title);
-    harness
-        .core
-        .open_conversation("atlas-1".to_string())
-        .unwrap();
-    assert!(harness.conversation("atlas-1").items.is_empty());
+    // Searching for the note's text proves the stripped preview is not kept on the session.
+    assert!(harness.core.search("Background".into()).sessions.is_empty());
 }
 
 /// Opens the bot chat and waits until its events are heard.

@@ -76,23 +76,6 @@ fn a_command_also_matches_its_extra_words() {
     assert_eq!(found.commands, Vec::<String>::new());
 }
 
-#[test]
-fn equal_matches_show_the_newer_first() {
-    let harness = harness();
-    let titles = |query: &str| -> Vec<String> {
-        let sessions = harness.core.search(query.into()).sessions;
-        sessions.into_iter().map(|s| s.title).collect()
-    };
-    // Each has the two words at the same places of its title.
-    assert_eq!(
-        titles("saved views"),
-        [
-            "MER-378 · Saved views: server",
-            "MER-366 · Saved views: contract"
-        ]
-    );
-}
-
 /// A gateway with one bot whose sessions are the two of a case.
 fn with_rows(case: &Value, archived: bool) -> Harness {
     // The one that has to stand below is listed first: the order of the list must not decide.

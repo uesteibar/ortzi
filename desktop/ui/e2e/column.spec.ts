@@ -95,10 +95,20 @@ test('a filter keeps an empty project only when it names it', async ({ app }) =>
 test('the filter narrows the sessions and Esc clears it', async ({ app }) => {
   await botRow(app, 'Orbit').click();
   const filter = column(app).getByRole('textbox', { name: 'Filter sessions' });
+  const mer378 = column(app).locator('.srow', { hasText: 'MER-378' });
+  const mer377 = column(app).locator('.srow', { hasText: 'MER-377' });
+  await expect(mer378).toBeVisible();
+  await expect(mer377).toBeVisible();
+
+  await filter.fill('MER-378');
+  await expect(mer378).toBeVisible();
+  await expect(mer377).toHaveCount(0);
+
   await filter.fill('no such session');
   await expect(column(app)).toContainText('No session matches “no such session”.');
   await app.keyboard.press('Escape');
   await expect(filter).toHaveValue('');
+  await expect(mer377).toBeVisible();
 });
 
 test('quiet rows do not hide activity below the fold', async ({ app }) => {

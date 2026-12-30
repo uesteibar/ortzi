@@ -78,8 +78,8 @@ class OrtziPeerAndRenameTest {
             .assertIsDisplayed()
             .fetchSemanticsNode()
         assertTrue(
-            "Expected 'Replied to' line above reply text (${replyToNode.boundsInRoot.top} <= ${replyTextNode.boundsInRoot.bottom})",
-            replyToNode.boundsInRoot.top <= replyTextNode.boundsInRoot.bottom,
+            "Expected 'Replied to' line above reply text (${replyToNode.boundsInRoot.bottom} <= ${replyTextNode.boundsInRoot.top})",
+            replyToNode.boundsInRoot.bottom <= replyTextNode.boundsInRoot.top + 1f,
         )
 
         // First press opens the peer message in place as markdown in a sunk block under the line

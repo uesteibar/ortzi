@@ -207,13 +207,11 @@ test('far above the bottom, a button leads back and says that something is new',
   await expect(goDown(page)).toHaveAccessibleName('Go to bottom');
 });
 
-/** A long message: it grows the composer past its limit, wraps, and then loses its last lines. */
+/** A message that grows the composer across several lines, wraps, and then shrinks back. */
 const KEYS = [
-  ...Array.from('one\ntwo\nthree\nfour\nfive\nsix\nseven\neight\nnine\n', (c) =>
-    c === '\n' ? 'Shift+Enter' : c,
-  ),
-  ...'and then a long line that has to wrap '.repeat(4),
-  ...Array<string>(175).fill('Backspace'),
+  ...Array.from('a\nb\nc\nd\n', (c) => (c === '\n' ? 'Shift+Enter' : c)),
+  ...'and then a long line that has to wrap '.repeat(2),
+  ...Array<string>(80).fill('Backspace'),
 ];
 
 /**

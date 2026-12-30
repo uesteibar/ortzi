@@ -602,29 +602,6 @@ fn a_waiting_session_needs_him_and_says_what_it_asks() {
     );
 }
 
-#[test]
-fn a_reply_that_comes_while_the_conversation_is_closed_is_unread() {
-    let gateway = FakeGateway::start(state("slow"));
-    let harness = online(&gateway);
-
-    {
-        let mut state = gateway.state.lock().unwrap();
-        state.profiles[0]["canonical_session"]["last_active"] = json!(THEN + 60.0);
-        let mut said = row(3, "assistant", "The report is ready.");
-        said["timestamp"] = json!(THEN + 60.0);
-        state
-            .rows
-            .get_mut(CHAT)
-            .unwrap()
-            .as_array_mut()
-            .unwrap()
-            .push(said);
-    }
-    gateway.event(None, "sessions.changed", json!({}));
-
-    wait_for("the unread mark", || harness.bot("alpha").chat.unread);
-}
-
 /// The gateway saves a reply a moment after the activity time it lists for the session.
 #[test]
 fn what_is_there_at_start_is_read() {

@@ -419,13 +419,14 @@ async function answering(
   page: Page,
   site: string,
   core: string,
-  answer: (method: string) => object | undefined,
+  answer: (method: string) => object | 'hold' | undefined,
 ) {
   await page.routeWebSocket(core, (socket) => {
     const server = socket.connectToServer();
     socket.onMessage((sent) => {
       const call = JSON.parse(String(sent)) as { id: number; method: string };
       const given = answer(call.method);
+      if (given === 'hold') return;
       if (given) socket.send(JSON.stringify({ id: call.id, ...given }));
       else server.send(sent);
     });
@@ -465,9 +466,10 @@ test('the models have one size, with their list, without one and while it loads'
   problems,
 }) => {
   void problems;
-  let hold = false;
+  let mode: 'normal' | 'empty' | 'loading' = 'normal';
   await answering(page, site, core, (method) => {
-    if (method !== 'models' || !hold) return undefined;
+    if (method !== 'models' || mode === 'normal') return undefined;
+    if (mode === 'loading') return 'hold';
     // An empty list: he keeps none.
     return { result: { groups: [], matches: [], efforts: [] } };
   });
@@ -483,7 +485,13 @@ test('the models have one size, with their list, without one and while it loads'
   await expect.poll(size).toEqual({ width: 340, height: 420 });
   await page.keyboard.press('Escape');
 
-  hold = true;
+  mode = 'loading';
+  await chip(page).click();
+  await expect(picker(page)).toBeVisible();
+  await expect.poll(size).toEqual({ width: 340, height: 420 });
+  await page.keyboard.press('Escape');
+
+  mode = 'empty';
   await chip(page).click();
   await expect(picker(page).getByText('No model in the list.')).toBeVisible();
   await expect(picker(page).getByRole('button', { name: 'Edit list' })).toBeVisible();

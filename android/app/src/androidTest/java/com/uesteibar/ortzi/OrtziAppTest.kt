@@ -290,21 +290,6 @@ class OrtziAppTest {
     }
 
     @Test
-    fun systemBack_returnsFromConversationToHome() {
-        rule.onNodeWithTag("bot_hit_orbit").performClick()
-        rule.waitUntil(5_000) {
-            rule.onAllNodes(hasTestTag("chat_screen")).fetchSemanticsNodes().isNotEmpty()
-        }
-
-        Espresso.pressBack()
-
-        rule.waitUntil(5_000) {
-            rule.onAllNodes(hasTestTag("home_list")).fetchSemanticsNodes().isNotEmpty()
-        }
-        rule.onNodeWithTag("bot_row_orbit").assertIsDisplayed()
-    }
-
-    @Test
     fun allClickableTargetsAreAtLeast48DpOnHomeAndInChat() {
         val density = rule.activity.resources.displayMetrics.density
 

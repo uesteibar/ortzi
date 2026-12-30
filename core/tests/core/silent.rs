@@ -217,12 +217,15 @@ fn a_reply_that_begins_like_the_marker_shows_once_it_is_clear() {
 
 #[test]
 fn a_reply_that_is_one_of_the_first_letters_shows_when_it_is_whole() {
-    let harness = streamed(&["No"], true);
+    for rows_come in [true, false] {
+        let harness = streamed(&["No"], rows_come);
 
-    assert_eq!(
-        transcript(&harness.conversation(SESSION)),
-        ["user: Go.", "reply: No"]
-    );
+        assert_eq!(
+            transcript(&harness.conversation(SESSION)),
+            ["user: Go.", "reply: No"],
+            "rows come: {rows_come}"
+        );
+    }
 }
 
 #[test]
