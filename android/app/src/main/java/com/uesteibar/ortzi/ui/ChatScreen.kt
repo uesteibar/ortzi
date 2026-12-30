@@ -2241,7 +2241,7 @@ private fun VoiceBubbleContent(
         }
         if (transcript.isNotBlank()) {
             Text(
-                text = formatInlineMarkdown(transcript, OrtziColors.BubbleInlineCodeBg),
+                text = formatInlineMarkdown(transcript, OrtziColors.BubbleInlineCodeBg, markdownLinks = false),
                 fontFamily = transcriptFontFamily,
                 fontSize = 16.sp,
                 lineHeight = 24.sp,
