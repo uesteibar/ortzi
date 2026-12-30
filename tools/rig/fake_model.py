@@ -14,7 +14,8 @@ import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 MODEL = "fake-model"
-STEP = re.compile(r"\[\[(say|stream|tool|later|run|ask|print|dm)\b([^\]]*)\]\]")
+STEP = re.compile(r"\[\[(say|stream|tool|later|run|ask|print|dm|echo)\b([^\]]*)\]\]")
+ECHO_CHARS = 1500
 STEER_LEAD = "[OUT-OF-BAND USER MESSAGE"
 CHUNK_CHARS = 8
 MAX_STREAM_CHUNKS = 400
@@ -30,6 +31,15 @@ def text_of(message):
     if isinstance(content, list):
         return "".join(part.get("text", "") for part in content if isinstance(part, dict))
     return content or ""
+
+
+def got(messages):
+    """What the newest prompt holds: its words and how many pictures."""
+    content = next((m.get("content") for m in reversed(messages) if m.get("role") == "user"), "")
+    parts = content if isinstance(content, list) else []
+    pictures = sum(1 for part in parts if isinstance(part, dict) and part.get("type") == "image_url")
+    words = " ".join(STEP.sub("", text_of({"content": content})).split())
+    return f"rig: got {pictures} pictures and: {words[:ECHO_CHARS]}"
 
 
 def script_of(messages):
@@ -54,6 +64,8 @@ def plan(messages):
     args = [part.strip() for part in rest.split("|")]
     if kind == "say":
         return {"chunks": split(rest.strip()), "delay": 0.0}
+    if kind == "echo":
+        return {"chunks": split(got(messages)), "delay": 0.0}
     if kind == "stream":
         count, delay = rest.split()
         chunks = [f"part{i} " for i in range(1, min(int(count), MAX_STREAM_CHUNKS) + 1)]

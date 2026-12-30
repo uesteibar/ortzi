@@ -146,12 +146,15 @@ impl Backend for FixtureBackend {
         _bot_id: &str,
         attachments: Vec<Attachment>,
     ) -> Result<Stager, OrtziError> {
-        Ok(Box::new(move || {
+        Ok(Box::new(move |_| {
             let shown = attachments.iter().map(|a| {
                 files::content(a).map(|content| files::file_ref(&a.name, &a.mime_type, &content))
             });
             let files = shown.collect::<Result<_, _>>()?;
-            Ok(Attached { files })
+            Ok(Attached {
+                files,
+                ..Attached::default()
+            })
         }))
     }
 

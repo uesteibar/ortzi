@@ -13,6 +13,7 @@ use tokio::sync::mpsc;
 use tokio::time::{interval, sleep};
 use uuid::Uuid;
 
+use super::attach::{self, Upload};
 use super::link::{self, Address, Incoming, LinkError, Rest, Rpc};
 use super::map;
 use super::queue::Replacement;
@@ -20,10 +21,16 @@ use super::session::{ABOUT_TO_START, Change, Listing, Reported, Sessions, Status
 use super::tasks::{self, Processes, Subagents};
 use super::wire::{
     ActiveSessions, Asset, Event, Method, ModelOptions, Profile, Profiles, ProjectTree, ReadState,
-    Replay, Resumed, SessionList, Signal, Submitted, Transcript,
+    Replay, Resumed, ServedFile, SessionList, Signal, Submitted, Transcript,
 };
 use crate::OrtziCore;
-use crate::view::{Connection, ConnectionState, VoiceNote};
+use crate::backend::{Attached, Carried};
+use crate::view::{Connection, ConnectionState, FileKind, VoiceNote};
+
+/// An upload is given this long on top of a call, by its size: a slow phone line.
+const SLOWEST_UPLOAD: u64 = 256 * 1024;
+/// Followed by the name of the file.
+const NOT_TAKEN: &str = "The gateway could not take";
 
 const SESSIONS_PATH: &str = "api/profiles/sessions?profile=all&limit=500&archived=include";
 const TREE_PATH: &str = "api/profiles/projects/tree";
@@ -66,6 +73,15 @@ pub(crate) enum Order {
         conversation_id: String,
         submission_id: String,
         text: String,
+        carried: Carried,
+    },
+    /// Take the files of one message to the gateway.
+    Stage {
+        profile: String,
+        conversation_id: String,
+        uploads: Vec<Upload>,
+        /// Takes how the message refers to them, or why it is refused.
+        reply: Sender<Result<Attached, String>>,
     },
     Steer {
         conversation_id: String,
@@ -78,6 +94,7 @@ pub(crate) enum Order {
         conversation_id: String,
         submission_id: String,
         text: String,
+        carried: Carried,
     },
     Replace {
         conversation_id: String,
@@ -183,6 +200,8 @@ enum Note {
     Tasks(String, Option<Processes>, Option<Subagents>),
     /// A bot's stored picture. Not `Debug`: it is never written to a log.
     Picture(String, Result<Asset, LinkError>),
+    /// A file of a message, by conversation and path.
+    FileRead(String, String, Result<ServedFile, LinkError>),
     Changed {
         conversation_id: String,
         operation: &'static str,
@@ -370,7 +389,8 @@ impl Gateway {
     async fn model_options(&self, profiles: &[String]) -> Vec<(String, ModelOptions)> {
         let mut options = Vec::new();
         for profile in profiles {
-            let params = json!({"profile": profile});
+            // As the official picker asks: only the providers that he set up.
+            let params = json!({"profile": profile, "explicit_only": true});
             if let Ok(found) = self.rpc.call(Method::ModelOptions, params).await {
                 options.push((profile.clone(), found));
             }
@@ -403,8 +423,79 @@ impl Gateway {
         let data_url = format!("data:{};base64,{}", note.mime_type, note.audio_base64);
         let body = json!({"data_url": data_url, "mime_type": note.mime_type});
         let query = [("profile", profile)];
-        let heard: Heard = self.rest.post(TRANSCRIBE_PATH, &query, &body).await?;
+        let heard: Heard = self
+            .rest
+            .post(TRANSCRIBE_PATH, &query, &body, link::TIMEOUT)
+            .await?;
         Ok(heard.transcript)
+    }
+
+    /// Takes the files of one message to the gateway: each picture to the image cache of the
+    /// bot, any other file to the session. None of their content is ever logged.
+    async fn stage(
+        &self,
+        profile: &str,
+        id: &str,
+        uploads: Vec<Upload>,
+    ) -> Result<Attached, String> {
+        let mut attached = Attached::default();
+        let mut live = None;
+        for upload in uploads {
+            let taken = self.take(profile, id, &upload, &mut live, &mut attached.carried);
+            if taken.await.is_err() {
+                return Err(format!("{NOT_TAKEN} {}", upload.shown.name));
+            }
+            attached.files.push(upload.shown);
+        }
+        Ok(attached)
+    }
+
+    /// Takes one file, and notes in `carried` how the message is to refer to it. `live` is the
+    /// attachment to the session, made for the first file that needs one.
+    async fn take(
+        &self,
+        profile: &str,
+        id: &str,
+        upload: &Upload,
+        live: &mut Option<String>,
+        carried: &mut Carried,
+    ) -> Result<(), LinkError> {
+        #[derive(Deserialize)]
+        struct Picture {
+            path: String,
+            mime_type: String,
+        }
+        #[derive(Deserialize)]
+        struct Staged {
+            ref_text: String,
+        }
+        let size = upload.data_url.len() as u64;
+        let patience = link::TIMEOUT + Duration::from_secs(size / SLOWEST_UPLOAD);
+        let name = &upload.shown.name;
+        if upload.shown.kind == FileKind::Image {
+            let body = json!({"data_url": upload.data_url, "filename": name});
+            let query = [("profile", profile)];
+            let picture: Picture = self
+                .rest
+                .post(attach::IMAGE_UPLOAD_PATH, &query, &body, patience)
+                .await?;
+            carried.pictures.push((picture.path, picture.mime_type));
+            return Ok(());
+        }
+        let live_id = match live {
+            Some(live_id) => live_id,
+            None => live.insert(self.attach(profile, id).await?.session_id),
+        };
+        let params = json!({
+            "profile": profile, "session_id": live_id,
+            "data_url": upload.data_url, "name": name,
+        });
+        let staged: Staged = self
+            .rpc
+            .call_within(Method::FileAttach, params, patience)
+            .await?;
+        carried.references.push(staged.ref_text);
+        Ok(())
     }
 
     async fn page(&self, profile: &str, id: &str, limit: u32) -> Result<Transcript, LinkError> {
@@ -468,14 +559,15 @@ impl Gateway {
         id: &str,
         submission_id: &str,
         text: &str,
+        carried: &Carried,
         queued: bool,
     ) -> Result<(), LinkError> {
         let _turn = self.turnstile.lock().await;
         let live_id = self.attach(profile, id).await?.session_id;
         let mut params = json!({
-            "profile": profile, "session_id": live_id,
-            "submission_id": submission_id, "text": text,
+            "profile": profile, "session_id": live_id, "submission_id": submission_id,
         });
+        say(&mut params, text, carried);
         if queued {
             params["queued"] = json!(true);
         }
@@ -483,9 +575,16 @@ impl Gateway {
         self.accepted(id, submission_id, answer)
     }
 
-    async fn submit(&self, profile: &str, id: &str, submission_id: &str, text: &str) {
+    async fn submit(
+        &self,
+        profile: &str,
+        id: &str,
+        submission_id: &str,
+        text: &str,
+        carried: &Carried,
+    ) {
         if self
-            .send(profile, id, submission_id, text, false)
+            .send(profile, id, submission_id, text, carried, false)
             .await
             .is_err()
         {
@@ -496,9 +595,16 @@ impl Gateway {
         }
     }
 
-    async fn queue(&self, profile: &str, id: &str, submission_id: &str, text: &str) {
+    async fn queue(
+        &self,
+        profile: &str,
+        id: &str,
+        submission_id: &str,
+        text: &str,
+        carried: &Carried,
+    ) {
         if self
-            .send(profile, id, submission_id, text, true)
+            .send(profile, id, submission_id, text, carried, true)
             .await
             .is_err()
         {
@@ -518,10 +624,11 @@ impl Gateway {
                 let (Ok(live_id), Some(admission_id)) = (&live_id, &admission) else {
                     return Err(LinkError::Failed);
                 };
-                let params = json!({
+                let mut params = json!({
                     "profile": profile, "session_id": live_id, "admission_id": admission_id,
-                    "submission_id": edit.input_id, "text": edit.text,
+                    "submission_id": edit.input_id,
                 });
+                say(&mut params, &edit.text, &edit.carried);
                 let answer = self.rpc.call(Method::ReplaceQueued, params).await?;
                 self.accepted(id, &edit.input_id, answer)
             };
@@ -757,6 +864,32 @@ impl Gateway {
             Ok(read) => self.note(Note::Marked(conversation_id, ask, read)),
             Err(error) => log::warn!("the read mark was not read: {error:?}"),
         }
+    }
+}
+
+/// Asks the gateway for the pictures of a conversation, one after another.
+fn fetch_pictures(gateway: &Gateway, id: String, wanted: Option<(String, Vec<String>)>) {
+    let Some((profile, paths)) = wanted else {
+        return;
+    };
+    let gateway = gateway.clone();
+    tokio::spawn(async move {
+        for path in paths {
+            let query = [("path", path.as_str()), ("profile", profile.as_str())];
+            let file = gateway.rest.get_with(attach::READ_PATH, &query).await;
+            gateway.note(Note::FileRead(id.clone(), path, file));
+        }
+    });
+}
+
+/// Puts a message and its files into the call that sends it.
+fn say(params: &mut Value, text: &str, carried: &Carried) {
+    params["text"] = attach::composed(&carried.references, text).into();
+    if !carried.pictures.is_empty() {
+        let pictures = carried.pictures.iter();
+        params["attachments"] = pictures
+            .map(|(path, mime)| json!({"path": path, "mime": mime}))
+            .collect();
     }
 }
 
@@ -1148,11 +1281,12 @@ impl Engine {
                 conversation_id,
                 submission_id,
                 text,
+                carried,
             } => match self.reach(gateway, &conversation_id) {
                 (Some(gateway), Some(profile)) => {
                     tokio::spawn(async move {
                         gateway
-                            .submit(&profile, &conversation_id, &submission_id, &text)
+                            .submit(&profile, &conversation_id, &submission_id, &text, &carried)
                             .await;
                     });
                 }
@@ -1160,6 +1294,23 @@ impl Engine {
                     self.sessions()
                         .submit_failed(world, &conversation_id, &submission_id);
                 }),
+            },
+            Order::Stage {
+                profile,
+                conversation_id,
+                uploads,
+                reply,
+            } => match gateway {
+                Some(gateway) => {
+                    let gateway = gateway.clone();
+                    tokio::spawn(async move {
+                        let staged = gateway.stage(&profile, &conversation_id, uploads);
+                        let _ = reply.send(staged.await);
+                    });
+                }
+                None => {
+                    let _ = reply.send(Err(UNREACHABLE.to_string()));
+                }
             },
             Order::Steer {
                 conversation_id,
@@ -1184,11 +1335,12 @@ impl Engine {
                 conversation_id,
                 submission_id,
                 text,
+                carried,
             } => match self.reach(gateway, &conversation_id) {
                 (Some(gateway), Some(profile)) => {
                     tokio::spawn(async move {
                         gateway
-                            .queue(&profile, &conversation_id, &submission_id, &text)
+                            .queue(&profile, &conversation_id, &submission_id, &text, &carried)
                             .await;
                     });
                 }
@@ -1555,15 +1707,29 @@ impl Engine {
                     self.dirty = true;
                 }
             }
-            Note::Read(id, whole, asked, page) => core.update(|world, is_open, _| {
-                let mut sessions = self.sessions();
-                if let Ok(page) = page {
-                    sessions.apply_page(world, &id, page, whole, asked, is_open);
-                }
-                sessions.settle(world, &id, asked);
-            }),
-            Note::Older(id, cursor, page) => core.update(|world, _, _| {
-                self.sessions().apply_older(world, &id, &cursor, page.ok());
+            Note::Read(id, whole, asked, page) => {
+                let wanted = core.update(|world, is_open, _| {
+                    let mut sessions = self.sessions();
+                    if let Ok(page) = page {
+                        sessions.apply_page(world, &id, page, whole, asked, is_open);
+                    }
+                    sessions.settle(world, &id, asked);
+                    // Pictures are only asked for where he looks.
+                    is_open(&id).then(|| sessions.wanted_pictures(&id))?
+                });
+                fetch_pictures(gateway, id, wanted);
+            }
+            Note::Older(id, cursor, page) => {
+                let wanted = core.update(|world, _, _| {
+                    let mut sessions = self.sessions();
+                    sessions.apply_older(world, &id, &cursor, page.ok());
+                    sessions.wanted_pictures(&id)
+                });
+                fetch_pictures(gateway, id, wanted);
+            }
+            Note::FileRead(id, path, file) => core.update(|world, _, _| {
+                let file = file.map(|file| file.data_url);
+                self.sessions().picture_read(world, &id, &path, file);
             }),
             Note::Attached {
                 conversation_id,
@@ -1699,6 +1865,7 @@ impl Engine {
                     conversation_id,
                     submission_id,
                     text,
+                    carried: Carried::default(),
                 };
                 self.order(core, Some(gateway), order);
             }

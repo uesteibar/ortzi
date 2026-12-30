@@ -68,6 +68,7 @@ markers run in order.
 | Marker | The model call |
 | --- | --- |
 | `[[say TEXT]]` | Replies `TEXT`. |
+| `[[echo]]` | Replies with the number of pictures and the words of the prompt as the model got them. |
 | `[[print KB \| TEXT]]` | Says `TEXT`, then calls `terminal` with a command that prints about `KB` kilobytes (at most 40). |
 | `[[stream N D]]` | Streams `N` chunks (`part1 `, `part2 `, …), `D` seconds apart. At most 400 chunks and 5 s. |
 | `[[tool SECONDS \| TEXT]]` | Says `TEXT`, then calls `terminal` with `sleep SECONDS` (at most 60). A steer can arrive meanwhile. |

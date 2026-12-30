@@ -629,9 +629,12 @@ pub(super) fn world(now_ms: i64) -> World {
                     provider: provider.to_string(),
                     group: slug(provider),
                     efforts: efforts(name),
+                    price: None,
                 })
             })
             .collect(),
+        // Every bot of the fixture offers all the models.
+        bot_offers: Default::default(),
         recent_model_ids: RECENT_MODELS.iter().map(|n| model_id(n)).collect(),
         default_model_id: model_id(DEFAULT_MODEL),
         bot_model_ids: Default::default(),

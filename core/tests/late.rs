@@ -180,7 +180,11 @@ fn an_answer_does_not_undo_what_the_gateway_said_while_it_was_on_the_way() {
     let gateway = FakeGateway::start(state(SESSION));
     let harness = opened(&gateway, SESSION);
     wait_for("the models", || {
-        !harness.core.models(String::new()).groups.is_empty()
+        !harness
+            .core
+            .models(String::new(), None, None)
+            .groups
+            .is_empty()
     });
     attach_late(&gateway, resumed(true));
 

@@ -11,7 +11,8 @@ use std::thread;
 use std::time::Duration;
 
 use ortzi_core::{
-    BotRow, Change, Conversation, ItemBody, Mark, ProjectRow, Push, Roster, SessionRow, TaskKind,
+    BotRow, Change, Conversation, FileRef, ItemBody, Mark, ProjectRow, Push, Roster, SessionRow,
+    TaskKind,
 };
 use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
@@ -330,6 +331,80 @@ async fn the_voice_note_of_a_shell_is_heard_and_sent_by_a_rig_gateway() {
     let elsewhere = rig.conversation(&id);
     assert_eq!(voices(&elsewhere), [None, None]);
     assert_eq!(support::shell::lines(&elsewhere), lines);
+}
+
+/// A grey square of 8 pixels, and a note that says what a model can only know from the file.
+const SQUARE: &str = "iVBORw0KGgoAAAANSUhEUgAAAAgAAAAICAIAAABLbSncAAAAD0lEQVR42mNowAEYhpYEAILzYAEllbNjAAAAAElFTkSuQmCC";
+const NOTE_WORDS: &str = "The plan has three steps.";
+const NOTE: &str = "VGhlIHBsYW4gaGFzIHRocmVlIHN0ZXBzLg==";
+
+/// The files of his first message.
+fn files(conversation: &Conversation) -> Vec<FileRef> {
+    let of = |body: &ItemBody| match body {
+        ItemBody::User { files, .. } => Some(files.clone()),
+        _ => None,
+    };
+    conversation
+        .items
+        .iter()
+        .find_map(|i| of(&i.body))
+        .unwrap_or_default()
+}
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "needs a rig: just core-rig-test"]
+async fn the_files_of_a_message_reach_the_model_of_a_rig_gateway() {
+    let rig = Rig::up();
+    let mut shell = Shell::start(&rig.url, &rig.token).await;
+    let file = |name: &str, mime: &str, data: &str| json!({"name": name, "mimeType": mime, "dataBase64": data});
+    let params = json!({
+        "place": {"botId": "alpha", "projectId": null},
+        "text": "[[echo]]",
+        "attachments": [
+            file("square.png", "image/png", SQUARE),
+            file("notes.txt", "text/plain", NOTE),
+        ],
+    });
+    let made = shell.ask("createSession", params).await;
+    let id = made.expect("a session");
+    let id = id.as_str().expect("an id").to_string();
+    shell
+        .until("the answer to the files", |s| {
+            s.lines(&id).len() > 1 && over(s.conversation(&id))
+        })
+        .await;
+    let live = shell.lines(&id);
+    println!("live: {live:?}");
+    assert!(live[1].contains(NOTE_WORDS), "{}", live[1]);
+    println!("files, live: {:?}", brief(&files(shell.conversation(&id))));
+
+    // Opened again by a core that did not send them.
+    let mut later = Shell::start(&rig.url, &rig.token).await;
+    later.open(&id).await;
+    later
+        .until("the picture", |s| {
+            let files = files(s.conversation(&id));
+            files.first().is_some_and(|f| f.image.is_some())
+        })
+        .await;
+    let stored = files(later.conversation(&id));
+    println!("files, opened again: {:?}", brief(&stored));
+    println!("lines, opened again: {:?}", later.lines(&id));
+    let names: Vec<&str> = stored.iter().map(|f| f.name.as_str()).collect();
+    assert_eq!(names, ["square.png", "notes.txt"]);
+    assert_eq!(
+        stored[0].image.as_deref(),
+        Some(format!("data:image/png;base64,{SQUARE}").as_str())
+    );
+    assert_eq!(later.lines(&id)[0], "user: [[echo]]");
+}
+
+/// Each file without the bytes of its picture.
+fn brief(files: &[FileRef]) -> Vec<(&str, Option<u64>, bool)> {
+    let parts = files.iter();
+    parts
+        .map(|f| (f.name.as_str(), f.size_bytes, f.image.is_some()))
+        .collect()
 }
 
 #[tokio::test(flavor = "multi_thread")]

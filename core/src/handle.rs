@@ -472,6 +472,7 @@ impl Inner {
             return Err(refused(NO_FILE_ANSWER));
         }
         let bot_id = conv.bot_id.clone();
+        files::check(&files)?;
         self.backend.stager(&bot_id, files)
     }
 
@@ -1069,8 +1070,19 @@ impl OrtziCore {
         self.run(|inner, _| project::places(&inner.world, &query))
     }
 
-    pub fn models(&self, query: String) -> ModelList {
-        self.run(|inner, _| project::models(&inner.world, &query))
+    /// What the model picker shows: the models of the bot of `conversation_id`, or of `bot_id`
+    /// for a draft. With neither, those of every bot.
+    #[uniffi::method(default(bot_id = None, conversation_id = None))]
+    pub fn models(
+        &self,
+        query: String,
+        bot_id: Option<String>,
+        conversation_id: Option<String>,
+    ) -> ModelList {
+        self.run(|inner, _| {
+            let (bot, conversation) = (bot_id.as_deref(), conversation_id.as_deref());
+            project::models(&inner.world, &query, bot, conversation)
+        })
     }
 
     /// The empty screen of a new session in a place.
@@ -1492,7 +1504,8 @@ impl OrtziCore {
             let text = words()?;
             core.wait_turn(call);
             // In its turn: the files are for the next message that the gateway takes.
-            let attached = stage.map_or_else(|| Ok(Attached::default()), |stage| stage())?;
+            let attached =
+                stage.map_or_else(|| Ok(Attached::default()), |stage| stage(&conversation_id))?;
             let said = Said {
                 text,
                 voice_seconds,
@@ -1532,6 +1545,7 @@ impl OrtziCore {
                 None
             } else {
                 found.as_ref().ok_or_else(gone)?;
+                files::check(&attachments)?;
                 Some(inner.backend.stager(&place.bot_id, attachments)?)
             };
             let waits = waits || inner.lines.contains_key(&draft);
@@ -1542,17 +1556,20 @@ impl OrtziCore {
             let turn = call.map(|call| InLine { core, call });
             let text = words()?;
             let line = turn.as_ref().map(|turn| core.wait_turn(turn.call));
-            let said = Said {
+            let mut said = Said {
                 text,
                 voice_seconds,
-                attached: stage.map_or_else(|| Ok(Attached::default()), |stage| stage())?,
+                attached: Attached::default(),
             };
             if let Some(Line::Conversation(id)) = line {
                 // The call before this one made the session: this goes into it.
+                if let Some(stage) = stage {
+                    said.attached = stage(&id)?;
+                }
                 core.run(|inner, now_ms| inner.send(&id, said, now_ms))?;
                 return Ok(id);
             }
-            core.make_session(place, said, model_id, effort)
+            core.make_session(place, said, stage, model_id, effort)
         }))
     }
 
@@ -1591,11 +1608,12 @@ impl OrtziCore {
         &self,
         place: PlaceRef,
         mut said: Said,
+        stage: Option<Stager>,
         model_id: Option<String>,
         effort: Option<Effort>,
     ) -> Result<String, OrtziError> {
         let (effort, maker) = self.run(|inner, _| {
-            said.text = if said.attached.files.is_empty() {
+            said.text = if stage.is_none() {
                 message(&said.text)?
             } else {
                 said.text.trim().to_string()
@@ -1622,6 +1640,10 @@ impl OrtziCore {
             Ok((effort, maker))
         })?;
         let made = maker.map(|make| make()).transpose()?;
+        // The files go to the session that was made, before its first message.
+        if let Some(stage) = stage {
+            said.attached = stage(made.as_deref().unwrap_or_default())?;
+        }
         self.run(|inner, now_ms| {
             let model_id =
                 model_id.unwrap_or_else(|| inner.world.default_model(&place.bot_id).to_string());

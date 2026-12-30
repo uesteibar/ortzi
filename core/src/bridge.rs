@@ -30,6 +30,12 @@ pub enum Call {
     },
     Models {
         query: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[ts(optional)]
+        bot_id: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[ts(optional)]
+        conversation_id: Option<String>,
     },
     Draft {
         place: PlaceRef,
@@ -214,7 +220,11 @@ impl Call {
             Call::Conversation { conversation_id } => value(core.conversation(conversation_id)?),
             Call::Search { query } => value(core.search(query)),
             Call::Places { query } => value(core.places(query)),
-            Call::Models { query } => value(core.models(query)),
+            Call::Models {
+                query,
+                bot_id,
+                conversation_id,
+            } => value(core.models(query, bot_id, conversation_id)),
             Call::Draft { place } => value(core.draft(place)?),
             Call::OpenConversation { conversation_id } => {
                 done(core.open_conversation(conversation_id))
