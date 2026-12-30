@@ -291,8 +291,8 @@ class PatchApplierTest {
     @Test
     fun appliesTasksChangedAndFormatsTaskCountAndPinnedBotsOrder() {
         val conv0 = sampleConversation(revision = 5UL)
-        val t1 = Task("t1", TaskKind.PROCESS, "cargo test --workspace", 1000L)
-        val t2 = Task("t2", TaskKind.SUBAGENT, "Review filters", 2000L)
+        val t1 = Task("t1", TaskKind.PROCESS, "cargo test --workspace", 1000L, canStop = false)
+        val t2 = Task("t2", TaskKind.SUBAGENT, "Review filters", 2000L, canStop = true)
 
         val added = PatchApplier.apply(
             conv0,

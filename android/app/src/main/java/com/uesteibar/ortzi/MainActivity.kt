@@ -53,6 +53,8 @@ import com.uesteibar.ortzi.ui.HomeScreen
 import com.uesteibar.ortzi.ui.ModelSheet
 import com.uesteibar.ortzi.ui.OrtziIconButton
 import com.uesteibar.ortzi.ui.SearchScreen
+import com.uesteibar.ortzi.ui.UpdateSheet
+import com.uesteibar.ortzi.ui.WhatsNewSheet
 import kotlinx.coroutines.delay
 import uniffi.ortzi_core.PlaceRef
 
@@ -178,6 +180,14 @@ fun OrtziRoot(state: OrtziState) {
         else -> RootScreen.Home
     }
 
+    LaunchedEffect(state.selfUpdateEnabled) {
+        if (!state.selfUpdateEnabled) return@LaunchedEffect
+        while (true) {
+            delay(UpdatePolicy.CHECK_INTERVAL_MS)
+            state.checkForUpdates(userInitiated = false)
+        }
+    }
+
     val snackbar = state.snackbar
     LaunchedEffect(snackbar?.id) {
         if (snackbar != null) {
@@ -292,20 +302,44 @@ fun OrtziRoot(state: OrtziState) {
     }
 
     if (state.showModelSheet) {
-        val currentModelId = state.conversation?.composer?.modelId
-            ?: state.activeDraft?.modelId
-        val currentEffort = state.conversation?.composer?.effort
-            ?: state.activeDraft?.effort
+        val openConv = state.conversation
+        val activeDraft = state.activeDraft
+        val currentModelId = openConv?.composer?.modelId ?: activeDraft?.modelId
+        val currentEffort = openConv?.composer?.effort ?: activeDraft?.effort
+        val scopeConversationId = openConv?.id
+        val scopeBotId = if (scopeConversationId == null) activeDraft?.draft?.place?.botId else null
         if (currentModelId != null && currentEffort != null) {
             ModelSheet(
                 state = state,
                 currentModelId = currentModelId,
                 currentEffort = currentEffort,
+                botId = scopeBotId,
+                conversationId = scopeConversationId,
                 onDismiss = { state.closeModelSheet() },
                 onSelectModel = { model -> state.selectModel(model) },
                 onSelectEffort = { effort -> state.selectEffort(effort) },
             )
         }
+    }
+
+    val activeUpdate = state.availableUpdate
+    if (state.selfUpdateEnabled && state.showUpdateSheet && activeUpdate != null) {
+        UpdateSheet(
+            update = activeUpdate,
+            downloadState = state.updateDownloadState,
+            canInstallPackages = state.canInstallUpdates,
+            onUpdateClick = { state.startUpdateDownloadOrInstall() },
+            onLaterClick = { state.dismissUpdateLater() },
+            onDismiss = { state.closeUpdateSheet() },
+        )
+    }
+
+    val whatsNew = state.whatsNewReleases
+    if (whatsNew != null) {
+        WhatsNewSheet(
+            releases = whatsNew,
+            onDismiss = { state.dismissWhatsNew() },
+        )
     }
 }
 

@@ -187,8 +187,46 @@ class OrtziState(
     var loadingOlderConversationId: String? by mutableStateOf(null)
         private set
 
+    var stoppingTaskKeys: Set<String> by mutableStateOf(emptySet())
+        private set
+
+    var taskStopErrors: Map<String, String> by mutableStateOf(emptyMap())
+        private set
+
+    var selfUpdateEnabled: Boolean by mutableStateOf(BuildConfig.SELF_UPDATE_ENABLED)
+        private set
+
+    var installedVersionName: String by mutableStateOf(BuildConfig.VERSION_NAME)
+        private set
+
+    var availableUpdate: AvailableUpdate? by mutableStateOf(null)
+        private set
+
+    var updateDismissedForSession: Boolean by mutableStateOf(false)
+        private set
+
+    var showUpdateSheet: Boolean by mutableStateOf(false)
+        private set
+
+    var updateDownloadState: UpdateDownloadState by mutableStateOf(UpdateDownloadState.Idle)
+        private set
+
+    var manualUpdateCheckState: ManualUpdateCheckState by mutableStateOf(ManualUpdateCheckState.Idle)
+        private set
+
+    var canInstallUpdates: Boolean by mutableStateOf(true)
+        private set
+
+    var whatsNewReleases: List<ChangelogRelease>? by mutableStateOf(null)
+        private set
+
+    val visibleHomeUpdate: AvailableUpdate?
+        get() = if (selfUpdateEnabled && !updateDismissedForSession) availableUpdate else null
+
     @Volatile
     internal var loadOlderGateForTest: (() -> Unit)? = null
+    @Volatile
+    internal var stopTaskGateForTest: (() -> Unit)? = null
     internal var loadOlderCallCountForTest: Int = 0
     internal var observedPatchBatchesForTest: Int = 0
     internal var observedItemsInsertedPatchesForTest: Int = 0
@@ -216,6 +254,15 @@ class OrtziState(
     private val coreWorker = CoreCommandWorker("ortzi-core-worker")
     private val voiceWorker = CoreCommandWorker("ortzi-voice-worker")
     private val voiceLevelWorker = CoreCommandWorker("ortzi-voice-level-worker")
+    private val updateWorker = CoreCommandWorker("ortzi-update-worker")
+
+    private var updateTransport: UpdateTransport = AndroidUpdateTransport()
+    private var updateInstaller: UpdateInstaller = AndroidUpdateInstaller(appContext)
+    private var releasesUrl: String = BuildConfig.RELEASES_URL
+    @Volatile
+    private var bundledChangelogCache: List<ChangelogRelease>? = null
+    @Volatile
+    private var updateGeneration = 0L
 
     private var closedForBackground = false
     private var creatingSession = false
@@ -231,6 +278,7 @@ class OrtziState(
         coreWorker.enqueue {
             AndroidVoiceRecorderFactory.cleanupOrphanedFiles(appContext)
         }
+        initializeUpdatesOnStartup()
         val stored = credentialsStore.load()
         if (stored != null) {
             startStoredGateway(stored)
@@ -415,6 +463,7 @@ class OrtziState(
         coreWorker.shutdown()
         voiceWorker.shutdown()
         voiceLevelWorker.shutdown()
+        updateWorker.shutdown()
     }
 
     private fun closeActiveCores() {
@@ -453,6 +502,8 @@ class OrtziState(
         drafts = emptyMap()
         attachedFiles = emptyMap()
         attachmentErrors = emptyMap()
+        stoppingTaskKeys = emptySet()
+        taskStopErrors = emptyMap()
         editingQueuedId = null
         draftSending = false
         closedForBackground = false
@@ -486,6 +537,7 @@ class OrtziState(
                     ) {
                         editingQueuedId = null
                     }
+                    pruneTaskStopState(conversation.id, conversation.tasks)
                     if (conversation.kind == ConversationKind.SESSION) {
                         ensureProjectVisible(conversation.botId, conversation.projectId)
                     }
@@ -565,6 +617,7 @@ class OrtziState(
                     loadingOlderConversationId = null
                 }
                 conversation = result.conversation
+                pruneTaskStopState(result.conversation.id, result.conversation.tasks)
                 if (editingQueuedId != null &&
                     result.conversation.queue.messages.none { it.id == editingQueuedId }
                 ) {
@@ -684,7 +737,7 @@ class OrtziState(
     }
 
     fun search(query: String): SearchResults =
-        core?.search(query) ?: SearchResults(emptyList(), emptyList(), emptyList(), emptyList())
+        core?.search(query) ?: SearchResults(emptyList(), emptyList(), emptyList(), emptyList(), emptyList())
 
     fun places(query: String): Places =
         core?.places(query) ?: Places(emptyList(), emptyList())
@@ -702,8 +755,13 @@ class OrtziState(
         showModelSheet = false
     }
 
-    fun models(query: String): ModelList =
-        core?.models(query) ?: ModelList(emptyList(), emptyList(), emptyList(), emptyList())
+    fun models(
+        query: String,
+        botId: String? = null,
+        conversationId: String? = null,
+    ): ModelList =
+        core?.models(query, botId, conversationId)
+            ?: ModelList(emptyList(), emptyList(), emptyList(), emptyList())
 
     fun selectModel(model: ModelOption) {
         showModelSheet = false
@@ -1128,6 +1186,7 @@ class OrtziState(
     }
 
     fun onForeground() {
+        refreshCanInstallUpdates()
         if (closedForBackground) {
             closedForBackground = false
             val current = openConversationId ?: return
@@ -1396,6 +1455,65 @@ class OrtziState(
             },
         ) { it.removeQueued(conversationId, messageId) }
     }
+
+    fun isTaskStopping(conversationId: String, taskId: String): Boolean =
+        taskStopKey(conversationId, taskId) in stoppingTaskKeys
+
+    fun taskStopError(conversationId: String, taskId: String): String? =
+        taskStopErrors[taskStopKey(conversationId, taskId)]
+
+    fun stopTask(conversationId: String, taskId: String) {
+        val active = core ?: return
+        val key = taskStopKey(conversationId, taskId)
+        if (key in stoppingTaskKeys) return
+        stoppingTaskKeys = stoppingTaskKeys + key
+        taskStopErrors = taskStopErrors - key
+        val gen = coreGeneration
+        val gate = stopTaskGateForTest
+        coreWorker.enqueue {
+            if (gen != coreGeneration) return@enqueue
+            gate?.invoke()
+            var refusedReason: String? = null
+            val ok = try {
+                active.stopTask(conversationId, taskId)
+                true
+            } catch (e: OrtziException) {
+                refusedReason = exceptionMessage(e)
+                false
+            }
+            postMain {
+                if (gen != coreGeneration) return@postMain
+                if (!ok) {
+                    stoppingTaskKeys = stoppingTaskKeys - key
+                    taskStopErrors = taskStopErrors + (key to (refusedReason ?: "Could not stop task"))
+                } else {
+                    val stillPresent = conversation?.takeIf { it.id == conversationId }
+                        ?.tasks?.any { it.id == taskId } == true
+                    if (!stillPresent) {
+                        stoppingTaskKeys = stoppingTaskKeys - key
+                    }
+                }
+            }
+        }
+    }
+
+    private fun pruneTaskStopState(conversationId: String, tasks: List<uniffi.ortzi_core.Task>) {
+        val prefix = "$conversationId:"
+        val activeKeys = tasks.mapTo(HashSet(tasks.size)) { taskStopKey(conversationId, it.id) }
+        if (stoppingTaskKeys.any { it.startsWith(prefix) && it !in activeKeys }) {
+            stoppingTaskKeys = stoppingTaskKeys.filterTo(LinkedHashSet()) {
+                !it.startsWith(prefix) || it in activeKeys
+            }
+        }
+        if (taskStopErrors.keys.any { it.startsWith(prefix) && it !in activeKeys }) {
+            taskStopErrors = taskStopErrors.filterKeys {
+                !it.startsWith(prefix) || it in activeKeys
+            }
+        }
+    }
+
+    private fun taskStopKey(conversationId: String, taskId: String): String =
+        "$conversationId:$taskId"
 
     fun resumeQueue(conversationId: String) {
         if (core == null) return
@@ -1779,6 +1897,288 @@ class OrtziState(
         attachmentReader = reader
     }
 
+    private fun initializeUpdatesOnStartup() {
+        val currentVersion = installedVersionName
+        val gen = updateGeneration
+        updateWorker.enqueue {
+            if (gen != updateGeneration) return@enqueue
+            val bundled = loadBundledChangelog()
+            val lastSeen = prefs.getString(KEY_LAST_SEEN_VERSION, null)
+            val toShow = UpdatePolicy.whatsNewAfterUpdate(
+                lastSeenVersionName = lastSeen,
+                currentVersionName = currentVersion,
+                bundledReleases = bundled,
+            )
+            if (lastSeen != currentVersion) {
+                prefs.edit().putString(KEY_LAST_SEEN_VERSION, currentVersion).apply()
+            }
+            val canInstall = try {
+                updateInstaller.canRequestPackageInstalls()
+            } catch (_: Throwable) {
+                true
+            }
+            postMain {
+                if (gen != updateGeneration) return@postMain
+                canInstallUpdates = canInstall
+                if (toShow != null) {
+                    whatsNewReleases = toShow
+                }
+            }
+            if (selfUpdateEnabled) {
+                runUpdateCheckOnWorker(userInitiated = false, expectedGen = gen)
+            }
+        }
+    }
+
+    private fun loadBundledChangelog(): List<ChangelogRelease> {
+        bundledChangelogCache?.let { return it }
+        val parsed = try {
+            appContext.assets.open("changelog.json").bufferedReader(Charsets.UTF_8).use { reader ->
+                UpdatePolicy.parseChangelog(reader.readText())
+            }
+        } catch (_: Throwable) {
+            emptyList()
+        }
+        bundledChangelogCache = parsed
+        return parsed
+    }
+
+    private fun refreshCanInstallUpdates() {
+        val installer = updateInstaller
+        updateWorker.enqueue {
+            val allowed = try {
+                installer.canRequestPackageInstalls()
+            } catch (_: Throwable) {
+                true
+            }
+            postMain {
+                canInstallUpdates = allowed
+                val dl = updateDownloadState
+                if (allowed && dl is UpdateDownloadState.ReadyToInstall && dl.awaitingPermission) {
+                    updateDownloadState = dl.copy(awaitingPermission = false)
+                }
+            }
+        }
+    }
+
+    fun checkForUpdates(userInitiated: Boolean) {
+        if (!selfUpdateEnabled) return
+        if (userInitiated) {
+            manualUpdateCheckState = ManualUpdateCheckState.Checking
+        }
+        val gen = updateGeneration
+        updateWorker.enqueue {
+            runUpdateCheckOnWorker(userInitiated = userInitiated, expectedGen = gen)
+        }
+    }
+
+    private fun runUpdateCheckOnWorker(userInitiated: Boolean, expectedGen: Long) {
+        if (expectedGen != updateGeneration) return
+        val transport = updateTransport
+        val url = releasesUrl
+        val currentVersion = installedVersionName
+        val result = try {
+            val raw = transport.fetchText(url)
+            val releases = UpdatePolicy.parseGitHubReleases(raw)
+            val found = UpdatePolicy.selectNewestUpdate(releases, currentVersion)
+            if (found != null) {
+                val notes = if (found.changelogUrl != null) {
+                    try {
+                        val changelogJson = transport.fetchText(found.changelogUrl)
+                        UpdatePolicy.notesBetween(
+                            releases = UpdatePolicy.parseChangelog(changelogJson),
+                            installedVersionName = currentVersion,
+                            targetVersion = found.version,
+                        )
+                    } catch (_: Throwable) {
+                        emptyList()
+                    }
+                } else {
+                    emptyList()
+                }
+                Result.success(found.copy(notes = notes))
+            } else {
+                Result.success(null)
+            }
+        } catch (t: Throwable) {
+            Result.failure(t)
+        }
+
+        val canInstall = try {
+            updateInstaller.canRequestPackageInstalls()
+        } catch (_: Throwable) {
+            true
+        }
+
+        postMain {
+            if (expectedGen != updateGeneration) return@postMain
+            canInstallUpdates = canInstall
+            result.fold(
+                onSuccess = { update ->
+                    if (update != null) {
+                        val changedVersion = availableUpdate?.version != update.version
+                        availableUpdate = update
+                        if (changedVersion) {
+                            updateDownloadState = UpdateDownloadState.Idle
+                        }
+                        if (userInitiated) {
+                            updateDismissedForSession = false
+                            showUpdateSheet = true
+                            manualUpdateCheckState = ManualUpdateCheckState.Idle
+                        }
+                    } else {
+                        availableUpdate = null
+                        updateDownloadState = UpdateDownloadState.Idle
+                        if (userInitiated) {
+                            manualUpdateCheckState = ManualUpdateCheckState.UpToDate
+                        }
+                    }
+                },
+                onFailure = { err ->
+                    if (userInitiated) {
+                        val reason = err.message?.takeIf { it.isNotBlank() }
+                            ?: "Could not check for updates."
+                        manualUpdateCheckState = ManualUpdateCheckState.Failed(reason)
+                    }
+                },
+            )
+        }
+    }
+
+    fun openUpdateSheet() {
+        if (!selfUpdateEnabled || availableUpdate == null) return
+        refreshCanInstallUpdates()
+        showUpdateSheet = true
+    }
+
+    fun closeUpdateSheet() {
+        showUpdateSheet = false
+    }
+
+    fun dismissUpdateLater() {
+        updateDismissedForSession = true
+        showUpdateSheet = false
+    }
+
+    fun startUpdateDownloadOrInstall() {
+        if (!selfUpdateEnabled) return
+        val update = availableUpdate ?: return
+        val existing = updateDownloadState
+        if (existing is UpdateDownloadState.Downloading) return
+        if (existing is UpdateDownloadState.ReadyToInstall && existing.apkFile.exists()) {
+            triggerInstall(existing.apkFile)
+            return
+        }
+
+        val gen = updateGeneration
+        val transport = updateTransport
+        val destFile = java.io.File(
+            java.io.File(appContext.cacheDir, "updates"),
+            UpdatePolicy.expectedApkName(update.version),
+        )
+        updateDownloadState = UpdateDownloadState.Downloading(0L, -1L)
+        updateWorker.enqueue {
+            if (gen != updateGeneration) return@enqueue
+            try {
+                transport.downloadFile(update.apkUrl, destFile) { downloaded, total ->
+                    postMain {
+                        if (gen == updateGeneration) {
+                            updateDownloadState = UpdateDownloadState.Downloading(downloaded, total)
+                        }
+                    }
+                }
+                postMain {
+                    if (gen != updateGeneration) return@postMain
+                    triggerInstall(destFile)
+                }
+            } catch (t: Throwable) {
+                val reason = t.message?.takeIf { it.isNotBlank() }
+                    ?: "Could not download the update."
+                postMain {
+                    if (gen == updateGeneration) {
+                        updateDownloadState = UpdateDownloadState.Failed(reason)
+                    }
+                }
+            }
+        }
+    }
+
+    private fun triggerInstall(apkFile: java.io.File) {
+        val installer = updateInstaller
+        val allowed = try {
+            installer.canRequestPackageInstalls()
+        } catch (_: Throwable) {
+            true
+        }
+        canInstallUpdates = allowed
+        if (!allowed) {
+            updateDownloadState = UpdateDownloadState.ReadyToInstall(
+                apkFile = apkFile,
+                awaitingPermission = true,
+            )
+            installer.requestInstallPermission()
+            return
+        }
+        val err = installer.launchInstaller(apkFile)
+        updateDownloadState = if (err != null) {
+            UpdateDownloadState.Failed(err)
+        } else {
+            UpdateDownloadState.ReadyToInstall(apkFile = apkFile, awaitingPermission = false)
+        }
+    }
+
+    fun openWhatsNewFromSettings() {
+        val gen = updateGeneration
+        updateWorker.enqueue {
+            val bundled = loadBundledChangelog()
+            postMain {
+                if (gen == updateGeneration) {
+                    whatsNewReleases = bundled
+                }
+            }
+        }
+    }
+
+    fun dismissWhatsNew() {
+        whatsNewReleases = null
+    }
+
+    internal fun configureUpdatesForTest(
+        enabled: Boolean = true,
+        installedVersion: String = "0.2.0",
+        transport: UpdateTransport? = null,
+        installer: UpdateInstaller? = null,
+        bundledChangelog: List<ChangelogRelease>? = null,
+        lastSeenVersion: String? = installedVersion,
+    ) {
+        updateGeneration += 1L
+        selfUpdateEnabled = enabled
+        installedVersionName = installedVersion
+        if (transport != null) updateTransport = transport
+        if (installer != null) updateInstaller = installer
+        if (bundledChangelog != null) bundledChangelogCache = bundledChangelog
+        availableUpdate = null
+        updateDismissedForSession = false
+        showUpdateSheet = false
+        updateDownloadState = UpdateDownloadState.Idle
+        manualUpdateCheckState = ManualUpdateCheckState.Idle
+        whatsNewReleases = null
+        canInstallUpdates = try {
+            updateInstaller.canRequestPackageInstalls()
+        } catch (_: Throwable) {
+            true
+        }
+        if (lastSeenVersion != null) {
+            prefs.edit().putString(KEY_LAST_SEEN_VERSION, lastSeenVersion).apply()
+        } else {
+            prefs.edit().remove(KEY_LAST_SEEN_VERSION).apply()
+        }
+    }
+
+    internal fun runStartupWhatsNewCheckForTest() {
+        initializeUpdatesOnStartup()
+    }
+
     internal fun setVoiceRecorderForTest(
         factory: VoiceRecorderFactory,
         permissionGranted: Boolean? = null,
@@ -1933,5 +2333,6 @@ class OrtziState(
         private const val KEY_OPEN_BOTS = "open_bots"
         private const val KEY_PINNED_BOTS = "pinned_bots"
         private const val KEY_COLLAPSED_PROJECTS = "collapsed_projects"
+        private const val KEY_LAST_SEEN_VERSION = "last_seen_version"
     }
 }
