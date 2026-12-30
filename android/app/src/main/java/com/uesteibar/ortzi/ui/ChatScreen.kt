@@ -11,6 +11,7 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
@@ -52,6 +53,7 @@ import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.runtime.key
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
@@ -716,11 +718,12 @@ fun ChatScreen(
                     isStopping = { taskId -> state.isTaskStopping(conversation.id, taskId) },
                     stopError = { taskId -> state.taskStopError(conversation.id, taskId) },
                     onStopTask = { taskId -> state.stopTask(conversation.id, taskId) },
-                    modifier = if (hasQueue) {
-                        Modifier.padding(bottom = 6.dp)
-                    } else {
-                        Modifier.offset(y = 1.dp)
-                    },
+                    // Measured after what is below it, so a tall list never pushes the composer out.
+                    modifier = Modifier
+                        .weight(1f, fill = false)
+                        .then(
+                            if (hasQueue) Modifier.padding(bottom = 6.dp) else Modifier.offset(y = 1.dp),
+                        ),
                 )
             }
 
@@ -1502,7 +1505,7 @@ private fun RequestCard(
 }
 
 @Composable
-private fun TasksTray(
+internal fun TasksTray(
     conversationId: String,
     tasks: List<Task>,
     dockedToComposer: Boolean,
@@ -1543,11 +1546,27 @@ private fun TasksTray(
             if (expanded) {
                 Column(
                     modifier = Modifier
+                        .weight(1f, fill = false)
                         .fillMaxWidth()
+                        // Room for the transcript above an open list.
+                        .heightIn(max = 360.dp)
+                        .verticalScroll(rememberScrollState())
                         .padding(vertical = 4.dp)
                         .testTag("tasks_list"),
                 ) {
                     tasks.forEachIndexed { index, task ->
+                        // By task, so that a row stays open when one above it ends.
+                        key(task.id) {
+                        var open by remember { mutableStateOf(false) }
+                        val full = when (task.kind) {
+                            TaskKind.PROCESS -> "command"
+                            TaskKind.SUBAGENT -> "goal"
+                        }
+                        val openRotation by animateFloatAsState(
+                            targetValue = if (open) 90f else 0f,
+                            animationSpec = tween(durationMillis = 180, easing = FastOutSlowInEasing),
+                            label = "task_chevron_${task.id}",
+                        )
                         if (index > 0) {
                             HorizontalDivider(
                                 thickness = 1.dp,
@@ -1565,7 +1584,15 @@ private fun TasksTray(
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .heightIn(min = if (task.canStop) 48.dp else 40.dp)
+                                    .heightIn(min = 48.dp)
+                                    .clickable(
+                                        role = Role.Button,
+                                        onClickLabel = "${if (open) "Hide" else "Show"} full $full",
+                                    ) { open = !open }
+                                    .semantics {
+                                        stateDescription = if (open) "Expanded" else "Collapsed"
+                                    }
+                                    .testTag("task_toggle_${task.id}")
                                     .padding(
                                         start = 14.dp,
                                         end = if (task.canStop && !stopping) 4.dp else 14.dp,
@@ -1589,15 +1616,28 @@ private fun TasksTray(
                                     size = 15.dp,
                                     tint = OrtziColors.Ink3,
                                 )
-                                Text(
-                                    text = task.title,
-                                    fontSize = 13.5.sp,
-                                    lineHeight = 18.sp,
-                                    color = OrtziColors.Ink,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
+                                Row(
                                     modifier = Modifier.weight(1f),
-                                )
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                ) {
+                                    Text(
+                                        text = task.title,
+                                        fontSize = 13.5.sp,
+                                        lineHeight = 18.sp,
+                                        color = OrtziColors.Ink,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.weight(1f, fill = false),
+                                    )
+                                    OrtziIcon(
+                                        resId = R.drawable.ic_chevron_right,
+                                        contentDescription = null,
+                                        size = 14.dp,
+                                        tint = OrtziColors.Ink3,
+                                        modifier = Modifier.rotate(openRotation),
+                                    )
+                                }
                                 Text(
                                     text = Formatting.formatElapsed(task.startedMs, nowMs),
                                     fontSize = 12.5.sp,
@@ -1616,6 +1656,8 @@ private fun TasksTray(
                                             maxLines = 1,
                                             modifier = Modifier
                                                 .padding(start = 2.dp)
+                                                // Its own node, as the control it takes the place of.
+                                                .semantics(mergeDescendants = true) {}
                                                 .testTag("task_stopping_${task.id}"),
                                         )
                                     } else {
@@ -1657,6 +1699,10 @@ private fun TasksTray(
                                         .testTag("task_error_${task.id}"),
                                 )
                             }
+                            if (open) {
+                                TaskDetail(task)
+                            }
+                        }
                         }
                     }
                 }
@@ -1695,6 +1741,45 @@ private fun TasksTray(
                     modifier = Modifier.rotate(chevronRotation),
                 )
             }
+        }
+    }
+}
+
+/** The whole command of a process, or the whole goal of a sub-agent. */
+@Composable
+private fun TaskDetail(task: Task) {
+    Column(modifier = Modifier.padding(start = 38.dp, end = 14.dp, bottom = 8.dp)) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(10.dp))
+                .background(OrtziColors.Bg)
+                .border(1.dp, OrtziColors.Line2, RoundedCornerShape(10.dp))
+                .heightIn(max = 240.dp)
+                .testTag("task_detail_${task.id}")
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 12.dp, vertical = 8.dp),
+        ) {
+            SelectionContainer {
+                Text(
+                    text = task.detail,
+                    fontSize = if (task.kind == TaskKind.PROCESS) 12.5.sp else 13.5.sp,
+                    lineHeight = 19.sp,
+                    fontFamily = if (task.kind == TaskKind.PROCESS) FontFamily.Monospace else null,
+                    color = OrtziColors.Ink,
+                )
+            }
+        }
+        if (task.detailCut) {
+            Text(
+                text = "The gateway sent only the start",
+                fontSize = 12.5.sp,
+                lineHeight = 17.sp,
+                color = OrtziColors.Ink3,
+                modifier = Modifier
+                    .padding(top = 4.dp)
+                    .testTag("task_cut_${task.id}"),
+            )
         }
     }
 }
