@@ -7,9 +7,9 @@ import { useCore, useCoreStore } from '../core';
 import type { Item } from '../../core/types';
 import { Row } from './Row';
 import { shownNotes } from './sentNotes';
+import { useSent } from './sent';
 import { SentRow } from './SentRow';
 import { Status } from './Status';
-import { useSent } from './voice';
 
 const STATUS_KEY = 'status';
 const ROW_GAP = 18;
@@ -33,7 +33,7 @@ export function Transcript() {
   const hasOlder = useCore((s) => s.conversation!.hasOlder);
   const online = useCore((s) => (s.roster?.connection?.state ?? 'online') === 'online');
   const store = useCoreStore();
-  /** His voice notes that are not messages yet: they stand where the messages will. */
+  /** What he sent that is no message yet: it stands where the message will. */
   const waiting = shownNotes(useSent(id), items);
   const scroller = useRef<HTMLDivElement>(null);
   const sizer = useRef<HTMLDivElement>(null);

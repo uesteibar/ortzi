@@ -9,8 +9,8 @@ import { finder } from '../screen';
 import { Toggle } from './ChatHead';
 import { Composer } from './Composer';
 import { ConnectionLine } from './ConnectionLine';
+import { useSent } from './sent';
 import { SentRow } from './SentRow';
-import { useSent } from './voice';
 
 export function DraftPane() {
   const place = useCore((s) => s.draft?.place);

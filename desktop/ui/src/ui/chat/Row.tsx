@@ -4,6 +4,7 @@ import { Fragment, memo } from 'react';
 import type { Item } from '../../core/types';
 import { clock, duration } from '../format';
 import { splitAddresses } from './address';
+import { MessageFiles } from './FileViews';
 import { replyHtml } from './markdown';
 
 const Reply = memo(function Reply({ body }: { body: { markdown: string } }) {
@@ -108,7 +109,14 @@ export const Row = memo(function Row({ item, open, toggle }: Props) {
           </span>
         </div>
       );
-    case 'user':
+    case 'user': {
+      // A message of files only has no bubble.
+      const words =
+        body.voiceSeconds !== null ? (
+          <VoiceBubble seconds={body.voiceSeconds} text={body.text} />
+        ) : (
+          (body.text || !body.files.length) && <div className="bubble">{plain(body.text)}</div>
+        );
       return (
         <div className={`row me${body.steer ? ' steer' : ''}`}>
           {at}
@@ -118,12 +126,16 @@ export const Row = memo(function Row({ item, open, toggle }: Props) {
               Steer
             </span>
           )}
-          {body.voiceSeconds === null ? (
-            <div className="bubble">{plain(body.text)}</div>
+          {body.files.length ? (
+            <div className="said">
+              <MessageFiles files={body.files} />
+              {words}
+            </div>
           ) : (
-            <VoiceBubble seconds={body.voiceSeconds} text={body.text} />
+            words
           )}
         </div>
       );
+    }
   }
 });

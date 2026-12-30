@@ -353,3 +353,13 @@ Choices made while building, where the documents did not decide. One line of rea
 - **The core is told the pins after each connect, so the roster can show for a moment without them.** The list is the screen's, and the order is the core's.
 - **The tasks line stays on the composer's edge, its list opens above it, and the queue tray stays above both.** The line does not move under the pointer that opened it.
 - **Buttons, and the times that show on hover, cannot be selected.** A selection over several messages takes what was said, not what was hidden.
+
+## Desktop 16: attached files
+
+- **The app window leaves drops to the page (`dragDropEnabled: false`).** One code path for the browser and the app, and no file path crosses into the UI.
+- **A file is read in a worker as soon as it is added, and Send waits for it.** A refusal by size comes before any read.
+- **Voice notes and files wait on one list of sent things.** One place holds pending, refused, "Try again" and "Discard".
+- **A pending message with files gives way to the message with the same text and number of files.** The contract gives a sent message no id to match.
+- **With files there is no Queue button: the send button is the queue during a turn.** The queue call takes no files, and the core queues a send by itself.
+- **While he edits a queued message the files wait underneath, as the draft does.** The queue call takes no files.
+- **A level of effort outside Low, Medium and High shows by name in the chip and beside "Effort" in the picker, with no button pressed.** The new selector is another task.

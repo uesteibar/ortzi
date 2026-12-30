@@ -1,5 +1,6 @@
 // The ways into a draft and out of it. docs/design.md, "New session".
 import { draftKey, type CoreStore } from '../core/store';
+import { attached } from './chat/attached';
 import { drafts } from './chat/drafts';
 import { voiceNotes } from './chat/voice';
 import { chord } from './keys';
@@ -20,12 +21,13 @@ export function newHere(store: CoreStore) {
   }
 }
 
-/** Esc leaves a draft that holds no text and no voice note. */
+/** Esc leaves a draft that holds no text, no file and no voice note. */
 export function leaveEmptyDraft(store: CoreStore): boolean {
   const { draft } = store.getState();
   if (!draft) return false;
   const key = draftKey(draft.place);
-  if (drafts.get(key)?.trim() || voiceNotes.get(key) || voiceNotes.sent(key).length) return false;
+  const holds = drafts.get(key)?.trim() || attached.list(key).length;
+  if (holds || voiceNotes.get(key) || voiceNotes.sent(key).length) return false;
   store.leaveDraft();
   return true;
 }
