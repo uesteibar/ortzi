@@ -19,6 +19,8 @@ pub(super) struct Segment {
     pub text: String,
     /// The gateway has given its full text.
     pub whole: bool,
+    /// When this device first heard of it.
+    heard_ms: i64,
 }
 
 /// Something that stands inside the reply. The text that had arrived is above it, the text that
@@ -32,8 +34,8 @@ pub(super) struct Cut {
     /// The last segment that had text, and how far its text had come.
     segment: u32,
     at: usize,
-    /// When the reply below it began.
-    reply_ms: Option<i64>,
+    /// When the first text below it arrived.
+    below_ms: Option<i64>,
 }
 
 impl Cut {
@@ -59,7 +61,6 @@ pub(super) struct Turn {
     pub turn_id: Option<String>,
     segments: BTreeMap<u32, Segment>,
     pub cuts: Vec<Cut>,
-    reply_ms: Option<i64>,
     /// When the gateway ended it. The stored rows take its place when they arrive.
     pub ended: Option<Instant>,
     /// The last row that the gateway saved for it.
@@ -81,7 +82,6 @@ impl Turn {
             turn_id: None,
             segments: BTreeMap::new(),
             cuts: Vec::new(),
-            reply_ms: None,
             ended: None,
             final_row: None,
             over: false,
@@ -150,7 +150,7 @@ impl Turn {
         &self,
         from: (u32, usize),
         to: (u32, usize),
-    ) -> impl Iterator<Item = (&Segment, &str)> {
+    ) -> impl Iterator<Item = (u32, &Segment, &str)> {
         self.segments
             .range(from.0..=to.0)
             .filter_map(move |(number, segment)| {
@@ -161,52 +161,66 @@ impl Turn {
                     segment.text.len()
                 };
                 let text = segment.text.get(start..end.min(segment.text.len()))?;
-                Some((segment, text))
+                Some((*number, segment, text))
             })
     }
 
     /// The reply text that was above a cut, from the start of the turn.
     pub fn text_above(&self, cut: &Cut) -> String {
         let parts = self.parts_between((0, 0), (cut.segment, cut.at));
-        map::paragraphs(parts.map(|(_, text)| text))
+        map::paragraphs(parts.map(|(_, _, text)| text))
     }
 
-    /// What the bot said between two places: its words, or the quiet line of a reply that was
-    /// the marker. `streaming`: whether the item still counts as streaming. Nothing while what
-    /// came may yet be the marker.
+    /// What the bot said between two places, each with its time: its messages, or the quiet line
+    /// of a reply that was only the marker. `cut`: the one that the first place is of.
+    /// `streaming`: whether the text that is last may still grow. A message that may yet be the
+    /// marker is left out.
     fn said(
         &self,
         from: (u32, usize),
         to: (u32, usize),
-        replies_to: Option<String>,
+        cut: Option<&Cut>,
+        replies_to: &Option<String>,
         streaming: bool,
-    ) -> Option<ItemBody> {
+    ) -> Vec<(i64, ItemBody)> {
         let growing = streaming && self.ended.is_none();
-        let mut silenced = false;
-        let mut words = Vec::new();
-        for (segment, text) in self.parts_between(from, to) {
+        let last = self.segments.keys().next_back().copied();
+        let mut silenced = None;
+        let mut replies_to = replies_to.clone();
+        let mut said = Vec::new();
+        for (number, segment, text) in self.parts_between(from, to) {
+            // What a cut left below it of a segment is dated by when it came.
+            let below = cut.filter(|_| number == from.0);
+            let time_ms = below.and_then(|c| c.below_ms).unwrap_or(segment.heard_ms);
+            let is_last = Some(number) == last;
+            let grows = growing && !segment.whole && is_last;
+            // The last one of an ended turn counts as streaming until the rows are there.
+            let counts = grows || (streaming && is_last && self.ended.is_some());
             if silent::is_silent(text) {
-                silenced = true;
-            } else if growing && !segment.whole {
-                words.push(silent::held(text));
-            } else {
-                words.push(text);
+                silenced.get_or_insert(time_ms);
+                continue;
+            }
+            let shown = if grows { silent::held(text) } else { text };
+            let markdown = shown.trim();
+            if !markdown.is_empty() {
+                said.push((
+                    time_ms,
+                    ItemBody::Reply {
+                        markdown: markdown.to_string(),
+                        streaming: counts,
+                        to: replies_to.take(),
+                    },
+                ));
             }
         }
-        let markdown = map::paragraphs(words.into_iter());
-        if !markdown.is_empty() {
-            Some(ItemBody::Reply {
-                markdown,
-                streaming,
-                to: replies_to,
-            })
-        } else if silenced && !growing {
-            Some(ItemBody::Receipt {
-                text: STAYED_SILENT.to_string(),
-            })
-        } else {
-            None
+        if said.is_empty()
+            && !growing
+            && let Some(time_ms) = silenced
+        {
+            let text = STAYED_SILENT.to_string();
+            said.push((time_ms, ItemBody::Receipt { text }));
         }
+        said
     }
 
     /// `asked` and `bots`: see [`map::items`].
@@ -214,30 +228,35 @@ impl Turn {
         let (mut items, mut to) = self.opening(asked, bots);
         let mut from = (0, 0);
         let mut after = self.bubble.id.as_str();
-        let mut time_ms = self.reply_ms;
-        let reply = |after: &str, time_ms: Option<i64>, body| Item {
-            id: map::reply_id(after),
-            time_ms: time_ms.unwrap_or(self.bubble.time_ms),
-            body,
+        let mut above: Option<&Cut> = None;
+        let messages = |after: &str, said: Vec<(i64, ItemBody)>| {
+            let said = said.into_iter().enumerate();
+            let items = said.map(|(number, (time_ms, body))| Item {
+                id: map::message_id(after, number),
+                time_ms,
+                body,
+            });
+            items.collect::<Vec<_>>()
         };
         for cut in &self.cuts {
-            let said = self.said(from, (cut.segment, cut.at), to.clone(), false);
-            items.extend(said.map(|body| reply(after, time_ms, body)));
-            // What follows a steer answers him.
-            if cut.is_steer() {
+            let said = self.said(from, (cut.segment, cut.at), above, &to, false);
+            // Only the first message of a reply says whom it replies to. What follows a steer
+            // answers him.
+            if !said.is_empty() || cut.is_steer() {
                 to = None;
             }
+            items.extend(messages(after, said));
             items.push(cut.item.clone());
             if cut.failed {
                 items.push(not_sent(&cut.item));
             }
             from = (cut.segment, cut.at);
             after = cut.item.id.as_str();
-            time_ms = cut.reply_ms;
+            above = Some(cut);
         }
         let streaming = !self.over && !self.stopped;
-        let said = self.said(from, (u32::MAX, usize::MAX), to, streaming);
-        items.extend(said.map(|body| reply(after, time_ms, body)));
+        let said = self.said(from, (u32::MAX, usize::MAX), above, &to, streaming);
+        items.extend(messages(after, said));
         if self.failed && !self.unsaid {
             items.push(not_sent(&self.bubble));
         }
@@ -257,7 +276,7 @@ impl Turn {
             stored_as: None,
             segment,
             at,
-            reply_ms: None,
+            below_ms: None,
         });
     }
 
@@ -273,18 +292,21 @@ impl Turn {
         self.cuts.retain(|c| c.item.id != item_id);
     }
 
-    /// Text arrived, which dates the reply that it belongs to.
-    pub fn arrived(&mut self, now_ms: i64) {
-        match self.cuts.last_mut() {
-            Some(cut) => cut.reply_ms.get_or_insert(now_ms),
-            None => self.reply_ms.get_or_insert(now_ms),
-        };
+    /// The segment of this number, for text that arrived now.
+    fn hear(&mut self, number: u32, now_ms: i64) -> &mut Segment {
+        if let Some(cut) = self.cuts.last_mut() {
+            cut.below_ms.get_or_insert(now_ms);
+        }
+        self.segments.entry(number).or_insert_with(|| Segment {
+            heard_ms: now_ms,
+            ..Segment::default()
+        })
     }
 
     /// Puts streamed text where the gateway says it goes. Text after a gap is left out: the full
     /// text of the segment follows.
-    pub fn place(&mut self, place: &TextPlace) {
-        let segment = self.segments.entry(place.segment).or_default();
+    pub fn place(&mut self, place: &TextPlace, now_ms: i64) {
+        let segment = self.hear(place.segment, now_ms);
         let mut units = 0;
         let mut at = segment.text.len();
         for (index, character) in segment.text.char_indices() {
@@ -305,17 +327,17 @@ impl Turn {
     }
 
     /// The full text of a segment. An empty one says nothing: what streamed stays.
-    pub fn whole(&mut self, place: TextPlace) {
+    pub fn whole(&mut self, place: TextPlace, now_ms: i64) {
         if place.text.is_empty() {
             return;
         }
-        let segment = self.segments.entry(place.segment).or_default();
+        let segment = self.hear(place.segment, now_ms);
         segment.text = place.text;
         segment.whole = true;
     }
 
     /// The final text is that of the last segment, which may not have streamed.
-    pub fn finish(&mut self, text: &str) {
+    pub fn finish(&mut self, text: &str, now_ms: i64) {
         let last = self.segments.iter().next_back();
         let number = match last {
             Some((number, segment)) if segment.whole => {
@@ -328,7 +350,7 @@ impl Turn {
             None => 0,
         };
         if !text.is_empty() {
-            let segment = self.segments.entry(number).or_default();
+            let segment = self.hear(number, now_ms);
             segment.text = text.to_string();
             segment.whole = true;
         }

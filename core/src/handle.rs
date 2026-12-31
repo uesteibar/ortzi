@@ -204,7 +204,8 @@ fn newest_ms(conv: &Conv) -> i64 {
     newest.unwrap_or(conv.updated_ms)
 }
 
-/// The first reply that he has not seen. When what he has seen is not known, the last one.
+/// The first message of a reply that he has not seen. When what he has seen is not known, where
+/// the last reply starts.
 fn first_new(conv: &Conv) -> Option<String> {
     let mut replies = conv
         .items
@@ -212,7 +213,10 @@ fn first_new(conv: &Conv) -> Option<String> {
         .filter(|i| matches!(i.body, ItemBody::Reply { .. }));
     match conv.seen_ms {
         Some(seen) => replies.find(|i| i.time_ms > seen),
-        None => replies.next_back(),
+        None => replies.next_back().map(|last| {
+            let first = crate::gateway::first_message(&last.id);
+            replies.rfind(|i| i.id == first).unwrap_or(last)
+        }),
     }
     .map(|i| i.id.clone())
 }

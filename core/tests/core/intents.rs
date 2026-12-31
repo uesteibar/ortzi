@@ -650,21 +650,22 @@ fn a_queued_message_waits_out_of_the_transcript_and_then_gets_a_turn_of_its_own(
         wait_for("the whole reply", || {
             reply_of(&harness, &session).ends_with("First done.")
         });
-        wait_for_lines(&harness, &session, &[&user, "replying: Working."]);
+        let said = ["reply: Working.", "replying: First done."];
+        wait_for_lines(&harness, &session, &[&user, said[0], said[1]]);
         assert_eq!(queued(&harness, &session), [next.as_str()], "{version}");
 
         // The gateway takes it: it is his bubble, and its turn runs.
         let started = recording.event_at("message.start", 1) + 1;
         emit(&gateway, recording.events(complete..started));
-        let first = "reply: Working.";
         let bubble = format!("user: {next}");
-        wait_for_lines(&harness, &session, &[&user, first, &bubble]);
+        let first = [user.as_str(), "reply: Working.", "reply: First done."];
+        wait_for_lines(&harness, &session, &[&first[..], &[&bubble]].concat());
         assert_eq!(queued(&harness, &session), [""; 0], "{version}");
         assert!(status(&harness, &session).is_some(), "{version}");
 
         store(&gateway, &session, recording.renamed(&recording.rows));
         emit(&gateway, recording.events(started..recording.end()));
-        let after = [&user, first, &bubble, "reply: Second done."];
+        let after = [&first[..], &[&bubble, "reply: Second done."]].concat();
         wait_for_lines(&harness, &session, &after);
         wait_for("the end", || status(&harness, &session).is_none());
 
@@ -888,12 +889,16 @@ fn a_second_viewer_reads_one_reply_and_gets_the_split_when_the_turn_ends() {
         let complete = recording.event_at("message.complete", 0);
 
         emit(&gateway, recording.events(0..complete));
-        let replying = "replying: Running the tool first.";
-        wait_for_lines(&viewer, &session, &[&asked, replying]);
         wait_for("the whole reply", || {
             reply_of(&viewer, &session).ends_with("part20")
         });
-        assert_eq!(viewer.conversation(&session).items.len(), 2, "{version}");
+        let live = format!("replying: {STEER_REPLY}");
+        wait_for_lines(
+            &viewer,
+            &session,
+            &[&asked, "reply: Running the tool first.", &live],
+        );
+        assert_eq!(viewer.conversation(&session).items.len(), 3, "{version}");
 
         store(&gateway, &session, recording.rows.clone());
         emit(&gateway, recording.events(complete..recording.end()));
