@@ -63,8 +63,8 @@ fn is_said(row: &Row) -> bool {
         && row.text.as_deref().is_some_and(|t| !t.trim().is_empty())
 }
 
-/// When the bot last said something, leaving out the running turn. A reply item has the time it
-/// began, so this is what tells whether there is something new.
+/// When the bot last said something, leaving out the running turn: what tells whether there is
+/// something new.
 pub(crate) fn last_reply_ms(rows: &BTreeMap<i64, Row>, running: Option<i64>) -> Option<i64> {
     stored_replies(rows, running)
         .filter_map(|(silent, at)| (!silent).then_some(at))
@@ -140,6 +140,26 @@ pub(crate) fn submission_of(bubble_id: &str) -> &str {
 /// The id of the reply that follows a message.
 pub(crate) fn reply_id(after: &str) -> String {
     format!("a:{after}")
+}
+
+/// Parts the id of a reply from the number of a later message of it.
+const NEXT: char = '#';
+
+/// The id of a message of the reply that follows `after`, counted from 0. The first has the id of
+/// the reply, so that it stays the same when more follow.
+pub(crate) fn message_id(after: &str, number: usize) -> String {
+    match number {
+        0 => reply_id(after),
+        _ => format!("{}{NEXT}{number}", reply_id(after)),
+    }
+}
+
+/// The id of the first message of the reply that the item with `id` is a message of.
+pub(crate) fn first_message(id: &str) -> &str {
+    match id.rsplit_once(NEXT) {
+        Some((first, number)) if number.parse::<usize>().is_ok() => first,
+        _ => id,
+    }
 }
 
 /// The text of a reply: what the bot said before and after its tools, as paragraphs.
@@ -395,7 +415,9 @@ pub(crate) fn items(
     // The part of it that reads his words and the notes of the gateway.
     let mut in_rules = Duration::ZERO;
     let mut items: Vec<Item> = Vec::new();
-    let mut said: Vec<&str> = Vec::new();
+    // The messages of the reply that is open, each with its time.
+    let mut said: Vec<(i64, &str)> = Vec::new();
+    // What that reply follows, when its first row was, and whom it says it replies to.
     let mut reply: Option<(String, i64, Option<String>)> = None;
     let mut last_user: Option<String> = None;
     // Who the next reply says it replies to: it answers a message of that bot.
@@ -412,21 +434,30 @@ pub(crate) fn items(
         })
         .peekable();
 
-    let close = |said: &mut Vec<&str>, reply: &mut Option<_>, items: &mut Vec<_>| {
-        if let Some((id, time_ms, to)) = reply.take() {
+    let close = |said: &mut Vec<(i64, &str)>,
+                 reply: &mut Option<(String, i64, Option<String>)>,
+                 items: &mut Vec<Item>| {
+        if let Some((after, began_ms, mut to)) = reply.take() {
             // Every row of it was the marker: the turn leaves one quiet line.
-            let body = if said.is_empty() {
-                ItemBody::Receipt {
-                    text: STAYED_SILENT.to_string(),
-                }
-            } else {
-                ItemBody::Reply {
-                    markdown: paragraphs(said.drain(..)),
+            if said.is_empty() {
+                items.push(Item {
+                    id: reply_id(&after),
+                    time_ms: began_ms,
+                    body: ItemBody::Receipt {
+                        text: STAYED_SILENT.to_string(),
+                    },
+                });
+            }
+            let messages = said.drain(..).enumerate();
+            items.extend(messages.map(|(number, (time_ms, text))| Item {
+                id: message_id(&after, number),
+                time_ms,
+                body: ItemBody::Reply {
+                    markdown: text.trim().to_string(),
                     streaming: false,
-                    to,
-                }
-            };
-            items.push(Item { id, time_ms, body });
+                    to: to.take(),
+                },
+            }));
         }
     };
 
@@ -527,13 +558,11 @@ pub(crate) fn items(
             }
             ASSISTANT if is_said(row) => {
                 reply.get_or_insert_with(|| {
-                    let id = last_user
-                        .as_deref()
-                        .map_or_else(|| reply_id(&format!("r{row_id}")), reply_id);
-                    (id, time_ms, answering.take())
+                    let after = last_user.clone().unwrap_or_else(|| format!("r{row_id}"));
+                    (after, time_ms, answering.take())
                 });
                 if !silent::is_silent(stored) {
-                    said.push(stored);
+                    said.push((time_ms, stored));
                 }
             }
             _ => {}
@@ -625,7 +654,7 @@ mod tests {
     }
 
     #[test]
-    fn text_around_a_tool_is_one_reply_and_notes_of_the_gateway_stay_out() {
+    fn each_message_around_a_tool_is_its_own_and_notes_of_the_gateway_stay_out() {
         let rows = BTreeMap::from([
             (1, row(USER, "Go.", None)),
             (2, row(ASSISTANT, "Checking.", None)),
@@ -637,7 +666,7 @@ mod tests {
 
         assert_eq!(
             lines(&items(&rows, None, &Kept::default(), &[]).0),
-            ["user: Go.", "reply: Checking.\n\nDone."]
+            ["user: Go.", "reply: Checking.", "reply: Done."]
         );
     }
 }

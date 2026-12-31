@@ -390,7 +390,7 @@ fn a_plain_turn_streams_into_one_reply_and_ends_as_the_store_has_it() {
 }
 
 #[test]
-fn text_around_a_tool_is_one_reply_and_the_status_line_names_the_tool() {
+fn each_text_around_a_tool_is_a_message_and_the_status_line_names_the_tool() {
     let gateway = FakeGateway::start(state("slow"));
     let harness = online(&gateway);
     harness.core.open_conversation("slow".into()).unwrap();
@@ -414,8 +414,7 @@ fn text_around_a_tool_is_one_reply_and_the_status_line_names_the_tool() {
     say("tool.complete", json!({"name": "terminal"}));
     say("message.delta", text("\n\nDone.", 1, 0));
     wait_for("the second text", || {
-        transcript_of(&harness, "slow") == ["user: Go.", "replying: Checking."]
-            && reply(&harness, "slow") == "Checking.\n\nDone."
+        transcript_of(&harness, "slow") == ["user: Go.", "reply: Checking.", "replying: Done."]
     });
     // What the gateway saved by now.
     let submission = sent["submission_id"].clone();
@@ -436,11 +435,8 @@ fn text_around_a_tool_is_one_reply_and_the_status_line_names_the_tool() {
         }}),
     );
 
-    wait_for("the end", || {
-        transcript_of(&harness, "slow")[1].starts_with("reply:")
-    });
-    assert_eq!(reply(&harness, "slow"), "Checking.\n\nDone.");
-    assert_eq!(harness.conversation("slow").items.len(), 2);
+    let stored = ["user: Go.", "reply: Checking.", "reply: Done."];
+    wait_for("the end", || transcript_of(&harness, "slow") == stored);
 }
 
 /// The gateway's last words about a turn can arrive before its rows do.
@@ -512,13 +508,6 @@ fn a_turn_whose_rows_never_come_keeps_what_it_showed() {
 
 fn transcript_of(harness: &Harness, id: &str) -> Vec<String> {
     transcript(&harness.conversation(id))
-}
-
-fn reply(harness: &Harness, id: &str) -> String {
-    match harness.conversation(id).items.pop().map(|i| i.body) {
-        Some(ItemBody::Reply { markdown, .. }) => markdown,
-        other => panic!("no reply: {other:?}"),
-    }
 }
 
 #[test]
