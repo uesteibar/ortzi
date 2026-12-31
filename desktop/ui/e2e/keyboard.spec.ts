@@ -292,7 +292,7 @@ test.describe('when a chat needs him', () => {
 
   test('a number picks an answer', async ({ app }) => {
     await toQuestion(app);
-    const second = await question(app).locator('.req-ch button').nth(1).textContent();
+    const second = await question(app).getByRole('button').nth(1).textContent();
     await app.keyboard.press('2');
     await expect(question(app)).toBeHidden();
     await expect(receipt(app)).toContainText(`Answered: ${second}`);

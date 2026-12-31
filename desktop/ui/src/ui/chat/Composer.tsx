@@ -386,7 +386,7 @@ export function Composer({ conversationId, editing, onEdited }: Props) {
         />
         <button
           type="button"
-          className="ib"
+          className="ib attach"
           aria-label="Attach a file"
           data-act="attach"
           title="Attach a file"
@@ -395,20 +395,6 @@ export function Composer({ conversationId, editing, onEdited }: Props) {
         >
           <Paperclip size={17} />
         </button>
-        {/* Voice and files do not go in one message. */}
-        {!files.length && (
-          <button
-            type="button"
-            className="ib"
-            aria-label="Record a voice note"
-            data-act="voice"
-            title="Record a voice note"
-            disabled={!!editing}
-            onClick={() => void record()}
-          >
-            <Mic size={17} />
-          </button>
-        )}
         <button
           type="button"
           className="chip"
@@ -497,6 +483,20 @@ export function Composer({ conversationId, editing, onEdited }: Props) {
           >
             <ListPlus size={15} />
             <span>Queue</span>
+          </button>
+        )}
+        {/* Voice and files do not go in one message. */}
+        {!files.length && (
+          <button
+            type="button"
+            className="ib"
+            aria-label="Record a voice note"
+            data-act="voice"
+            title="Record a voice note"
+            disabled={!!editing}
+            onClick={() => void record()}
+          >
+            <Mic size={17} />
           </button>
         )}
         <button
