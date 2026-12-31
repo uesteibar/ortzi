@@ -64,7 +64,7 @@ const StepRow = memo(function StepRow({ step, open, press }: RowProps) {
     if (below > 0) list.scrollTop += below;
   }, [open]);
   // Not the time that counts, as in the line.
-  const spoken =[line, failed && 'failed', time === null ? 'running' : time];
+  const spoken = [line, failed && 'failed', time === null ? 'running' : time];
   return (
     <div>
       <button

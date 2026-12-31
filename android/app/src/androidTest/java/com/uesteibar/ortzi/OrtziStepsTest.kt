@@ -167,7 +167,7 @@ class OrtziStepsTest {
         rule.onNodeWithTag("composer_input").performTextInput("work")
         rule.onNodeWithTag("composer_action").performClick()
         Espresso.closeSoftKeyboard()
-        rule.waitUntil(10_000) { shown("status_line") && textIn("status_line") == "git status --short" }
+        rule.waitUntil(10_000) { shown("status_line") && textIn("status_line") == "cargo test views::order" }
         rule.onNodeWithTag("status_line").assertHeightIsEqualTo(48.dp)
         assertEquals("Collapsed", stateOf("status_line"))
         rule.onNodeWithTag("status_line").performClick()

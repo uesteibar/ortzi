@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
@@ -40,6 +41,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.platform.testTag
@@ -145,7 +147,8 @@ internal fun StatusSteps(status: StatusLine, open: OpenSteps, onHold: () -> Unit
             nowMs = System.currentTimeMillis()
         }
     }
-    Steps(STATUS_KEY, status.steps, nowMs, STEP_HEIGHT, open, onHold, modifier) { shown, press ->
+    val large = LocalDensity.current.fontScale >= LARGE_FONT
+    Steps(STATUS_KEY, status.steps, nowMs, open, onHold, modifier) { shown, press ->
         val words = if (shown) status.openText else status.text
         Row(
             modifier = Modifier
@@ -162,21 +165,29 @@ internal fun StatusSteps(status: StatusLine, open: OpenSteps, onHold: () -> Unit
             LaunchedEffect(alpha) {
                 alpha.animateTo(1f, tween(OrtziMotion.CHANGE_MS, easing = OrtziMotion.Out))
             }
-            Words(
-                text = words,
-                command = status.command && !shown,
-                size = 15.sp,
-                modifier = Modifier.weight(1f, fill = false).graphicsLayer { this.alpha = alpha.value },
-            )
-            // A time that counts would be read again and again.
-            Text(
-                text = Formatting.formatElapsed(status.startedAtMs, nowMs),
-                fontSize = 14.sp,
-                lineHeight = 20.sp,
-                color = OrtziColors.Ink3,
-                maxLines = 1,
-                modifier = Modifier.clearAndSetSemantics {},
-            )
+            val said = @Composable { modifier: Modifier ->
+                Words(words, status.command && !shown, 15.sp, modifier.graphicsLayer { this.alpha = alpha.value })
+            }
+            val time = @Composable {
+                // A time that counts would be read again and again.
+                Text(
+                    text = Formatting.formatElapsed(status.startedAtMs, nowMs),
+                    fontSize = 14.sp,
+                    lineHeight = 20.sp,
+                    color = OrtziColors.Ink3,
+                    maxLines = 1,
+                    modifier = Modifier.clearAndSetSemantics {},
+                )
+            }
+            if (large) {
+                Column(modifier = Modifier.weight(1f, fill = false)) {
+                    said(Modifier)
+                    time()
+                }
+            } else {
+                said(Modifier.weight(1f, fill = false))
+                time()
+            }
             if (status.steps.isNotEmpty()) Chevron(shown, opens = -90f)
         }
     }
@@ -191,7 +202,7 @@ internal fun WorkedSteps(
     onHold: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    Steps(itemId, body.steps, nowMs = 0L, lineHeight = 40.dp, open, onHold, modifier) { shown, press ->
+    Steps(itemId, body.steps, nowMs = 0L, open, onHold, modifier) { shown, press ->
         Row(
             modifier = Modifier
                 .heightIn(min = 40.dp)
@@ -220,7 +231,6 @@ private fun Steps(
     key: String,
     steps: List<Step>,
     nowMs: Long,
-    lineHeight: Dp,
     open: OpenSteps,
     onHold: () -> Unit,
     modifier: Modifier,
@@ -228,11 +238,19 @@ private fun Steps(
 ) {
     val shown = steps.any { it.id in open.ids }
     val density = LocalDensity.current
-    val linePx = with(density) { lineHeight.roundToPx() }
+    var linePx by remember { mutableIntStateOf(0) }
     // What the view had for the steps when he pressed the line: they go no higher.
     var room by remember { mutableIntStateOf(Int.MAX_VALUE) }
     val block = remember { BringIntoViewRequester() }
     val scope = rememberCoroutineScope()
+    // The text of a step opens under it, and it stays under the finger. Before the layout with it.
+    var holds by remember { mutableStateOf(false) }
+    if (holds) {
+        SideEffect {
+            open.holdTop(key)
+            holds = false
+        }
+    }
     Column(modifier = modifier.fillMaxWidth().bringIntoViewRequester(block)) {
         if (steps.isNotEmpty()) {
             Fold(shown, onResize = {}) {
@@ -244,14 +262,14 @@ private fun Steps(
                         .toDp()
                 }
                 StepList(steps, nowMs, height, open, block) { step ->
-                    // Its text opens under it, and it stays under the finger.
-                    open.holdTop(key)
+                    holds = true
                     onHold()
                     open.toggle(listOf(textOf(step)))
                 }
             }
         }
         val press = Modifier
+            .onSizeChanged { linePx = it.height }
             .clickable(role = Role.Button) {
                 open.places.remove(steps.first().id)
                 if (!shown) {
@@ -420,14 +438,17 @@ private fun StepRow(step: Step, nowMs: Long, open: Boolean, block: BringIntoView
 /** What a step is about: a command as it is typed, anything else in words. */
 @Composable
 private fun Words(text: String, command: Boolean, size: TextUnit, modifier: Modifier = Modifier, lines: Int = 1) {
+    // Android scales a small text more than a large one, and its line with it. Both have one height.
+    val lineHeight = 20.sp
+    val height = with(LocalDensity.current) { (size.toPx() * lineHeight.value / size.value).toDp() }
     Text(
         text = text,
         fontSize = if (command) size * 0.9f else size,
         fontFamily = if (command) FontFamily.Monospace else null,
-        lineHeight = 20.sp,
+        lineHeight = lineHeight,
         color = OrtziColors.Ink2,
         maxLines = lines,
         overflow = TextOverflow.Ellipsis,
-        modifier = modifier,
+        modifier = modifier.heightIn(min = height).wrapContentHeight(),
     )
 }
