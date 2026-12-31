@@ -10,6 +10,7 @@ import { HelpSheet } from './HelpSheet';
 import { getPrefs, setPrefs, usePrefs } from './prefs';
 import { BotColumn } from './rail/BotColumn';
 import { botOf } from './roster';
+import { SettingsPanel } from './Settings';
 import { Toast } from './Toast';
 import { useShortcuts } from './useShortcuts';
 import { useWake } from './useWake';
@@ -34,9 +35,10 @@ function useOpenConversation() {
 
 function Columns() {
   const bots = usePrefs((p) => p.bots);
+  const side = usePrefs((p) => p.side);
   const { off } = useColumn();
   return (
-    <div className={`app bots-${bots}${off ? ' col2-off' : ''}`}>
+    <div className={`app side-${side} bots-${bots}${off ? ' col2-off' : ''}`}>
       <BotColumn />
       <SessionsColumn />
       <ChatPane />
@@ -65,6 +67,7 @@ export function App() {
       <Finder />
       <HelpSheet />
       <Toast />
+      <SettingsPanel />
     </>
   );
 }

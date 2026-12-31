@@ -1,4 +1,5 @@
 // The app's window: Connect until there is a core to show, then the same UI as in a browser.
+import { listen } from '@tauri-apps/api/event';
 import { StrictMode, type ReactNode } from 'react';
 import type { Root } from 'react-dom/client';
 import { createCoreStore } from '../core/store';
@@ -10,6 +11,8 @@ import { followFullScreen } from '../ui/frame';
 import { LeavingContext, type Leaving } from '../ui/leaving';
 import { draftHolds } from '../ui/newSession';
 import { modelStore, pinnedBots } from '../ui/prefs';
+import { settings } from '../ui/screen';
+import { SettingsPanel } from '../ui/Settings';
 import { Updates } from '../ui/update/Updates';
 import { startUpdates } from '../update/store';
 import { watchUnsent } from '../update/unsent';
@@ -17,9 +20,13 @@ import { openLinksOutside } from './links';
 import * as session from './session';
 import { about, updater } from './updates';
 
+/** "Settings…" in the app menu of macOS, as `desktop/app` names it. */
+const SETTINGS_EVENT = 'open-settings';
+
 export async function startDesktop(root: Root) {
   openLinksOutside();
   followFullScreen();
+  void listen(SETTINGS_EVENT, () => settings.set(true));
   const render = (node: ReactNode) =>
     root.render(
       <StrictMode>
@@ -33,12 +40,15 @@ export async function startDesktop(root: Root) {
   function show({ mode, address, keychain }: session.Status) {
     if (mode === 'connect') {
       render(
-        <Connect
-          initialAddress={address ?? ''}
-          keychain={keychain}
-          onConnect={async (at, signIn) => show(await session.connect(at, signIn))}
-          onDemo={async () => show(await session.demo())}
-        />,
+        <>
+          <Connect
+            initialAddress={address ?? ''}
+            keychain={keychain}
+            onConnect={async (at, signIn) => show(await session.connect(at, signIn))}
+            onDemo={async () => show(await session.demo())}
+          />
+          <SettingsPanel />
+        </>,
       );
       return;
     }

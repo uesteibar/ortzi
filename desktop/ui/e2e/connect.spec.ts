@@ -30,7 +30,7 @@ const address = (page: Page) => page.getByLabel('Gateway address');
 const token = (page: Page) => page.getByLabel('Session token', { exact: true });
 const connect = (page: Page) => page.getByRole('button', { name: 'Connect', exact: true });
 const mark = (page: Page) => bots(page).getByRole('button', { name: 'Ortzi' });
-const popover = (page: Page) => page.getByRole('dialog', { name: 'Ortzi' });
+const settings = (page: Page) => page.getByRole('dialog', { name: 'Settings' });
 const username = (page: Page) => page.getByLabel('Username');
 const password = (page: Page) => page.getByLabel('Password', { exact: true });
 const toToken = (page: Page) => page.getByRole('button', { name: 'Use a session token instead' });
@@ -93,7 +93,7 @@ test('a password signs in, also the next time, until he disconnects', async ({ f
   await expect(botRow(page, 'Orbit')).toBeVisible();
 
   await mark(page).click();
-  await popover(page).getByRole('button', { name: 'Disconnect' }).click();
+  await settings(page).getByRole('button', { name: 'Disconnect' }).click();
   await expect(connect(page)).toBeVisible();
   await expect(address(page)).toHaveValue('');
   await expect(username(page)).toHaveValue('');
@@ -163,11 +163,11 @@ test('a gateway that answers opens the bots, also the next time, until he discon
   await expect(botRow(page, 'Orbit')).toBeVisible();
 
   await mark(page).click();
-  await expect(popover(page)).toContainText(ADDRESS);
+  await expect(settings(page)).toContainText(ADDRESS);
   await page.keyboard.press('Escape');
-  await expect(popover(page)).toBeHidden();
+  await expect(settings(page)).toBeHidden();
   await mark(page).click();
-  await popover(page).getByRole('button', { name: 'Disconnect' }).click();
+  await settings(page).getByRole('button', { name: 'Disconnect' }).click();
   await expect(connect(page)).toBeVisible();
   await expect(address(page)).toHaveValue('');
 });
@@ -176,8 +176,8 @@ test('the demo opens the bots and can be left', async ({ first: page }) => {
   await page.getByRole('button', { name: 'Try the demo' }).click();
   await expect(botRow(page, 'Orbit')).toBeVisible();
   await mark(page).click();
-  await expect(popover(page)).toContainText('Demo');
-  await popover(page).getByRole('button', { name: 'Leave the demo' }).click();
+  await expect(settings(page)).toContainText('Demo');
+  await settings(page).getByRole('button', { name: 'Leave the demo' }).click();
   await expect(connect(page)).toBeVisible();
 });
 
@@ -251,7 +251,7 @@ test('under the content security policy of the app, the screens work', async ({
   await expect(page.getByRole('dialog', { name: 'Search' })).toBeVisible();
   await page.keyboard.press('Escape');
   await mark(page).click();
-  await expect(popover(page)).toBeVisible();
+  await expect(settings(page)).toBeVisible();
 });
 
 test.describe('on a machine with no keychain', () => {

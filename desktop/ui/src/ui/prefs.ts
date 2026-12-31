@@ -8,6 +8,8 @@ const KEY = 'ortzi.ui';
 export interface Prefs {
   /** The bots column: a rail of faces or a list with names. */
   bots: 'rail' | 'list';
+  /** The side of the window where the bots and the sessions stand. */
+  side: 'left' | 'right';
   /** Collapsed projects, by `foldKey`. */
   folded: Record<string, boolean>;
   /** The bots whose sessions column he closed. */
@@ -25,9 +27,17 @@ export interface Prefs {
 export const foldKey = (botId: string, projectId: string | null) => `${botId}|${projectId ?? ''}`;
 
 function load(): Prefs {
-  const fresh: Prefs = { bots: 'rail', folded: {}, closed: {}, lastId: null, pinned: [] };
+  const fresh: Prefs = {
+    bots: 'rail',
+    side: 'left',
+    folded: {},
+    closed: {},
+    lastId: null,
+    pinned: [],
+  };
   try {
-    return { ...fresh, ...(JSON.parse(localStorage.getItem(KEY) ?? '{}') as Partial<Prefs>) };
+    const kept = JSON.parse(localStorage.getItem(KEY) ?? '{}') as Partial<Prefs>;
+    return { ...fresh, ...kept, side: kept.side === 'right' ? 'right' : 'left' };
   } catch {
     return fresh; // storage is blocked or holds something else
   }

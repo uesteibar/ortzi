@@ -187,6 +187,20 @@ Three signs say the state of a conversation. They are one capsule that changes i
 - Widths: the chat starts at 332 px with the column, at 80 px without it, and at 524 px in list mode.
 - The column opens and closes in 220 ms. The text column of the chat stays centred in the room that is left.
 - **Rename a session:** a right click on its row opens a small menu (white, hairline border, 13 px) with "Rename" and "Archive"; a right click on the title over the chat offers "Rename". The title becomes a text field in place, selected: Enter saves, Esc cancels, leaving the field saves. A bot chat has no name of its own, so it offers neither.
+- **The sidebar at the left or the right.** Left is the default and the list above describes it. At the right the whole sidebar mirrors: chat, sessions, bots at the outer edge. It is chosen in Settings or in the finder, kept on the device, and applies at once, with no slide of the columns. The chat stays as it is: typed text, focus, scroll place, a recording, an open request.
+  - The window buttons of the Mac stay at the top left, over the chat header, which makes room for them (not in full screen). The bots column needs none. The chat header and the sessions header still drag the window.
+  - The button that hides the sessions stands at the right end of the chat header, with the mirrored icon.
+  - The hover card and the "Needs you" and "Pinned" panels open towards the chat and come in from that side. The toast stays at the foot of the sessions, or beside the bots when that column is closed.
+  - The offline strip comes under the chat header, on the Mac frame, so that it does not run behind the window buttons.
+  - `←` and `→` between the columns follow what is on the screen.
+
+## Settings on the Mac
+
+A centred panel like the update panel, titled "Settings". Esc and a press outside close it, and the focus goes back. It opens from the Ortzi mark at the foot of the bots column, with ⌘,, from the finder, and from "Settings…" in the app menu. Its rows:
+
+- **Layout:** "Sidebar" (Left, Right) and "Text size" (−, the size, +).
+- **Gateway:** the address and "Disconnect", or for the demo "Leave the demo". A failure is said there. A browser and the Connect screen have no such section.
+- **About:** "Ortzi" with the version, "What's new", "Check for updates". Only in a release build. Both open over Settings and return to it.
 
 ## Chat
 
@@ -359,7 +373,7 @@ Decided by the owner on 2026-12-30: a small sign at once, and the strip after th
   - Phone, Home: beside the title "Ortzi". A chat: at the right end of the second line of the header, over the end of a long path and never over the title. "See all": the same place, on the line "All sessions". A new session, a chat that loads and the search: at the right of the header.
   - Mac: beside the Ortzi mark at the foot of the bots column. While that mark is scrolled out of sight, and in a browser, which has none: with the word at the right end of the title in the chat header, over the end of a long title.
 - **Meanwhile everything stays**: the status line and the tasks of a running turn, the composer, every button. What he does waits and goes out when the gateway is back.
-- **The strip** comes over the chat, and on the phone over Home too, when there is no connection after three seconds: "Offline" with the reason, or "Connecting…" while the first try goes on. A refused token or password is said at once.
+- **The strip** comes over the chat (on the Mac with the sidebar at the right, under its header), and on the phone over Home too, when there is no connection after three seconds: "Offline" with the reason, or "Connecting…" while the first try goes on. A refused token or password is said at once.
 - Each time that he comes back to an app that is offline, the sign has its three seconds again before the strip.
 
 ## Updates on the Mac
@@ -371,7 +385,7 @@ Only a release build looks for updates: at start, every six hours, and from "Che
 - **Not sent:** when there is typed text, a file, a voice note or a queued message, a grey sentence above the actions says that the restart loses it.
 - **Download:** a thin bar and the percent take the place of the actions, and the panel cannot be closed. A failure says why in the panel, and the app stays as it was.
 - **"What's new":** the same panel, once at the first start after an update, with the new notes. It is also a row in the finder, with the whole changelog.
-- **"Check for updates…"** opens the panel with what came of it, also before a sign-in.
+- **"Check for updates…"** opens the panel with what came of it, also before a sign-in. "Check for updates" and "What's new" also stand in Settings.
 
 ## Updates on the phone
 
@@ -389,7 +403,7 @@ Only a release build checks for updates (at start, every six hours while open, a
 - Empty query: "Recent", the five sessions that were active last over all bots, then "Bot chats". With a query: matches, then "New session" for a matching place (at most three rows), then a dimmed "More" group with archived sessions and the reason on each row.
 - Matches: title matches at the start of a word, then mid-word ones, then those in the place or preview; within each, the latest active first.
 - Each row: sign, title, path, time. ↑ ↓ and ⌃N ⌃P move, ↵ opens, Esc closes.
-- **Commands** (desktop): what the app can do now is a group "Commands" above the other groups, each with its keys at the right; ↵ runs it where he was when he opened the finder. The core decides what matches and in what order. With an empty query the group stands at the end and holds only "Keyboard shortcuts" and "What's new".
+- **Commands** (desktop): what the app can do now is a group "Commands" above the other groups, each with its keys at the right; ↵ runs it where he was when he opened the finder. The core decides what matches and in what order. With an empty query the group stands at the end and holds only "Keyboard shortcuts" and "What's new". "Settings" and "Move the sidebar to the right" (or "to the left") are among the commands.
 
 ## Push on the phone
 
@@ -412,6 +426,8 @@ The browser owns ⌘N, so Alt+N and Alt+Shift+N also start a new session, in pla
 **Back and forward.** ⌘[ goes back and ⌘] goes forward through the places of this visit: an open conversation or a new session draft. The finder, the help sheet, menus and popovers are not places. A new move after going back drops what was forward. A place that is gone (an archived session, a removed bot) is skipped, and so is a draft that was left empty. A draft that became a session is that session. At either end the keys do nothing. The finder offers Back and Forward when there is somewhere to go. The keys work by the character, so a layout that needs Option to type a bracket works, and by the physical bracket keys where they type nothing that another shortcut uses.
 
 **Tab in the finder** is ↓ and Shift+Tab is ↑, in every mode. Tab never takes the focus out of the finder.
+
+**Settings.** ⌘, opens Settings from anywhere.
 
 **Size of the text.** ⌘+ (or ⌘=), ⌘− and ⌘0 work everywhere, also in a field. The help sheet lists them and the finder offers them.
 

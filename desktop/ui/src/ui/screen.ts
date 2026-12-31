@@ -29,6 +29,9 @@ export type Finder =
 
 export const finder = value<Finder | null>(null);
 
+/** The Settings panel is open. */
+export const settings = value(false);
+
 /** The help sheet: the group that it shows first. */
 export const help = value<GroupId | null>(null);
 

@@ -5,6 +5,7 @@ import { Mark } from '../Mark';
 import { PinGlyph } from '../PinGlyph';
 import { sessionsLine, shownBot } from '../roster';
 import { useNow } from '../useNow';
+import { beside } from './beside';
 import type { Card } from './useRailCard';
 
 /** Beside a face of the rail: the name, the preview and the sessions sentence. */
@@ -20,7 +21,7 @@ export function RailCard({ card }: { card: Card }) {
     const node = element.current;
     if (!node) return;
     const middle = anchor.top + anchor.height / 2 - node.offsetHeight / 2;
-    node.style.left = `${anchor.right + 12}px`;
+    beside(node, anchor);
     node.style.top = `${Math.max(8, Math.min(window.innerHeight - node.offsetHeight - 8, middle))}px`;
   });
 

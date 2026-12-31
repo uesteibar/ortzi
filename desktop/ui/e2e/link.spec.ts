@@ -18,10 +18,12 @@ interface Link {
   answer(): Promise<void>;
 }
 
-const test = base.extend<{ link: Link; inApp: boolean }>({
+const test = base.extend<{ link: Link; inApp: boolean; onMac: boolean }>({
   /** In the app and not in a browser: then the Ortzi mark stands in the column of bots. */
   inApp: [false, { option: true }],
-  link: async ({ page, site, core, problems, inApp }, use) => {
+  /** The app on the Mac: the window buttons sit over the page. */
+  onMac: [false, { option: true }],
+  link: async ({ page, site, core, problems, inApp, onMac }, use) => {
     void problems;
     const calls: string[] = [];
     const refused = new Set<string>();
@@ -51,6 +53,11 @@ const test = base.extend<{ link: Link; inApp: boolean }>({
         held.push(() => socket.send(JSON.stringify({ id: call.id, error })));
       });
     });
+    if (onMac) {
+      await page.addInitScript(() =>
+        Object.defineProperty(navigator, 'platform', { get: () => 'MacIntel' }),
+      );
+    }
     if (inApp) {
       await installTauri(page, { bridge: core, token: 'any', keychain: true });
       await page.goto(site);
@@ -177,6 +184,31 @@ test.describe('in the app', () => {
 
   test('the core is woken when he comes back and when the network does', async ({ page, link }) => {
     await wakes(page, link);
+  });
+});
+
+test.describe('in the app on the Mac', () => {
+  test.use({ inApp: true, onMac: true });
+
+  test('with the sidebar at the right the strip comes under the chat header', async ({
+    page,
+    link,
+  }) => {
+    await botRow(page, 'Orbit').click();
+    await expect(title(page)).toHaveText('Orbit');
+    const header = main(page).locator('header.chead');
+    link.connection({ state: 'offline', message: 'The gateway cannot be reached' });
+    await expect(line(page)).toBeVisible();
+    // At the left the strip is on top, as ever.
+    expect((await box(line(page))).y).toBe(0);
+
+    await page.keyboard.press('Control+k');
+    await page.keyboard.type('Move the sidebar to the right');
+    await page.keyboard.press('Enter');
+    // Not behind the window buttons, which stay over the header.
+    await expect.poll(async () => (await box(header)).y).toBe(0);
+    const [head, strip] = [await box(header), await box(line(page))];
+    expect([strip.y, strip.x, strip.width]).toEqual([head.height, head.x, head.width]);
   });
 });
 

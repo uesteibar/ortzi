@@ -1,8 +1,10 @@
 // A button of the bots column that opens a panel beside it. It opens on hover, and stays open after a
 // click. One panel of the rail is open at a time.
 import { type ReactNode, useCallback, useEffect, useRef } from 'react';
+import { usePrefs } from '../prefs';
 import { value } from '../screen';
 import { useEscape } from '../useEscape';
+import { beside } from './beside';
 
 /** Time to move from the button into the panel. */
 const HIDE_MS = 220;
@@ -37,13 +39,15 @@ export function RailPanel({ title, label, icon, children }: Props) {
   const close = useCallback(() => {
     if (opened.get()?.title === title) opened.set(null);
   }, [title]);
-  // The button goes with its last row, and takes its panel with it.
+  // The button goes with its last row, and takes its panel with it. A panel also does not stay
+  // behind when the sidebar changes its side.
+  const side = usePrefs((p) => p.side);
   useEffect(
     () => () => {
       clearTimeout(timer.current);
       close();
     },
-    [close],
+    [close, side],
   );
 
   useEscape(how !== null, () => {
@@ -57,7 +61,7 @@ export function RailPanel({ title, label, icon, children }: Props) {
     const anchor = button.current?.getBoundingClientRect();
     if (!how || !node || !anchor) return;
     const lowest = window.innerHeight - node.offsetHeight - EDGE_PX;
-    node.style.left = `${anchor.right + 12}px`;
+    beside(node, anchor);
     node.style.top = `${Math.max(EDGE_PX, Math.min(anchor.top - 6, lowest))}px`;
     if (fromKeyboard.current) node.querySelector<HTMLElement>('[data-row]')?.focus();
     fromKeyboard.current = false;
