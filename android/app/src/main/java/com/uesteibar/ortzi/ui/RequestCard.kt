@@ -37,6 +37,7 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.Placeable
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDataType
@@ -67,6 +68,7 @@ import uniffi.ortzi_core.SecretKind
 private const val MAX_SHARE = 0.6f
 
 private val FieldHeight = 52.dp
+private val TitleLine = 21.sp
 private const val KEY_NOTE = "Saved on the gateway. The bot does not see it."
 
 private val Request.id: String
@@ -164,7 +166,7 @@ private fun Header(request: Request) {
         Text(
             text = request.title,
             fontSize = 16.sp,
-            lineHeight = 21.sp,
+            lineHeight = TitleLine,
             fontWeight = OrtziWeights.SemiBold,
             color = OrtziColors.Ink,
             modifier = Modifier.weight(1f).alignByBaseline(),
@@ -175,8 +177,11 @@ private fun Header(request: Request) {
             color = OrtziColors.Ink3,
             modifier = Modifier.alignByBaseline(),
         )
-        // Beside the first line of a title that wraps.
-        SignMark(mark = Mark.NEEDS_YOU, modifier = Modifier.padding(top = 4.dp))
+        // Beside the first line of a title that wraps, at any size of the font.
+        Box(
+            contentAlignment = Alignment.Center,
+            modifier = Modifier.height(with(LocalDensity.current) { TitleLine.toDp() }),
+        ) { SignMark(mark = Mark.NEEDS_YOU) }
     }
 }
 
