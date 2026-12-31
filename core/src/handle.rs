@@ -1195,7 +1195,9 @@ impl OrtziCore {
             let scope = conversation_id
                 .map(Scope::Conversation)
                 .or(bot_id.map(Scope::Bot));
-            let Some(scope) = scope.filter(|_| slash::starts_one(&text)) else {
+            // A shell sends without the space around: the rows read the text as it is, the queue
+            // rule as it goes out.
+            let Some(scope) = scope.filter(|_| slash::starts_one(text.trim_start())) else {
                 return SlashList::default();
             };
             let scope_to_read = scope.clone();

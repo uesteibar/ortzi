@@ -287,6 +287,17 @@ fn during_a_turn_a_skill_or_a_command_waits_in_the_queue() {
     }
 }
 
+/// The composer asks with what is in the field; what it sends has no space around it.
+#[test]
+fn the_composer_hears_that_a_skill_waits_also_with_space_before_it() {
+    let gateway = FakeGateway::start(with_catalog(skills()));
+    let harness = mid_turn(&gateway, "slow");
+
+    let list = listed(&harness, " \n/notes for today ", "slow");
+
+    assert!(list.waits && list.rows.is_empty());
+}
+
 #[test]
 fn during_a_turn_any_other_text_still_steers() {
     for text in [

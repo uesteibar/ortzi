@@ -141,7 +141,7 @@ impl Catalog {
         SlashList {
             rows: self.rows(text),
             loading: false,
-            waits: self.knows(text),
+            waits: self.knows(text.trim_start()),
         }
     }
 }
