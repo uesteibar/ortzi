@@ -337,7 +337,11 @@ fn a_mode_that_was_said_before_the_answer_of_a_take_up_shows() {
         .holding
         .push("session.resume".into());
     harness.core.open_conversation(SESSION.to_string()).unwrap();
-    gateway.called("session.resume");
+    // Not `called`: the fake records a call before it holds the answer, and there would be
+    // nothing to let go yet.
+    wait_for("the answer held back", || {
+        gateway.state.lock().unwrap().held.len() == 1
+    });
 
     say(&gateway, "session.info", json!({"approval_mode": "off"}));
     gateway.let_go(false);
