@@ -10,7 +10,7 @@ Ortzi contains or derives from the work below. Each keeps its own licence.
 
 ## Hermes Agent (bot faces, gateway contract)
 
-- The bot faces (`docs/mocks/r3/shared/avatars.js`, and the face components of the desktop and Android apps that follow it) are a port of the shape, colour and eyes faces of Hermes Desktop (`apps/desktop/src/plugins/hermes-bots/avatar.tsx`).
+- The bot faces (`docs/mocks/r3/shared/avatars.js`, and the face components of the desktop and Android apps that follow it) are a port of the shape, colour and eyes faces of Hermes Desktop (`apps/desktop/src/plugins/hermes-bots/avatar.tsx`). `docs/mocks/r4/avatars.js` holds sample faces of both kinds of Hermes, as pictures.
 - `contract/gateway-contract.openrpc.json` is a copy of the gateway's OpenRPC file from the Hermes Agent repository. `fixtures/` holds traffic recorded from a Hermes gateway that ran a scripted fake model.
 - Source: https://github.com/NousResearch/hermes-agent
 - Licence: MIT.

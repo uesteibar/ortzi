@@ -5,7 +5,7 @@ Ortzi is an opinionated client app for a self-hosted Hermes Agent gateway, for A
 ## Read first
 
 1. `docs/product.md`: what Ortzi is, its rules and the v1 cut.
-2. `docs/design.md`: the approved design. The mocks are in `docs/mocks/r3/`.
+2. `docs/design.md`: the approved design. The mocks are in `docs/mocks/r4/` (the look, the signs, the components) and `docs/mocks/r3/` (the screens and the flows).
 3. `docs/architecture.md`: the parts, the gateway facts and the rules of the core.
 4. Your brief.
 
@@ -26,7 +26,7 @@ Ortzi is an opinionated client app for a self-hosted Hermes Agent gateway, for A
   - Test data is made up. Never copy it from a real gateway.
   - Before you push, read your own diff, commit messages and pull request text for the above. If something private is already pushed, stop and tell the PM. Do not rewrite the history yourself.
 - **All protocol and ordering logic lives in the core.** A shell draws view models and sends intents.
-- **The design is binding.** Take values from `docs/mocks/r3/shared/tokens.css`. White and neutral greys, magenta only for "needs you", calm motion. The mock code is a reference, not code to copy.
+- **The design is binding.** Take values from `docs/mocks/r4/tokens.css`. White and neutral greys, magenta only for "needs you", calm motion. The mock code is a reference, not code to copy.
 - **A design gap is not yours to fill in silence.** Use the smallest design that fits `docs/design.md`, and name it in your report.
 - **No address in code.** The gateway address and the relay address come from configuration.
 - **Do not copy code from the official Hermes apps.** Reading them is fine.

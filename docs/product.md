@@ -79,6 +79,6 @@ Decided by the owner on 2026-12-28 and 2026-12-29.
 5. **Push relay:** Ortzi has its own relay and its own Firebase project. Push is built after he approves the proof of concept, so the proof of concept has no push. (Changed on 2026-12-29. Before, the proof of concept was to borrow a relay that he runs for another app.)
 6. Audience: The owner first. v1 builds nothing for other users, but keeps the seams: no hard-coded host, a relay URL from configuration, standard sign-in.
 7. The phone layout is the tree. The desktop layout is the rail of faces, then a sessions column.
-8. The design is mock round 3 (`design.md`).
+8. The design is `design.md`: the screens and flows of mock round 3, the look of mock round 4.
 9. The core and both shells are built in parallel from day one.
 10. The PM session merges its own pull requests. Up to three coding workers run at the same time.

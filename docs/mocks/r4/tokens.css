@@ -1,0 +1,48 @@
+/* Ortzi mocks · round 4 · tokens. Every colour, size and curve of the app comes from here. */
+@font-face { font-family: "Allo"; src: url("../r3/shared/fonts/AlloVariable.woff2") format("woff2"); font-weight: 100 900; font-display: block; }
+
+:root {
+  color-scheme: light;
+
+  /* Surfaces: white and neutral greys. No warm tint anywhere. */
+  --bg: #ffffff;
+  --side: #f7f7f7;      /* the bots column of the desktop */
+  --sunk: #f5f5f5;      /* fields, code, the "Needs you" tray of the phone */
+  --tray: #f3f3f3;      /* a request */
+  --sunk2: #ececec;     /* pressed, a number */
+  --line: #e8e8e8;      /* hairline */
+  --line2: #efefef;     /* faint hairline */
+
+  /* Ink */
+  --ink: #0f0f0f;
+  --ink2: #5a5a5a;
+  --ink3: #808080;
+  --ink4: #bdbdbd;
+
+  /* The accent is grey: ink at low alpha. */
+  --hov: rgba(15, 15, 15, .035);
+  --sel: rgba(15, 15, 15, .065);
+  --focus: #0f0f0f;
+
+  /* The signs. Magenta has ONE meaning: something needs you. */
+  --att: #c000b8;
+  --work: #e2e2e2;      /* the capsule of a bot at work; white on a selected row */
+  --work-ink: #3a3a3a;  /* its three dots */
+
+  --bad: #c43a1f;       /* errors and Deny only */
+
+  /* Shape */
+  --r1: 6px; --r2: 10px; --r3: 14px; --r4: 22px;
+  --sh-pop: 0 0 0 .5px rgba(0, 0, 0, .1), 0 8px 28px rgba(0, 0, 0, .1);
+  --sh-field: 0 0 0 1px rgba(15, 15, 15, .08), 0 2px 8px rgba(0, 0, 0, .04);
+
+  /* Motion */
+  --out: cubic-bezier(.22, 1, .36, 1);
+  --soft: cubic-bezier(.3, .9, .4, 1);   /* the signs */
+  --t1: 120ms; --t2: 200ms; --t3: 320ms;
+  --t-sign: 300ms; --t-work: 1800ms;
+
+  /* Type */
+  --font: "Allo", system-ui, sans-serif;
+  --mono: ui-monospace, "SF Mono", "JetBrains Mono", Menlo, Consolas, monospace;
+}
