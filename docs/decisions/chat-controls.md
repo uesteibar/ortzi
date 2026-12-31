@@ -23,11 +23,17 @@ Decided on 2026-12-30 while building the three, within what the owner asked.
   use, so they take the same keys.
 - **`just rig-restart <name>`** restarts a rig's gateway on its home, for the test of the switch
   after a restart.
-- **The phone's chips take their own line when they do not fit.** With the shield, a 360 dp phone
-  cut both the model and the effort to nothing once a message was typed into a running turn. The
-  line is chosen from the buttons that show. To choose it from the turn's state would stop the
-  chips from moving at the first letter typed, but the composer would then grow and shrink with
-  every turn on a common phone, and the transcript with it.
+- **The phone has one name and one sheet**, decided by the owner on 2026-12-31. Three chips and
+  the buttons of a running turn needed two rows of controls. The composer now opens from one row to
+  two, and the second holds one row of buttons at any width. The Mac keeps its three chips.
+- **One text field in both layouts of the phone's composer.** A custom layout moves it between the
+  row and the line above the buttons, so the text, the caret and the focus stay.
+- **The phone's sheet says a refused choice too**, and asks before a guarded model, as it covers
+  the lines of the composer.
+- **The line under the approvals explains a disabled part first**, else the part in use: where to
+  change it matters more than what is in use.
+- **The core still forgets the approval modes when the connection is lost**, also within the 3 s
+  in which the loss is not shown, so the phone's sheet may say "Not read yet" for a moment.
 
 ## Running tasks in the header
 

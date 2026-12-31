@@ -36,7 +36,7 @@ Take every value from `mocks/r3/shared/tokens.css`. The main ones:
 - Ink: `--ink #141414`, `--ink2 #555555`, `--ink3 #8b8b8b`, `--ink4 #c7c7c7`.
 - Selection is ink at low alpha (`--sel`, `--sel2`). A primary button is an ink fill with white text.
 - Needs you: `--att #c000b8`. Errors and Deny: `--bad #c43a1f`.
-- Radius: 6, 10 (rows, inputs), 14 (cards), 20 (composer, sheets).
+- Radius: 6, 10 (rows, inputs), 14 (cards), 20 (composer, sheets; 26 for the phone's composer).
 - Type: Allo variable for everything, system mono for code. Desktop base 14 px, phone base 16 px. Tabular numerals.
 - Chat reading type: Allo variable with roundness (`ROND`) at 100 for message text in the transcript (his bubbles, bot replies and opened peer blocks); everything else keeps `ROND` at 30, and code stays mono.
 - Roundness (Allo's `ROND` axis): 30 (`--rond`), and 100 (`--rond-chat`) for the text of the messages in the transcript only: his bubbles, the replies and the opened "Message from" block. The owner asked for it, as chat text read hard on the eye.
@@ -131,7 +131,11 @@ Take every value from `mocks/r3/shared/tokens.css`. The main ones:
   - A task that the gateway can stop has a quiet grey "Stop" on its row, "Stopping…" and off while the order is out; a refusal shows its reason on the row. In the open list ↑ ↓ move, `X` stops the focused row, Esc closes, and Tab out of it closes it.
   - A press on a row shows the whole command of a process, or the whole goal of a sub-agent, and a second press closes it; a quiet chevron after the title says so. The text stands under the row's line in a sunk block (mono for a command, normal type for a goal), wrapped with its line breaks kept, scrolling inside its own box beyond 200 px, and can be selected and copied; a press or a drag in the block leaves it open. Where only the start is known, one quiet grey line says "The gateway sent only the start". Rows open on their own and all start closed. An opened text scrolls into view, without moving what is already visible; a row taller than the list starts at its line. The list scrolls within itself, up to 420 px and half the window. Enter and Space open and close the focused row.
 - **Selecting text** (desktop): the text of every message, code block, receipt and opened "Message from" block can be selected and copied, also across messages. Controls and the times that show on hover are not selectable.
-- **Composer:** text field, attach, microphone, two quiet chips for the model and its effort such as "Opus 5.6" and "High" (see "Model picker"), a third for the approvals (see "Approvals"), send. The focused composer on the desktop has an ink border and no ring outside it. On the phone the microphone and send share one place (the microphone when the composer is empty, send when it has text), decided by the owner on 2026-12-29.
+- **Composer:** text field, attach, microphone, send. On the desktop also two quiet chips for the model and its effort such as "Opus 5.6" and "High" (see "Model picker") and a third for the approvals (see "Approvals"). The focused composer on the desktop has an ink border and no ring outside it. On the phone the microphone and send share one place (the microphone when the composer is empty, send when it has text), decided by the owner on 2026-12-29.
+  - On the phone one name opens everything, decided by the owner on 2026-12-31. At rest the composer is one row: paperclip, the field, the microphone, and Stop while a turn runs. It opens to two rows when the field has the focus, holds text or files, a queued message is being edited, or the sheet is open: the text above, and under it one row, never a second, at any width: paperclip, the name, the buttons. It opens and closes in 200 ms without a bounce, and at once with reduced motion.
+  - The name is one quiet control, 48 dp high: "Opus 5.6" and, in lighter grey, "High", with no chevron. A model with no effort setting shows its name alone. A name that does not fit is cut with an ellipsis and the effort stays whole. While approvals are Off a crossed shield stands before the name, and at rest as a 48 dp button before the microphone; Ask, Manual and Smart show no mark. The name and the shield open the sheet. TalkBack reads "Model Opus 5.6, effort High, approvals Ask".
+  - Steer is the round arrow, like Send, and TalkBack says "Send as a steer"; "Queue" stays a word beside it. While a queued message is edited: "Cancel" as a word and a round check, "Save queued message" to TalkBack.
+  - The grey lines (a refused choice, a fallback, "Use it", a file error) stand above the text, also at rest.
   - While a turn runs, Enter sends a steer. Queue is a visible second choice. With an empty composer, the send button is Stop.
   - Stop ends the turn, removes the status line and holds the queue ("Queue held", with Resume).
 - **Voice note:** a recording state with a timer, a live waveform, discard and send. The waveform follows the sound: soft and loud speech differ in height, and silence is a row of low, still dots. Monochrome. On send the composer is free at once, and until the message is there the note stands at the end of the transcript as its bubble, dimmed, with "Transcribing…" (or, when it is refused, with the reason, "Try again" and "Discard").
@@ -211,26 +215,30 @@ On the desktop, in place of the picker of mock round 3, the composer of a chat a
 
 When the gateway refuses a model or a level, the chip keeps the old value and one grey line under the composer says why, with the gateway's reason, until his next choice or message in that conversation.
 
-**A guarded model and a fallback** (both shells, in the place of that grey line; no dialog and no colour):
+**A guarded model and a fallback** (both shells, in the place of that grey line; no dialog and no colour). "The chips" here are the name on the phone:
 
 - When the gateway asks before it takes a model (a high price, terms on the data), the chips keep the old value, and the line is the gateway's own sentence with one quiet text button, "Use it" (Enter on the focused button; on the phone a 48 dp target). A long sentence scrolls. It goes with his yes, his next choice, or a message.
 - When the last turn ran on another model than the one he chose, the chips show the model that ran and the line says so, with the gateway's reason when it is known: "GPT-6.2 Sol could not respond (authentication failed). Opus 5.6 answered." It goes when the chosen model answers again, or with a new choice.
 
-On the phone these lines take the place of the ones above. The model and the effort are two selectors, decided by the owner on 2026-12-30:
-- Two quiet chips side by side in the composer, each with a chevron and a 48 dp target: the model ("Opus 5.6") and its effort ("High"). TalkBack says "Model: Opus 5.6" and "Effort: High". A long model name is cut with an ellipsis; the effort chip keeps its room. A model with no effort setting has no effort chip.
-- Where the chips do not fit beside the composer's buttons without cutting a usual model name, they take their own line above the buttons. On a common phone that is while a message is typed into a running turn, beside "Queue" and "Steer"; on a narrow one also while a turn is watched.
-- The effort chip always shows the level in use. After a change of model it is the one that the model remembers; else a chat keeps its own level, or the nearest that the model has, and a draft takes the one that the model starts with.
-- The model chip opens a sheet of about 70 % of the screen. The header row is the search field, without the focus, and the quiet text button "Edit list".
+On the phone these lines take the place of the ones above. One name in the composer opens one bottom sheet for the model, the effort and the approvals, decided by the owner on 2026-12-31 (see "Composer" for the name). The sheet stays open while he changes things; a drag down, Back or a tap outside closes it. A long sheet scrolls inside itself. From the top:
+
+- **Model:** the first three models that he keeps, in the core's order, plus the one in use when it is not among them, with a check on the one in use; then "All models" with a chevron. A tap on a model uses it, and the effort under it follows.
+- **Effort:** the label at the left, the level in use at the right, and a slider with one stop for each level that the model really has, in the gateway's order, "X-high" for extra high. The level shown follows the finger; the change is sent once, when the finger lifts, and only if the level changed. A refused level puts the slider back. A model with no levels has no effort section; with one level there is no slider. TalkBack reads "Effort, High" and changes it by steps.
+- **Approvals:** see "Approvals".
+- The level in use after a change of model is the one that the model remembers; else a chat keeps its own level, or the nearest that the model has, and a draft takes the one that the model starts with.
+- A refused choice and the question before a guarded model also stand in the sheet, as it covers the composer's lines.
+
+"All models" opens the model sheet; a pick there, or Back, returns to the sheet above.
+- It takes about 70 % of the screen. The header row is the search field, without the focus, and the quiet text button "Edit list".
 - Empty query: the models that he keeps, in groups by provider as the core gives them: a check at the left of the one in use, the name, and at the right in grey the effort that the model remembers, or nothing. In a new-session draft the row of the model in use shows the draft's level, as the effort chip does. An empty list is one line, "No model is on your list."
 - With a query: every model, also one that he does not keep, each with its provider.
 - "Edit list": every model with a checkbox, the search field filters, "Done" goes back.
-- A tap on a model uses it and closes the sheet.
-- The effort chip opens a small bottom sheet: one quiet title, "Effort · <model>", then one row for each level that the model has, in the gateway's order, "X-high" for extra high, with a check on the one in use. A tap takes it and closes the sheet. The rows scroll when they do not fit.
-- When the gateway refuses a model or a level, the chip keeps the old value and one quiet grey line says why, in the model sheet and above the composer's text field (two lines there at most). A choice that the gateway did not take is said with its reason until his next choice or message; any other refusal goes after five seconds.
+- A tap on a model uses it and goes back to the sheet above.
+- When the gateway refuses a model or a level, the old value stays and one quiet grey line says why, in the sheets and above the composer's text field (two lines there at most). A choice that the gateway did not take is said with its reason until his next choice or message; any other refusal goes after five seconds.
 
 ## Approvals
 
-Whether a chat asks before a risky action, chosen in the composer (decided by the owner on 2026-12-30). A third chip after the effort: a shield and the choice in use on the desktop, the shield alone on the phone, crossed for Off (48 dp, TalkBack "Approvals: Ask"). White and grey only: Off is not magenta and not red.
+Whether a chat asks before a risky action, chosen in the composer (decided by the owner on 2026-12-30). On the desktop a third chip after the effort: a shield and the choice in use, crossed for Off. On the phone a section of the composer's sheet (decided by the owner on 2026-12-31), and a crossed shield in the composer only for Off (see "Composer"). White and grey only: Off is not magenta and not red.
 
 | Where | Title | Rows |
 | --- | --- | --- |
@@ -238,9 +246,9 @@ Whether a chat asks before a risky action, chosen in the composer (decided by th
 | Session and its draft (sets this chat's switch) | "Approvals · this chat" | Ask, "As <bot> is set: Smart". Off, "Run without asking, in this chat only". |
 
 - A new session starts on Ask. When the bot is set to Off, its sessions show Off, and the Ask row is disabled and says "<bot> is set to Off. Change it in its bot chat."
-- On the desktop a press or `⇧⌘A` opens a popover with the keys of the effort one. On the phone a tap opens a bottom sheet like the effort one.
-- There is no chip until the value is read from the gateway: a wrong "Ask" is the worst fault.
-- In a bot chat whose own switch is on, the chip says Off, and a pick of any mode turns that switch off.
+- On the desktop a press or `⇧⌘A` opens a popover with the keys of the effort one. On the phone the section is the title, a control with two or three parts, and one line under it for the part in use; when a part is disabled the line says why instead. A tap takes the choice and leaves the sheet open.
+- There is no chip or control until the value is read from the gateway: a wrong "Ask" is the worst fault. Until then the phone's sheet says "Approvals" and "Not read yet".
+- In a bot chat whose own switch is on, the choice in use is Off, and a pick of any mode turns that switch off.
 - A change that the gateway refuses leaves the old value, and the grey line of the composer says why.
 - The switch of a new session is set before its first message. If it cannot be set, the message still goes, and the line says so.
 
