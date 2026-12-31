@@ -1381,6 +1381,7 @@ impl Sessions {
         if thread.paged.is_none_or(|newest| newest <= asked) {
             thread.paged = Some(asked);
             let first = page.first_row_id();
+            let last = thread.rows.keys().next_back().copied();
             // A page that reaches what is held stands for everything from its first row on: what
             // is before it stays. One that does not reach it takes its place.
             let reaches = first.is_some_and(|first| thread.rows.range(first..).next().is_some());
@@ -1395,7 +1396,7 @@ impl Sessions {
             let reset = page.reset;
             thread.rows.extend(page.into_rows());
             if reset {
-                thread.kept.forget_the_gone(&thread.rows);
+                thread.kept.forget_the_gone(&thread.rows, last);
             }
         }
 
