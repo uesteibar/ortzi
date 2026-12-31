@@ -1,5 +1,6 @@
 package com.uesteibar.ortzi.theme
 
+import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.MaterialTheme
@@ -14,46 +15,81 @@ import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontVariation
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.uesteibar.ortzi.R
 
+/** Every value is that of docs/mocks/r4/tokens.css. */
 object OrtziColors {
     val Bg = Color(0xFFFFFFFF)
-    val Sunk = Color(0xFFF6F6F6)
-    val Sunk2 = Color(0xFFEEEEEE)
-    val Line = Color(0xFFE7E7E7)
-    val Line2 = Color(0xFFF0F0F0)
+    val Sunk = Color(0xFFF5F5F5)
+    val Sunk2 = Color(0xFFECECEC)
+    val Line = Color(0xFFE8E8E8)
+    val Line2 = Color(0xFFEFEFEF)
 
-    val Ink = Color(0xFF141414)
-    val Ink2 = Color(0xFF555555)
-    val Ink3 = Color(0xFF8B8B8B)
-    val Ink4 = Color(0xFFC7C7C7)
+    val Ink = Color(0xFF0F0F0F)
+    val Ink2 = Color(0xFF5A5A5A)
+    val Ink3 = Color(0xFF808080)
+    val Ink4 = Color(0xFFBDBDBD)
 
-    val Sel = Color(0x0F141414)
-    val Sel2 = Color(0x1A141414)
+    /** The accent is grey: ink at low alpha. */
+    val Hov = Color(0x090F0F0F)
+    val Sel = Color(0x110F0F0F)
 
+    /** Magenta has one meaning: something needs him. */
     val Att = Color(0xFFC000B8)
-    val AttSoft = Color(0x12C000B8)
     val AttLine = Color(0x47C000B8)
+    val Work = Color(0xFFE2E2E2)
+    val WorkInk = Color(0xFF3A3A3A)
 
     val Bad = Color(0xFFC43A1F)
 
     val SpinnerTrack = Color(0xFFCFCFCF)
-    val ChevronMuted = Color(0xFFADADAD)
     val BubbleInlineCodeBg = Color(0xFFE9E9E9)
     val DimMore = Color(0xFFA6A6A6)
 }
 
+object OrtziRadii {
+    val R1 = 6.dp
+    val R2 = 10.dp
+    val R3 = 14.dp
+    val R4 = 22.dp
+
+    /** The tray of "Needs you". */
+    val Tray = 20.dp
+}
+
+object OrtziMotion {
+    val Out = CubicBezierEasing(0.22f, 1f, 0.36f, 1f)
+
+    /** The signs. */
+    val Soft = CubicBezierEasing(0.3f, 0.9f, 0.4f, 1f)
+
+    const val PRESS_MS = 120
+    const val CHANGE_MS = 200
+    const val SIGN_MS = 300
+    const val ROW_MS = 320
+    const val WORK_MS = 1800
+}
+
 object OrtziWeights {
     val Regular = FontWeight(400)
-    val Medium = FontWeight(500)
-    val MediumStrong = FontWeight(560)
+
+    /** A name at rest, a heading of a section. */
+    val Medium = FontWeight(480)
+
+    /** A button. */
+    val MediumStrong = FontWeight(540)
+
+    /** A title. */
     val SemiBold = FontWeight(600)
-    val BoldTitle = FontWeight(650)
+
+    /** A name that is unread or needs him, and the name of the app. */
+    val Strong = FontWeight(640)
 }
 
 object OrtziRoundness {
-    const val Ui = 30f
+    const val Ui = 40f
     const val Chat = 100f
 }
 
@@ -67,23 +103,16 @@ private fun alloFont(weight: Int, roundness: Float): Font = Font(
     ),
 )
 
-val AlloFontFamily: FontFamily = FontFamily(
-    alloFont(400, OrtziRoundness.Ui),
-    alloFont(500, OrtziRoundness.Ui),
-    alloFont(560, OrtziRoundness.Ui),
-    alloFont(600, OrtziRoundness.Ui),
-    alloFont(650, OrtziRoundness.Ui),
-    alloFont(700, OrtziRoundness.Ui),
+// A weight that is not here falls back to the nearest one.
+private fun alloFamily(roundness: Float): FontFamily = FontFamily(
+    with(OrtziWeights) { listOf(Regular, Medium, MediumStrong, SemiBold, Strong) }
+        .map { alloFont(it.weight, roundness) },
 )
 
-val AlloChatFontFamily: FontFamily = FontFamily(
-    alloFont(400, OrtziRoundness.Chat),
-    alloFont(500, OrtziRoundness.Chat),
-    alloFont(560, OrtziRoundness.Chat),
-    alloFont(600, OrtziRoundness.Chat),
-    alloFont(650, OrtziRoundness.Chat),
-    alloFont(700, OrtziRoundness.Chat),
-)
+val AlloFontFamily: FontFamily = alloFamily(OrtziRoundness.Ui)
+
+/** The text of the messages, and the name "Ortzi". */
+val AlloChatFontFamily: FontFamily = alloFamily(OrtziRoundness.Chat)
 
 val OrtziBaseTextStyle = TextStyle(
     fontFamily = AlloFontFamily,
@@ -118,7 +147,7 @@ private val OrtziTypography = Typography(
     bodyLarge = OrtziBaseTextStyle,
     bodyMedium = OrtziBaseTextStyle.copy(fontSize = 14.sp, lineHeight = 20.sp),
     bodySmall = OrtziBaseTextStyle.copy(fontSize = 13.sp, lineHeight = 18.sp),
-    titleLarge = OrtziBaseTextStyle.copy(fontSize = 22.sp, lineHeight = 28.sp, fontWeight = OrtziWeights.BoldTitle),
+    titleLarge = OrtziBaseTextStyle.copy(fontSize = 22.sp, lineHeight = 28.sp, fontWeight = OrtziWeights.SemiBold),
     titleMedium = OrtziBaseTextStyle.copy(fontSize = 17.sp, lineHeight = 22.sp, fontWeight = OrtziWeights.SemiBold),
     labelLarge = OrtziBaseTextStyle.copy(fontSize = 15.sp, lineHeight = 20.sp, fontWeight = OrtziWeights.MediumStrong),
     labelMedium = OrtziBaseTextStyle.copy(fontSize = 13.sp, lineHeight = 18.sp, fontWeight = OrtziWeights.MediumStrong),

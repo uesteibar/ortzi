@@ -347,7 +347,7 @@ private fun SearchConversationRow(
             horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             if (row.mark != Mark.NONE) {
-                StatusMark(mark = row.mark)
+                SignMark(mark = row.mark)
             }
             Text(
                 text = Formatting.formatRelativeTime(row.timeMs, nowMs),

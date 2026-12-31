@@ -54,6 +54,7 @@ import com.uesteibar.ortzi.ConnectMethod
 import com.uesteibar.ortzi.OrtziState
 import com.uesteibar.ortzi.R
 import com.uesteibar.ortzi.theme.OrtziBaseTextStyle
+import com.uesteibar.ortzi.theme.AlloChatFontFamily
 import com.uesteibar.ortzi.theme.OrtziColors
 import com.uesteibar.ortzi.theme.OrtziWeights
 
@@ -99,7 +100,8 @@ fun ConnectScreen(
             text = "Ortzi",
             fontSize = 28.sp,
             lineHeight = 34.sp,
-            fontWeight = OrtziWeights.BoldTitle,
+            fontFamily = AlloChatFontFamily,
+            fontWeight = OrtziWeights.Strong,
             letterSpacing = (-0.015).em,
             color = OrtziColors.Ink,
         )

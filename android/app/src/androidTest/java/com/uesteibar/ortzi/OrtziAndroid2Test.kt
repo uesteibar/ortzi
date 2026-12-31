@@ -204,12 +204,7 @@ class OrtziAndroid2Test {
         val newRowTag = newRowNode.config[SemanticsProperties.TestTag]
         val newSessionId = newRowTag.removePrefix("session_")
         assertTrue("Expected session_ tag, got $newRowTag", newRowTag.startsWith("session_"))
-        val workingMark = rule.onNodeWithTag("session_mark_$newSessionId", useUnmergedTree = true)
-        workingMark.assertIsDisplayed()
-        assertEquals(
-            listOf("Working"),
-            workingMark.fetchSemanticsNode().config[SemanticsProperties.ContentDescription],
-        )
+        assertEquals(listOf("Working"), rule.spokenOn(newRowTag))
     }
 
     @Test
@@ -301,7 +296,7 @@ class OrtziAndroid2Test {
         rule.waitUntil(5_000) {
             rule.onAllNodes(hasTestTag("session_s_mer366")).fetchSemanticsNodes().isNotEmpty()
         }
-        rule.onAllNodes(hasTestTag("session_mark_s_mer366"), useUnmergedTree = true).assertCountEquals(0)
+        assertEquals(emptyList<String>(), rule.spokenOn("session_s_mer366"))
 
         // Swipe right on read session MER-366 marks it unread
         rule.onNodeWithTag("session_s_mer366").performTouchInput {
@@ -311,19 +306,11 @@ class OrtziAndroid2Test {
                 durationMillis = 320L,
             )
         }
-        rule.waitUntil(5_000) {
-            rule.onAllNodes(hasTestTag("session_mark_s_mer366"), useUnmergedTree = true)
-                .fetchSemanticsNodes().isNotEmpty()
-        }
-        val sesMark = rule.onNodeWithTag("session_mark_s_mer366", useUnmergedTree = true)
-        assertEquals(
-            listOf("Unread reply"),
-            sesMark.fetchSemanticsNode().config[SemanticsProperties.ContentDescription],
-        )
+        rule.waitUntil(5_000) { rule.spokenOn("session_s_mer366") == listOf("Unread") }
 
         // Swipe right on read bot row Civic marks it unread too
         rule.onNodeWithTag("home_list").performScrollToNode(hasTestTag("bot_row_civic"))
-        rule.onAllNodes(hasTestTag("bot_mark_civic"), useUnmergedTree = true).assertCountEquals(0)
+        assertEquals(emptyList<String>(), rule.spokenOn("bot_hit_civic"))
         rule.onNodeWithTag("bot_hit_civic").performTouchInput {
             swipeRight(
                 startX = width * 0.20f,
@@ -331,15 +318,7 @@ class OrtziAndroid2Test {
                 durationMillis = 320L,
             )
         }
-        rule.waitUntil(5_000) {
-            rule.onAllNodes(hasTestTag("bot_mark_civic"), useUnmergedTree = true)
-                .fetchSemanticsNodes().isNotEmpty()
-        }
-        val botMark = rule.onNodeWithTag("bot_mark_civic", useUnmergedTree = true)
-        assertEquals(
-            listOf("Unread reply"),
-            botMark.fetchSemanticsNode().config[SemanticsProperties.ContentDescription],
-        )
+        rule.waitUntil(5_000) { rule.spokenOn("bot_hit_civic") == listOf("Unread") }
     }
 
     private fun assertDraftPlace(botName: String, projectName: String?) {
