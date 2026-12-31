@@ -18,6 +18,7 @@ mod queue;
 mod recorded;
 mod session;
 mod silent;
+mod subagents;
 mod tasks;
 mod turn;
 mod usage;

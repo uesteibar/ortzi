@@ -30,7 +30,7 @@ He builds it even if the official apps fix their bugs. His navigation, noise lev
 
 1. **State belongs to the conversation.** A bot row shows the state of its bot chat only. Work in the bot's sessions never makes the bot chat look busy. Session work may show as a second, quieter mark that cannot be confused with the first.
 2. **Order is always correct.** The same bubbles show in the same order while a turn runs, after a reconnect and from stored history. A steer closes the reply above it, and the reply continues in a new bubble below.
-3. **Low noise.** The transcript shows his messages, the bot's replies, steers, voice notes and the receipt of an answered request. It never shows tool calls, thinking, token counts or cost. A running turn shows one status line, and the line leaves no trace.
+3. **Low noise.** The transcript shows his messages, the bot's replies, steers, voice notes, the subagents that a bot started and the receipt of an answered request. It never shows tool calls, thinking, token counts or cost. A running turn shows one status line, and the line leaves no trace.
 4. **A request cannot be missed.** An approval or a question shows in "Needs you" wherever it is, stays docked above the composer, and reaches the phone as a push. The push part comes after the review of the proof of concept (`plan.md`, increment 7).
 5. **The place comes from where he is.** Nobody picks a bot and then a project to start a session.
 6. **Stock gateway only.** Ortzi uses the gateway's own protocol. It needs no Hermes plugin, and it works next to the official apps on the same sessions.
@@ -53,6 +53,7 @@ He builds it even if the official apps fix their bugs. His navigation, noise lev
 - Files can be attached to a message. (Decided by the owner on 2026-12-29.)
 - Rename a session. A message from another bot shows as one quiet line that opens. (Both decided by the owner on 2026-12-29.)
 - The bot with the latest activity comes first, and he can pin bots to the top. A chat shows what runs for it: background processes and sub-agents. (Both decided by the owner on 2026-12-29.)
+- The transcript shows the subagents that a bot started, where it started them: each one shows when it finishes and what it found. (Decided by the owner on 2026-12-31.)
 - On the Mac, the sidebar on the left or the right. (Decided by the owner on 2026-12-31.)
 - Quota tally: how much is used of each AI provider's quota and when it resets. (Decided by the owner on 2026-12-31.)
 

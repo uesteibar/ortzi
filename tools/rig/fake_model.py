@@ -23,7 +23,7 @@ PAGES = {
               b"<input name=password type=password></form>",
     "/code": b"<!doctype html><title>Example code</title><form><input name=otp autocomplete=one-time-code></form>",
 }
-STEP = re.compile(r"\[\[(say|stream|tool|later|run|ask|pick|print|dm|echo|key|sudo|vault|page|write|background)\b([^\]]*)\]\]")
+STEP = re.compile(r"\[\[(say|stream|tool|later|run|ask|pick|print|dm|echo|key|sudo|vault|page|write|background|delegate|fail)\b([^\]]*)\]\]")
 ECHO_CHARS = 1500
 STEER_LEAD = "[OUT-OF-BAND USER MESSAGE"
 CHUNK_CHARS = 8
@@ -121,6 +121,16 @@ def plan(messages):
         # Opens a page of this server in the rig's browser: `login` or `code`.
         code = f"new_tab('http://127.0.0.1:{sys.argv[1]}/{args[0]}')\nwait_for_load()\nprint('opened')"
         return {"chunks": [], "delay": 0.0, "tool": ("browser_exec", {"code": code})}
+    if kind == "delegate":
+        # Sub-agents: `GOAL | SECONDS`, more of them parted by `||`. `fail` for the seconds makes one fail.
+        tasks = []
+        for part in rest.split("||"):
+            goal, seconds = [piece.strip() for piece in part.split("|")]
+            script = "[[fail]]" if seconds == "fail" else f"[[tool {float(seconds):g}]] [[say Checked. {goal}.]]"
+            tasks.append({"goal": goal, "context": script})
+        return {"chunks": [], "delay": 0.0, "tool": ("delegate_task", {"tasks": tasks})}
+    if kind == "fail":
+        return {"chunks": [], "delay": 0.0, "refuse": True}
     if kind == "write":
         call = {"path": args[0], "content": args[1] if len(args) > 1 else "rig\n"}
         return {"chunks": [], "delay": 0.0, "tool": ("write_file", call)}
@@ -188,6 +198,9 @@ class Handler(BaseHTTPRequestHandler):
             log.write(json.dumps({"t": time.time(), "path": self.path, "main": main, "messages": len(messages),
                                   "last_role": messages[-1].get("role") if messages else None,
                                   "tool": answer.get("tool", [None])[0]}) + "\n")
+        if answer.get("refuse"):
+            self.send_error(400, "rig: refused")
+            return None
         call = None
         if "tool" in answer:
             name, args = answer["tool"]

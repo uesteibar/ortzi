@@ -141,6 +141,8 @@ markers run in order.
 | `[[page code]] [[vault enter_code]]` | Opens a page and asks for a one-time code. |
 | `[[vault preview]]` | Asks for a login in the window of the desktop app of Hermes, which only that app has. |
 | `[[write PATH \| TEXT]]` | Writes a file. `AGENTS.md` is guarded, so Hermes asks for approval of the edit. |
+| `[[delegate GOAL \| SECONDS \|\| GOAL \| fail]]` | Calls `delegate_task` with a task for each part. A subagent works for `SECONDS` (at most 60) and says `Checked. GOAL.`; with `fail` for the seconds, its model call is refused. |
+| `[[fail]]` | Refuses the model call with HTTP 400. |
 | `[[dm BOT \| TEXT]]` | Calls `message_agent` to send `TEXT` to the bot `BOT`. Only a bot chat has this tool. |
 
 `| TEXT` is optional on `tool` and `run`. When the markers run out the reply is

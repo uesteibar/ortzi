@@ -39,8 +39,9 @@ fn preview(conv: &Conv) -> String {
         ItemBody::User { text, files, .. } if text.is_empty() => Some(files::names(files)),
         ItemBody::User { text, .. } => Some(text.clone()),
         ItemBody::Reply { markdown, .. } => Some(markdown.clone()),
-        // A message of another bot is not the last word: the answer to it is.
-        ItemBody::Receipt { .. } | ItemBody::Peer { .. } => None,
+        // A message of another bot is not the last word: the answer to it is. So it is with what
+        // subagents found.
+        ItemBody::Receipt { .. } | ItemBody::Peer { .. } | ItemBody::Subagents { .. } => None,
     });
     let line = last
         .as_deref()
@@ -358,6 +359,47 @@ fn approval_label(choice: Approval) -> &'static str {
         Approval::Smart => "Smart",
         Approval::Off => "Off",
         Approval::Ask => "Ask",
+    }
+}
+
+/// The subagents of one place, with what a group says over them.
+pub(crate) fn subagents(subagents: Vec<Subagent>) -> ItemBody {
+    let all = subagents.len();
+    let count = |state| subagents.iter().filter(|s| s.state == state).count();
+    let running = count(SubagentState::Running);
+    let line = if running == 0 {
+        // The first word that fits some of them says how many it fits; the others follow it.
+        let words = [
+            (SubagentState::Finished, "finished"),
+            (SubagentState::Failed, "failed"),
+            (SubagentState::Stopped, "stopped"),
+            (SubagentState::Ended, "ended"),
+        ];
+        let mut counts = words
+            .map(|(state, word)| (count(state), word))
+            .into_iter()
+            .filter(|(count, _)| *count > 0);
+        let (first, word) = counts.next().unwrap_or_default();
+        let rest: String = counts.map(|(n, word)| format!(", {n} {word}")).collect();
+        format!("{}{rest}", of_all(first, all, word))
+    } else {
+        of_all(running, all, "running")
+    };
+    let started_ms = subagents.iter().map(|s| s.started_ms).min();
+    let ended_ms = subagents.iter().filter_map(|s| s.ended_ms).max();
+    let took_ms = ended_ms.zip(started_ms).map(|(end, start)| end - start);
+    ItemBody::Subagents {
+        line: (all > 1).then_some(line),
+        took_ms: took_ms.filter(|_| running == 0),
+        subagents,
+    }
+}
+
+fn of_all(count: usize, all: usize, word: &str) -> String {
+    if count == all {
+        format!("{all} subagents {word}")
+    } else {
+        format!("{count} of {all} subagents {word}")
     }
 }
 
