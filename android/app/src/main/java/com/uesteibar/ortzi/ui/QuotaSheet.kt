@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
@@ -311,8 +312,8 @@ private fun Number(text: String, width: Dp, color: Color, weight: FontWeight) {
 /** Twenty strokes, and one goes for each 5 % that is spent. The core counts them. */
 @Composable
 private fun Strokes(on: Int, old: Boolean, modifier: Modifier) {
-    Canvas(modifier.heightIn(min = 12.dp)) {
-        val stroke = Size(2.5.dp.toPx(), 12.dp.toPx())
+    Canvas(modifier.height(12.dp)) {
+        val stroke = Size(2.5.dp.toPx(), size.height)
         val step = (size.width - stroke.width) / (STROKES - 1)
         repeat(STROKES) { i ->
             val color = if (i >= on) Spent else if (old) OrtziColors.Ink4 else OrtziColors.Ink
