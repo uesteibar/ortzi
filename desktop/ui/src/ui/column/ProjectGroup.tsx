@@ -3,13 +3,13 @@ import { memo, useLayoutEffect, useRef } from 'react';
 import type { ProjectRow } from '../../core/types';
 import { useCore, useCoreStore } from '../core';
 import { Mark } from '../Mark';
+import { EASE_OUT, reducedMotion } from '../motion';
 import { newSessionTip } from '../newSession';
 import { foldKey, setPrefs, usePrefs } from '../prefs';
 import { RowKeys } from '../RowKeys';
 import { SessionEntry } from './Rows';
 
 const FOLD_MS = 180;
-const EASE_OUT = 'cubic-bezier(.22, 1, .36, 1)';
 
 /** The rows stay in the page, hidden, so that the height can move. */
 function useFold(folded: boolean, hidden: boolean) {
@@ -20,7 +20,7 @@ function useFold(folded: boolean, hidden: boolean) {
     if (!node || was.current === folded) return;
     was.current = folded;
     node.hidden = hidden;
-    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    if (reducedMotion()) return;
     node.hidden = false;
     node.style.overflow = 'hidden';
     const full = { height: `${node.offsetHeight}px` };
@@ -77,7 +77,7 @@ export const ProjectGroup = memo(function ProjectGroup({ botId, botName, project
           <ChevronRight size={13} />
           <span className="gname cut">{project.name}</span>
           <span className="gcount">{project.count}</span>
-          {shut && project.mark !== 'none' && <Mark mark={project.mark} />}
+          {shut && <Mark mark={project.mark} />}
           <RowKeys kind="project" />
         </button>
         <button

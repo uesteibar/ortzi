@@ -1,6 +1,6 @@
 // Column 1: a rail of faces (default) or a list of tall bot rows. It never holds sessions.
 import { Menu, Plus, Search } from 'lucide-react';
-import { useContext } from 'react';
+import { useContext, useRef } from 'react';
 import { useCore } from '../core';
 import { TopStrip } from '../frame';
 import { chord, shiftChord } from '../keys';
@@ -14,12 +14,18 @@ import { OrtziMark } from './OrtziMark';
 import { Pinned } from './Pinned';
 import { RailCard } from './RailCard';
 import { useRailCard } from './useRailCard';
+import { useSlide } from './useSlide';
 
 export const toggleBots = () => setPrefs((p) => ({ bots: p.bots === 'rail' ? 'list' : 'rail' }));
 
 export function BotColumn() {
   const bots = useCore((s) => s.roster?.bots);
-  const rail = usePrefs((p) => p.bots) === 'rail';
+  const pinned = useCore((s) => !!s.roster?.pinned.length);
+  const shape = usePrefs((p) => p.bots);
+  const rail = shape === 'rail';
+  const list = useRef<HTMLElement>(null);
+  // The heading over the bots comes and goes with the pins, and moves them all at once.
+  useSlide(list, bots?.map((bot) => bot.id).join(' ') ?? '', `${shape} ${pinned}`);
   const { card, handlers, hide } = useRailCard();
   const leaving = useContext(LeavingContext);
 
@@ -64,8 +70,9 @@ export function BotColumn() {
       </div>
       <NeedsYou rail={rail} />
       <Pinned rail={rail} />
-      <section className="sec" aria-label="Bots">
-        {!rail && <h2 className="sec-h">Bots</h2>}
+      <section className="sec" aria-label="Bots" ref={list}>
+        {/* Alone in the column, the bots need no heading. */}
+        {!rail && pinned && <h2 className="sec-h">Bots</h2>}
         {bots?.map((bot, index) => (
           <BotRow key={bot.id} bot={bot} index={index} rail={rail} card={handlers} />
         ))}

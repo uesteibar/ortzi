@@ -5,6 +5,7 @@ import { createPortal } from 'react-dom';
 import type { Task } from '../../core/types';
 import { useCore, useCoreStore } from '../core';
 import { elapsed } from '../format';
+import { Mark } from '../Mark';
 import { stops } from '../screen';
 import { useEscape } from '../useEscape';
 import { useNow } from '../useNow';
@@ -216,7 +217,9 @@ function TaskControl({ tasks }: { tasks: readonly Task[] }) {
         aria-expanded={anchor !== null}
         onClick={(event) => setAnchor(anchor ? null : event.currentTarget)}
       >
-        <span className="mk mk-work" aria-hidden="true" />
+        <span aria-hidden="true">
+          <Mark mark="working" />
+        </span>
         {tasks.length === 1 ? '1 task running' : `${tasks.length} tasks running`}
         <ChevronDown size={13} />
       </button>

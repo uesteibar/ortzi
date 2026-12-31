@@ -1,17 +1,18 @@
 import { memo, useCallback, useState } from 'react';
 import type { BotRow as Bot } from '../../core/types';
+import { Avatar } from '../Avatar';
 import { useCore, useCoreStore } from '../core';
-import { Face } from '../Face';
 import { when } from '../format';
 import { chord } from '../keys';
-import { Mark, MARK_CLASS, MARK_LABEL } from '../Mark';
+import { MARK_CLASS, MARK_LABEL } from '../Mark';
 import { type At, Menu } from '../Menu';
 import { PinGlyph } from '../PinGlyph';
-import { pinLabel } from '../pins';
+import { pinItem } from '../pins';
 import { setPinned } from '../prefs';
 import { sessionsLine, shownBot } from '../roster';
 import { RowKeys } from '../RowKeys';
 import { useNow } from '../useNow';
+import { SessionNumber } from './SessionNumber';
 import type { CardHandlers } from './useRailCard';
 
 interface Props {
@@ -29,13 +30,10 @@ export const BotRow = memo(function BotRow({ bot, index, rail, card }: Props) {
   const time = useNow((now) => when(chat.timeMs, now));
   const [menu, setMenu] = useState<At | null>(null);
   const closeMenu = useCallback(() => setMenu(null), []);
-  const pin = {
-    label: pinLabel(bot.pinned),
-    run() {
-      setPinned(bot.id, !bot.pinned);
-      store.tellPins();
-    },
-  };
+  const pin = pinItem(bot.pinned, () => {
+    setPinned(bot.id, !bot.pinned);
+    store.tellPins();
+  });
   const label = [
     `${bot.name}.`,
     bot.pinned && 'Pinned.',
@@ -73,25 +71,21 @@ export const BotRow = memo(function BotRow({ bot, index, rail, card }: Props) {
       onFocus={(e) => card.focus(bot.id, e.currentTarget)}
       onBlur={card.leave}
     >
-      <span className="bf">
-        <Face face={bot.face} size={44} />
-        {chat.mark !== 'none' && <i className="rm rm-top" data-k={MARK_CLASS[chat.mark]} />}
-        {(sessions.needsYou > 0 || sessions.working > 0 || sessions.unread > 0) && (
-          <i className={`rm rm-bot${sessions.needsYou ? ' att' : ''}`} />
-        )}
-      </span>
-      <span className="bt">
-        <span className="b1">
-          <b className="bn cut">{bot.name}</b>
-          {bot.pinned && <PinGlyph />}
-          <span className="bat">{time}</span>
-          <RowKeys kind="bot" />
-        </span>
-        <span className="b2">
+      <Avatar face={bot.face} size={rail ? 40 : 36} mark={chat.mark} />
+      {rail ? (
+        <SessionNumber sessions={sessions} />
+      ) : (
+        <span className="bt">
+          <span className="b1">
+            <b className="bn cut">{bot.name}</b>
+            {bot.pinned && <PinGlyph />}
+            <SessionNumber sessions={sessions} />
+            <span className="bat">{time}</span>
+            <RowKeys kind="bot" />
+          </span>
           <span className="bp cut">{chat.preview}</span>
-          {chat.mark !== 'none' && <Mark mark={chat.mark} />}
         </span>
-      </span>
+      )}
     </button>
   );
   return (

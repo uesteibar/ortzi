@@ -1,7 +1,7 @@
 import { useLayoutEffect, useRef } from 'react';
 import { useCore } from '../core';
 import { when } from '../format';
-import { Mark, MARK_LABEL } from '../Mark';
+import { Mark } from '../Mark';
 import { PinGlyph } from '../PinGlyph';
 import { sessionsLine, shownBot } from '../roster';
 import { useNow } from '../useNow';
@@ -32,13 +32,13 @@ export function RailCard({ card }: { card: Card }) {
       <div className="rc-1">
         <b className="cut">{bot.name}</b>
         {bot.pinned && <PinGlyph />}
-        {mark !== 'none' && <Mark mark={mark} />}
+        <Mark mark={mark} />
         <span className="rc-at">{time}</span>
       </div>
       <p className={`rc-p${mark === 'unread' || mark === 'needsYou' ? ' strong' : ''}`}>{preview}</p>
       {elsewhere && (
         <p className="rc-e">
-          {bot.sessions.needsYou > 0 && <span className="mk mk-needs" title={MARK_LABEL.needsYou} />}
+          {bot.sessions.needsYou > 0 && <Mark mark="needsYou" />}
           {elsewhere}
         </p>
       )}

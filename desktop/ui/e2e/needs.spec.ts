@@ -18,6 +18,17 @@ test('the panel lists what waits, longest first, and each row opens its bot', as
   await expect(botRow(app, 'Orbit')).toHaveAttribute('aria-current', 'page');
 });
 
+test('the list of bots has the same button and panel, with the words', async ({ app }) => {
+  await app.keyboard.press('Meta+b');
+  const button = app.getByRole('button', { name: 'Needs you: 2' });
+  await expect(button).toContainText('Needs you');
+  await button.click();
+  const panel = app.getByRole('dialog', { name: 'Needs you' });
+  await panel.getByRole('button', { name: /Orbit wants to run a command/ }).click();
+  await expect(panel).toBeHidden();
+  await expect(app.getByRole('main')).toContainText('Orbit wants to run a command');
+});
+
 test('the panel opens with the keyboard and Esc gives the focus back', async ({ app }) => {
   const button = app.getByRole('button', { name: 'Needs you: 2' });
   await button.focus();

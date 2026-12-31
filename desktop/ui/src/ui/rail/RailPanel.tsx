@@ -1,4 +1,4 @@
-// A button of the rail that opens a panel beside it. It opens on hover, and stays open after a
+// A button of the bots column that opens a panel beside it. It opens on hover, and stays open after a
 // click. One panel of the rail is open at a time.
 import { type ReactNode, useCallback, useEffect, useRef } from 'react';
 import { value } from '../screen';

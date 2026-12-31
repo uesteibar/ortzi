@@ -1,12 +1,12 @@
 // Archive with Undo, and the toast that offers it. docs/design.md, "Archive and read state".
 import type { CoreStore } from '../core/store';
+import { EASE_OUT, reducedMotion } from './motion';
 import { botOf, sessionRow } from './roster';
 import { value } from './screen';
 
 const TOAST_MS = 5000;
 const LEAVE_MS = 180;
 const ARRIVE_MS = 240;
-const EASE_OUT = 'cubic-bezier(.22, 1, .36, 1)';
 const ROW = '.srow[data-session]';
 
 /** "Archived" and the title, with Undo. Or only why something was not done. */
@@ -29,8 +29,6 @@ const archived: { conversationId: string; wasOpen: boolean }[] = [];
 const leaving = new Set<string>();
 /** Restored rows that have not been drawn yet. */
 const returning = new Set<string>();
-
-const reducedMotion = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
 /** The ref of a row's box. A restored row comes into view and rises in. */
 export function arrive(box: HTMLElement | null, conversationId: string) {
