@@ -8,3 +8,8 @@
 - **With fewer segments live than rows** (`display.interim_assistant_messages` off, or a dropped seal), the live item splits when the rows arrive: the first keeps the id, the others are added.
 - **"New" stands above the first message that is newer than what he has seen.** When that is not known, it stands above the start of the last reply, not above its last message.
 - **The preview of a bot row is the last finished message**, no longer the whole reply.
+
+On the phone, a bot's message has no minimum height. The 48 dp of the drag area
+stood under the gap, so a one-line message left a wider space below it than the
+other messages. The drag now takes the gap above the message too, which keeps a
+one-line message about 40 dp high to catch. 48 dp is for what is tapped.
