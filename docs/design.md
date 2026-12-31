@@ -129,7 +129,7 @@ Three signs say the state of a conversation. They are one capsule that changes i
 | Status line | The sign, what the bot does in plain grey words, the time |
 | Menu | White, radius 14, rows of 32 px |
 | Toast | An ink pill with white text and one action |
-| Name and icon | "Ortzi" in Allo, round, weight 640. The app icon stays the old one. The owner designs a new icon separately; the one in the mock is not it |
+| Name and icon | "Ortzi" in Allo, round, weight 640. The app icon is the owner's: a white cloud with two eyes in a blue sky. The one in the mock is not it |
 
 ## Needs you
 

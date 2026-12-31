@@ -68,7 +68,7 @@ fn the_newest_messages_show_before_the_session_is_taken_up() {
 
     gateway.release();
     wait_for("all of it", || shown(&harness) == lines(1..=100));
-    let (replayed, _) = harness.replay(LONG);
+    let replayed = harness.caught_up(LONG);
     assert_eq!(transcript(&replayed), lines(1..=100));
 }
 
@@ -116,7 +116,7 @@ fn older_messages_come_when_they_are_asked_for_and_stay() {
     assert_eq!(ids(&harness, LONG)[200..], held[..], "ids are kept");
     harness.core.load_older(LONG.to_string()).unwrap();
     wait_for("the first message", || shown(&harness) == lines(1..=450));
-    let (replayed, _) = harness.replay(LONG);
+    let replayed = harness.caught_up(LONG);
     assert_eq!(transcript(&replayed), lines(1..=450));
 
     // With nothing before the first message, asking again asks the gateway nothing.
@@ -170,7 +170,7 @@ fn every_page_is_one_patch_and_says_whether_there_is_more() {
     harness.core.load_older(LONG.to_string()).unwrap();
     wait_for("the first message", || shown(&harness) == lines(1..=450));
 
-    let conversation = harness.conversation(LONG);
+    let conversation = harness.caught_up(LONG);
     assert!(!conversation.has_older);
     assert_eq!(
         paged(&harness),
@@ -181,7 +181,6 @@ fn every_page_is_one_patch_and_says_whether_there_is_more() {
             "older: false",
         ]
     );
-    assert_eq!(harness.replay(LONG).0, conversation);
 }
 
 #[test]

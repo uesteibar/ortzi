@@ -410,7 +410,7 @@ fn a_draft_and_an_open_conversation_learn_the_models_that_are_listed_later() {
     wait_for("a roster", || harness.roster_pushes() > pushed);
     assert_eq!(draft().model_id, "custom/fake-model");
     assert_eq!(draft().model_name, "fake-model");
-    let open = harness.replay("slow").0.composer;
+    let open = harness.caught_up("slow").composer;
     assert_eq!(open.model_id, "custom/fake-model");
     assert_eq!(open.model_name, "fake-model");
 }
@@ -432,14 +432,14 @@ fn a_turn_that_waits_for_him_shows_no_status_line() {
         let waiting = harness.conversation("slow");
         assert_eq!(waiting.status, None, "{kind}");
         assert!(waiting.composer.turn_running, "the turn still runs: {kind}");
-        assert_eq!(harness.replay("slow").0, waiting, "{kind}");
+        assert_eq!(harness.caught_up("slow"), waiting, "{kind}");
 
         let settled = json!({"prompt_id": prompt_id});
         gateway.event(Some("slow"), &format!("{kind}.settled"), settled);
         wait_for("the status line again", || {
             status(&harness, "slow").is_some()
         });
-        assert_eq!(harness.replay("slow").0, harness.conversation("slow"));
+        harness.caught_up("slow");
     }
 }
 

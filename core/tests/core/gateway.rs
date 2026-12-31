@@ -112,6 +112,10 @@ fn it_waits_for_a_gateway_that_is_starting_and_signs_in_with_the_token() {
 
     let harness = online(&gateway);
 
+    // The listener can hear of a state a moment after the roster has it.
+    wait_for("online is heard", || {
+        harness.connections().last().map(|c| c.state) == Some(ConnectionState::Online)
+    });
     let said: Vec<(ConnectionState, Option<String>)> = harness
         .connections()
         .into_iter()
@@ -373,7 +377,7 @@ fn a_plain_turn_streams_into_one_reply_and_ends_as_the_store_has_it() {
                 "reply: part1 part2 part3 part4 part5 part6".to_string()
             ]
         );
-        assert_eq!(harness.replay(&id).0, live, "the patches add up");
+        assert_eq!(harness.caught_up(&id), live, "the patches add up");
         assert_eq!(harness.bot("alpha").chat, chat_before);
 
         // A core that reads it from the store has the same items, ids included.
