@@ -242,6 +242,25 @@ named. Everything here was seen on 1.0.5 and again on 1.1.2 unless it says other
 - Stop with `hold_queue` ends the turn as `outcome:"cancelled"`, `status:"interrupted"`; the queued
   prompt waits for `prompt.resume_queue` (`e-held-queue.jsonl:33`, `:37`).
 
+### Skills and commands
+
+Seen on 1.0.5 and 1.1.2 with probes and in the live proof, not in a fixture.
+
+- `commands.catalog {profile}`, or with `session_id`, gives the skills and the commands at once:
+  `pairs` (name and text), `canon`, `commands`, `skills` (with `usage` and `origin`).
+- `skills.changed` carries no session. A skill written into a profile while a client is connected
+  was told of after 4 to 12 seconds.
+- `prompt.submit` with `/skill words` loads the skill. As a steer during a turn it reaches the bot
+  as bare text; queued, it loads the skill when its turn starts.
+- A command that the gateway answers itself (`/context`, `/compress`) is `message.start` and one
+  `message.complete`, with no `message.delta`, and the payload has no `usage` and no
+  `persisted_turn`. A turn of the bot has them, `/plan` and `/learn` too. Neither the command nor
+  its answer is stored.
+- The row of `/plan`, `/learn` and `/init` is a long prompt of the gateway that opens with
+  `[/plan — plan mode]`, `[/learn]` or `[/init]`, with what was typed inside it.
+- A `/compress` that compresses writes the rows anew, under new ids. On 1.0.5 the rows that a new
+  client then reads had messages of the head again, among those of the tail.
+
 ## 1.0.5 against 1.1.2
 
 All twelve scenarios pass on both. Differences seen in the recorded traffic:

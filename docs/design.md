@@ -230,6 +230,14 @@ A centred panel like the update panel, titled "Settings". Esc and a press outsid
   - The grey lines (a refused choice, a fallback, "Use it", a file error) stand above the text, also at rest.
   - While a turn runs, Enter sends a steer. Queue is a visible second choice. With an empty composer, the send button is Stop.
   - Stop ends the turn, removes the status line and holds the queue ("Queue held", with Resume).
+  - A message that starts with a skill or a command of the bot does not steer: it waits in the queue, because a steer would reach the bot as bare text. Before he sends it, the composer says so (see "A "/" at the start").
+- **A command that the gateway answers by itself** (`/context`, `/compress`): one quiet grey line, centred as "Message from <bot>", with the command and the first line of the answer, cut with an ellipsis. A press opens the whole answer as markdown in a sunk block under it. It is never a bubble of his, and this device keeps it until the app closes: the gateway stores nothing of it.
+- **A "/" at the start** of a message, with no space and no second "/" yet, lists the bot's skills over the composer, in a popover as wide as the composer. Skills only, with no heading. It is in a chat, a session and a draft; not while a queued message is edited.
+  - Each row has the name, with the matched part in bold, and what the skill does in grey. "/" alone lists the most used first, without the skills that came with Hermes and were never used; a search finds those.
+  - Completing a row puts `/name ` in the field, and he goes on writing.
+  - While a turn runs and the message will wait, the Mac says "A skill or command waits for the turn to end" and offers Queue alone; the phone shows the quiet "Queue" button alone.
+  - **Desktop:** rows of one line, 32 px, up to 322 px and 45% of the window, then it scrolls. ↑ ↓ and ⌃P ⌃N move, Enter and Tab complete (Enter on a name that is typed whole sends), Esc closes until he starts a new "/". It goes when the field loses the focus.
+  - **Phone:** rows of two lines, 52 dp or more, about four and a half in sight. A tap completes and the keyboard stays. Back closes the list first. In a small window the list shrinks and the field stays in sight.
 - **Voice note:** a recording state with a timer, a live waveform, discard and send. The waveform follows the sound: soft and loud speech differ in height, and silence is a row of low, still dots. Monochrome. On send the composer is free at once, and until the message is there the note stands at the end of the transcript as its bubble, dimmed, with "Transcribing…" (or, when it is refused, with the reason, "Try again" and "Discard").
 - **Attached files** (desktop):
   - Added by the paperclip (several at once), by a drop on the chat pane, which shows one quiet line across it, "Drop to attach", and by a paste into the composer (a pasted picture is "Pasted image" with the time; pasted text stays text).
