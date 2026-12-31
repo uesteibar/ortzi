@@ -236,6 +236,8 @@ enum Note {
         conversation_id: String,
         answer: Option<Box<Reported>>,
         replayed: Vec<Event>,
+        /// Some of what the gateway was asked to replay is gone.
+        lost: bool,
     },
     Listed(Result<Box<Listing>, LinkError>),
     Polled(Option<Statuses>),
@@ -352,6 +354,7 @@ impl Gateway {
                 conversation_id: id,
                 answer: None,
                 replayed: Vec::new(),
+                lost: false,
             });
             return;
         };
@@ -361,6 +364,7 @@ impl Gateway {
         });
         self.read_approvals(profile, &id, &resumed.session_id);
         let mut replayed = Vec::new();
+        let mut lost = false;
         let unfinished = super::lock(&self.sessions).unfinished(&id);
         if resumed.state.running == Some(true) || unfinished.is_some() {
             // Only a turn that was heard from its start can be taken up where it was left.
@@ -373,6 +377,9 @@ impl Gateway {
                 "last_seen": seen.unwrap_or_default(), "replay_epoch": resumed.replay_epoch,
             });
             let replay: Result<Replay, _> = self.rpc.call(Method::EventsSince, params).await;
+            lost = replay
+                .as_ref()
+                .map_or(true, |r| r.truncated || r.snapshot_required);
             replayed = replay.map(|replay| replay.events).unwrap_or_default();
             // With nothing to go on from, the turns before the unfinished one are left out, or
             // those before the one that runs.
@@ -400,6 +407,7 @@ impl Gateway {
                 state: resumed.whole_state(),
             })),
             replayed,
+            lost,
         });
     }
 
@@ -2083,6 +2091,7 @@ impl Engine {
                 conversation_id,
                 answer,
                 replayed,
+                lost,
             } => {
                 let live = self.joining.remove(&conversation_id).unwrap_or_default();
                 let last = replayed.iter().filter_map(|e| e.seq).max();
@@ -2104,7 +2113,10 @@ impl Engine {
                 for (_, event) in &events {
                     self.mark(&conversation_id, event);
                 }
-                let signals = events.iter().map(|(at, e)| (*at, e.signal())).collect();
+                // Said before what was kept, which goes on after what is gone.
+                let gone = lost.then(|| (asked, Signal::Lost));
+                let heard = events.iter().map(|(at, e)| (*at, e.signal()));
+                let signals = gone.into_iter().chain(heard).collect();
                 let held = core.update(|world, _, now_ms| {
                     let answer = answer.map(|answer| *answer);
                     let mut sessions = self.sessions();

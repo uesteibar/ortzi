@@ -14,6 +14,7 @@ mod late;
 mod messages;
 mod models;
 mod notes;
+mod one_shot;
 mod opening;
 mod password;
 mod peer;

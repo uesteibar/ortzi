@@ -63,6 +63,20 @@ fn is_said(row: &Row) -> bool {
         && row.text.as_deref().is_some_and(|t| !t.trim().is_empty())
 }
 
+/// The messages of the bot after the row `own` of his message and before the next one of a user,
+/// each with its time.
+pub(crate) fn said_after(rows: &BTreeMap<i64, Row>, own: i64) -> Vec<(i64, &str)> {
+    rows.range(own + 1..)
+        .map(|(_, row)| row)
+        .take_while(|row| row.role != USER || row.display_kind.as_deref() == Some(STEER))
+        .filter(|row| is_said(row))
+        .map(|row| {
+            let time_ms = row.timestamp.map(millis).unwrap_or_default();
+            (time_ms, row.text.as_deref().unwrap_or_default())
+        })
+        .collect()
+}
+
 /// When the bot last said something, leaving out the running turn: what tells whether there is
 /// something new.
 pub(crate) fn last_reply_ms(rows: &BTreeMap<i64, Row>, running: Option<i64>) -> Option<i64> {
@@ -335,7 +349,7 @@ impl Kept {
         let Some(own) = message_row(rows, &turn.sent(), self) else {
             let last = rows.keys().next_back().copied().unwrap_or_default();
             // Without rows there is nothing to say about the other bots.
-            let items = turn.items(&Asked::default(), &[]);
+            let items = turn.items(&Asked::default(), &[], &[]);
             self.mark(last, Some(turn.sent()), items);
             return;
         };

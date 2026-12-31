@@ -157,6 +157,10 @@ pub(crate) enum Signal {
         turn_id: Option<String>,
     },
     Delta(TextPlace),
+    /// The message that streams is complete: a delta with no text.
+    MessageEnd,
+    /// Events of the session are gone for good: the gateway no longer has them to replay.
+    Lost,
     /// The full text of a segment that is not the last one.
     Interim(TextPlace),
     ToolStarted {
@@ -387,6 +391,9 @@ impl Event {
                 admission_id: self.admission_id.clone(),
                 turn_id: read::<TextPlace>(&self.payload).turn_id,
             },
+            "message.delta" if self.payload.get("text").is_some_and(Value::is_null) => {
+                Signal::MessageEnd
+            }
             "message.delta" => Signal::Delta(read(&self.payload)),
             "message.interim" => Signal::Interim(read(&self.payload)),
             "message.complete" => Signal::Complete(read(&self.payload)),
@@ -495,6 +502,9 @@ pub(crate) struct Resumed {
 #[serde(default)]
 pub(crate) struct Replay {
     pub events: Vec<Event>,
+    /// Its ring did not hold all of them: then it replays none.
+    pub truncated: bool,
+    pub snapshot_required: bool,
 }
 
 #[derive(Debug, Clone, Deserialize)]
