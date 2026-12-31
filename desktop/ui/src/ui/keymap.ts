@@ -57,6 +57,8 @@ export interface Command {
   caps?: RowKind[];
   /** Heard before what a field would do with the key. */
   first?: true;
+  /** A key that is held down does it again and again, not once. */
+  repeats?: true;
   /** More words that the finder finds it by. */
   words?: string;
   /** Whether the finder offers it now. None: it never does. */
@@ -187,6 +189,39 @@ export function stopTurn(store: CoreStore) {
   void store.send({ method: 'stop', params: { conversationId: conversation.id } });
   return true;
 }
+
+/** A page of the chat: most of the view, so that a little of what he read stays in sight. */
+const PAGE = 0.875;
+
+/** What is open over the chat, or hangs from the composer, and keeps these keys. */
+const OPEN_OVER = '[role="dialog"], [role="menu"], [role="listbox"]';
+
+/** Scrolls the chat. `false`: the keys are another field's, or of what is open. */
+function scrollChat(event: KeyboardEvent | undefined, to: (view: HTMLElement) => number) {
+  const view = document.querySelector<HTMLElement>('[data-transcript]');
+  const at = event?.target as Element | undefined;
+  if (!view || document.querySelector(OPEN_OVER)) return false;
+  if (at !== composerField() && at?.closest?.(TYPING)) return false;
+  view.scrollTop = to(view);
+}
+
+/** A key that scrolls the chat, in the composer too: the draft and the caret stay. */
+const scrolls = (
+  id: string,
+  label: string,
+  cap: string[],
+  combo: Combo,
+  to: (view: HTMLElement) => number,
+): Command => ({
+  id,
+  group: 'chat',
+  label,
+  keys: [cap],
+  combos: [combo],
+  first: true,
+  repeats: true,
+  run: (_store, event) => scrollChat(event, to),
+});
 
 const DIGITS = [1, 2, 3, 4, 5, 6, 7, 8, 9];
 
@@ -413,6 +448,11 @@ export const COMMANDS: readonly Command[] = [
   },
   // A row of the open list hears its own keys.
   { id: 'taskDetail', group: 'chat', label: 'Full command of a task', keys: [['↵'], ['Space']], note: 'on a running task' },
+  scrolls('pageUp', 'Page up', ['Page Up'], { key: 'PageUp' },
+    (view) => view.scrollTop - view.clientHeight * PAGE),
+  scrolls('pageDown', 'Page down', ['Page Down'], { key: 'PageDown' },
+    (view) => view.scrollTop + view.clientHeight * PAGE),
+  scrolls('oldest', 'Oldest loaded message', [MOD, '↑'], { key: 'ArrowUp', mod: true }, () => 0),
   {
     id: 'newest',
     group: 'chat',
@@ -627,6 +667,9 @@ export const COMMANDS: readonly Command[] = [
   },
 ];
 
+/** These are no text: they are heard in a field too, and the command says which field. */
+const PAST_FIELDS = new Set(['PageUp', 'PageDown']);
+
 /** Punctuation takes Shift on some layouts and not on others. */
 const ANY_SHIFT = new Set(['?', '/', '.', '+', '=', '-', '0']);
 
@@ -675,7 +718,7 @@ export function commandFor(event: KeyboardEvent, first: boolean): Command | unde
   const typing = isTyping(event);
   const mod = hasMod(event);
   const bare = !mod && !event.altKey && !event.ctrlKey && !event.metaKey;
-  if (bare && typing) return;
+  if (bare && typing && !PAST_FIELDS.has(event.key)) return;
   const row = focusedRow()?.dataset.row as RowKind | '' | undefined;
   /** The finder and the sheet hear only the key that closes them. */
   const layer = help.get() ? 'help' : finder.get() ? 'finder' : null;

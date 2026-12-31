@@ -4,6 +4,7 @@ import { Check, ChevronLeft, Search } from 'lucide-react';
 import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { Effort, ModelList, ModelOption } from '../../core/types';
 import { useCoreStore } from '../core';
+import { composing } from '../keys';
 import { useAnswer } from '../useAnswer';
 import { useEscape } from '../useEscape';
 import { EFFORT_LABEL } from './effort';
@@ -101,7 +102,7 @@ export function ModelsPage({ conversationId, botId, modelId, effort, onUse, onBa
     if (key === 'ArrowDown' || key === 'ArrowUp') {
       event.preventDefault();
       move(key === 'ArrowDown' ? 1 : -1);
-    } else if (key === 'Enter' && !event.nativeEvent.isComposing) {
+    } else if (key === 'Enter' && !composing(event.nativeEvent)) {
       event.preventDefault();
       void enter();
     }

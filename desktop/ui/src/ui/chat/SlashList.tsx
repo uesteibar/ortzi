@@ -13,6 +13,7 @@ import {
 } from 'react';
 import { createPortal } from 'react-dom';
 import type { SlashList, SlashRow } from '../../core/types';
+import { composing } from '../keys';
 import { useAnswer } from '../useAnswer';
 
 const SLASH = '/';
@@ -69,8 +70,8 @@ export function useSlash(props: Props) {
   /** `true` when the key was the list's. */
   const onKeyDown = (e: KeyboardEvent) => {
     if (!open) return false;
-    // The keys of an input method are its own. WebKit says that it is one by the key code only.
-    if (e.nativeEvent.isComposing || e.keyCode === 229) {
+    // The keys of an input method are its own.
+    if (composing(e.nativeEvent)) {
       // Its Esc does not leave the field.
       if (e.key === 'Escape') e.stopPropagation();
       return false;

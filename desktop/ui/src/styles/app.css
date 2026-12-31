@@ -327,6 +327,8 @@ button:disabled.gplus { cursor: default; }
 .ag-d { color: var(--ink2); line-height: 1.55; white-space: pre-line; overflow-wrap: anywhere; }
 /* Words that are only read aloud. */
 .unseen { position: absolute; top: 0; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+/* For a screen reader alone: no copy takes it. */
+.unsaid { -webkit-user-select: none; user-select: none; }
 .vnote { display: flex; align-items: center; gap: 10px; }
 .vbars { display: inline-flex; align-items: center; gap: 2px; height: 20px; }
 .vbars i { width: 2px; border-radius: 1px; background: rgba(255, 255, 255, .7); }
@@ -398,6 +400,7 @@ button:disabled.gplus { cursor: default; }
 .req:has(.req-sheet):has(.req-act) { min-height: 137px; }
 .req:has(.req-sheet):has(form) { min-height: 177px; }
 .req > .req-h { flex: 0 1 auto; min-height: 21px; max-height: 30vh; display: flex; gap: 10px; padding: 1px 4px 0; }
+.req-t { flex: 1 1 auto; min-width: 0; min-height: 0; display: flex; flex-direction: column; }
 .req-h h2 { flex: 1 1 auto; min-width: 0; overflow-y: auto; scrollbar-width: thin; font-size: 14px; font-weight: 600; line-height: 20px; overflow-wrap: anywhere; }
 .req-h .mk { margin-top: 3px; }
 .req-w { flex: none; color: var(--ink3); font-size: 12px; line-height: 20px; }

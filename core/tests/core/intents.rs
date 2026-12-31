@@ -290,8 +290,9 @@ fn a_request_asked_while_a_listing_is_read_is_not_taken_away_by_it() {
         state.holding.push(statuses());
     }
     gateway.event(None, "sessions.changed", json!({}));
+    // The listing asks each of the three bots at once, and the poll its first one.
     wait_for("both answers held", || {
-        gateway.state.lock().unwrap().held.len() == 2
+        gateway.state.lock().unwrap().held.len() == 4
     });
     let prompt = json!({"kind": "approval", "prompt_id": "p1", "command": "rm x"});
     gateway.event(Some("slow"), "approval.request", prompt);

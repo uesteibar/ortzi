@@ -6,7 +6,7 @@ use std::sync::mpsc::Sender;
 use std::sync::{Arc, Mutex, Weak};
 use std::time::{Duration, Instant};
 
-use futures_util::future::join_all;
+use futures_util::future::{join_all, try_join_all};
 use futures_util::stream::{FuturesUnordered, StreamExt};
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -31,7 +31,7 @@ use super::usage;
 use super::wire::{
     ActiveSessions, Asset, Event, Guard, Method, ModelOptions, ModelUsage, Profile, Profiles,
     ProjectTree, ReadState, Replay, Resumed, SKILLS_CHANGED, ServedFile, SessionList, Signal,
-    SubagentRoster, Submitted, Transcript, UsedModel,
+    SubagentRoster, Submitted, Transcript, TreeProject, UsedModel,
 };
 use crate::OrtziCore;
 use crate::backend::{Attached, Carried, Secret};
@@ -263,7 +263,10 @@ enum Note {
         conversation_id: String,
         step_id: String,
     },
-    Listed(Result<Box<Listing>, LinkError>),
+    /// The first roster, ahead of the rest of its listing, by the connection of this number.
+    FirstListed(u64, Box<Listing>),
+    /// A whole listing, by the connection of this number.
+    Listed(u64, Result<Box<Listing>, LinkError>),
     Polled(Option<Statuses>),
     /// The read mark of a bot chat, and the number of the ask that it answers.
     Marked(String, u64, ReadState),
@@ -999,18 +1002,19 @@ impl Gateway {
         }
     }
 
-    async fn statuses(&self, profiles: &[String]) -> Result<Statuses, LinkError> {
-        let mut statuses = Statuses::new();
+    /// What one bot has at work and what of it waits.
+    async fn active(&self, profile: &str) -> Result<ActiveSessions, LinkError> {
+        let params = json!({"profile": profile});
+        self.rpc.call(Method::ActiveSessions, params).await
+    }
+
+    /// The poll asks one bot after the other: nothing waits for it.
+    async fn poll_statuses(&self, profiles: &[String]) -> Result<Statuses, LinkError> {
+        let mut answers = Vec::new();
         for profile in profiles {
-            let params = json!({"profile": profile});
-            let active: ActiveSessions = self.rpc.call(Method::ActiveSessions, params).await?;
-            for session in active.sessions {
-                if let Some(status) = session.status {
-                    statuses.insert(session.session_key.unwrap_or(session.id), status);
-                }
-            }
+            answers.push(self.active(profile).await?);
         }
-        Ok(statuses)
+        Ok(statuses(answers))
     }
 
     async fn picture(&self, bot: String) {
@@ -1020,40 +1024,62 @@ impl Gateway {
     }
 
     /// `listed` says what was read before. A bot chat that changed since comes with its rows, so
-    /// that the roster has its preview and its mark at once.
-    async fn listing(&self, listed: HashMap<String, i64>) -> Result<Listing, LinkError> {
+    /// that the roster has its preview and its mark at once. `first`, the number of the
+    /// connection, says that no roster is shown yet: then the bots, projects and sessions are
+    /// told ahead of the rest.
+    async fn listing(
+        &self,
+        listed: HashMap<String, i64>,
+        first: Option<u64>,
+    ) -> Result<Listing, LinkError> {
         let started = Instant::now();
-        let profiles: Profiles = self.rpc.call(Method::Profiles, json!({})).await?;
-        let sessions: SessionList = self.rest.get(SESSIONS_PATH).await?;
+        let (profiles, sessions) = tokio::try_join!(
+            self.rpc.call::<Profiles>(Method::Profiles, json!({})),
+            self.rest.get::<SessionList>(SESSIONS_PATH),
+        )?;
         let profiles = profiles.profiles;
         let names: Vec<String> = profiles.iter().map(|p| p.name.clone()).collect();
         // The tree of all profiles at once folds equal folders into one project, so an empty
         // project has no owner in it and only one bot's sessions keep their ids: ask each bot.
-        let trees = join_all(names.iter().map(|name| async move {
-            let path = format!("{TREE_PATH}?profile={name}");
-            let tree: ProjectTree = self.rest.get(&path).await.ok()?;
-            Some((name.clone(), tree.projects))
-        }))
-        .await
-        .into_iter()
-        .flatten()
-        .collect();
-        let statuses = self.statuses(&names).await?;
+        let trees: HashMap<String, Vec<TreeProject>> =
+            join_all(names.iter().map(|name| async move {
+                let path = format!("{TREE_PATH}?profile={name}");
+                let tree: ProjectTree = self.rest.get(&path).await.ok()?;
+                Some((name.clone(), tree.projects))
+            }))
+            .await
+            .into_iter()
+            .flatten()
+            .collect();
+        if let Some(link) = first {
+            let roster = Listing::first(
+                profiles.clone(),
+                sessions.sessions.clone(),
+                trees.clone(),
+                started,
+            );
+            self.note(Note::FirstListed(link, Box::new(roster)));
+        }
+        let active = names.iter().map(|name| self.active(name));
+        let statuses = statuses(try_join_all(active).await?);
 
+        let waiting = statuses.iter().filter_map(|(key, status)| {
+            if status != WAITING && status != ABOUT_TO_START {
+                return None;
+            }
+            Some((owner(key, &profiles, &sessions)?, status))
+        });
+        let attached = join_all(waiting.map(|((profile, id), status)| async move {
+            let resumed = self.attach(&profile, &id).await.ok()?;
+            Some((id, status, resumed))
+        }));
         let mut asked = HashMap::new();
         let mut held = HashSet::new();
-        for (key, status) in &statuses {
-            if status != WAITING && status != ABOUT_TO_START {
-                continue;
-            }
-            if let Some((profile, id)) = owner(key, &profiles, &sessions)
-                && let Ok(mut resumed) = self.attach(&profile, &id).await
-            {
-                if status == WAITING {
-                    asked.insert(id, resumed.asked());
-                } else if resumed.state.queue_held == Some(true) {
-                    held.insert(id);
-                }
+        for (id, status, mut resumed) in attached.await.into_iter().flatten() {
+            if status == WAITING {
+                asked.insert(id, resumed.asked());
+            } else if resumed.state.queue_held == Some(true) {
+                held.insert(id);
             }
         }
         // After the statuses: a turn that has ended by then has started its subagents.
@@ -1061,29 +1087,24 @@ impl Gateway {
             let asked = Instant::now();
             Some((name.clone(), asked, self.at_work(name).await?))
         }));
-        let at_work = at_work.await.into_iter().flatten().collect();
-        let mut pages = Vec::new();
-        for profile in &profiles {
-            let Some(chat) = &profile.canonical_session else {
-                continue;
-            };
+        let changed = profiles.iter().filter_map(|profile| {
+            let chat = profile.canonical_session.as_ref()?;
             let last_ms = chat.last_active.map(map::millis).unwrap_or_default();
-            if listed.get(&chat.id).is_none_or(|seen| last_ms > *seen)
-                && let Ok(page) = self.page(&profile.name, &chat.id, NEWEST_ROWS).await
-            {
-                pages.push((chat.id.clone(), page));
-            }
-        }
+            let changed = listed.get(&chat.id).is_none_or(|seen| last_ms > *seen);
+            changed.then_some((&profile.name, &chat.id))
+        });
+        let pages = join_all(changed.map(|(name, id)| async move {
+            Some((id.clone(), self.page(name, id, NEWEST_ROWS).await.ok()?))
+        }));
+        let (at_work, pages) = tokio::join!(at_work, pages);
         Ok(Listing {
-            profiles,
-            sessions: sessions.sessions,
-            trees,
             statuses,
             asked,
             held,
-            at_work,
-            pages,
-            started,
+            at_work: at_work.into_iter().flatten().collect(),
+            pages: pages.into_iter().flatten().collect(),
+            whole: true,
+            ..Listing::first(profiles, sessions.sessions, trees, started)
         })
     }
 
@@ -1130,6 +1151,14 @@ struct MarkAsk {
     number: u64,
     /// The last activity of the chat that is known to this ask.
     last_ms: i64,
+}
+
+/// The status of each chat that has one, from what the bots answered.
+fn statuses(answers: Vec<ActiveSessions>) -> Statuses {
+    let sessions = answers.into_iter().flat_map(|active| active.sessions);
+    sessions
+        .filter_map(|s| Some((s.session_key.unwrap_or(s.id), s.status?)))
+        .collect()
 }
 
 /// The profile and the conversation of a session key.
@@ -1548,6 +1577,7 @@ impl Engine {
         for order in self.gap.take().into_iter().flat_map(|gap| gap.held) {
             self.order(core, Some(gateway), order);
         }
+        self.list(gateway);
     }
 
     /// Takes a conversation up, unless that is already under way.
@@ -2218,7 +2248,22 @@ impl Engine {
             // Handled by the loop.
             Note::Connected(_) | Note::Unconnected(_) | Note::Link(_, Incoming::Closed) => {}
             // What an old connection asked for says nothing about this one.
-            Note::Listed(_) | Note::Polled(_) | Note::Marked(..) if !self.online => {}
+            Note::FirstListed(link, _) | Note::Listed(link, _) if link != self.link => {}
+            Note::FirstListed(..) | Note::Listed(..) | Note::Polled(_) | Note::Marked(..)
+                if !self.online => {}
+            // The roster that shows from now on stays, whatever becomes of the rest.
+            Note::FirstListed(_, listing) => {
+                self.listed = true;
+                core.update(|world, is_open, now_ms| {
+                    self.sessions()
+                        .apply_listing(world, *listing, is_open, now_ms);
+                    world.partial_roster = true;
+                    world.connection = Connection {
+                        state: ConnectionState::Online,
+                        message: None,
+                    };
+                });
+            }
             Note::Marked(conversation_id, number, read) => {
                 let asked = self.mark_asks.get(&conversation_id);
                 if asked.is_some_and(|ask| ask.number == number) {
@@ -2329,7 +2374,7 @@ impl Engine {
             }
             Note::Approvals(told) => self.told_approvals(core, told),
             Note::Catalog(scope, era, answer) => self.told_catalog(core, scope, era, answer),
-            Note::Listed(Ok(listing)) => {
+            Note::Listed(_, Ok(listing)) => {
                 self.refreshing = false;
                 self.listed = true;
                 self.profiles = listing.profiles.iter().map(|p| p.name.clone()).collect();
@@ -2355,6 +2400,7 @@ impl Engine {
                     let read = self
                         .sessions()
                         .apply_listing(world, *listing, is_open, now_ms);
+                    world.partial_roster = false;
                     world.connection = Connection {
                         state: ConnectionState::Online,
                         message: None,
@@ -2380,13 +2426,13 @@ impl Engine {
                 }
             }
             // The password stopped working while connected, and the socket may stay open.
-            Note::Listed(Err(LinkError::Unauthorized)) => {
+            Note::Listed(_, Err(LinkError::Unauthorized)) => {
                 gateway.rpc.close();
                 self.link += 1;
                 self.lost(core);
                 self.failed(core, LinkError::Unauthorized);
             }
-            Note::Listed(Err(_)) => {
+            Note::Listed(_, Err(_)) => {
                 self.refreshing = false;
                 self.dirty = true;
                 core.update(|world, _, _| {
@@ -2671,25 +2717,32 @@ impl Engine {
         }
     }
 
-    fn tick(&mut self, gateway: &Gateway) {
+    /// Reads the roster again, when something may have changed and the last reading is over.
+    fn list(&mut self, gateway: &Gateway) {
         if self.dirty && !self.refreshing && self.refreshed.elapsed() >= self.timing.refresh_gap {
             self.dirty = false;
             self.refreshing = true;
             self.refreshed = Instant::now();
             let gateway = gateway.clone();
             let listed = self.sessions().listed();
+            let link = self.link;
+            let first = (!self.listed).then_some(link);
             tokio::spawn(async move {
-                let listing = gateway.listing(listed).await.map(Box::new);
-                gateway.note(Note::Listed(listing));
+                let listing = gateway.listing(listed, first).await.map(Box::new);
+                gateway.note(Note::Listed(link, listing));
             });
         }
+    }
+
+    fn tick(&mut self, gateway: &Gateway) {
+        self.list(gateway);
         if !self.polling && !self.profiles.is_empty() && self.polled.elapsed() >= self.timing.poll {
             self.polling = true;
             self.polled = Instant::now();
             let gateway = gateway.clone();
             let profiles = self.profiles.clone();
             tokio::spawn(async move {
-                let statuses = gateway.statuses(&profiles).await.ok();
+                let statuses = gateway.poll_statuses(&profiles).await.ok();
                 gateway.note(Note::Polled(statuses));
             });
         }

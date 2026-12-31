@@ -70,6 +70,31 @@ pub(crate) struct Listing {
     pub pages: Vec<(String, Transcript)>,
     /// When the reading began.
     pub started: Instant,
+    /// Everything is in it. A first roster has only the bots, their projects and sessions: what
+    /// works, what is asked and the rows follow in the same reading.
+    pub whole: bool,
+}
+
+impl Listing {
+    pub fn first(
+        profiles: Vec<Profile>,
+        sessions: Vec<StoredSession>,
+        trees: HashMap<String, Vec<TreeProject>>,
+        started: Instant,
+    ) -> Self {
+        Self {
+            profiles,
+            sessions,
+            trees,
+            statuses: Statuses::new(),
+            asked: HashMap::new(),
+            held: HashSet::new(),
+            at_work: Vec::new(),
+            pages: Vec::new(),
+            started,
+            whole: false,
+        }
+    }
 }
 
 /// A change of a setting of a session.
@@ -919,8 +944,10 @@ impl Sessions {
 
     /// The last activity that was read, per conversation.
     pub fn listed(&self) -> HashMap<String, i64> {
-        self.threads
-            .iter()
+        // Nothing was read until a whole listing was in: a first roster reads no rows.
+        let read = self.start_ms.map(|_| self.threads.iter());
+        read.into_iter()
+            .flatten()
             .map(|(id, t)| (id.clone(), t.listed_ms))
             .collect()
     }
@@ -2351,9 +2378,13 @@ impl Sessions {
         now_ms: i64,
     ) -> Vec<String> {
         let (bots, projects, wanted) = wanted(&listing, &self.pictures);
+        // The start is over once a whole listing is in.
         let first = self.start_ms.is_none();
         let newest = wanted.iter().map(|w| w.last_ms).max().unwrap_or_default();
-        let start_ms = *self.start_ms.get_or_insert(newest);
+        let start_ms = self.start_ms.unwrap_or(newest);
+        if listing.whole {
+            self.start_ms = Some(start_ms);
+        }
 
         world.bots = bots;
         world.projects = projects;
@@ -2489,10 +2520,11 @@ impl Sessions {
             }
 
             if !placeholder {
-                if first {
+                // What is there at start is seen. He may have read on since the first roster.
+                if first && thread.seen_ms.is_none() {
                     thread.seen_ms = Some(wanted.last_ms);
                     thread.read_at_start = wanted.kind == ConversationKind::BotChat;
-                } else if !known {
+                } else if !first && !known {
                     thread.seen_ms = Some(start_ms);
                 }
                 // The bot chats come with their rows. The other sessions are read when they
