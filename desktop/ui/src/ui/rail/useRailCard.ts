@@ -1,6 +1,7 @@
 // The rail explains itself on hover and on keyboard focus. The first card waits a moment; the
 // next face shows its card at once.
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { usePrefs } from '../prefs';
 
 const SHOW_MS = 140;
 const HIDE_MS = 90;
@@ -60,13 +61,15 @@ export function useRailCard() {
     return [handlers, hide] as const;
   }, []);
 
+  // The face moves with the window's size and with the side of the sidebar.
+  const side = usePrefs((p) => p.side);
   useEffect(() => {
     window.addEventListener('resize', hide);
     return () => {
       window.removeEventListener('resize', hide);
-      clearTimeout(timer.current);
+      hide();
     };
-  }, [hide]);
+  }, [hide, side]);
 
   return { card, handlers, hide };
 }

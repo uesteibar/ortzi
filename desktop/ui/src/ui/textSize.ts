@@ -4,7 +4,7 @@
 import { getPrefs, type Prefs, setPrefs } from './prefs';
 
 /** The steps, in px. */
-const SIZES = [13, 14, 15, 16, 17, 19, 21, 24];
+export const SIZES = [13, 14, 15, 16, 17, 19, 21, 24];
 const USUAL = 15;
 
 /** What is stored is taken only if it is one of the steps. */

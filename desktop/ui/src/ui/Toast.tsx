@@ -2,6 +2,7 @@ import { useEffect, useLayoutEffect, useRef } from 'react';
 import { showToast, toast, undoArchive } from './archive';
 import { useCoreStore } from './core';
 import { chord } from './keys';
+import { usePrefs } from './prefs';
 
 /** A column narrower than this is closed. */
 const OPEN_PX = 100;
@@ -19,13 +20,19 @@ export function Toast() {
   // What the core refuses is said here, whatever the intent was.
   useEffect(() => store.onRefused((reason) => showToast({ label: reason })), [store]);
 
+  const side = usePrefs((p) => p.side);
   useLayoutEffect(() => {
     const node = element.current;
     if (!node) return;
     const sessions = columnBox('sessions');
-    const edge = sessions && sessions.width > OPEN_PX ? sessions.left : (columnBox('bots')?.right ?? 0);
-    node.style.left = `${edge + GAP_PX}px`;
-  }, [shown]);
+    const open = sessions && sessions.width > OPEN_PX;
+    const bots = columnBox('bots');
+    // With the sessions closed it stands beside the bots, towards the chat.
+    const fromRight = !open && side === 'right' && !!bots;
+    const edge = open ? sessions.left : (bots?.right ?? 0);
+    node.style.left = fromRight ? 'auto' : `${edge + GAP_PX}px`;
+    node.style.right = fromRight ? `${window.innerWidth - bots.left + GAP_PX}px` : 'auto';
+  }, [shown, side]);
 
   if (!shown) return null;
   return (

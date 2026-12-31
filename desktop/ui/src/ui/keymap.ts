@@ -6,11 +6,11 @@ import { archiveSession, canUndoArchive, undoArchive } from './archive';
 import { setColumnClosed } from './column/useColumn';
 import { MAC } from './keys';
 import { composerField, newHere } from './newSession';
-import { getPrefs, setPinned } from './prefs';
+import { getPrefs, type Prefs, setPinned, setPrefs } from './prefs';
 import { toggleBots } from './rail/BotColumn';
 import { togglePinnedSession } from './pins';
 import { botOf, hasColumn, placeOf, sessionRow, shownBot } from './roster';
-import { finder, help, renamingChat, renamingPinned, renamingRow } from './screen';
+import { finder, help, renamingChat, renamingPinned, renamingRow, settings } from './screen';
 import { stepText } from './textSize';
 
 export type GroupId = 'everywhere' | 'chat' | 'lists' | 'needsYou' | 'composer';
@@ -199,6 +199,17 @@ const sized = (id: string, label: string, by: -1 | 0 | 1, cap: string, keys: str
   run: () => stepText(by),
 });
 
+/** Only the finder has these, the one that applies. */
+function sidebarTo(side: Prefs['side']): Command {
+  return {
+    id: `sidebar-${side}`,
+    label: `Move the sidebar to the ${side}`,
+    words: 'layout side bots sessions',
+    offered: () => getPrefs().side !== side,
+    run: () => setPrefs(() => ({ side })),
+  };
+}
+
 export const COMMANDS: readonly Command[] = [
   {
     id: 'finder',
@@ -280,6 +291,17 @@ export const COMMANDS: readonly Command[] = [
   sized('largerText', 'Larger text', 1, '+', ['+', '=']),
   sized('smallerText', 'Smaller text', -1, '−', ['-']),
   sized('usualText', 'Usual text size', 0, '0', ['0']),
+  {
+    id: 'settings',
+    group: 'everywhere',
+    label: 'Settings',
+    keys: [[MOD, ',']],
+    combos: [{ key: ',', mod: true }],
+    words: 'preferences options sidebar gateway disconnect version',
+    offered: always,
+    // It only opens: the app's menu can hear the same chord.
+    run: () => settings.set(true),
+  },
   {
     id: 'help',
     group: 'everywhere',
@@ -571,6 +593,8 @@ export const COMMANDS: readonly Command[] = [
     note: 'when no turn runs',
   },
 
+  sidebarTo('right'),
+  sidebarTo('left'),
   {
     id: 'news',
     label: 'What’s new',

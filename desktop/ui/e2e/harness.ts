@@ -75,6 +75,30 @@ export const test = base.extend<Fixtures, WorkerFixtures>({
 
 export { expect };
 
+/** A gateway that takes its time to read a history: snapshots are held back until `arrive`. */
+export async function slowHistory(page: Page, bridge: string) {
+  const held: string[] = [];
+  let holding = false;
+  let send = (_message: string) => {};
+  await page.routeWebSocket(bridge, (socket) => {
+    const core = socket.connectToServer();
+    send = (message) => socket.send(message);
+    core.onMessage((message) => {
+      const text = String(message);
+      if (holding && (JSON.parse(text) as { event?: string }).event === 'conversation') {
+        held.push(text);
+      } else send(text);
+    });
+  });
+  return {
+    hold: () => void (holding = true),
+    arrive() {
+      holding = false;
+      for (const message of held.splice(0)) send(message);
+    },
+  };
+}
+
 const composer = (page: Page) => page.getByRole('main').getByRole('textbox', { name: 'Message' });
 const inChat = (page: Page, name: string) =>
   page.getByRole('main').getByRole('button', { name, exact: true });

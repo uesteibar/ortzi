@@ -4,6 +4,7 @@
 //! `session_` commands open and close the core; they are not part of that protocol.
 
 pub mod links;
+pub mod menu;
 pub mod session;
 pub mod updates;
 pub mod vault;
@@ -136,7 +137,7 @@ fn commands<R: Runtime>(builder: Builder<R>) -> Builder<R> {
 }
 
 pub fn run() -> tauri::Result<()> {
-    let builder = commands(Builder::default());
+    let builder = menu::add(commands(Builder::default()));
     #[cfg(feature = "updater")]
     let builder = updates::add(builder);
     builder
