@@ -310,6 +310,26 @@ started in one place: with one call, or with several and no message between them
   query it is empty.
 - The cases are in `core/tests/core/finder_cases.json`.
 
+## Skills by "/"
+
+- `slash(text, conversationId?, botId?)` answers `{ rows, loading, waits }`: what the composer lists
+  for this text, in a conversation or in a draft of a bot. All matching and order is in the core. A
+  shell calls it for each text that starts with "/", and draws the rows as they come.
+- A row is `{ name, about, from, to }`: the name without the slash, what the skill does in one line,
+  and the part of the name that matched, in UTF-16 units (`0, 0` when none did). Completed, the text
+  is `/name `.
+- No rows means no list. There are rows only for a "/" at the start and a name in the making.
+- `loading`: the catalog is not here yet. The shell shows nothing and no error. A new roster
+  revision tells it to ask again, also after `skills.changed` and a reconnect. A gateway without
+  `commands.catalog` has no rows and is not asked at each key.
+- `waits`: the text starts with a skill or a command. While a turn runs, `send` queues it and does
+  not steer, and the composer says so before he sends. A shell applies the turn itself.
+- An item `{ "type": "ran", "command", "line", "markdown" }` is a command that the gateway answered
+  by itself. A shell shows one quiet line, `command` and `line`, that opens to `markdown`. It is no
+  message of his and no reply.
+- A `/plan` and a `/learn` are his message and the bot's reply. The row stores the gateway's own
+  prompt, and the core gives back what he typed.
+
 ## Silent replies
 
 The gateway has words that mean "nothing to say", `[SILENT]` among them

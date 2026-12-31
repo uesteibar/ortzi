@@ -28,6 +28,34 @@ const PUNCTUATION: [char; 5] = [',', '.', ';', '!', '?'];
 /// How much of a session's name stays, as the official apps show it.
 const SESSION_NAME: usize = 8;
 
+/// A command whose turn the gateway begins with a prompt of its own, which the row stores in place
+/// of what he typed. These are the fixed parts of the prompt around his words.
+struct Prompted {
+    command: &'static str,
+    opens: &'static str,
+    before: &'static str,
+    after: &'static str,
+    /// What the prompt says when he typed the command alone.
+    unsaid: &'static str,
+}
+
+const PROMPTED: [Prompted; 2] = [
+    Prompted {
+        command: "/plan",
+        opens: "[/plan — plan mode]",
+        before: "\nTask to plan:\n",
+        after: "\nWrite the plan for an implementer",
+        unsaid: "\nNo explicit task was given with /plan",
+    },
+    Prompted {
+        command: "/learn",
+        opens: "[/learn] The user wants you to learn",
+        before: "\nTHE REQUEST:\n",
+        after: "\nThe request is open-ended and may mix",
+        unsaid: "\nTHE REQUEST:\nthe workflow we just went through in this conversation",
+    },
+];
+
 /// A part of the text that reads as something else.
 struct Change {
     at: Range<usize>,
@@ -48,6 +76,7 @@ pub(super) fn words(text: &str) -> String {
         return text.to_string();
     }
     let kept = without_added(&text.replace(NEXT_STEER, "\n"));
+    let kept = typed_command(&kept).unwrap_or(kept);
     let mut changed = String::new();
     let mut from = 0;
     let reading = read(&kept);
@@ -58,6 +87,23 @@ pub(super) fn words(text: &str) -> String {
     }
     changed.push_str(&kept[from..]);
     changed
+}
+
+/// The command and his words, when `text` is a prompt that the gateway made of them.
+fn typed_command(text: &str) -> Option<String> {
+    let prompt = PROMPTED.iter().find(|p| text.starts_with(p.opens))?;
+    let alone = || Some(prompt.command.to_string());
+    // A preview is one line, cut long before his words.
+    if !text.contains('\n') {
+        return text.ends_with(CUT).then(alone).flatten();
+    }
+    if text.contains(prompt.unsaid) {
+        return alone();
+    }
+    let from = text.find(prompt.before)? + prompt.before.len();
+    // The last one, so that a line of his that reads like it stays in his words.
+    let to = from + text[from..].rfind(prompt.after)?;
+    Some(format!("{} {}", prompt.command, text[from..to].trim()))
 }
 
 /// A message without the blocks that were added to it, its references as they are written.

@@ -44,4 +44,6 @@ export type { PlaceRef } from '@bindings/PlaceRef';
 export type { Places } from '@bindings/Places';
 export type { SearchCommand } from '@bindings/SearchCommand';
 export type { SearchResults } from '@bindings/SearchResults';
+export type { SlashList } from '@bindings/SlashList';
+export type { SlashRow } from '@bindings/SlashRow';
 export type { VoiceNote } from '@bindings/VoiceNote';

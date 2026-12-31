@@ -1,7 +1,7 @@
 // Enter sends. While a turn runs, Enter steers and Queue is the second choice, and with
 // nothing typed the send button is Stop. Under a card that waits for him, Enter only sends: the
 // core then queues the text, or takes it as the answer to a question. Files are never a steer:
-// during a turn the core queues them.
+// during a turn the core queues them, as it does a skill or a command.
 import {
   ArrowUp,
   ChevronDown,
@@ -45,6 +45,7 @@ import { EFFORT_LABEL } from './effort';
 import { Recording } from './Recording';
 import { sentList, useSent } from './sent';
 import { filesRoute, startSession, voiceRoute } from './sentNotes';
+import { useSlash } from './SlashList';
 import { useFileDrop } from './useFileDrop';
 import { useValueFocus } from './useValueFocus';
 import { useTake, voiceNotes } from './voice';
@@ -282,17 +283,34 @@ export function Composer({ conversationId, editing, onEdited }: Props) {
     else if (turn && conversationId) await store.send({ method: 'stop', params: { conversationId } });
   };
 
+  const slash = useSlash({
+    textKey,
+    text: editing ? null : text,
+    conversationId,
+    botId,
+    over: box,
+    onComplete: (value) => {
+      write(value);
+      field.current!.focus();
+    },
+    onSend: () => void submit(),
+  });
+  /** Under a card nothing waits for this: the turn does. */
+  const waits = turn && !editing && slash.waits;
+  const queues = turn && (files.length > 0 || waits);
+
   const stops = turn && !has && !editing;
   let label = 'Send';
   if (stops) label = 'Stop';
   else if (editing) label = 'Save to the queue';
-  else if (turn && files.length) label = 'Queue';
+  else if (queues) label = 'Queue';
   else if (question && !files.length) label = 'Answer';
   else if (turn) label = 'Steer';
 
   let hint = '';
   if (editing) hint = 'Editing the queued message · ↵ saves it';
   else if (turn && files.length) hint = 'Files wait for the turn to end';
+  else if (waits) hint = 'Waits for the turn to end';
   else if (turn && has) hint = `↵ steer · ${chord('↵')} queue`;
 
   let placeholder = `Message ${botName}`;
@@ -353,16 +371,22 @@ export function Composer({ conversationId, editing, onEdited }: Props) {
           {grey}
         </p>
       )}
+      {slash.list}
       <textarea
         ref={field}
         rows={1}
         aria-label="Message"
+        {...slash.field}
         data-composer=""
         placeholder={placeholder}
         value={text}
         onChange={(e) => write(e.target.value)}
         // A file that was added just now is not in `has` yet.
-        onFocus={() => (editing || !attached.list(textKey).length) && intoField()}
+        onFocus={() => {
+          slash.onFocus();
+          if (editing || !attached.list(textKey).length) intoField();
+        }}
+        onBlur={slash.onBlur}
         onPaste={(e) => {
           if (editing) return;
           const { clipboardData } = e;
@@ -373,6 +397,7 @@ export function Composer({ conversationId, editing, onEdited }: Props) {
           add(chosen);
         }}
         onKeyDown={(e) => {
+          if (slash.onKeyDown(e)) return;
           // Only a press of its own: one held to clear the text stops at the files.
           if (e.key === 'Backspace' && !text && files.length && !e.repeat) {
             e.preventDefault();
@@ -457,8 +482,8 @@ export function Composer({ conversationId, editing, onEdited }: Props) {
           />
         )}
         <span className="grow" />
-        <span className="khint">{hint}</span>
-        {turn && !editing && !files.length && (
+        <span className={waits ? 'khint says' : 'khint'}>{hint}</span>
+        {turn && !editing && !queues && (
           <button
             type="button"
             className="qbtn"

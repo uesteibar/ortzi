@@ -11,6 +11,7 @@ use super::notes;
 use super::silent;
 use super::subagents::{Delegation, Report};
 use super::wire::TextPlace;
+use crate::slash;
 use crate::state::Bot;
 use crate::view::{Item, ItemBody, STAYED_SILENT};
 
@@ -99,6 +100,9 @@ pub(super) struct Turn {
     pub failed: bool,
     /// He stopped it. What still arrives is its text, and nothing works any more.
     pub stopped: bool,
+    /// The answer of a command that the gateway answered by itself, with no turn of the bot. It
+    /// stores neither, so no row will ever be of this turn.
+    pub ran: Option<String>,
 }
 
 impl Turn {
@@ -122,7 +126,16 @@ impl Turn {
             over: false,
             failed: false,
             stopped: false,
+            ran: None,
         }
+    }
+
+    /// Whether what he sent is a "/" and nothing else came of it than the end: it can be a
+    /// command that the gateway answered by itself.
+    pub fn may_have_run_alone(&self) -> bool {
+        let command = matches!(&self.bubble.body, ItemBody::User { text, files, .. }
+            if slash::starts_one(text) && files.is_empty());
+        command && self.started && !self.unsaid && self.segments.is_empty() && self.cuts.is_empty()
     }
 
     /// It runs, or waits for its rows.
@@ -372,6 +385,13 @@ impl Turn {
     /// `asked` and `bots`: see [`map::items`]. `stored`: what the rows hold of a turn of which
     /// something did not reach this device.
     pub fn items(&self, asked: &Asked, bots: &[Bot], stored: &[Stored]) -> Vec<Item> {
+        if let (Some(answer), Some(typed)) = (&self.ran, self.words()) {
+            return vec![Item {
+                id: self.bubble.id.clone(),
+                time_ms: self.bubble.time_ms,
+                body: slash::ran(typed, answer),
+            }];
+        }
         let (mut items, mut to) = self.opening(asked, bots);
         let mut from = (Offset::default(), 0);
         let mut after = self.bubble.id.as_str();

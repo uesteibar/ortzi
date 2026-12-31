@@ -40,13 +40,19 @@ fn preview(conv: &Conv) -> String {
         ItemBody::User { text, .. } => Some(text.clone()),
         ItemBody::Reply { markdown, .. } => Some(markdown.clone()),
         // A message of another bot is not the last word: the answer to it is. So it is with what
-        // subagents found.
-        ItemBody::Receipt { .. } | ItemBody::Peer { .. } | ItemBody::Subagents { .. } => None,
+        // subagents found. Nor is what a command answered: the gateway does not keep it.
+        ItemBody::Receipt { .. }
+        | ItemBody::Peer { .. }
+        | ItemBody::Subagents { .. }
+        | ItemBody::Ran { .. } => None,
     });
-    let line = last
-        .as_deref()
-        .and_then(|text| text.lines().find(|l| !l.trim().is_empty()))
-        .unwrap_or_default();
+    first_line(last.as_deref().unwrap_or_default())
+}
+
+/// The first line that says something, without markdown marks.
+pub(crate) fn first_line(markdown: &str) -> String {
+    let says = |line: &&str| !line.trim().is_empty() && !line.trim_start().starts_with("```");
+    let line = markdown.lines().find(says).unwrap_or_default();
     line.trim_start_matches(['#', '-', '>', ' '])
         .replace("**", "")
         .replace('`', "")

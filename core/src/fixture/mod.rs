@@ -1,12 +1,14 @@
 //! A backend without a gateway: the sample content of the approved mock, and scripted turns.
 
 mod asks;
+mod catalog;
 mod data;
 mod plans;
 
 use std::collections::HashMap;
 
 use crate::backend::{Attached, Backend, Command, Event, Stager, Stopper, Transcriber};
+use crate::slash::Scope;
 use crate::state::{Conv, World};
 use crate::view::{ApprovalDecision, Attachment, Item, Request, SubagentState, Task, VoiceNote};
 use crate::{OrtziError, files};
@@ -244,6 +246,19 @@ impl Backend for FixtureBackend {
                 text,
                 ..
             } => {
+                if text.split_whitespace().next() == Some(catalog::ANSWERED) {
+                    let event = Event::Ran {
+                        conversation_id: conversation_id.clone(),
+                        item_id,
+                        answer: catalog::ANSWER.to_string(),
+                    };
+                    self.at(now_ms + THINKING_MS, &conversation_id, event);
+                    let ended = Event::TurnEnded {
+                        conversation_id: conversation_id.clone(),
+                    };
+                    self.at(now_ms + THINKING_MS, &conversation_id, ended);
+                    return Vec::new();
+                }
                 let bot = world.bot_name(&conversation_id);
                 let mut asks = asks::asked_for(&text, &item_id, &bot, now_ms);
                 asks.reverse();
@@ -260,6 +275,9 @@ impl Backend for FixtureBackend {
                 Vec::new()
             }
             Command::Load { conversation_id } => {
+                // As on a gateway: ahead of a command that he sends while a turn runs.
+                let scope = Scope::Conversation(conversation_id.clone());
+                world.catalogs.entry(scope).or_insert_with(catalog::catalog);
                 self.end_a_task(world, &conversation_id, now_ms);
                 self.end_subagents(world, &conversation_id, now_ms);
                 Vec::new()
@@ -343,6 +361,10 @@ impl Backend for FixtureBackend {
             // The core has set them already, and nothing here refuses a setting.
             | Command::SetApproval { .. }
             | Command::ReadApprovalMode { .. } => Vec::new(),
+            Command::ReadCatalog { scope } => {
+                world.catalogs.entry(scope).or_insert_with(catalog::catalog);
+                Vec::new()
+            }
             // Nothing refuses a level here, so it is taken, and remembered, as it is chosen.
             Command::SetEffort {
                 conversation_id,
