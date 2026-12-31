@@ -9,12 +9,12 @@ import android.net.Uri
 import android.os.Looper
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
-import androidx.compose.ui.test.assertIsNotSelected
-import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.assertRangeInfoEquals
 import androidx.compose.ui.test.assertWidthIsAtLeast
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasTestTag
@@ -22,6 +22,7 @@ import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.width
@@ -467,7 +468,7 @@ class OrtziAttachmentTest {
     }
 
     @Test
-    fun effortSheet_selectsTheLevelOfTheDraftAmongAllTheLevelsOfItsModel() {
+    fun effortSlider_holdsTheLevelOfTheDraftAmongAllTheLevelsOfItsModel() {
         rule.onNodeWithTag("bot_toggle_orbit").performClick()
         rule.waitUntil(5_000) {
             rule.onAllNodes(hasTestTag("project_plus_orbit:p_meridian")).fetchSemanticsNodes().isNotEmpty()
@@ -481,15 +482,13 @@ class OrtziAttachmentTest {
             appState().setDraftEffort(Effort.XHIGH)
         }
 
-        rule.waitUntil(5_000) {
-            rule.onAllNodes(hasText("X-high", substring = true)).fetchSemanticsNodes().isNotEmpty()
-        }
-        rule.onNodeWithTag("effort_chip").performClick()
-        rule.waitUntil(5_000) {
-            rule.onAllNodes(hasTestTag("effort_sheet")).fetchSemanticsNodes().isNotEmpty()
-        }
+        rule.openControls()
 
-        rule.onNodeWithTag("effort_xhigh").assertIsDisplayed().assertIsSelected()
-        rule.onNodeWithTag("effort_high").assertIsDisplayed().assertIsNotSelected()
+        // All nine levels of its model are stops, and the slider holds the draft's level.
+        rule.onNodeWithTag("controls_effort_slider")
+            .performScrollTo()
+            .assertIsDisplayed()
+            .assertRangeInfoEquals(ProgressBarRangeInfo(5f, 0f..8f, 7))
+        assertEquals("X-high", rule.sliderLevel())
     }
 }

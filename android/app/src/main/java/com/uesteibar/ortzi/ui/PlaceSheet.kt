@@ -109,14 +109,14 @@ internal fun SheetSearchField(
 }
 
 @Composable
-internal fun SheetGroupLabel(title: String) {
+internal fun SheetGroupLabel(title: String, modifier: Modifier = Modifier) {
     Text(
         text = title,
         fontSize = 13.sp,
         lineHeight = 18.sp,
         fontWeight = OrtziWeights.MediumStrong,
         color = OrtziColors.Ink3,
-        modifier = Modifier
+        modifier = modifier
             .fillMaxWidth()
             .padding(start = 14.dp, top = 12.dp, end = 14.dp, bottom = 4.dp),
     )

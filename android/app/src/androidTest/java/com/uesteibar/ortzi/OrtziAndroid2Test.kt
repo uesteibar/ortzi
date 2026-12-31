@@ -230,11 +230,8 @@ class OrtziAndroid2Test {
     fun modelSheet_querySonSelectsSonnetNoMatchShowsLineAndEffortChangesChip() {
         openSession("orbit", "s_mer378")
 
-        // Open model sheet from the chip
-        rule.onNodeWithTag("model_chip").performClick()
-        rule.waitUntil(5_000) {
-            rule.onAllNodes(hasTestTag("model_sheet")).fetchSemanticsNodes().isNotEmpty()
-        }
+        // Open model sheet from the composer's name
+        rule.openAllModels()
 
         // Query "son" and tap Sonnet 5.6
         rule.onNodeWithTag("model_search_input").performTextInput("son")
@@ -243,18 +240,15 @@ class OrtziAndroid2Test {
         }
         rule.onNodeWithText("Sonnet 5.6").performClick()
 
-        // Sheet closes and the chips say the model and its level
-        rule.waitUntil(5_000) {
-            rule.onAllNodes(hasTestTag("model_sheet")).fetchSemanticsNodes().isEmpty()
-        }
-        rule.onNodeWithTag("model_chip").assertTextContains("Sonnet 5.6")
-        rule.onNodeWithTag("effort_chip").assertTextContains("High")
+        // The model sheet closes and the name says the model and its level
+        rule.awaitNotShown("model_sheet")
+        rule.closeControls()
+        rule.openComposer()
+        rule.onNodeWithTag("composer_name_model", useUnmergedTree = true).assertTextContains("Sonnet 5.6")
+        rule.onNodeWithTag("composer_name_effort", useUnmergedTree = true).assertTextContains("High")
 
         // Re-open model sheet: query with no match shows the empty line
-        rule.onNodeWithTag("model_chip").performClick()
-        rule.waitUntil(5_000) {
-            rule.onAllNodes(hasTestTag("model_sheet")).fetchSemanticsNodes().isNotEmpty()
-        }
+        rule.openAllModels()
         rule.onNodeWithTag("model_search_input").performTextInput("nonexistentmodel")
         rule.waitUntil(5_000) {
             rule.onAllNodes(hasTestTag("model_no_match")).fetchSemanticsNodes().isNotEmpty()
@@ -267,15 +261,13 @@ class OrtziAndroid2Test {
             rule.onAllNodes(hasTestTag("model_sheet")).fetchSemanticsNodes().isEmpty()
         }
 
-        // The effort has its own chip and sheet
-        rule.onNodeWithTag("effort_chip").performClick()
-        rule.waitUntil(5_000) {
-            rule.onAllNodes(hasTestTag("effort_medium")).fetchSemanticsNodes().isNotEmpty()
-        }
-        rule.onNodeWithTag("effort_medium").performClick()
-        rule.waitUntil(5_000) {
-            rule.onAllNodes(hasTestTag("effort_chip") and hasText("Medium")).fetchSemanticsNodes().isNotEmpty()
-        }
+        // The effort is a slider in the sheet of the name: Sonnet 5.6 has every level, Medium fourth
+        rule.awaitShown("controls_effort_slider")
+        rule.takeStop(3)
+        rule.waitUntil(5_000) { rule.sliderLevel() == "Medium" }
+        rule.closeControls()
+        rule.openComposer()
+        rule.onNodeWithTag("composer_name_effort", useUnmergedTree = true).assertTextContains("Medium")
     }
 
     @Test

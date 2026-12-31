@@ -78,7 +78,6 @@ fun DraftScreen(
     state: OrtziState,
     onBack: () -> Unit,
     onChangePlace: (PlaceRef) -> Unit,
-    onOpenModelSheet: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val place = activeDraft.draft.place
@@ -268,9 +267,8 @@ fun DraftScreen(
                 onSubmit = { state.sendDraft() },
                 onQueue = {},
                 onCancelEdit = {},
-                onOpenModelSheet = onOpenModelSheet,
-                onOpenEffortSheet = { state.openEffortSheet() },
-                onOpenApprovalSheet = { state.openApprovalSheet() },
+                onOpenControls = { state.openControls() },
+                controlsOpen = state.showControlsSheet || state.showModelSheet,
                 submitting = state.draftSending,
                 focusRequester = focusRequester,
                 voiceRecording = draftVoiceRecording,

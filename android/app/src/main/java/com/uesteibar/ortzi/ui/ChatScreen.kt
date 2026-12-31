@@ -81,23 +81,20 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
-import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
-import androidx.compose.ui.text.rememberTextMeasurer
-import androidx.compose.material3.LocalTextStyle
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.max
-import androidx.compose.ui.unit.min
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.util.lerp
 import androidx.compose.ui.zIndex
 import com.uesteibar.ortzi.AttachmentPolicy
 import com.uesteibar.ortzi.ComposerActionMode
@@ -151,7 +148,6 @@ fun ChatScreen(
     state: OrtziState,
     onBack: () -> Unit,
     onNewSessionHere: (PlaceRef) -> Unit,
-    onOpenModelSheet: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     var openPeerIds by remember(conversation.id) { mutableStateOf(emptySet<String>()) }
@@ -716,9 +712,8 @@ fun ChatScreen(
                     onSubmit = { state.submitComposer(conversation.id) },
                     onQueue = { state.queueComposer(conversation.id) },
                     onCancelEdit = { state.cancelEditQueued(conversation.id) },
-                    onOpenModelSheet = onOpenModelSheet,
-                    onOpenEffortSheet = { state.openEffortSheet() },
-                    onOpenApprovalSheet = { state.openApprovalSheet() },
+                    onOpenControls = { state.openControls() },
+                    controlsOpen = state.showControlsSheet || state.showModelSheet,
                     voiceRecording = chatVoiceRecording,
                     onMicClick = startVoiceRecording,
                     onVoiceDiscard = { state.discardVoiceRecording() },
@@ -1827,9 +1822,9 @@ internal fun ComposerBox(
     onSubmit: () -> Unit,
     onQueue: () -> Unit,
     onCancelEdit: () -> Unit,
-    onOpenModelSheet: () -> Unit = {},
-    onOpenEffortSheet: () -> Unit = {},
-    onOpenApprovalSheet: () -> Unit = {},
+    onOpenControls: () -> Unit = {},
+    /** The sheet of the name is open: the composer stays open under it. */
+    controlsOpen: Boolean = false,
     request: Request? = null,
     submitting: Boolean = false,
     focusRequester: FocusRequester? = null,
@@ -1870,18 +1865,21 @@ internal fun ComposerBox(
         submitting = submitting,
     )
 
+    // At rest it is one row. It opens for anything that he is doing with it.
+    val open = focused || draft.isNotEmpty() || hasAttachments || isEditingQueued || controlsOpen
+
     Surface(
         modifier = modifier
             .fillMaxWidth()
             .testTag("composer_box"),
-        shape = RoundedCornerShape(20.dp),
+        shape = RoundedCornerShape(26.dp),
         color = OrtziColors.Bg,
         border = BorderStroke(1.dp, if (focused) OrtziColors.Ink4 else OrtziColors.Line),
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(top = 2.dp),
+                .padding(3.dp),
         ) {
             if (hasAttachments) {
                 ComposerAttachmentStrip(
@@ -1923,228 +1921,224 @@ internal fun ComposerBox(
                 )
             }
 
-            BasicTextField(
-                value = draft,
-                onValueChange = onDraftChange,
-                textStyle = OrtziBaseTextStyle.copy(
-                    fontSize = 16.sp,
-                    lineHeight = 24.sp,
-                    color = OrtziColors.Ink,
-                ),
-                cursorBrush = SolidColor(OrtziColors.Ink),
-                decorationBox = { innerTextField ->
-                    Box(
+            val off = composer.approvals?.current == Approval.OFF
+            ComposerRows(
+                open = open,
+                lead = {
+                    OrtziIconButton(
+                        resId = R.drawable.ic_paperclip,
+                        contentDescription = "Attach a file",
+                        onClick = { if (!isEditingQueued) onAttachClick() },
+                        iconSize = 18.dp,
+                        tint = if (isEditingQueued) OrtziColors.Ink4 else OrtziColors.Ink,
+                        modifier = Modifier.testTag("composer_attach"),
+                    )
+                },
+                field = {
+                    BasicTextField(
+                        value = draft,
+                        onValueChange = onDraftChange,
+                        textStyle = OrtziBaseTextStyle.copy(
+                            fontSize = 16.sp,
+                            lineHeight = 24.sp,
+                            color = OrtziColors.Ink,
+                        ),
+                        cursorBrush = SolidColor(OrtziColors.Ink),
+                        decorationBox = { innerTextField ->
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .heightIn(min = 48.dp, max = 168.dp)
+                                    .padding(horizontal = 8.dp, vertical = 12.dp),
+                                contentAlignment = Alignment.CenterStart,
+                            ) {
+                                if (draft.isEmpty()) {
+                                    Text(
+                                        text = ui.placeholder,
+                                        fontSize = 16.sp,
+                                        lineHeight = 24.sp,
+                                        color = OrtziColors.Ink3,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                }
+                                innerTextField()
+                            }
+                        },
                         modifier = Modifier
                             .fillMaxWidth()
                             .heightIn(min = 48.dp, max = 168.dp)
-                            .padding(horizontal = 16.dp, vertical = 12.dp),
-                        contentAlignment = Alignment.CenterStart,
-                    ) {
-                        if (draft.isEmpty()) {
-                            Text(
-                                text = ui.placeholder,
-                                fontSize = 16.sp,
-                                lineHeight = 24.sp,
-                                color = OrtziColors.Ink3,
+                            .then(if (focusRequester != null) Modifier.focusRequester(focusRequester) else Modifier)
+                            .then(if (cursor != null) Modifier.takes(cursor).holds(cursor) else Modifier)
+                            .onFocusChanged { focused = it.isFocused }
+                            .testTag("composer_input"),
+                    )
+                },
+                name = {
+                    ComposerName(
+                        model = composer.modelName.ifBlank { "Model" },
+                        effort = ModelSelector.nameEffort(composer.effort, modelOption),
+                        approvals = composer.approvals,
+                        sheetOpen = controlsOpen,
+                        onClick = onOpenControls,
+                    )
+                },
+                trailing = {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        if (isEditingQueued) {
+                            QuietButton(
+                                label = "Cancel",
+                                onClick = onCancelEdit,
+                                horizontalPadding = 10.dp,
+                            )
+                        } else if (ui.showQueueButton) {
+                            QuietButton(
+                                label = "Queue",
+                                onClick = onQueue,
+                                horizontalPadding = 10.dp,
+                                modifier = Modifier.testTag("queue_button"),
                             )
                         }
-                        innerTextField()
+                        // Open, the shield stands before the name instead.
+                        if (off && !open) {
+                            OrtziIconButton(
+                                resId = R.drawable.ic_shield_off,
+                                contentDescription = "Approvals: Off",
+                                onClick = onOpenControls,
+                                iconSize = 17.dp,
+                                tint = OrtziColors.Ink2,
+                                modifier = Modifier.testTag("composer_off"),
+                            )
+                        }
+                        if (ui.showMicButton) {
+                            OrtziIconButton(
+                                resId = R.drawable.ic_mic,
+                                contentDescription = "Record a voice note",
+                                onClick = onMicClick,
+                                iconSize = 18.dp,
+                                tint = OrtziColors.Ink,
+                                modifier = Modifier.testTag("composer_mic"),
+                            )
+                        }
+                        if (ui.showActionButton) {
+                            ComposerActionButton(
+                                mode = ui.mode,
+                                enabled = ui.actionEnabled,
+                                submitting = submitting,
+                                onClick = onSubmit,
+                            )
+                        }
                     }
                 },
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .heightIn(min = 48.dp, max = 168.dp)
-                    .then(if (focusRequester != null) Modifier.focusRequester(focusRequester) else Modifier)
-                    .then(if (cursor != null) Modifier.takes(cursor).holds(cursor) else Modifier)
-                    .onFocusChanged { focused = it.isFocused }
-                    .testTag("composer_input"),
             )
-
-            val effortLabel = ModelSelector.effortChipLabel(composer.effort, modelOption)
-            val shieldRoom = if (composer.approvals != null) 48.dp else 0.dp
-            val attach: @Composable () -> Unit = {
-                OrtziIconButton(
-                    resId = R.drawable.ic_paperclip,
-                    contentDescription = "Attach a file",
-                    onClick = { if (!isEditingQueued) onAttachClick() },
-                    iconSize = 18.dp,
-                    tint = if (isEditingQueued) OrtziColors.Ink4 else OrtziColors.Ink,
-                    modifier = Modifier.testTag("composer_attach"),
-                )
-            }
-            val chips: @Composable (Modifier) -> Unit = { modifier ->
-                BoxWithConstraints(
-                    modifier = modifier,
-                    contentAlignment = Alignment.CenterStart,
-                ) {
-                    // A long model name gives way to the other chips, but never loses its own target.
-                    val effortRoom = max(48.dp, maxWidth - 48.dp - shieldRoom)
-                    Row {
-                        ComposerChip(
-                            label = composer.modelName.ifBlank { "Model" },
-                            name = "Model",
-                            testTag = "model_chip",
-                            onClick = onOpenModelSheet,
-                            modifier = Modifier.weight(1f, fill = false),
-                        )
-                        effortLabel?.let { effort ->
-                            ComposerChip(
-                                label = effort,
-                                name = "Effort",
-                                testTag = "effort_chip",
-                                onClick = onOpenEffortSheet,
-                                modifier = Modifier.widthIn(max = effortRoom),
-                            )
-                        }
-                        composer.approvals?.let { ApprovalChip(it, onClick = onOpenApprovalSheet) }
-                    }
-                }
-            }
-            val trailing: @Composable () -> Unit = {
-                if (isEditingQueued) {
-                    QuietButton(
-                        label = "Cancel",
-                        onClick = onCancelEdit,
-                        horizontalPadding = 12.dp,
-                    )
-                } else if (ui.showQueueButton) {
-                    QuietButton(
-                        label = "Queue",
-                        onClick = onQueue,
-                        horizontalPadding = 12.dp,
-                        modifier = Modifier.testTag("queue_button"),
-                    )
-                } else if (ui.showMicButton) {
-                    OrtziIconButton(
-                        resId = R.drawable.ic_mic,
-                        contentDescription = "Record a voice note",
-                        onClick = onMicClick,
-                        iconSize = 18.dp,
-                        tint = OrtziColors.Ink,
-                        modifier = Modifier.testTag("composer_mic"),
-                    )
-                }
-
-                if (ui.showActionButton) {
-                    ComposerActionButton(
-                        mode = ui.mode,
-                        enabled = ui.actionEnabled,
-                        submitting = submitting,
-                        onClick = onSubmit,
-                    )
-                }
-            }
-
-            // The room that the chips need to stay readable beside the buttons that show.
-            val measurer = rememberTextMeasurer()
-            val density = LocalDensity.current
-            val chipStyle = LocalTextStyle.current.merge(ComposerChipTextStyle)
-            fun chipWidth(label: String) =
-                with(density) { measurer.measure(label, chipStyle).size.width.toDp() } + ComposerChipFrame
-            val modelWidth = chipWidth(composer.modelName.ifBlank { "Model" })
-            val chipsNeed = min(modelWidth, ComposerModelRoom) +
-                (effortLabel?.let { chipWidth(it) } ?: 0.dp) + shieldRoom
-            val buttonsRoom = when {
-                isEditingQueued || ui.showQueueButton -> ComposerWordButtonsRoom
-                ui.showMicButton && ui.showActionButton -> 96.dp
-                else -> 48.dp
-            }
-
-            BoxWithConstraints(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(start = 2.dp, end = 4.dp, bottom = 2.dp),
-            ) {
-                if (maxWidth - 48.dp - buttonsRoom < chipsNeed) {
-                    Column {
-                        chips(Modifier.fillMaxWidth().padding(start = 8.dp))
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            attach()
-                            Spacer(Modifier.weight(1f))
-                            trailing()
-                        }
-                    }
-                } else {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        attach()
-                        chips(Modifier.weight(1f))
-                        trailing()
-                    }
-                }
-            }
         }
     }
 }
 
-/** The shield after the chips, crossed while nothing asks. It has no label on a phone. */
+private const val COMPOSER_OPEN_MILLIS = 200
+
+/**
+ * The field and the buttons in one row, or, when [open], the field above one row of buttons. Every
+ * part keeps its place in the composition, so the field keeps its focus, its text and its caret.
+ * The system's animator scale applies: with reduced motion there is no movement.
+ */
 @Composable
-private fun ApprovalChip(approvals: Approvals, onClick: () -> Unit) {
-    val label = approvals.rows.firstOrNull { it.choice == approvals.current }?.label.orEmpty()
-    Box(
-        modifier = Modifier
-            .size(48.dp)
-            .clip(RoundedCornerShape(8.dp))
-            .clickable(role = Role.Button, onClick = onClick)
-            .semantics { contentDescription = "Approvals: $label" }
-            .testTag("approval_chip"),
-        contentAlignment = Alignment.Center,
-    ) {
-        OrtziIcon(
-            resId = if (approvals.current == Approval.OFF) R.drawable.ic_shield_off else R.drawable.ic_shield,
-            contentDescription = null,
-            size = 18.dp,
-            tint = OrtziColors.Ink2,
-        )
+private fun ComposerRows(
+    open: Boolean,
+    lead: @Composable () -> Unit,
+    field: @Composable () -> Unit,
+    name: @Composable () -> Unit,
+    trailing: @Composable () -> Unit,
+) {
+    val openness by animateFloatAsState(
+        targetValue = if (open) 1f else 0f,
+        animationSpec = tween(COMPOSER_OPEN_MILLIS, easing = FastOutSlowInEasing),
+        label = "composer_open",
+    )
+    val named = open || openness > 0f
+    Layout(
+        contents = listOf(lead, field, { if (named) name() }, trailing),
+        modifier = Modifier.fillMaxWidth(),
+    ) { (leads, fields, names, trails), constraints ->
+        val loose = constraints.copy(minWidth = 0, minHeight = 0)
+        val width = constraints.maxWidth
+        val side = 6.dp.roundToPx()
+        val before = leads.single().measure(loose)
+        val after = trails.single().measure(loose)
+        val between = (width - before.width - after.width).coerceAtLeast(0)
+        val fieldWidth = lerp(between, width - 2 * side, openness)
+        val text = fields.single().measure(loose.copy(minWidth = fieldWidth, maxWidth = fieldWidth))
+        val control = names.singleOrNull()?.measure(loose.copy(maxWidth = between))
+        val buttons = maxOf(before.height, after.height, control?.height ?: 0)
+        val height = lerp(maxOf(text.height, before.height, after.height), text.height + buttons, openness)
+        layout(width, height) {
+            text.place(lerp(before.width, side, openness), 0)
+            before.place(0, height - before.height)
+            after.place(width - after.width, height - after.height)
+            control?.placeWithLayer(before.width, height - control.height) { alpha = openness }
+        }
     }
 }
 
-private val ComposerChipTextStyle = TextStyle(fontSize = 14.sp, fontWeight = OrtziWeights.Medium)
-
-/** A chip beside its label: both paddings, the gap and the chevron. */
-private val ComposerChipFrame = 31.dp
-
-/** A model chip up to this wide is never cut. A longer name is cut, at this width at the least. */
-private val ComposerModelRoom = 104.dp
-
-/** Two buttons with words: "Queue" and "Steer", or "Cancel" and "Save". */
-private val ComposerWordButtonsRoom = 140.dp
-
-/** One of the composer's quiet chips. [name] is what TalkBack says before the label. */
+/**
+ * The one quiet control of the model, the effort and, when nothing asks, the crossed shield. It
+ * opens the sheet. TalkBack hears the approvals too, and nothing about them until they are read.
+ */
 @Composable
-private fun ComposerChip(
-    label: String,
-    name: String,
-    testTag: String,
+private fun ComposerName(
+    model: String,
+    effort: String?,
+    approvals: Approvals?,
+    sheetOpen: Boolean,
     onClick: () -> Unit,
-    modifier: Modifier = Modifier,
 ) {
+    val spoken = listOfNotNull(
+        "Model $model",
+        effort?.let { "effort $it" },
+        approvals?.rows?.firstOrNull { it.choice == approvals.current }?.let { "approvals ${it.label}" },
+    ).joinToString(", ")
     Row(
-        modifier = modifier
-            .height(48.dp)
-            .widthIn(min = 48.dp)
-            .clip(RoundedCornerShape(8.dp))
-            .clickable(role = Role.Button, onClick = onClick)
-            .padding(horizontal = 6.dp)
-            .semantics { contentDescription = "$name: $label" }
-            .testTag(testTag),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(5.dp),
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        modifier = Modifier
+            .heightIn(min = 48.dp)
+            .widthIn(min = 48.dp)
+            .clip(RoundedCornerShape(24.dp))
+            .background(if (sheetOpen) OrtziColors.Sunk2 else Color.Transparent)
+            .clickable(role = Role.Button, onClick = onClick)
+            .semantics { contentDescription = spoken }
+            .testTag("composer_name")
+            .padding(horizontal = 10.dp),
     ) {
+        if (approvals?.current == Approval.OFF) {
+            OrtziIcon(
+                resId = R.drawable.ic_shield_off,
+                contentDescription = null,
+                size = 15.dp,
+                tint = OrtziColors.Ink2,
+                modifier = Modifier.testTag("composer_name_off"),
+            )
+        }
+        // A long name is cut; the effort beside it stays whole.
         Text(
-            text = label,
+            text = model,
             fontSize = 14.sp,
             fontWeight = OrtziWeights.Medium,
             color = OrtziColors.Ink2,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.weight(1f, fill = false),
+            modifier = Modifier.weight(1f, fill = false).testTag("composer_name_model"),
         )
-        OrtziIcon(
-            resId = R.drawable.ic_chevron_down,
-            contentDescription = null,
-            size = 14.dp,
-            tint = OrtziColors.Ink3,
-        )
+        if (effort != null) {
+            Text(
+                text = effort,
+                fontSize = 14.sp,
+                color = OrtziColors.Ink3,
+                maxLines = 1,
+                softWrap = false,
+                modifier = Modifier.testTag("composer_name_effort"),
+            )
+        }
     }
 }
 
@@ -2433,39 +2427,16 @@ private fun ComposerActionButton(
         ComposerActionMode.SAVE -> "Save queued message"
         ComposerActionMode.SEND -> "Send"
     }
-    val sizeModifier = when (mode) {
-        ComposerActionMode.SEND, ComposerActionMode.STOP -> Modifier.size(48.dp)
-        ComposerActionMode.STEER, ComposerActionMode.SAVE -> Modifier
-            .height(48.dp)
-            .widthIn(min = 48.dp)
-    }
     Box(
         contentAlignment = Alignment.Center,
-        modifier = sizeModifier
-            .clip(RoundedCornerShape(24.dp))
+        modifier = Modifier
+            .size(48.dp)
+            .clip(CircleShape)
             .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
             .semantics { contentDescription = label }
             .testTag("composer_action"),
     ) {
         when (mode) {
-            ComposerActionMode.STEER, ComposerActionMode.SAVE -> {
-                Box(
-                    contentAlignment = Alignment.Center,
-                    modifier = Modifier
-                        .height(40.dp)
-                        .clip(RoundedCornerShape(20.dp))
-                        .background(OrtziColors.Ink)
-                        .padding(horizontal = 16.dp),
-                ) {
-                    Text(
-                        text = if (mode == ComposerActionMode.STEER) "Steer" else "Save",
-                        fontSize = 15.sp,
-                        fontWeight = OrtziWeights.MediumStrong,
-                        color = OrtziColors.Bg,
-                    )
-                }
-            }
-
             ComposerActionMode.STOP -> {
                 Box(
                     contentAlignment = Alignment.Center,
@@ -2483,7 +2454,8 @@ private fun ComposerActionButton(
                 }
             }
 
-            ComposerActionMode.SEND -> {
+            // A steer goes like a message: one round button, with its own words for TalkBack.
+            ComposerActionMode.SEND, ComposerActionMode.STEER, ComposerActionMode.SAVE -> {
                 Box(
                     contentAlignment = Alignment.Center,
                     modifier = Modifier
@@ -2500,7 +2472,7 @@ private fun ComposerActionButton(
                         )
                     } else {
                         OrtziIcon(
-                            resId = R.drawable.ic_arrow_up,
+                            resId = if (mode == ComposerActionMode.SAVE) R.drawable.ic_check else R.drawable.ic_arrow_up,
                             contentDescription = null,
                             size = 16.dp,
                             tint = if (enabled) OrtziColors.Bg else OrtziColors.Ink4,

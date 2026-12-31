@@ -2,15 +2,25 @@ package com.uesteibar.ortzi
 
 import android.os.ParcelFileDescriptor
 import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTextInputSelection
 import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.unit.DpRect
+import androidx.test.espresso.Espresso
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -20,25 +30,27 @@ import org.junit.runner.RunWith
 import org.junit.runners.model.Statement
 import kotlin.math.roundToInt
 
-/** The composer's chips on the widths of common phones, against the fixture backend. */
+/** The composer on the widths of common phones, against the fixture backend. */
 @RunWith(AndroidJUnit4::class)
 class OrtziNarrowComposerTest {
 
-    private annotation class ScreenWidth(val dp: Int)
+    private annotation class Phone(val width: Int, val fontScale: Float = 1f)
 
-    /** The screen takes the test's width before the activity starts, and is given back after. */
+    /** The screen takes the test's size before the activity starts, and is given back after. */
     @get:Rule(order = 0)
     val screen = TestRule { base, description ->
         object : Statement() {
             override fun evaluate() {
                 val density = InstrumentationRegistry.getInstrumentation()
                     .targetContext.resources.displayMetrics.density
-                val width = description.getAnnotation(ScreenWidth::class.java).dp
-                shell("wm size ${(width * density).roundToInt()}x${(800 * density).roundToInt()}")
+                val phone = description.getAnnotation(Phone::class.java)
+                shell("wm size ${(phone.width * density).roundToInt()}x${(800 * density).roundToInt()}")
+                shell("settings put system font_scale ${phone.fontScale}")
                 try {
                     base.evaluate()
                 } finally {
                     shell("wm size reset")
+                    shell("settings put system font_scale 1.0")
                 }
             }
         }
@@ -52,17 +64,13 @@ class OrtziNarrowComposerTest {
         ParcelFileDescriptor.AutoCloseInputStream(pfd).use { it.readBytes() }
     }
 
-    private fun await(tag: String) = rule.waitUntil(5_000) {
-        rule.onAllNodes(hasTestTag(tag), useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
-    }
-
     private fun openById(conversationId: String) {
-        await("home_list")
+        rule.awaitShown("home_list")
         InstrumentationRegistry.getInstrumentation().runOnMainSync {
             (rule.activity.application as OrtziApp).ortziState.openConversation(conversationId)
         }
-        await("chat_screen")
-        await("approval_chip")
+        rule.awaitShown("chat_screen")
+        rule.awaitShown("composer_box")
     }
 
     private fun isCut(label: String): Boolean {
@@ -72,56 +80,122 @@ class OrtziNarrowComposerTest {
         return layouts.single().isLineEllipsized(0)
     }
 
-    private fun bounds(tag: String) = rule.onNodeWithTag(tag).getUnclippedBoundsInRoot()
+    private fun bounds(tag: String) =
+        rule.onNodeWithTag(tag, useUnmergedTree = true).getUnclippedBoundsInRoot()
 
-    private fun assertChipsBesideThePaperclip() {
-        assertTrue(bounds("approval_chip").top < bounds("composer_attach").bottom)
-        assertTrue(bounds("composer_attach").top < bounds("approval_chip").bottom)
+    /** Left to right in one row: every one shares a height with the others and none overlaps. */
+    private fun assertOneRow(vararg tags: String) {
+        val all = tags.map { bounds(it) }
+        val row = all.first()
+        all.forEachIndexed { index, one ->
+            assertTrue("${tags[index]} is not in the row", one.top < row.bottom && row.top < one.bottom)
+        }
+        all.zipWithNext().forEachIndexed { index, (left, right) ->
+            assertTrue("${tags[index]} overlaps ${tags[index + 1]}", left.right.value <= right.left.value + 0.5f)
+        }
+        assertInside(all)
     }
 
-    private fun typeIntoARunningTurn() {
+    private fun assertInside(all: List<DpRect>) {
+        val box = bounds("composer_box")
+        all.forEach { assertTrue("a part leaves the composer", it.left >= box.left && it.right <= box.right) }
+    }
+
+    private fun assertRestIsOneRow() {
+        openById("s_mer378")
+
+        assertFalse("the name stands at rest", rule.shows("composer_name"))
+        assertOneRow("composer_attach", "composer_input", "composer_mic", "composer_action")
+    }
+
+    private fun assertTypingKeepsOneRowOfButtons(modelFits: Boolean) {
         openById("s_mer378")
         rule.onNodeWithTag("composer_input").performTextInput("and the docs")
-        await("queue_button")
-    }
+        rule.awaitShown("queue_button")
+        rule.awaitStill()
 
-    private fun assertChipsReadable() {
-        assertFalse("the model is cut", isCut("Opus 5.6"))
+        assertOneRow("composer_attach", "composer_name", "queue_button", "composer_action")
+        assertTrue("the text is not above the buttons", bounds("composer_input").bottom <= bounds("composer_name").top)
         assertFalse("the effort is cut", isCut("High"))
+        if (modelFits) assertFalse("the model is cut", isCut("Opus 5.6"))
     }
 
     @Test
-    @ScreenWidth(360)
-    fun aMessageTypedIntoARunningTurnLeavesTheChipsReadable() {
-        typeIntoARunningTurn()
-
-        assertChipsReadable()
-        assertTrue(bounds("approval_chip").bottom <= bounds("composer_action").top)
-    }
+    @Phone(320)
+    fun aComposerAtRestIsOneRowAt320() = assertRestIsOneRow()
 
     @Test
-    @ScreenWidth(411)
-    fun aWiderPhoneKeepsThemReadableToo() {
-        typeIntoARunningTurn()
+    @Phone(360)
+    fun aComposerAtRestIsOneRowAt360() = assertRestIsOneRow()
 
-        assertChipsReadable()
-    }
-
-    /** The composer keeps its height when a turn starts and ends, so the transcript does not move. */
     @Test
-    @ScreenWidth(411)
-    fun aWatchedTurnKeepsOneLineOnAWiderPhone() {
+    @Phone(411)
+    fun aComposerAtRestIsOneRowAt411() = assertRestIsOneRow()
+
+    @Test
+    @Phone(320)
+    fun aMessageTypedIntoARunningTurnHasOneRowOfButtonsAt320() =
+        assertTypingKeepsOneRowOfButtons(modelFits = false)
+
+    @Test
+    @Phone(360)
+    fun aMessageTypedIntoARunningTurnHasOneRowOfButtonsAt360() =
+        assertTypingKeepsOneRowOfButtons(modelFits = true)
+
+    @Test
+    @Phone(411)
+    fun aMessageTypedIntoARunningTurnHasOneRowOfButtonsAt411() =
+        assertTypingKeepsOneRowOfButtons(modelFits = true)
+
+    @Test
+    @Phone(360)
+    fun theFieldKeepsTheFocusTheTextAndTheCaretWhileTheComposerChangesShape() {
         openById("s_mer378")
+        val atRest = bounds("composer_input")
 
-        assertChipsBesideThePaperclip()
-        assertChipsReadable()
+        rule.onNodeWithTag("composer_input").performClick()
+        rule.awaitShown("composer_name")
+        rule.onNodeWithTag("composer_input").assertIsFocused()
+        assertTrue("the field did not take the whole row", bounds("composer_input").left < atRest.left)
+
+        rule.onNodeWithTag("composer_input").performTextInput("and docs")
+        rule.onNodeWithTag("composer_input").performTextInputSelection(TextRange(4))
+        rule.onNodeWithTag("composer_input").performTextInput("the ")
+        // A keyboard still on its way up would take the Back that is meant for the sheet.
+        rule.awaitStill()
+        Espresso.closeSoftKeyboard()
+        rule.awaitStill()
+
+        rule.openControls()
+        rule.closeControls()
+
+        val field = rule.onNodeWithTag("composer_input").fetchSemanticsNode().config
+        assertEquals("and the docs", field[SemanticsProperties.EditableText].text)
+        assertEquals(TextRange(8), field[SemanticsProperties.TextSelectionRange])
     }
 
     @Test
-    @ScreenWidth(360)
-    fun anIdleChatKeepsTheChipsBesideThePaperclip() {
-        openById("c_orbit")
+    @Phone(320)
+    fun offStandsAsItsShieldAtRestAndBeforeTheNameWhenOpen() {
+        openById("s_q4")
 
-        assertChipsBesideThePaperclip()
+        assertOneRow("composer_attach", "composer_input", "composer_off", "composer_mic")
+
+        rule.openComposer()
+        rule.awaitNotShown("composer_off")
+        assertTrue(rule.shows("composer_name_off"))
+    }
+
+    @Test
+    @Phone(320, fontScale = 1.3f)
+    fun theSheetHoldsOnANarrowPhoneWithLargerText() {
+        openById("s_mer378")
+        rule.openControls()
+
+        rule.onNodeWithTag("controls_approval_off").performScrollTo().assertIsDisplayed()
+        rule.onNodeWithTag("controls_approval_detail").performScrollTo().assertIsDisplayed()
+        val sheet = bounds("controls_sheet")
+        val off = bounds("controls_approval_off")
+        assertTrue("a part leaves the sheet", off.right <= sheet.right)
     }
 }

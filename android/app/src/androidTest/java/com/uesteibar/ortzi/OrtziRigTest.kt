@@ -36,6 +36,7 @@ import org.junit.Assume.assumeTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
+import uniffi.ortzi_core.Effort
 import uniffi.ortzi_core.ItemBody
 import uniffi.ortzi_core.PlaceRef
 import uniffi.ortzi_core.Request
@@ -405,17 +406,14 @@ class OrtziRigTest {
             .assertIsDisplayed()
         rule.onNodeWithText(typedText).assertIsDisplayed()
 
-        // Wait without leaving the draft: the model chip learns the model name and typed text stays
-        waitUntilOrExplain(30_000, "draft chips to show fake-model and High") {
+        // Wait without leaving the draft: the composer's name learns the model and typed text stays
+        waitUntilOrExplain(30_000, "the draft's name to show fake-model and High") {
             rule.onAllNodes(hasTestTag("draft_screen")).fetchSemanticsNodes().isNotEmpty() &&
-                rule.onAllNodes(hasTestTag("model_chip") and hasText("fake-model"))
-                    .fetchSemanticsNodes().isNotEmpty() &&
-                rule.onAllNodes(hasTestTag("effort_chip") and hasText("High"))
+                rule.onAllNodes(hasTestTag("composer_name") and hasText("fake-model") and hasText("High"))
                     .fetchSemanticsNodes().isNotEmpty()
         }
         rule.onNodeWithTag("draft_screen").assertIsDisplayed()
-        rule.onNode(hasTestTag("model_chip") and hasText("fake-model")).assertIsDisplayed()
-        rule.onNode(hasTestTag("effort_chip") and hasText("High")).assertIsDisplayed()
+        rule.onNode(hasTestTag("composer_name") and hasText("fake-model") and hasText("High")).assertIsDisplayed()
         rule.onNodeWithText(typedText).assertIsDisplayed()
     }
 
@@ -993,17 +991,17 @@ class OrtziRigTest {
         val appState = appState()
         val sessionId = createAtlasSession(appState, "[[say Ready.]]", expectedReply = "Ready.")
 
-        // Open the effort sheet and take Low, which closes it
-        rule.onNodeWithTag("effort_chip").assertIsDisplayed().performClick()
-        waitForTag("effort_low")
-        rule.onNodeWithTag("effort_low").assertIsDisplayed().performClick()
-        waitUntilOrExplain(10_000, "effort sheet to dismiss") {
-            rule.onAllNodes(hasTestTag("effort_sheet")).fetchSemanticsNodes().isEmpty()
+        // Open the sheet of the name and take Low on the slider
+        rule.openControls()
+        waitForTag("controls_effort_slider")
+        val levels = appState().let { state ->
+            val inUse = checkNotNull(state.conversation).composer.modelId
+            checkNotNull(ModelSelector.find(state.models("", conversationId = sessionId, all = true), inUse)).efforts
         }
-        waitUntilOrExplain(15_000, "effort chip to show Low before restart") {
-            rule.onAllNodes(hasTestTag("effort_chip") and hasText("Low"))
-                .fetchSemanticsNodes().isNotEmpty()
-        }
+        rule.takeStop(levels.indexOf(Effort.LOW))
+        waitUntilOrExplain(10_000, "the slider to hold Low") { rule.sliderLevel() == "Low" }
+        rule.closeControls()
+        waitForName("Low")
 
         // Allow session.mutate to settle on the gateway before full app restart
         Thread.sleep(2_500L)
@@ -1024,13 +1022,10 @@ class OrtziRigTest {
         }
         rule.onNodeWithTag("session_$sessionId").performClick()
 
-        // Chip shows Low after reopening from the gateway
-        waitUntilOrExplain(30_000, "effort chip to show Low after restart") {
-            rule.onAllNodes(hasTestTag("chat_screen")).fetchSemanticsNodes().isNotEmpty() &&
-                rule.onAllNodes(hasTestTag("effort_chip") and hasText("Low"))
-                    .fetchSemanticsNodes().isNotEmpty()
-        }
-        rule.onNode(hasTestTag("effort_chip") and hasText("Low")).assertIsDisplayed()
+        // The name shows Low after reopening from the gateway
+        waitForTag("chat_screen")
+        waitForName("Low")
+        rule.onNode(hasTestTag("composer_name") and hasText("Low")).assertIsDisplayed()
     }
 
     @Test
@@ -1053,7 +1048,7 @@ class OrtziRigTest {
             }
             waitForTag("model_match_$modelId")
             rule.onNodeWithTag("model_match_$modelId").performClick()
-            waitForChip(SECOND_MODEL)
+            waitForName(SECOND_MODEL)
 
             // Take the rig's first model off the list. His use of it would bring it back after a
             // restart, so only the stored preferences can keep it away.
@@ -1084,8 +1079,8 @@ class OrtziRigTest {
             waitForTag("session_$sessionId")
             rule.onNodeWithTag("session_$sessionId").performClick()
 
-            // The chip now comes from the gateway's session, not from the tap.
-            waitForChip(SECOND_MODEL)
+            // The name now comes from the gateway's session, not from the tap.
+            waitForName(SECOND_MODEL)
             openModelSheet()
             waitForTag("model_opt_$modelId")
             rule.onAllNodes(hasTestTag("model_opt_$firstId")).assertCountEquals(0)
@@ -1095,9 +1090,8 @@ class OrtziRigTest {
     }
 
     private fun openModelSheet() {
-        waitForTag("model_chip")
-        rule.onNodeWithTag("model_chip").performClick()
-        waitForTag("model_sheet")
+        waitForTag("composer_input")
+        rule.openAllModels()
     }
 
     private fun waitForTag(tag: String) {
@@ -1106,11 +1100,15 @@ class OrtziRigTest {
         }
     }
 
-    private fun waitForChip(modelName: String) {
-        waitUntilOrExplain(30_000, "model chip to show $modelName") {
-            rule.onAllNodes(hasTestTag("model_sheet")).fetchSemanticsNodes().isEmpty() &&
-                rule.onAllNodes(hasTestTag("model_chip") and hasText(modelName, substring = true))
-                    .fetchSemanticsNodes().isNotEmpty()
+    /** Closes the sheets, opens the composer and waits for its name to say [part]. */
+    private fun waitForName(part: String) {
+        waitUntilOrExplain(30_000, "the model sheet to close") { !rule.shows("model_sheet") }
+        if (rule.shows("controls_sheet")) rule.closeControls()
+        waitForTag("composer_input")
+        rule.openComposer()
+        waitUntilOrExplain(30_000, "the composer's name to show $part") {
+            rule.onAllNodes(hasTestTag("composer_name") and hasText(part, substring = true))
+                .fetchSemanticsNodes().isNotEmpty()
         }
     }
 

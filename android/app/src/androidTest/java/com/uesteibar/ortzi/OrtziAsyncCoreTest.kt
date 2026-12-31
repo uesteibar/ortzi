@@ -99,14 +99,10 @@ class OrtziAsyncCoreTest {
         rule.onNodeWithTag("composer_action").assertIsNotEnabled()
 
         // Screen stays completely usable while createSession is waiting (e.g. open/close model sheet)
-        rule.onNodeWithTag("model_chip").performClick()
-        rule.waitUntil(5_000) {
-            rule.onAllNodes(hasTestTag("model_sheet")).fetchSemanticsNodes().isNotEmpty()
-        }
+        rule.openAllModels()
         Espresso.pressBack()
-        rule.waitUntil(5_000) {
-            rule.onAllNodes(hasTestTag("model_sheet")).fetchSemanticsNodes().isEmpty()
-        }
+        rule.awaitNotShown("model_sheet")
+        rule.closeControls()
         rule.onNodeWithTag("composer_sending_spinner", useUnmergedTree = true).assertIsDisplayed()
 
         // Release refusal -> reason shows in snackbar and draft keeps its text

@@ -239,22 +239,16 @@ class OrtziAndroid18Test {
         // Open Civic's bot chat -> model picker receives conversationId="c_civic" and shows Civic's model only
         rule.onNodeWithTag("home_list").performScrollToNode(hasTestTag("bot_hit_civic"))
         rule.onNodeWithTag("bot_hit_civic").performClick()
-        rule.waitUntil(5_000) {
-            rule.onAllNodes(hasTestTag("model_chip")).fetchSemanticsNodes().isNotEmpty()
-        }
-        rule.onNodeWithTag("model_chip").performClick()
-        rule.waitUntil(5_000) {
-            rule.onAllNodes(hasTestTag("model_sheet")).fetchSemanticsNodes().isNotEmpty()
-        }
+        rule.awaitShown("composer_input")
+        rule.openAllModels()
         rule.onNodeWithText("Civic Exclusive").assertIsDisplayed()
         rule.onAllNodes(hasText("Orbit Exclusive")).assertCountEquals(0)
         assertTrue("Expected conversationId=c_civic scope, got $seenScopes", (null to "c_civic") in seenScopes)
 
         // Close sheet, return home, open draft for Orbit -> model picker receives botId="orbit" and shows Orbit's model only
         Espresso.pressBack()
-        rule.waitUntil(5_000) {
-            rule.onAllNodes(hasTestTag("model_sheet")).fetchSemanticsNodes().isEmpty()
-        }
+        rule.awaitNotShown("model_sheet")
+        rule.closeControls()
         rule.onNodeWithTag("chat_up").performClick()
         rule.waitUntil(5_000) {
             rule.onAllNodes(hasTestTag("home_plus")).fetchSemanticsNodes().isNotEmpty()
@@ -264,10 +258,7 @@ class OrtziAndroid18Test {
             rule.onAllNodes(hasTestTag("draft_screen")).fetchSemanticsNodes().isNotEmpty()
         }
         Espresso.closeSoftKeyboard()
-        rule.onNodeWithTag("model_chip").performClick()
-        rule.waitUntil(5_000) {
-            rule.onAllNodes(hasTestTag("model_sheet")).fetchSemanticsNodes().isNotEmpty()
-        }
+        rule.openAllModels()
         rule.onNodeWithText("Orbit Exclusive").assertIsDisplayed()
         rule.onAllNodes(hasText("Civic Exclusive")).assertCountEquals(0)
         assertTrue("Expected botId=orbit scope, got $seenScopes", ("orbit" to null) in seenScopes)

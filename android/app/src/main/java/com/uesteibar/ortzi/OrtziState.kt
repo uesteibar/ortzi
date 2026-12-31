@@ -184,10 +184,7 @@ class OrtziState(
     var showModelSheet: Boolean by mutableStateOf(false)
         private set
 
-    var showEffortSheet: Boolean by mutableStateOf(false)
-        private set
-
-    var showApprovalSheet: Boolean by mutableStateOf(false)
+    var showControlsSheet: Boolean by mutableStateOf(false)
         private set
 
     var snackbar: SnackbarNotice? by mutableStateOf(null)
@@ -560,8 +557,7 @@ class OrtziState(
         trail = emptyList()
         unlisted.clear()
         showModelSheet = false
-        showEffortSheet = false
-        showApprovalSheet = false
+        showControlsSheet = false
         snackbar = null
         drafts = emptyMap()
         attachedFiles = emptyMap()
@@ -851,26 +847,17 @@ class OrtziState(
         showModelSheet = false
     }
 
-    fun openEffortSheet() {
+    /** The one sheet of the composer's name: model, effort and approvals. */
+    fun openControls() {
         turnedDown = null
-        showEffortSheet = true
+        showControlsSheet = true
     }
 
-    fun closeEffortSheet() {
-        showEffortSheet = false
-    }
-
-    fun openApprovalSheet() {
-        turnedDown = null
-        showApprovalSheet = true
-    }
-
-    fun closeApprovalSheet() {
-        showApprovalSheet = false
+    fun closeControls() {
+        showControlsSheet = false
     }
 
     fun selectApproval(approval: Approval) {
-        showApprovalSheet = false
         turnedDown = null
         val convId = openConversationId
         if (convId != null) {
@@ -902,7 +889,6 @@ class OrtziState(
     }
 
     fun selectEffort(effort: Effort) {
-        showEffortSheet = false
         turnedDown = null
         val convId = openConversationId
         if (convId != null) {
@@ -1476,8 +1462,7 @@ class OrtziState(
         searchOpen = false
         closeAllSessions()
         showModelSheet = false
-        showEffortSheet = false
-        showApprovalSheet = false
+        showControlsSheet = false
         sharedIncomingError = null
 
         val reader = attachmentReader

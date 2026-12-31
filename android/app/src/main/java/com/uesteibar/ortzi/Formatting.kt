@@ -170,10 +170,10 @@ object ModelSelector {
         list.groups.firstNotNullOfOrNull { group -> group.models.find { it.id == modelId } }
 
     /**
-     * What the effort chip says, or null for no chip: the model has no effort setting.
+     * The effort beside the model's name, or null for none: the model has no effort setting.
      * [option] is null while the models are not listed: then nothing says a model has none.
      */
-    fun effortChipLabel(effort: Effort, option: ModelOption?): String? =
+    fun nameEffort(effort: Effort, option: ModelOption?): String? =
         if (option != null && option.efforts.isEmpty()) null else Formatting.effortLabel(effort)
 
     /**
