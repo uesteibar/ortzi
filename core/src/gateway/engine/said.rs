@@ -29,8 +29,9 @@ const ASSISTANT: &str = "assistant";
 /// What the gateway puts around a match, and where it cut the text.
 const MARKS: [&str; 2] = [">>>", "<<<"];
 const CUT: &str = "...";
-/// What only the calls of tools have, which the gateway searches too.
-const CALLS: [&str; 2] = ["\\\"", "\"arguments\""];
+/// What only the calls of tools have, which the gateway searches too: they are stored as JSON
+/// within JSON.
+const CALLS: [&str; 3] = ["\"arguments\"", r#"\""#, r"\n"];
 
 #[derive(Default)]
 pub(in crate::gateway) struct Searches {
