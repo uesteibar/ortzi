@@ -167,7 +167,7 @@ private fun HeadingText(heading: MdBlock.Heading, color: Color) {
     Text(
         text = heading.text,
         fontFamily = AlloChatFontFamily,
-        fontWeight = OrtziWeights.BoldTitle,
+        fontWeight = OrtziWeights.SemiBold,
         fontSize = size,
         lineHeight = size * 1.4f,
         color = color,

@@ -167,7 +167,7 @@ private fun Header(request: Request) {
         horizontalArrangement = Arrangement.spacedBy(9.dp),
     ) {
         // Beside the first line of a title that wraps.
-        StatusMark(mark = Mark.NEEDS_YOU, modifier = Modifier.padding(top = 7.5.dp))
+        SignMark(mark = Mark.NEEDS_YOU, modifier = Modifier.padding(top = 4.5.dp))
         Text(
             text = request.title,
             fontSize = 16.sp,

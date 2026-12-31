@@ -280,7 +280,7 @@ class OrtziAllSessionsTest {
         rule.onNodeWithTag("session_s_q4").performTouchInput { longClick() }
         await("row_menu_sheet")
         rule.onNodeWithText("Mark unread").performClick()
-        await("session_mark_s_q4")
+        rule.waitUntil(5_000) { rule.spokenOn("session_s_q4") == listOf("Unread") }
         awaitGone("session_time_s_q4")
     }
 

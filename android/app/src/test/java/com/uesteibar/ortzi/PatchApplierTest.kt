@@ -761,17 +761,7 @@ class PatchApplierTest {
     }
 
     @Test
-    fun facePathGeometryScalesFrom100SquareAndParsesHexColours() {
-        assertEquals(0.48f, FacePathGeometry.scaleFactor(48f, 48f), 0.0001f)
-        assertEquals(0.24f, FacePathGeometry.scaleFactor(24f, 48f), 0.0001f)
-        assertEquals(0f, FacePathGeometry.scaleFactor(0f, 48f), 0.0001f)
-        assertEquals(11f, FacePathGeometry.imageCornerRadius(40f), 0.0001f)
-        assertEquals(13.2f, FacePathGeometry.imageCornerRadius(48f), 0.0001f)
-        assertEquals(0f, FacePathGeometry.imageCornerRadius(-4f), 0.0001f)
-        assertEquals(0f to 0f, FacePathGeometry.squareOrigin(48f, 48f))
-        assertEquals(12f to 0f, FacePathGeometry.squareOrigin(72f, 48f))
-        assertEquals(0f to 10f, FacePathGeometry.squareOrigin(40f, 60f))
-
+    fun facePathGeometryReadsHexColoursAndPictureAddresses() {
         assertEquals(0xFFF2701DL, FacePathGeometry.parseHexColorArgb("#f2701d"))
         assertEquals(0xFFFFFFFFL, FacePathGeometry.parseHexColorArgb("#ffffff"))
         assertEquals(0xFF9B9BA1L, FacePathGeometry.parseHexColorArgb("invalid"))

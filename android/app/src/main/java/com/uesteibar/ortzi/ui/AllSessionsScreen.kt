@@ -52,6 +52,7 @@ import com.uesteibar.ortzi.R
 import com.uesteibar.ortzi.SessionFilter
 import com.uesteibar.ortzi.theme.OrtziBaseTextStyle
 import com.uesteibar.ortzi.theme.OrtziColors
+import com.uesteibar.ortzi.theme.OrtziRadii
 import com.uesteibar.ortzi.theme.OrtziWeights
 import uniffi.ortzi_core.BotRow
 import uniffi.ortzi_core.Connection
@@ -194,12 +195,11 @@ private fun AllSessionsTopBar(
             tint = OrtziColors.Ink,
             modifier = Modifier.testTag("all_up"),
         )
-        Box(
-            modifier = Modifier.padding(start = 2.dp, end = 8.dp),
-            contentAlignment = Alignment.Center,
-        ) {
-            BotFace(face = bot.face, size = 24.dp)
-        }
+        BotFace(
+            face = bot.face,
+            size = 30.dp,
+            modifier = Modifier.padding(end = 6.dp),
+        )
         Column(modifier = Modifier.weight(1f)) {
             Text(
                 text = bot.name,
@@ -248,7 +248,7 @@ private fun FilterField(
         decorationBox = { innerTextField ->
             Row(
                 modifier = Modifier
-                    .background(OrtziColors.Sunk, RoundedCornerShape(14.dp))
+                    .background(OrtziColors.Sunk, RoundedCornerShape(OrtziRadii.R3))
                     .heightIn(min = 48.dp)
                     .padding(horizontal = 14.dp),
                 verticalAlignment = Alignment.CenterVertically,
@@ -328,7 +328,7 @@ private fun ProjectHeaderRow(
                 resId = R.drawable.ic_chevron_right,
                 contentDescription = null,
                 size = 14.dp,
-                tint = OrtziColors.ChevronMuted,
+                tint = OrtziColors.Ink4,
                 modifier = Modifier
                     .padding(end = 3.dp)
                     .rotate(chevronRotation),
@@ -336,7 +336,7 @@ private fun ProjectHeaderRow(
             Text(
                 text = project.name,
                 fontSize = 13.sp,
-                fontWeight = OrtziWeights.MediumStrong,
+                fontWeight = OrtziWeights.Medium,
                 color = OrtziColors.Ink3,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
@@ -349,17 +349,7 @@ private fun ProjectHeaderRow(
                 color = OrtziColors.Ink3,
                 maxLines = 1,
             )
-            if (collapsed && project.mark != Mark.NONE) {
-                Box(
-                    modifier = Modifier.padding(start = 4.dp),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    StatusMark(
-                        mark = project.mark,
-                        modifier = Modifier.testTag("project_mark_$projectKey"),
-                    )
-                }
-            }
+            SignMark(mark = if (collapsed) project.mark else Mark.NONE, startGap = 4.dp)
         }
 
         if (project.id != null) {

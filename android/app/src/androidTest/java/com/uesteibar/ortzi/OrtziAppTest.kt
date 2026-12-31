@@ -46,12 +46,7 @@ class OrtziAppTest {
         // Count "41" and one Needs-you mark stay visible on the collapsed header
         rule.onNodeWithTag("project_toggle_orbit:p_meridian").assertIsDisplayed()
         rule.onNodeWithText("41").assertIsDisplayed()
-        val projectMark = rule.onNodeWithTag("project_mark_orbit:p_meridian", useUnmergedTree = true)
-        projectMark.assertIsDisplayed()
-        assertEquals(
-            listOf("Needs you"),
-            projectMark.fetchSemanticsNode().config[SemanticsProperties.ContentDescription],
-        )
+        assertEquals(listOf("Needs you"), rule.spokenOn("project_toggle_orbit:p_meridian"))
 
         // Simulate app restart (fresh OrtziState + Activity recreation reading SharedPreferences)
         InstrumentationRegistry.getInstrumentation().runOnMainSync {
@@ -64,7 +59,7 @@ class OrtziAppTest {
         openAllSessions("orbit")
         rule.onNodeWithTag("project_row_orbit:p_meridian").assertIsDisplayed()
         rule.onNodeWithText("41").assertIsDisplayed()
-        rule.onNodeWithTag("project_mark_orbit:p_meridian", useUnmergedTree = true).assertIsDisplayed()
+        assertEquals(listOf("Needs you"), rule.spokenOn("project_toggle_orbit:p_meridian"))
         rule.onAllNodes(hasTestTag("session_s_mer378")).assertCountEquals(0)
     }
 
@@ -136,14 +131,12 @@ class OrtziAppTest {
     fun approval_allowOnceDismissesCardShowsReceiptAndRemovesFromNeedsYou() {
         // Home first. Orbit's mark says its unread reply, not the work of its sessions.
         rule.onNodeWithTag("bot_row_orbit").assertIsDisplayed()
-        val orbitMark = rule.onNodeWithTag("bot_mark_orbit", useUnmergedTree = true)
-        orbitMark.assertIsDisplayed()
-        val markDesc = orbitMark.fetchSemanticsNode().config[SemanticsProperties.ContentDescription]
-        assertEquals(listOf("Unread reply"), markDesc)
-        // Quiet line under collapsed Orbit shows session work separately.
-        rule.onNodeWithTag("else_orbit").assertIsDisplayed()
-        rule.onNodeWithText("2 working", substring = true).assertIsDisplayed()
-        rule.onNodeWithText("1 needs you", substring = true).assertIsDisplayed()
+        assertEquals(listOf("Unread"), rule.spokenOn("bot_hit_orbit"))
+        // The number in place of the chevron says the work of the sessions, and all of it aloud.
+        assertEquals(
+            listOf("Sessions of Orbit, 1 needs you, 2 working, 1 unread"),
+            rule.spokenOn("bot_toggle_orbit"),
+        )
 
         // Needs you has both rows, and the approval's row opens its conversation with the card.
         rule.onNodeWithTag("need_c_juno").assertIsDisplayed()
@@ -329,14 +322,14 @@ class OrtziAppTest {
                 rule.onAllNodes(hasTestTag("chat_screen")).fetchSemanticsNodes().isEmpty()
         }
 
-        // Scroll Home to Vesta, the fixture bot with a data-URL avatar picture (drawn in a 48dp rounded square)
+        // Scroll Home to Vesta, the fixture bot with a data-URL avatar picture (drawn at 44 dp)
         rule.onNodeWithTag("home_list").performScrollToNode(hasTestTag("bot_row_vesta"))
         rule.onNodeWithTag("bot_row_vesta").assertIsDisplayed()
         val homeImgNodes = rule.onAllNodes(hasTestTag("face_image"), useUnmergedTree = true)
             .fetchSemanticsNodes()
         assertEquals(1, homeImgNodes.size)
-        assertEquals(48f, homeImgNodes[0].layoutInfo.width / density, 1f)
-        assertEquals(48f, homeImgNodes[0].layoutInfo.height / density, 1f)
+        assertEquals(44f, homeImgNodes[0].layoutInfo.width / density, 1f)
+        assertEquals(44f, homeImgNodes[0].layoutInfo.height / density, 1f)
 
         // Open Vesta's chat: top bar face draws via the image branch in a 24dp rounded square
         rule.onNodeWithTag("bot_hit_vesta").performClick()

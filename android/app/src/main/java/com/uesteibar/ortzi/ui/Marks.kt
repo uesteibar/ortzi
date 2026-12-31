@@ -21,49 +21,8 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.uesteibar.ortzi.theme.OrtziColors
-import uniffi.ortzi_core.Mark
 
-@Composable
-fun StatusMark(
-    mark: Mark,
-    modifier: Modifier = Modifier,
-    dotSize: Dp = 7.dp,
-) {
-    when (mark) {
-        Mark.NEEDS_YOU -> {
-            Canvas(
-                modifier = modifier
-                    .size(dotSize)
-                    .semantics {
-                        role = Role.Image
-                        contentDescription = "Needs you"
-                    },
-            ) {
-                drawCircle(color = OrtziColors.Att)
-            }
-        }
-
-        Mark.UNREAD -> {
-            Canvas(
-                modifier = modifier
-                    .size(dotSize)
-                    .semantics {
-                        role = Role.Image
-                        contentDescription = "Unread reply"
-                    },
-            ) {
-                drawCircle(color = OrtziColors.Ink)
-            }
-        }
-
-        Mark.WORKING -> {
-            WorkingSpinner(modifier = modifier)
-        }
-
-        Mark.NONE -> Unit
-    }
-}
-
+/** The ring: the connection, a turn that runs and the tasks. The state of a conversation is [SignMark]. */
 @Composable
 fun WorkingSpinner(
     modifier: Modifier = Modifier,

@@ -1,55 +1,94 @@
 package com.uesteibar.ortzi.ui
 
+import android.graphics.Bitmap
 import android.graphics.BitmapFactory
-import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.Image
+import android.util.LruCache
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Canvas
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.ImageBitmap
-import androidx.compose.ui.graphics.Matrix
+import androidx.compose.ui.graphics.ImageShader
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.ShaderBrush
 import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.graphics.asImageBitmap
-import androidx.compose.ui.graphics.drawscope.Fill
+import androidx.compose.ui.graphics.drawscope.CanvasDrawScope
+import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.scale
-import androidx.compose.ui.graphics.drawscope.translate
+import androidx.compose.ui.graphics.drawscope.withTransform
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.PathParser
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.LayoutDirection
+import androidx.core.graphics.scale
 import uniffi.ortzi_core.Face
 import uniffi.ortzi_core.FacePath
 import uniffi.ortzi_core.FaceShape
+import uniffi.ortzi_core.Mark
 import java.util.Base64
 import java.util.Locale
+import kotlin.math.roundToInt
 
 private const val VIEWBOX = 40f
 private const val PATHS_VIEWBOX = 100f
-private const val SQUIRCLE_CORNER_RADIUS = 11f
 
-internal object FacePathGeometry {
-    const val IMAGE_CORNER_RATIO = SQUIRCLE_CORNER_RADIUS / VIEWBOX
+/** The part of a picture that can be seen, in parts of 1. */
+internal data class VisibleBox(val left: Float, val top: Float, val right: Float, val bottom: Float)
 
-    fun imageCornerRadius(size: Float): Float = size.coerceAtLeast(0f) * IMAGE_CORNER_RATIO
+/** Trims the empty margin of a picture, so that all avatars have one visual size. */
+internal object FaceTrim {
+    /** The longer side of the visible part, in parts of the avatar. */
+    const val FIT = 0.95f
 
-    fun scaleFactor(canvasWidth: Float, canvasHeight: Float): Float =
-        minOf(canvasWidth, canvasHeight).coerceAtLeast(0f) / PATHS_VIEWBOX
+    /** The corners of a picture without transparency, in parts of its size. */
+    const val CORNER = 0.275f
 
-    fun squareOrigin(canvasWidth: Float, canvasHeight: Float): Pair<Float, Float> {
-        val side = minOf(canvasWidth, canvasHeight).coerceAtLeast(0f)
-        return ((canvasWidth - side) / 2f) to ((canvasHeight - side) / 2f)
+    /** Over 16 % of 255. */
+    private const val VISIBLE_ALPHA = 41
+
+    /** Null when nothing can be seen. */
+    fun visibleBox(argb: IntArray, width: Int, height: Int): VisibleBox? {
+        var left = width
+        var top = height
+        var right = -1
+        var bottom = -1
+        for (y in 0 until height) {
+            for (x in 0 until width) {
+                if (argb[y * width + x] ushr 24 < VISIBLE_ALPHA) continue
+                if (x < left) left = x
+                if (x > right) right = x
+                if (y < top) top = y
+                bottom = y
+            }
+        }
+        if (right < 0) return null
+        return VisibleBox(
+            left = left.toFloat() / width,
+            top = top.toFloat() / height,
+            right = (right + 1).toFloat() / width,
+            bottom = (bottom + 1).toFloat() / height,
+        )
     }
 
+    fun isOpaque(argb: IntArray): Boolean = argb.all { it ushr 24 == 0xFF }
+}
+
+internal object FacePathGeometry {
     fun parseHexColorArgb(hex: String): Long {
         val clean = hex.removePrefix("#")
         val value = clean.toLongOrNull(16) ?: 0x9B9BA1L
@@ -74,14 +113,52 @@ internal object FacePathGeometry {
     }
 }
 
-private fun decodeFaceBitmap(dataUrl: String): ImageBitmap? {
+/** The longer side of an uploaded picture that is kept: that of the largest avatar on a dense screen. */
+private const val PICTURE_PX = 192
+
+/** Reading in steps skips pixels, so it stops this many times over [PICTURE_PX]. */
+private const val READ_OVER = 4
+
+private fun decodeFaceBitmap(dataUrl: String): Bitmap? {
     val bytes = FacePathGeometry.decodeImageDataUrl(dataUrl) ?: return null
     if (bytes.isEmpty()) return null
     return try {
-        BitmapFactory.decodeByteArray(bytes, 0, bytes.size)?.asImageBitmap()
+        val options = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options)
+        val longer = maxOf(options.outWidth, options.outHeight)
+        options.inJustDecodeBounds = false
+        options.inSampleSize = 1
+        while (longer / (options.inSampleSize * 2) >= PICTURE_PX * READ_OVER) options.inSampleSize *= 2
+        BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options)?.let(::shrink)
     } catch (_: Throwable) {
         null
     }
+}
+
+/** By halves, as one large step leaves rough edges in the picture. */
+private fun shrink(picture: Bitmap): Bitmap {
+    var small = picture
+    while (true) {
+        val longer = maxOf(small.width, small.height)
+        if (longer <= PICTURE_PX) return small
+        val part = maxOf(0.5f, PICTURE_PX.toFloat() / longer)
+        small = small.scale(
+            width = (small.width * part).roundToInt().coerceAtLeast(1),
+            height = (small.height * part).roundToInt().coerceAtLeast(1),
+        )
+    }
+}
+
+private fun withRoundCorners(picture: Bitmap): Bitmap {
+    val size = Size(picture.width.toFloat(), picture.height.toFloat())
+    val round = ImageBitmap(picture.width, picture.height)
+    CanvasDrawScope().draw(Density(1f), LayoutDirection.Ltr, Canvas(round), size) {
+        drawRoundRect(
+            brush = ShaderBrush(ImageShader(picture.asImageBitmap())),
+            cornerRadius = CornerRadius(size.minDimension * FaceTrim.CORNER),
+        )
+    }
+    return round.asAndroidBitmap()
 }
 
 private data class ParsedFacePath(
@@ -143,148 +220,156 @@ private fun eyeYFor(shape: FaceShape): Float = when (shape) {
 }
 
 /**
- * Draws a bot's face matching docs/mocks/r3/shared/avatars.js.
+ * The avatar of a bot: a sealed picture. What is in it is of no interest to who draws it.
+ * [box] is its visible part. [paint] draws all of it, in the units of [width] and [height].
+ */
+internal class FacePicture(
+    val tag: String?,
+    private val width: Float,
+    private val height: Float,
+    private val box: VisibleBox,
+    private val paint: DrawScope.() -> Unit,
+) {
+    /** Fits the visible part into the avatar and centres it. */
+    fun drawIn(scope: DrawScope) = with(scope) {
+        val boxWidth = (box.right - box.left) * width
+        val boxHeight = (box.bottom - box.top) * height
+        val factor = size.minDimension * FaceTrim.FIT / maxOf(boxWidth, boxHeight)
+        val centerX = (box.left + box.right) / 2f * width
+        val centerY = (box.top + box.bottom) / 2f * height
+        withTransform({
+            translate(size.width / 2f - centerX * factor, size.height / 2f - centerY * factor)
+            scale(factor, factor, Offset.Zero)
+        }) { paint() }
+    }
+}
+
+/** The side of the raster on which a drawn picture is measured. */
+private const val MEASURE_PX = 128
+
+private fun drawnPicture(tag: String?, viewbox: Float, paint: DrawScope.() -> Unit): FacePicture? {
+    val raster = ImageBitmap(MEASURE_PX, MEASURE_PX)
+    val side = MEASURE_PX.toFloat()
+    CanvasDrawScope().draw(Density(1f), LayoutDirection.Ltr, Canvas(raster), Size(side, side)) {
+        scale(side / viewbox, side / viewbox, Offset.Zero) { paint() }
+    }
+    val argb = IntArray(MEASURE_PX * MEASURE_PX)
+    raster.readPixels(argb)
+    val box = FaceTrim.visibleBox(argb, MEASURE_PX, MEASURE_PX) ?: return null
+    return FacePicture(tag, viewbox, viewbox, box, paint)
+}
+
+private fun uploadedPicture(dataUrl: String): FacePicture? {
+    val bitmap = decodeFaceBitmap(dataUrl) ?: return null
+    val argb = IntArray(bitmap.width * bitmap.height)
+    bitmap.getPixels(argb, 0, bitmap.width, 0, 0, bitmap.width, bitmap.height)
+    val box = FaceTrim.visibleBox(argb, bitmap.width, bitmap.height) ?: return null
+    val shown = if (FaceTrim.isOpaque(argb)) withRoundCorners(bitmap) else bitmap
+    shown.setHasMipMap(true)
+    val image = shown.asImageBitmap()
+    return FacePicture("face_image", bitmap.width.toFloat(), bitmap.height.toFloat(), box) { drawImage(image) }
+}
+
+private fun pathsPicture(paths: List<FacePath>): FacePicture? {
+    val parsed = parseFacePaths(paths)
+    return drawnPicture("face_paths", PATHS_VIEWBOX) {
+        for (entry in parsed) drawPath(path = entry.path, color = entry.color)
+    }
+}
+
+/** Each picture is read and measured once: not again for a scroll, nor for a new roster. */
+private val pictures = LruCache<Face, FacePicture>(64)
+
+/** A picture that cannot be read, or in which nothing can be seen, gives its place to the next kind. */
+internal fun facePicture(face: Face): FacePicture = pictures[face] ?: run {
+    val picture = face.image?.takeIf { it.isNotBlank() }?.let(::uploadedPicture)
+        ?: face.paths.takeIf { it.isNotEmpty() }?.let(::pathsPicture)
+        ?: checkNotNull(drawnPicture(null, VIEWBOX) { drawFlatFace(face) })
+    pictures.put(face, picture)
+    picture
+}
+
+/**
+ * The avatar of a bot. With a [mark] it carries the sign in a hole at its lower right corner;
+ * a header gives none, and an avatar under 30 dp never has one.
  */
 @Composable
 fun BotFace(
     face: Face,
     size: Dp,
     modifier: Modifier = Modifier,
+    mark: Mark? = null,
 ) {
-    val imageUrl = face.image
-    if (!imageUrl.isNullOrBlank()) {
-        val bitmap = remember(imageUrl) { decodeFaceBitmap(imageUrl) }
-        if (bitmap != null) {
-            val clipShape = remember(size) {
-                RoundedCornerShape(size * FacePathGeometry.IMAGE_CORNER_RATIO)
-            }
-            Image(
-                bitmap = bitmap,
-                contentDescription = null,
-                alignment = Alignment.Center,
-                contentScale = ContentScale.Crop,
-                modifier = modifier
-                    .size(size)
-                    .clip(clipShape)
-                    .testTag("face_image"),
-            )
-            return
-        }
-    }
-
-    if (face.paths.isNotEmpty()) {
-        val parsedPaths = remember(face.paths) { parseFacePaths(face.paths) }
-        Canvas(
+    val picture = remember(face) { facePicture(face) }
+    val tag = if (picture.tag != null) Modifier.testTag(picture.tag) else Modifier
+    val spec = if (mark != null) SignSpec.onAvatar(size.value) else null
+    if (mark == null || spec == null) {
+        Spacer(
             modifier = modifier
                 .size(size)
-                .testTag("face_paths"),
-        ) {
-            val factor = FacePathGeometry.scaleFactor(this.size.width, this.size.height)
-            if (factor <= 0f) return@Canvas
-            val (originX, originY) = FacePathGeometry.squareOrigin(this.size.width, this.size.height)
-            translate(left = originX, top = originY) {
-                scale(scaleX = factor, scaleY = factor, pivot = Offset.Zero) {
-                    for (entry in parsedPaths) {
-                        drawPath(path = entry.path, color = entry.color, style = Fill)
-                    }
-                }
-            }
-        }
+                .then(tag)
+                .drawBehind { picture.drawIn(this) },
+        )
         return
     }
 
-    val bodyColor = remember(face.color) { parseHexColor(face.color) }
-    val dark = remember(face.color) { isDarkFace(face.color) }
+    val motion = rememberSignMotion(spec, mark)
+    Box(modifier = modifier.size(size).signSemantics(mark)) {
+        // A layer of its own, drawn again only while the capsule changes its form.
+        Spacer(
+            modifier = Modifier
+                .fillMaxSize()
+                .then(tag)
+                .graphicsLayer {
+                    compositingStrategy =
+                        if (motion.isCut) CompositingStrategy.Offscreen else CompositingStrategy.Auto
+                }
+                .drawBehind {
+                    picture.drawIn(this)
+                    drawSignHole(motion.form, avatarSignRight(), avatarSignCenterY(spec))
+                },
+        )
+        Spacer(
+            modifier = Modifier
+                .fillMaxSize()
+                .graphicsLayer()
+                .drawBehind { drawSign(motion, avatarSignRight(), avatarSignCenterY(spec)) },
+        )
+    }
+}
+
+/** The capsule stands 3 dp outside the right edge of the avatar and 2.5 dp under its lower edge. */
+private fun DrawScope.avatarSignRight(): Float = size.width / density + 3f
+
+private fun DrawScope.avatarSignCenterY(spec: SignSpec): Float =
+    size.height / density + 2.5f - spec.height / 2f
+
+/** The look that Hermes gives a bot without a picture, on a square of [VIEWBOX]. */
+private fun DrawScope.drawFlatFace(face: Face) {
+    val bodyColor = parseHexColor(face.color)
+    val dark = isDarkFace(face.color)
     val eyeColor = if (dark) Color(0xF5ECE4D2) else Color(0xD9000000)
     val hlColor = if (dark) Color(0x8C000000) else Color(0xE0FFFFFF)
     val eyeY = eyeYFor(face.shape)
 
-    Canvas(modifier = modifier.size(size)) {
-        val scale = this.size.minDimension / VIEWBOX
-        fun scaledPath(src: Path): Path = Path().apply {
-            addPath(src)
-            transform(Matrix().apply { scale(scale, scale) })
-        }
-
-        when (face.shape) {
-            FaceShape.CIRCLE -> {
-                drawCircle(
-                    color = bodyColor,
-                    radius = 17.5f * scale,
-                    center = Offset(20f * scale, 20f * scale),
-                )
-            }
-
-            FaceShape.SQUIRCLE -> {
-                drawRoundRect(
-                    color = bodyColor,
-                    topLeft = Offset(3f * scale, 3f * scale),
-                    size = Size(34f * scale, 34f * scale),
-                    cornerRadius = CornerRadius(11f * scale, 11f * scale),
-                )
-            }
-
-            FaceShape.PILL -> {
-                drawRoundRect(
-                    color = bodyColor,
-                    topLeft = Offset(2f * scale, 7f * scale),
-                    size = Size(36f * scale, 26f * scale),
-                    cornerRadius = CornerRadius(13f * scale, 13f * scale),
-                )
-            }
-
-            FaceShape.TRIANGLE -> {
-                val path = scaledPath(triangleSvgPath)
-                drawPath(path, color = bodyColor, style = Fill)
-                drawPath(
-                    path,
-                    color = bodyColor,
-                    style = Stroke(width = 5f * scale, join = StrokeJoin.Round),
-                )
-            }
-
-            FaceShape.HEXAGON -> {
-                val path = scaledPath(hexagonSvgPath)
-                drawPath(path, color = bodyColor, style = Fill)
-                drawPath(
-                    path,
-                    color = bodyColor,
-                    style = Stroke(width = 4f * scale, join = StrokeJoin.Round),
-                )
-            }
-
-            FaceShape.CLOUD -> {
-                drawPath(scaledPath(cloudSvgPath), color = bodyColor, style = Fill)
-            }
-
-            FaceShape.DROP -> {
-                drawPath(scaledPath(dropSvgPath), color = bodyColor, style = Fill)
-            }
-        }
-
-        val rx = 2.2f * scale
-        val ry = 2.35f * scale
-        drawOval(
-            color = eyeColor,
-            topLeft = Offset(15.4f * scale - rx, eyeY * scale - ry),
-            size = Size(rx * 2f, ry * 2f),
-        )
-        drawOval(
-            color = eyeColor,
-            topLeft = Offset(24.6f * scale - rx, eyeY * scale - ry),
-            size = Size(rx * 2f, ry * 2f),
-        )
-
-        val hlRadius = 0.65f * scale
-        drawCircle(
-            color = hlColor,
-            radius = hlRadius,
-            center = Offset(14.8f * scale, (eyeY - 0.7f) * scale),
-        )
-        drawCircle(
-            color = hlColor,
-            radius = hlRadius,
-            center = Offset(24.0f * scale, (eyeY - 0.7f) * scale),
-        )
+    when (face.shape) {
+        FaceShape.CIRCLE -> drawCircle(bodyColor, radius = 17.5f, center = Offset(20f, 20f))
+        FaceShape.SQUIRCLE -> drawRoundRect(bodyColor, Offset(3f, 3f), Size(34f, 34f), CornerRadius(11f))
+        FaceShape.PILL -> drawRoundRect(bodyColor, Offset(2f, 7f), Size(36f, 26f), CornerRadius(13f))
+        FaceShape.TRIANGLE -> drawRoundedPath(triangleSvgPath, bodyColor, 5f)
+        FaceShape.HEXAGON -> drawRoundedPath(hexagonSvgPath, bodyColor, 4f)
+        FaceShape.CLOUD -> drawPath(cloudSvgPath, bodyColor)
+        FaceShape.DROP -> drawPath(dropSvgPath, bodyColor)
     }
+
+    val eye = Size(4.4f, 4.7f)
+    for (x in floatArrayOf(15.4f, 24.6f)) {
+        drawOval(eyeColor, Offset(x - eye.width / 2f, eyeY - eye.height / 2f), eye)
+        drawCircle(hlColor, radius = 0.65f, center = Offset(x - 0.6f, eyeY - 0.7f))
+    }
+}
+
+private fun DrawScope.drawRoundedPath(path: Path, color: Color, stroke: Float) {
+    drawPath(path, color)
+    drawPath(path, color, style = Stroke(width = stroke, join = StrokeJoin.Round))
 }

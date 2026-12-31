@@ -3,12 +3,10 @@ package com.uesteibar.ortzi.ui
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -32,6 +30,7 @@ import com.uesteibar.ortzi.Formatting
 import com.uesteibar.ortzi.OrtziState
 import com.uesteibar.ortzi.R
 import com.uesteibar.ortzi.theme.OrtziColors
+import com.uesteibar.ortzi.theme.OrtziWeights
 import kotlinx.coroutines.delay
 import uniffi.ortzi_core.Face
 import uniffi.ortzi_core.Mark
@@ -166,10 +165,9 @@ private fun SessionRowItem(
                 onClick = onClick,
                 onLongClick = onLongPress,
             )
-            .padding(start = textStart, end = 20.dp)
+            .padding(start = textStart, end = 24.dp)
             .testTag("session_${session.conversationId}"),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         Row(
             modifier = Modifier.weight(1f),
@@ -187,26 +185,20 @@ private fun SessionRowItem(
                 )
             }
         }
-        if (session.mark != Mark.NONE) {
-            Box(
-                modifier = Modifier.width(20.dp),
-                contentAlignment = Alignment.Center,
-            ) {
-                StatusMark(
-                    mark = session.mark,
-                    modifier = Modifier.testTag("session_mark_${session.conversationId}"),
-                )
-            }
-        } else if (time != null) {
+        // The sign stands in place of the time.
+        if (session.mark == Mark.NONE && time != null) {
             Text(
                 text = time,
-                fontSize = 12.5.sp,
+                fontSize = 12.sp,
                 lineHeight = 16.sp,
                 color = OrtziColors.Ink3,
                 maxLines = 1,
-                modifier = Modifier.testTag("session_time_${session.conversationId}"),
+                modifier = Modifier
+                    .padding(start = 8.dp)
+                    .testTag("session_time_${session.conversationId}"),
             )
         }
+        SignMark(mark = session.mark, startGap = 8.dp)
     }
 }
 
@@ -214,6 +206,7 @@ private fun SessionRowItem(
 internal fun SessionTitle(session: SessionRow, modifier: Modifier = Modifier) {
     val parts = remember(session.title) { Formatting.splitSessionTitle(session.title) }
     val titleColor = if (session.mark != Mark.NONE) OrtziColors.Ink else OrtziColors.Ink2
+    val strong = session.mark == Mark.NEEDS_YOU || session.mark == Mark.UNREAD
     Text(
         text = buildAnnotatedString {
             if (parts.key != null) {
@@ -228,6 +221,7 @@ internal fun SessionTitle(session: SessionRow, modifier: Modifier = Modifier) {
         },
         fontSize = 15.sp,
         lineHeight = 20.sp,
+        fontWeight = if (strong) OrtziWeights.SemiBold else OrtziWeights.Regular,
         maxLines = 1,
         overflow = TextOverflow.Ellipsis,
         modifier = modifier,
