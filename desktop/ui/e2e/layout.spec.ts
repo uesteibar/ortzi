@@ -121,6 +121,7 @@ test('with the bots as names, every control of the composer stays inside it at 9
   const shield = chip.locator('.lucide-shield-off');
   const approve = async (choice: string) => {
     await chip.click();
+    await app.getByRole('button', { name: /^Approvals/ }).click();
     await app.getByRole('radiogroup', { name: /^Approvals/ }).getByRole('radio', { name: choice }).click();
     await app.keyboard.press('Escape');
   };
@@ -172,7 +173,7 @@ test('with the bots as names, every control of the composer stays inside it at 9
   }
 });
 
-test('the drop-down fits the smallest window, with the efforts and the approvals in sight', async ({
+test('each page of the drop-down fits the smallest window, with all its choices in sight', async ({
   app,
 }) => {
   await app.setViewportSize({ width: 900, height: 600 });
@@ -181,12 +182,23 @@ test('the drop-down fits the smallest window, with the efforts and the approvals
   await app.getByTitle('Model, effort and approvals', { exact: true }).click();
 
   const pop = app.locator('.pop');
+  /** How much of the page is out of sight, once the drop-down has the height of it. */
+  const hidden = () =>
+    pop.locator('.cpage').evaluate((node) => node.scrollHeight - node.clientHeight);
+  await expect(pop.getByRole('slider').locator('i')).toHaveCount(9);
   await expect(pop).toBeInViewport({ ratio: 1 });
-  expect(await pop.evaluate((node) => node.scrollHeight - node.clientHeight)).toBeLessThanOrEqual(0);
-  for (const part of await pop.getByRole('radio').all()) {
-    await expect(part).toBeInViewport({ ratio: 1 });
+  await expect.poll(hidden).toBeLessThanOrEqual(0);
+
+  await pop.getByRole('button', { name: /^Approvals/ }).click();
+  await expect(pop.getByRole('radio')).toHaveCount(3);
+  await expect.poll(hidden).toBeLessThanOrEqual(0);
+  await expect(pop).toBeInViewport({ ratio: 1 });
+  for (const mode of await pop.getByRole('radio').all()) {
+    await expect(mode).toBeInViewport({ ratio: 1 });
   }
-  // Nine levels and three modes, and the models still have room of their own.
-  expect(await pop.getByRole('radio').count()).toBe(12);
-  expect(await app.locator('.pm-list').evaluate((node) => node.clientHeight)).toBeGreaterThan(60);
+
+  // The models scroll, and have room of their own.
+  await app.keyboard.press('Control+Shift+M');
+  await expect.poll(() => app.locator('.pm-list').evaluate((node) => node.clientHeight)).toBeGreaterThan(200);
+  await expect(pop).toBeInViewport({ ratio: 1 });
 });

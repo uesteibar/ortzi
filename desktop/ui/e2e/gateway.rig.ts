@@ -450,8 +450,15 @@ test('a change of effort is kept', async ({ live: page }) => {
   await expect(chipModel(page)).toHaveText('fake-model');
   await expect(chipEffort(page)).toHaveText('High');
   await chip(page).click();
-  await dropDown(page).getByRole('radio', { name: 'Low', exact: true }).click();
-  await page.keyboard.press('Escape');
+  const effort = dropDown(page).getByRole('slider', { name: 'Effort' });
+  await expect(effort).toBeFocused();
+  // Which levels there are is the gateway's to say: down to the one that this is about.
+  for (let i = 0; i < 9; i++) {
+    if ((await effort.getAttribute('aria-valuetext')) === 'Low') break;
+    await page.keyboard.press('ArrowLeft');
+  }
+  await expect(effort).toHaveAttribute('aria-valuetext', 'Low');
+  await page.keyboard.press('Enter');
   await expect(dropDown(page)).toBeHidden();
   await expect(chipEffort(page)).toHaveText('Low');
 
@@ -467,11 +474,14 @@ test('approvals chosen in the drop-down are what the gateway holds', async ({
   const mode = () => dropDown(page).getByRole('radiogroup', { name: /^Approvals/ });
   const choice = (name: string) => mode().getByRole('radio', { name, exact: true });
   const shield = () => chip(page).locator('.lucide-shield-off');
+  /** The row of the card, which says the choice in use and opens the page. */
+  const row = () => dropDown(page).getByRole('button', { name: /^Approvals/ });
   /** Takes a choice in the chat on screen, and closes the drop-down. */
   const approve = async (name: string) => {
     await chip(page).click();
+    await row().click();
     await choice(name).click();
-    await expect(choice(name)).toBeChecked();
+    await expect(row()).toContainText(name);
     await page.keyboard.press('Escape');
     await expect(dropDown(page)).toBeHidden();
   };
@@ -483,8 +493,8 @@ test('approvals chosen in the drop-down are what the gateway holds', async ({
 
   // The bot's mode, from its bot chat: another than the one that it has.
   await botRow(page, named.alpha).click();
-  await chip(page).click();
-  const was = await mode().getByRole('radio', { checked: true }).innerText();
+  await page.keyboard.press('Control+Shift+A');
+  const was = (await mode().getByRole('radio', { checked: true }).getAttribute('aria-label'))!;
   await page.keyboard.press('Escape');
   const other = was === 'Manual' ? 'Smart' : 'Manual';
   await approve(other);
@@ -495,7 +505,7 @@ test('approvals chosen in the drop-down are what the gateway holds', async ({
     await page.goto(`${site}/?bridge=${encodeURIComponent(fresh.address)}`);
     await botRow(page, named.alpha).click();
     await chip(page).click();
-    await expect(choice(other)).toBeChecked(TURN);
+    await expect(row()).toContainText(other, TURN);
     await page.keyboard.press('Escape');
     await approve(was); // the rig's bot is as it was, for the tests after this one
 
@@ -542,6 +552,7 @@ test.describe('with a second model on the gateway', () => {
     await newSession(page, 'Atlas', 'Ready to switch.');
     await expect(chipModel(page)).toHaveText('fake-model');
     await chip(page).click();
+    await dropDown(page).getByRole('button', { name: 'fake-model' }).click();
     await page.keyboard.type('other');
     await dropDown(page).getByRole('option', { name: /fake-other/ }).click();
     await page.keyboard.press('Escape');
