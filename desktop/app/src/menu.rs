@@ -53,6 +53,7 @@ mod tests {
     use std::time::Duration;
 
     use tauri::Listener;
+    #[cfg(not(target_os = "macos"))]
     use tauri::menu::MenuItemKind;
     use tauri::test::{MockRuntime, mock_builder, mock_context, noop_assets};
 
@@ -63,6 +64,7 @@ mod tests {
     }
 
     /// The ids of the first submenu, from the top. On macOS it is the app's own.
+    #[cfg(not(target_os = "macos"))]
     fn first_submenu(menu: &Menu<MockRuntime>) -> Vec<String> {
         let items = menu.items().unwrap();
         let Some(MenuItemKind::Submenu(first)) = items.first() else {
@@ -72,6 +74,8 @@ mod tests {
         items.iter().map(|item| item.id().0.clone()).collect()
     }
 
+    // macOS builds a menu on the main thread only, and a test runs on another one.
+    #[cfg(not(target_os = "macos"))]
     #[test]
     fn the_app_menu_has_its_items_under_about() {
         let app = app();
