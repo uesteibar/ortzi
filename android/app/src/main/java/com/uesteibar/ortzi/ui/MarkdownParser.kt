@@ -66,9 +66,17 @@ internal sealed interface MdBlock {
     data object Rule : MdBlock
 }
 
-internal val ortziLinkStyles = TextLinkStyles(
+private val ortziLinkStyles = TextLinkStyles(
     style = SpanStyle(
         color = OrtziColors.Ink,
+        textDecoration = TextDecoration.Underline,
+    ),
+)
+
+/** In a bubble of his. */
+private val ownLinkStyles = TextLinkStyles(
+    style = SpanStyle(
+        color = OrtziColors.Bg,
         textDecoration = TextDecoration.Underline,
     ),
 )
@@ -289,14 +297,11 @@ private fun AnnotatedString.Builder.appendCode(code: String, background: Color) 
 
 /**
  * His own words are not a document: `code`, web addresses, **bold** and *italic* are marked up, and
- * the rest stays as typed.
+ * the rest stays as typed. The colours are those of an ink bubble.
  */
-fun formatInlineMarkdown(
-    text: String,
-    inlineCodeBg: Color = OrtziColors.Sunk,
-): AnnotatedString = buildAnnotatedString { appendOwnWords(text, inlineCodeBg) }
+fun formatInlineMarkdown(text: String): AnnotatedString = buildAnnotatedString { appendOwnWords(text) }
 
-private fun AnnotatedString.Builder.appendOwnWords(text: String, inlineCodeBg: Color) {
+private fun AnnotatedString.Builder.appendOwnWords(text: String) {
     var i = 0
     var plainStart = 0
 
@@ -312,7 +317,7 @@ private fun AnnotatedString.Builder.appendOwnWords(text: String, inlineCodeBg: C
         val end = text.indexOf(mark, i + mark.length)
         if (end <= i + mark.length) return false
         val words = text.substring(i + mark.length, end)
-        marked(end + mark.length) { withStyle(style) { appendOwnWords(words, inlineCodeBg) } }
+        marked(end + mark.length) { withStyle(style) { appendOwnWords(words) } }
         return true
     }
 
@@ -321,7 +326,7 @@ private fun AnnotatedString.Builder.appendOwnWords(text: String, inlineCodeBg: C
             'h' -> matchPlainHttpUrlEnd(text, i)?.let { end ->
                 val url = text.substring(i, end)
                 marked(end) {
-                    withLink(LinkAnnotation.Url(url = url, styles = ortziLinkStyles)) { append(url) }
+                    withLink(LinkAnnotation.Url(url = url, styles = ownLinkStyles)) { append(url) }
                 }
                 true
             } ?: false
@@ -329,7 +334,7 @@ private fun AnnotatedString.Builder.appendOwnWords(text: String, inlineCodeBg: C
                 val end = text.indexOf('`', i + 1)
                 if (end > i + 1) {
                     val code = text.substring(i + 1, end)
-                    marked(end + 1) { appendCode(code, inlineCodeBg) }
+                    marked(end + 1) { appendCode(code, OrtziColors.OnInkCode) }
                     true
                 } else {
                     false

@@ -22,7 +22,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.uesteibar.ortzi.theme.OrtziColors
 
-/** The ring: the connection, a turn that runs and the tasks. The state of a conversation is [SignMark]. */
+/** The ring: the connection, and a message on its way. A bot at work is [SignMark]. */
 @Composable
 fun WorkingSpinner(
     modifier: Modifier = Modifier,

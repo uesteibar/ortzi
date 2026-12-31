@@ -2,6 +2,7 @@ package com.uesteibar.ortzi.ui
 
 import android.Manifest
 import android.graphics.BitmapFactory
+import androidx.annotation.DrawableRes
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
@@ -44,12 +45,15 @@ import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.selection.LocalTextSelectionColors
 import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.foundation.text.selection.TextSelectionColors
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.key
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
@@ -68,6 +72,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.draw.dropShadow
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
@@ -80,8 +85,10 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.shadow.Shadow
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
@@ -92,6 +99,7 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.util.lerp
@@ -120,6 +128,7 @@ import com.uesteibar.ortzi.theme.AlloChatFontFamily
 import com.uesteibar.ortzi.theme.AlloFontFamily
 import com.uesteibar.ortzi.theme.OrtziBaseTextStyle
 import com.uesteibar.ortzi.theme.OrtziColors
+import com.uesteibar.ortzi.theme.OrtziRadii
 import com.uesteibar.ortzi.theme.OrtziWeights
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -134,6 +143,7 @@ import uniffi.ortzi_core.FileKind
 import uniffi.ortzi_core.FileRef
 import uniffi.ortzi_core.Item
 import uniffi.ortzi_core.ItemBody
+import uniffi.ortzi_core.Mark
 import java.util.Base64
 import java.util.Locale
 import uniffi.ortzi_core.ModelOption
@@ -539,7 +549,7 @@ fun ChatScreen(
                             Box(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .padding(horizontal = 16.dp),
+                                    .padding(horizontal = TRANSCRIPT_MARGIN),
                             ) {
                                 PendingSendRow(
                                     item = item,
@@ -555,7 +565,7 @@ fun ChatScreen(
                             Box(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .padding(horizontal = 16.dp),
+                                    .padding(horizontal = TRANSCRIPT_MARGIN),
                             ) {
                                 StatusLineRow(status = status)
                             }
@@ -679,7 +689,6 @@ fun ChatScreen(
                     onResume = { state.resumeQueue(conversation.id) },
                     onEdit = { id, text -> state.beginEditQueued(conversation.id, id, text) },
                     onRemove = { id -> state.removeQueued(conversation.id, id) },
-                    modifier = Modifier.offset(y = 1.dp),
                 )
             }
 
@@ -808,17 +817,17 @@ private fun ChatTopBar(
                 modifier = Modifier.testTag("chat_up"),
             )
             Box(
-                modifier = Modifier.padding(start = 2.dp, end = 8.dp),
+                modifier = Modifier.padding(end = 6.dp).testTag("chat_face"),
                 contentAlignment = Alignment.Center,
             ) {
-                BotFace(face = conversation.face, size = 24.dp)
+                BotFace(face = conversation.face, size = 30.dp)
             }
             Box(modifier = Modifier.weight(1f)) {
                 Column(modifier = Modifier.fillMaxWidth()) {
                     Text(
                         text = title,
-                        fontSize = 17.sp,
-                        lineHeight = 22.sp,
+                        fontSize = 16.5.sp,
+                        lineHeight = 21.sp,
                         fontWeight = OrtziWeights.SemiBold,
                         color = OrtziColors.Ink,
                         maxLines = 1,
@@ -852,7 +861,6 @@ private fun ChatTopBar(
                 modifier = Modifier.testTag("chat_plus"),
             )
         }
-        HorizontalDivider(thickness = 1.dp, color = OrtziColors.Line2)
     }
 }
 
@@ -868,7 +876,7 @@ private fun TranscriptRow(
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 16.dp),
+                    .padding(horizontal = TRANSCRIPT_MARGIN),
             ) {
                 if (isNotSent) {
                     Row(
@@ -888,27 +896,17 @@ private fun TranscriptRow(
                         )
                     }
                 } else {
-                    Row(
+                    Text(
+                        text = "${body.text} · ${Formatting.formatClock(item.timeMs)}",
+                        fontSize = 12.5.sp,
+                        lineHeight = 18.sp,
+                        color = OrtziColors.Ink3,
+                        textAlign = TextAlign.Center,
                         modifier = Modifier
                             .fillMaxWidth()
                             .padding(top = 18.dp)
                             .testTag("receipt_${item.id}"),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(7.dp),
-                    ) {
-                        OrtziIcon(
-                            resId = R.drawable.ic_check,
-                            contentDescription = null,
-                            size = 14.dp,
-                            tint = OrtziColors.Ink3,
-                        )
-                        Text(
-                            text = "${body.text} · ${Formatting.formatClock(item.timeMs)}",
-                            fontSize = 12.5.sp,
-                            lineHeight = 18.sp,
-                            color = OrtziColors.Ink3,
-                        )
-                    }
+                    )
                 }
             }
         }
@@ -930,9 +928,9 @@ private fun TranscriptRow(
                     modifier = Modifier
                         .fillMaxWidth()
                         .graphicsLayer { translationX = drag.offsetPx() }
-                        .padding(horizontal = 16.dp),
+                        .padding(horizontal = TRANSCRIPT_MARGIN),
                 ) {
-                    val bubbleMaxWidth = maxWidth * 0.86f
+                    val bubbleMaxWidth = maxWidth * BUBBLE_SHARE
                     val voiceSeconds = body.voiceSeconds
                     val hasFiles = body.files.isNotEmpty()
                     val showTextBubble = voiceSeconds != null || body.text.isNotEmpty() || !hasFiles
@@ -941,6 +939,26 @@ private fun TranscriptRow(
                         horizontalAlignment = Alignment.End,
                         verticalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
+                        if (body.steer) {
+                            Row(
+                                modifier = Modifier.testTag("steer_tag_${item.id}"),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                            ) {
+                                OrtziIcon(
+                                    resId = R.drawable.ic_corner_down_right,
+                                    contentDescription = null,
+                                    size = 13.dp,
+                                    tint = OrtziColors.Ink3,
+                                )
+                                Text(
+                                    text = "Steer",
+                                    fontSize = 12.sp,
+                                    lineHeight = 16.sp,
+                                    color = OrtziColors.Ink3,
+                                )
+                            }
+                        }
                         if (hasFiles) {
                             TranscriptUserFiles(
                                 itemId = item.id,
@@ -948,70 +966,31 @@ private fun TranscriptRow(
                                 maxWidth = bubbleMaxWidth,
                             )
                         }
-                        if (showTextBubble || body.steer) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.End,
-                                verticalAlignment = Alignment.CenterVertically,
+                        if (showTextBubble) {
+                            OwnBubble(
+                                maxWidth = bubbleMaxWidth,
+                                tag = if (voiceSeconds != null) {
+                                    "voice_bubble_${item.id}"
+                                } else {
+                                    "user_bubble_${item.id}"
+                                },
                             ) {
-                                if (body.steer) {
-                                    Row(
-                                        modifier = Modifier
-                                            .padding(end = 10.dp)
-                                            .testTag("steer_tag_${item.id}"),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(4.dp),
-                                    ) {
-                                        OrtziIcon(
-                                            resId = R.drawable.ic_corner_down_right,
-                                            contentDescription = null,
-                                            size = 13.dp,
-                                            tint = OrtziColors.Ink3,
-                                        )
+                                if (voiceSeconds != null) {
+                                    VoiceBubbleContent(
+                                        itemId = item.id,
+                                        seconds = voiceSeconds.toInt(),
+                                        transcript = body.text,
+                                    )
+                                } else {
+                                    val formatted = remember(body.text) { cachedInlineMarkdown(body.text) }
+                                    SelectionContainer {
                                         Text(
-                                            text = "Steer",
-                                            fontSize = 11.5.sp,
-                                            fontWeight = OrtziWeights.MediumStrong,
-                                            color = OrtziColors.Ink3,
+                                            text = formatted,
+                                            fontFamily = AlloChatFontFamily,
+                                            fontSize = 16.sp,
+                                            lineHeight = 24.sp,
+                                            color = OrtziColors.Bg,
                                         )
-                                    }
-                                }
-                                if (showTextBubble) {
-                                    Box(
-                                        modifier = Modifier
-                                            .weight(1f, fill = false)
-                                            .widthIn(max = bubbleMaxWidth)
-                                            .clip(RoundedCornerShape(20.dp))
-                                            .background(OrtziColors.Sunk)
-                                            .padding(horizontal = 14.dp, vertical = 10.dp)
-                                            .then(
-                                                if (voiceSeconds != null) {
-                                                    Modifier.testTag("voice_bubble_${item.id}")
-                                                } else {
-                                                    Modifier.testTag("user_bubble_${item.id}")
-                                                },
-                                            ),
-                                    ) {
-                                        if (voiceSeconds != null) {
-                                            VoiceBubbleContent(
-                                                itemId = item.id,
-                                                seconds = voiceSeconds.toInt(),
-                                                transcript = body.text,
-                                            )
-                                        } else {
-                                            val formatted = remember(body.text) {
-                                                cachedInlineMarkdown(body.text, OrtziColors.BubbleInlineCodeBg)
-                                            }
-                                            SelectionContainer {
-                                                Text(
-                                                    text = formatted,
-                                                    fontFamily = AlloChatFontFamily,
-                                                    fontSize = 16.sp,
-                                                    lineHeight = 24.sp,
-                                                    color = OrtziColors.Ink,
-                                                )
-                                            }
-                                        }
                                     }
                                 }
                             }
@@ -1047,7 +1026,7 @@ private fun TranscriptRow(
                     modifier = Modifier
                         .fillMaxWidth()
                         .graphicsLayer { translationX = drag.offsetPx() }
-                        .padding(horizontal = 16.dp),
+                        .padding(horizontal = TRANSCRIPT_MARGIN),
                 ) {
                     val replyTo = body.to?.takeIf { it.isNotBlank() }
                     if (replyTo != null) {
@@ -1086,7 +1065,7 @@ private fun TranscriptRow(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(start = 16.dp, end = 16.dp, top = 18.dp)
+                    .padding(start = TRANSCRIPT_MARGIN, end = TRANSCRIPT_MARGIN, top = 18.dp)
                     .testTag("peer_${item.id}"),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
@@ -1131,6 +1110,40 @@ private fun TranscriptRow(
                 }
             }
         }
+    }
+}
+
+/** At both sides of the messages. */
+internal val TRANSCRIPT_MARGIN = 18.dp
+
+/** How much of the width a message of his takes at most. */
+private const val BUBBLE_SHARE = 0.8f
+
+/** What is on its way is dimmed: white on it still has a contrast of 6 to 1. */
+private const val PENDING_ALPHA = 0.65f
+
+private val onInkSelection = TextSelectionColors(
+    handleColor = OrtziColors.OnInkHandle,
+    backgroundColor = OrtziColors.OnInkSelection,
+)
+
+/** The ink bubble of what he wrote or said. */
+@Composable
+private fun OwnBubble(
+    maxWidth: Dp,
+    tag: String,
+    modifier: Modifier = Modifier,
+    content: @Composable () -> Unit,
+) {
+    Box(
+        modifier = modifier
+            .widthIn(max = maxWidth)
+            .clip(RoundedCornerShape(OrtziRadii.Bubble))
+            .background(OrtziColors.Ink)
+            .padding(horizontal = 15.dp, vertical = 8.dp)
+            .testTag(tag),
+    ) {
+        CompositionLocalProvider(LocalTextSelectionColors provides onInkSelection, content = content)
     }
 }
 
@@ -1241,7 +1254,7 @@ private fun StatusLineRow(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(9.dp),
     ) {
-        WorkingSpinner()
+        SignMark(mark = Mark.WORKING)
         Text(
             text = status.text,
             fontSize = 15.sp,
@@ -1261,6 +1274,15 @@ private fun StatusLineRow(
     }
 }
 
+/** How far the tray of the queue goes under the composer, so that nothing shows between them. */
+private val QUEUE_UNDER = 14.dp
+
+/** It takes [depth] less room than it has, and what is below it covers that part. */
+private fun Modifier.goesUnder(depth: Dp): Modifier = layout { measurable, constraints ->
+    val placeable = measurable.measure(constraints)
+    layout(placeable.width, (placeable.height - depth.roundToPx()).coerceAtLeast(0)) { placeable.place(0, 0) }
+}
+
 @Composable
 private fun QueueTray(
     queue: Queue,
@@ -1272,19 +1294,19 @@ private fun QueueTray(
     Surface(
         modifier = modifier
             .fillMaxWidth()
-            .padding(horizontal = 14.dp)
+            .goesUnder(QUEUE_UNDER)
+            .padding(horizontal = 12.dp)
             .testTag("queue_tray"),
-        shape = RoundedCornerShape(topStart = 12.dp, topEnd = 12.dp),
-        color = OrtziColors.Sunk,
-        border = BorderStroke(1.dp, OrtziColors.Line),
+        shape = RoundedCornerShape(topStart = OrtziRadii.R4, topEnd = OrtziRadii.R4),
+        color = OrtziColors.Tray,
     ) {
-        Column(modifier = Modifier.padding(start = 14.dp)) {
+        Column(modifier = Modifier.padding(start = 16.dp, end = 4.dp, bottom = QUEUE_UNDER)) {
             queue.messages.forEachIndexed { index, msg ->
                 if (index > 0) {
                     HorizontalDivider(
                         thickness = 1.dp,
-                        color = OrtziColors.Line2,
-                        modifier = Modifier.padding(end = 14.dp),
+                        color = OrtziColors.Line,
+                        modifier = Modifier.padding(end = 12.dp),
                     )
                 }
                 Row(
@@ -1315,7 +1337,6 @@ private fun QueueTray(
                         SecondaryButton(
                             label = "Resume",
                             onClick = onResume,
-                            fontSize = 14.5f,
                             horizontalPadding = 12.dp,
                             modifier = Modifier
                                 .padding(horizontal = 4.dp)
@@ -1432,7 +1453,7 @@ private fun TranscriptUserFiles(
                         maxWidth = imageMaxWidth,
                     )
                 }
-                val shape = RoundedCornerShape(20.dp)
+                val shape = RoundedCornerShape(OrtziRadii.Bubble)
                 Image(
                     bitmap = bitmap,
                     contentDescription = file.name,
@@ -1465,13 +1486,11 @@ private fun TranscriptFileChip(
     maxWidth: Dp,
     modifier: Modifier = Modifier,
 ) {
-    val shape = RoundedCornerShape(14.dp)
     Row(
         modifier = modifier
             .widthIn(max = maxWidth)
-            .clip(shape)
+            .clip(RoundedCornerShape(OrtziRadii.R3))
             .background(OrtziColors.Sunk)
-            .border(1.dp, OrtziColors.Line, shape)
             .padding(horizontal = 12.dp, vertical = 9.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(9.dp),
@@ -1572,30 +1591,19 @@ internal fun PendingSendRow(
                 horizontalAlignment = Alignment.End,
             ) {
                 BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
-                    val bubbleMaxWidth = maxWidth * 0.86f
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.End,
-                        verticalAlignment = Alignment.CenterVertically,
+                    OwnBubble(
+                        maxWidth = maxWidth * BUBBLE_SHARE,
+                        tag = "pending_voice_bubble_${item.id}",
+                        modifier = Modifier
+                            .align(Alignment.TopEnd)
+                            .then(if (isInFlight) Modifier.alpha(PENDING_ALPHA) else Modifier),
                     ) {
-                        Box(
-                            modifier = Modifier
-                                .weight(1f, fill = false)
-                                .widthIn(max = bubbleMaxWidth)
-                                .clip(RoundedCornerShape(20.dp))
-                                .background(OrtziColors.Sunk)
-                                .padding(horizontal = 14.dp, vertical = 10.dp)
-                                .then(if (isInFlight) Modifier.alpha(0.55f) else Modifier)
-                                .testTag("pending_voice_bubble_${item.id}"),
-                        ) {
-                            VoiceBubbleContent(
-                                itemId = item.id,
-                                seconds = payload.seconds,
-                                transcript = if (isInFlight) "Transcribing…" else "",
-                                transcriptColor = if (isInFlight) OrtziColors.Ink2 else OrtziColors.Ink,
-                                transcriptFontFamily = AlloFontFamily,
-                            )
-                        }
+                        VoiceBubbleContent(
+                            itemId = item.id,
+                            seconds = payload.seconds,
+                            transcript = if (isInFlight) "Transcribing…" else "",
+                            transcriptFontFamily = AlloFontFamily,
+                        )
                     }
                 }
 
@@ -1641,12 +1649,12 @@ internal fun PendingSendRow(
                 horizontalAlignment = Alignment.End,
             ) {
                 BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
-                    val bubbleMaxWidth = maxWidth * 0.86f
+                    val bubbleMaxWidth = maxWidth * BUBBLE_SHARE
                     val imageMaxWidth = if (bubbleMaxWidth < 240.dp) bubbleMaxWidth else 240.dp
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .then(if (isInFlight) Modifier.alpha(0.55f) else Modifier)
+                            .then(if (isInFlight) Modifier.alpha(PENDING_ALPHA) else Modifier)
                             .testTag("pending_files_bubble_${item.id}"),
                         horizontalAlignment = Alignment.End,
                         verticalArrangement = Arrangement.spacedBy(6.dp),
@@ -1661,7 +1669,7 @@ internal fun PendingSendRow(
                                         maxWidth = imageMaxWidth,
                                     )
                                 }
-                                val shape = RoundedCornerShape(20.dp)
+                                val shape = RoundedCornerShape(OrtziRadii.Bubble)
                                 Image(
                                     bitmap = thumb,
                                     contentDescription = file.name,
@@ -1683,19 +1691,13 @@ internal fun PendingSendRow(
                         }
 
                         if (payload.text.isNotBlank()) {
-                            Box(
-                                modifier = Modifier
-                                    .widthIn(max = bubbleMaxWidth)
-                                    .clip(RoundedCornerShape(20.dp))
-                                    .background(OrtziColors.Sunk)
-                                    .padding(horizontal = 14.dp, vertical = 10.dp),
-                            ) {
+                            OwnBubble(maxWidth = bubbleMaxWidth, tag = "pending_files_text_${item.id}") {
                                 Text(
                                     text = payload.text,
                                     fontFamily = AlloChatFontFamily,
                                     fontSize = 16.sp,
                                     lineHeight = 24.sp,
-                                    color = OrtziColors.Ink,
+                                    color = OrtziColors.Bg,
                                 )
                             }
                         }
@@ -1755,7 +1757,6 @@ private fun VoiceBubbleContent(
     itemId: String,
     seconds: Int,
     transcript: String,
-    transcriptColor: Color = OrtziColors.Ink,
     transcriptFontFamily: FontFamily = AlloChatFontFamily,
 ) {
     val durationLabel = VoiceRecordingMath.formatDuration(seconds)
@@ -1770,7 +1771,7 @@ private fun VoiceBubbleContent(
                 resId = R.drawable.ic_mic,
                 contentDescription = null,
                 size = 14.dp,
-                tint = OrtziColors.Ink2,
+                tint = OrtziColors.OnInk2,
             )
             Canvas(
                 modifier = Modifier
@@ -1785,7 +1786,7 @@ private fun VoiceBubbleContent(
                     val x = idx * (barW + gap)
                     val y = (size.height - h) / 2f
                     drawRoundRect(
-                        color = OrtziColors.Ink2,
+                        color = OrtziColors.OnInk2,
                         topLeft = Offset(x, y),
                         size = Size(barW, h),
                         cornerRadius = radius,
@@ -1796,18 +1797,18 @@ private fun VoiceBubbleContent(
                 text = durationLabel,
                 fontSize = 13.sp,
                 lineHeight = 18.sp,
-                color = OrtziColors.Ink2,
+                color = OrtziColors.OnInk2,
                 maxLines = 1,
                 modifier = Modifier.testTag("voice_duration_$itemId"),
             )
         }
         if (transcript.isNotBlank()) {
             Text(
-                text = formatInlineMarkdown(transcript, OrtziColors.BubbleInlineCodeBg),
+                text = formatInlineMarkdown(transcript),
                 fontFamily = transcriptFontFamily,
                 fontSize = 16.sp,
                 lineHeight = 24.sp,
-                color = transcriptColor,
+                color = OrtziColors.Bg,
             )
         }
     }
@@ -1869,14 +1870,7 @@ internal fun ComposerBox(
     // At rest it is one row. It opens for anything that he is doing with it.
     val open = focused || draft.isNotEmpty() || hasAttachments || isEditingQueued || controlsOpen
 
-    Surface(
-        modifier = modifier
-            .fillMaxWidth()
-            .testTag("composer_box"),
-        shape = RoundedCornerShape(26.dp),
-        color = OrtziColors.Bg,
-        border = BorderStroke(1.dp, if (focused) OrtziColors.Ink4 else OrtziColors.Line),
-    ) {
+    ComposerSurface(modifier.testTag("composer_box")) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -1926,12 +1920,11 @@ internal fun ComposerBox(
             ComposerRows(
                 open = open,
                 lead = {
-                    OrtziIconButton(
+                    SunkCircleButton(
                         resId = R.drawable.ic_paperclip,
                         contentDescription = "Attach a file",
                         onClick = { if (!isEditingQueued) onAttachClick() },
-                        iconSize = 18.dp,
-                        tint = if (isEditingQueued) OrtziColors.Ink4 else OrtziColors.Ink,
+                        tint = if (isEditingQueued) OrtziColors.Ink4 else OrtziColors.Ink2,
                         modifier = Modifier.testTag("composer_attach"),
                     )
                 },
@@ -2011,15 +2004,23 @@ internal fun ComposerBox(
                                 modifier = Modifier.testTag("composer_off"),
                             )
                         }
-                        if (ui.showMicButton) {
+                        if (ui.showMicButton && ui.showActionButton) {
+                            // One ink button in the composer: beside Stop the microphone is quiet.
                             OrtziIconButton(
                                 resId = R.drawable.ic_mic,
                                 contentDescription = "Record a voice note",
                                 onClick = onMicClick,
-                                iconSize = 18.dp,
-                                tint = OrtziColors.Ink,
+                                iconSize = 20.dp,
+                                tint = OrtziColors.Ink2,
                                 modifier = Modifier.testTag("composer_mic"),
                             )
+                        } else if (ui.showMicButton) {
+                            InkCircleButton(
+                                onClick = onMicClick,
+                                modifier = Modifier
+                                    .semantics { contentDescription = "Record a voice note" }
+                                    .testTag("composer_mic"),
+                            ) { InkCircleIcon(R.drawable.ic_mic) }
                         }
                         if (ui.showActionButton) {
                             ComposerActionButton(
@@ -2035,6 +2036,53 @@ internal fun ComposerBox(
         }
     }
 }
+
+/** White, with one faint line and the softest shadow: the composer and the bar of a recording. */
+@Composable
+private fun ComposerSurface(modifier: Modifier = Modifier, content: @Composable () -> Unit) {
+    val shape = RoundedCornerShape(OrtziRadii.Composer)
+    Surface(
+        modifier = modifier
+            .fillMaxWidth()
+            .dropShadow(
+                shape,
+                Shadow(radius = 8.dp, color = OrtziColors.FieldShadow, offset = DpOffset(0.dp, 2.dp)),
+            ),
+        shape = shape,
+        color = OrtziColors.Bg,
+        border = BorderStroke(1.dp, OrtziColors.FieldLine),
+        content = content,
+    )
+}
+
+/** What adds to a message, or throws a recording away: a sunk circle of 40 dp. */
+@Composable
+private fun SunkCircleButton(
+    @DrawableRes resId: Int,
+    contentDescription: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    tint: Color = OrtziColors.Ink2,
+) {
+    Box(
+        contentAlignment = Alignment.Center,
+        modifier = modifier
+            .size(48.dp)
+            .clip(CircleShape)
+            .clickable(role = Role.Button, onClick = onClick),
+    ) {
+        Box(
+            contentAlignment = Alignment.Center,
+            modifier = Modifier.size(40.dp).background(OrtziColors.Sunk, CircleShape),
+        ) {
+            OrtziIcon(resId = resId, contentDescription = contentDescription, size = 20.dp, tint = tint)
+        }
+    }
+}
+
+@Composable
+private fun InkCircleIcon(@DrawableRes resId: Int, size: Dp = 20.dp, tint: Color = OrtziColors.Bg) =
+    OrtziIcon(resId = resId, contentDescription = null, size = size, tint = tint)
 
 private const val COMPOSER_OPEN_MILLIS = 200
 
@@ -2105,7 +2153,7 @@ private fun ComposerName(
             .heightIn(min = 48.dp)
             .widthIn(min = 48.dp)
             .clip(RoundedCornerShape(24.dp))
-            .background(if (sheetOpen) OrtziColors.Sunk2 else Color.Transparent)
+            .background(if (sheetOpen) OrtziColors.Sel else Color.Transparent)
             .clickable(role = Role.Button, onClick = onClick)
             .semantics { contentDescription = spoken }
             .testTag("composer_name")
@@ -2164,7 +2212,7 @@ private fun ComposerAttachmentStrip(
                         .size(68.dp)
                         .testTag("composer_attachment_${file.id}"),
                 ) {
-                    val thumbShape = RoundedCornerShape(10.dp)
+                    val thumbShape = RoundedCornerShape(OrtziRadii.R3)
                     Box(
                         modifier = Modifier
                             .align(Alignment.BottomStart)
@@ -2219,15 +2267,13 @@ private fun ComposerAttachmentStrip(
                     }
                 }
             } else {
-                val chipShape = RoundedCornerShape(10.dp)
                 Row(
                     modifier = Modifier
                         .height(56.dp)
                         .widthIn(min = 128.dp, max = 224.dp)
-                        .clip(chipShape)
+                        .clip(RoundedCornerShape(OrtziRadii.R3))
                         .background(OrtziColors.Sunk)
-                        .border(1.dp, OrtziColors.Line, chipShape)
-                        .padding(start = 10.dp)
+                        .padding(start = 12.dp)
                         .testTag("composer_attachment_${file.id}"),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
@@ -2294,28 +2340,22 @@ private fun VoiceRecordingBar(
         OrtziColors.Ink3
     }
 
-    Surface(
-        modifier = modifier
-            .fillMaxWidth()
+    ComposerSurface(
+        modifier
             .semantics { contentDescription = "Recording a voice note" }
             .testTag("voice_recording_bar"),
-        shape = RoundedCornerShape(20.dp),
-        color = OrtziColors.Bg,
-        border = BorderStroke(1.dp, OrtziColors.Line),
     ) {
         Column(modifier = Modifier.fillMaxWidth()) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(start = 2.dp, top = 4.dp, end = 4.dp),
+                    .padding(start = 3.dp, top = 3.dp, end = 3.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                OrtziIconButton(
+                SunkCircleButton(
                     resId = R.drawable.ic_trash_2,
                     contentDescription = "Discard the voice note",
                     onClick = onDiscard,
-                    iconSize = 18.dp,
-                    tint = OrtziColors.Ink,
                     modifier = Modifier.testTag("voice_discard"),
                 )
 
@@ -2351,36 +2391,18 @@ private fun VoiceRecordingBar(
 
                 Spacer(modifier = Modifier.weight(1f))
 
-                Box(
-                    contentAlignment = Alignment.Center,
+                InkCircleButton(
+                    onClick = onSend,
                     modifier = Modifier
-                        .size(48.dp)
-                        .clip(CircleShape)
-                        .clickable(role = Role.Button, onClick = onSend)
                         .semantics { contentDescription = "Send the voice note" }
                         .testTag("voice_send"),
-                ) {
-                    Box(
-                        contentAlignment = Alignment.Center,
-                        modifier = Modifier
-                            .size(40.dp)
-                            .clip(CircleShape)
-                            .background(OrtziColors.Ink),
-                    ) {
-                        OrtziIcon(
-                            resId = R.drawable.ic_arrow_up,
-                            contentDescription = null,
-                            size = 16.dp,
-                            tint = OrtziColors.Bg,
-                        )
-                    }
-                }
+                ) { InkCircleIcon(R.drawable.ic_arrow_up) }
             }
 
             Canvas(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 10.dp)
+                    .padding(start = 20.dp, end = 20.dp, top = 2.dp, bottom = 14.dp)
                     .height(30.dp)
                     .testTag("voice_waveform"),
             ) {
@@ -2428,115 +2450,28 @@ private fun ComposerActionButton(
         ComposerActionMode.SAVE -> "Save queued message"
         ComposerActionMode.SEND -> "Send"
     }
-    Box(
-        contentAlignment = Alignment.Center,
+    InkCircleButton(
+        onClick = onClick,
+        enabled = enabled,
+        // On its way it keeps its ink: a stop is always on.
+        inked = enabled || submitting,
         modifier = Modifier
-            .size(48.dp)
-            .clip(CircleShape)
-            .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
             .semantics { contentDescription = label }
             .testTag("composer_action"),
     ) {
-        when (mode) {
-            ComposerActionMode.STOP -> {
-                Box(
-                    contentAlignment = Alignment.Center,
-                    modifier = Modifier
-                        .size(40.dp)
-                        .clip(CircleShape)
-                        .background(OrtziColors.Ink),
-                ) {
-                    OrtziIcon(
-                        resId = R.drawable.ic_square,
-                        contentDescription = null,
-                        size = 11.dp,
-                        tint = OrtziColors.Bg,
-                    )
-                }
-            }
-
+        when {
+            mode == ComposerActionMode.STOP -> InkCircleIcon(R.drawable.ic_square, size = 11.dp)
+            submitting -> WorkingSpinner(
+                modifier = Modifier.testTag("composer_sending_spinner"),
+                size = 14.dp,
+                trackColor = OrtziColors.Bg.copy(alpha = 0.28f),
+                indicatorColor = OrtziColors.Bg,
+            )
             // A steer goes like a message: one round button, with its own words for TalkBack.
-            ComposerActionMode.SEND, ComposerActionMode.STEER, ComposerActionMode.SAVE -> {
-                Box(
-                    contentAlignment = Alignment.Center,
-                    modifier = Modifier
-                        .size(40.dp)
-                        .clip(CircleShape)
-                        .background(if (enabled || submitting) OrtziColors.Ink else OrtziColors.Sunk2),
-                ) {
-                    if (submitting) {
-                        WorkingSpinner(
-                            modifier = Modifier.testTag("composer_sending_spinner"),
-                            size = 14.dp,
-                            trackColor = OrtziColors.Bg.copy(alpha = 0.28f),
-                            indicatorColor = OrtziColors.Bg,
-                        )
-                    } else {
-                        OrtziIcon(
-                            resId = if (mode == ComposerActionMode.SAVE) R.drawable.ic_check else R.drawable.ic_arrow_up,
-                            contentDescription = null,
-                            size = 16.dp,
-                            tint = if (enabled) OrtziColors.Bg else OrtziColors.Ink4,
-                        )
-                    }
-                }
-            }
+            else -> InkCircleIcon(
+                resId = if (mode == ComposerActionMode.SAVE) R.drawable.ic_check else R.drawable.ic_arrow_up,
+                tint = if (enabled) OrtziColors.Bg else OrtziColors.Ink4,
+            )
         }
-    }
-}
-
-@Composable
-internal fun QuietButton(
-    label: String,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier,
-    horizontalPadding: androidx.compose.ui.unit.Dp = 16.dp,
-) {
-    Box(
-        contentAlignment = Alignment.Center,
-        modifier = modifier
-            .height(48.dp)
-            .widthIn(min = 48.dp)
-            .clip(RoundedCornerShape(12.dp))
-            .clickable(role = Role.Button, onClick = onClick)
-            .padding(horizontal = horizontalPadding),
-    ) {
-        Text(
-            text = label,
-            fontSize = 15.sp,
-            fontWeight = OrtziWeights.MediumStrong,
-            color = OrtziColors.Ink2,
-            maxLines = 1,
-        )
-    }
-}
-
-@Composable
-internal fun SecondaryButton(
-    label: String,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier,
-    fontSize: Float = 15f,
-    horizontalPadding: androidx.compose.ui.unit.Dp = 16.dp,
-) {
-    Box(
-        contentAlignment = Alignment.Center,
-        modifier = modifier
-            .height(48.dp)
-            .widthIn(min = 48.dp)
-            .clip(RoundedCornerShape(12.dp))
-            .background(OrtziColors.Bg)
-            .border(1.dp, OrtziColors.Line, RoundedCornerShape(12.dp))
-            .clickable(role = Role.Button, onClick = onClick)
-            .padding(horizontal = horizontalPadding),
-    ) {
-        Text(
-            text = label,
-            fontSize = fontSize.sp,
-            fontWeight = OrtziWeights.MediumStrong,
-            color = OrtziColors.Ink,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-        )
     }
 }

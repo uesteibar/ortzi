@@ -15,6 +15,8 @@ import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.getBoundsInRoot
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -41,6 +43,7 @@ import uniffi.ortzi_core.ItemBody
 private const val VALUE = "made-up-7f3a"
 private const val CARD = "request_card"
 private const val WITH_TASKS = "s_mer378"
+private const val WITH_APPROVAL = "s_mer377"
 
 /** A card of every kind that the gateway can put to him. The demo brings each on a message. */
 @RunWith(AndroidJUnit4::class)
@@ -281,14 +284,61 @@ class OrtziRequestCardTest {
         receipt("Answered: Juno")
     }
 
+    /** What he can press or type into on the card, from the top. */
+    private fun offered(): List<String> = rule.onAllNodes(hasClickAction() and hasAnyAncestor(hasTestTag(CARD)))
+        .fetchSemanticsNodes().map { node ->
+            node.config.getOrNull(SemanticsProperties.ContentDescription)?.first()
+                ?: node.config[SemanticsProperties.Text].first().text
+        }
+
+    @Test
+    fun everyKind_showsItsTitleAndWhatAnswersIt() {
+        val kinds = listOf(
+            Triple("key", "Civic needs an API key", listOf("Value", "Send the answer", "Skip")),
+            Triple("sudo", "Civic needs the sudo password", listOf("Password", "Send the answer", "Skip")),
+            Triple("unlock", "Unlock Bitwarden", listOf("Master password", "Send the answer", "Skip")),
+            Triple("code", "Civic needs a one-time code", listOf("Code", "Send the answer", "Skip")),
+            Triple("login", "Civic wants to save a login", listOf("Email or user name", "Password", "Save login", "Skip")),
+            Triple(
+                "many",
+                "Which platforms get the change?",
+                listOf("Android", "macOS", "Linux", "Another answer", "Send the answer", "Send"),
+            ),
+            Triple("edit", "Civic wants to edit a file", listOf("Allow once", "Deny")),
+            Triple("other", "Civic is waiting for you", emptyList()),
+        )
+        for ((index, kind) in kinds.withIndex()) {
+            val (what, title, actions) = kind
+            if (index == 0) ask(what) else askHere(what)
+            rule.onNodeWithText(title).assertIsDisplayed()
+            rule.onNode(hasContentDescription("Needs you") and hasAnyAncestor(hasTestTag(CARD))).assertIsDisplayed()
+            assertEquals(what, actions, offered())
+            // The last of them ends the card, so that the next one can come.
+            val last = actions.lastOrNull() ?: continue
+            if (what == "many") rule.onNodeWithText("Linux").performClick()
+            rule.onNodeWithText(last).performClick()
+            rule.waitUntil(5_000) { !shown(CARD) }
+        }
+    }
+
+    @Test
+    fun approvalOfACommand_allowsOnceFirstAndDeniesLast_andEveryTargetIs48Dp() {
+        rule.runOnUiThread { state.openConversation(WITH_APPROVAL) }
+        rule.waitUntil(5_000) { shown(CARD) }
+        assertEquals(listOf("Allow once", "Always in this session", "Deny"), offered())
+
+        val density = rule.activity.resources.displayMetrics.density
+        val small = rule.onAllNodes(hasClickAction() and !hasSetTextAction()).fetchSemanticsNodes()
+            .filter { it.layoutInfo.width / density < 47.9f || it.layoutInfo.height / density < 47.9f }
+        assertTrue("$small", small.isEmpty())
+    }
+
     @Test
     fun approvalOfAnEditAndAnUnknownRequest_offerOnlyWhatCanBeAnswered() {
         ask("edit")
         rule.onNodeWithText("Civic wants to edit a file").assertIsDisplayed()
         rule.onNodeWithText("+ Ask before a release and before a tag.", substring = true).assertIsDisplayed()
-        val actions = rule.onAllNodes(hasClickAction() and hasAnyAncestor(hasTestTag(CARD)))
-            .fetchSemanticsNodes().map { it.config[SemanticsProperties.Text].first().text }
-        assertEquals(listOf("Deny", "Allow once"), actions)
+        assertEquals(listOf("Allow once", "Deny"), offered())
         rule.onNodeWithText("Deny").performClick()
         receipt("Denied")
 
@@ -296,7 +346,6 @@ class OrtziRequestCardTest {
         askHere("other")
         rule.onNodeWithText("Civic is waiting for you").assertIsDisplayed()
         rule.onNodeWithText("Ortzi cannot show this request. Answer it in the official app.").assertIsDisplayed()
-        val offered = rule.onAllNodes(hasClickAction() and hasAnyAncestor(hasTestTag(CARD)))
-        assertEquals(0, offered.fetchSemanticsNodes().size)
+        assertEquals(emptyList<String>(), offered())
     }
 }

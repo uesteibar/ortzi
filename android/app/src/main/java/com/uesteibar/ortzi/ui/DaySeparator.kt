@@ -17,7 +17,6 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
 import com.uesteibar.ortzi.Formatting
 import com.uesteibar.ortzi.theme.OrtziColors
-import com.uesteibar.ortzi.theme.OrtziWeights
 import java.time.LocalDate
 import java.time.ZoneId
 import kotlinx.coroutines.delay
@@ -56,7 +55,6 @@ internal fun DaySeparator(label: String, modifier: Modifier = Modifier) {
         text = label,
         fontSize = 13.sp,
         lineHeight = 18.sp,
-        fontWeight = OrtziWeights.MediumStrong,
         color = OrtziColors.Ink3,
         textAlign = TextAlign.Center,
         modifier = modifier
