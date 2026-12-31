@@ -955,7 +955,6 @@ private fun TranscriptRow(
     when (val body = item.body) {
         is ItemBody.Worked -> WorkedSteps(item.id, body, openSteps, onHoldStep, STEPS_MODIFIER)
 
-
         is ItemBody.Subagents -> SubagentsItem(
             itemId = item.id,
             body = body,

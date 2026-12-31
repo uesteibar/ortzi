@@ -27,6 +27,7 @@ const TAIL_PX = 40;
 const TAIL_ROWS = 30;
 /** How long the steps that he pressed are held in place: they open in less, but a frame can be late. */
 const HOLD_MS = 1000;
+const SCROLL_KEY = /^(Page|Arrow|Home|End)/;
 /** Older rows are asked for when this many views, or fewer, are above the one on screen. */
 const OLDER_SCREENS = 2;
 
@@ -327,8 +328,14 @@ export function Transcript() {
     const sizes = new ResizeObserver(() => followNow.current());
     sizes.observe(scroller.current!);
     sizes.observe(sizer.current!);
+    // PageUp and the like move the view, as the wheel does.
+    const onKey = ({ key }: KeyboardEvent) => {
+      if (SCROLL_KEY.test(key)) held.current = undefined;
+    };
+    window.addEventListener('keydown', onKey, true);
     return () => {
       sizes.disconnect();
+      window.removeEventListener('keydown', onKey, true);
       held.current = undefined;
     };
   }, []);

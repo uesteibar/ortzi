@@ -211,6 +211,20 @@ for (const [where, after] of [['at the end', 0], ['further up', 30]] as const) {
   });
 }
 
+test('PageUp goes up also while the steps still open', async ({ page, site, core, problems }) => {
+  void problems;
+  await staged(page, site, core, [...replies('before', 60), worked(many(20)), ...replies('after', 30)]);
+  await expect(main(page).getByText('Short after 29.')).toBeInViewport();
+  await leaves(page, 200);
+  const top = () => scroller(page).evaluate((node) => node.scrollTop);
+  const { x, y } = await box(stays(page));
+  await page.mouse.click(x + 40, y + 12);
+  const [from, { height }] = [await top(), await box(scroller(page))];
+  await page.keyboard.press('PageUp');
+  await page.waitForTimeout(1_200);
+  expect(await top()).toBeLessThan(from - height / 2);
+});
+
 test('with little room over the line the list is lower, and nothing leaves the view', async ({
   page,
   site,
@@ -306,8 +320,9 @@ test('a screen reader hears the line and not its time, and no step as it comes',
   await expect(main(page).getByRole('button', { name: 'make part-2, running', exact: true })).toBeVisible();
   change({ type: 'stepsChanged', steps: [ran(3, { failed: true })] });
   await expect(main(page).getByRole('button', { name: 'make part-3, failed, 12s', exact: true })).toBeVisible();
-  const spoken = main(page).locator('[aria-live] *, [role=status] *, [role=log] *');
-  await expect(spoken.filter({ hasText: 'make part' })).toHaveCount(0);
+  // The list of the messages is a log that says nothing by itself.
+  const speaks = ['[aria-live]', '[role=status]', '[role=log]'].map((area) => `${area}:not([aria-live=off]) *`);
+  await expect(page.locator(speaks.join()).filter({ hasText: 'make part' })).toHaveCount(0);
 });
 
 test('without motion the steps are there at once', async ({ page, site, core, problems }) => {
