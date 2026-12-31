@@ -319,11 +319,13 @@ export function createCoreStore(
       if (back) open(back);
     },
 
-    pickForDraft(choice: Choice) {
-      const { draft } = state;
-      if (!draft) return;
-      const key = draftKey(draft.place);
+    /** For the draft on screen, or for the one of `place`, which he may have left meanwhile. */
+    pickForDraft(choice: Choice, place: PlaceRef | undefined = state.draft?.place) {
+      if (!place) return;
+      const key = draftKey(place);
       choices.set(key, { ...choices.get(key), ...choice });
+      const { draft } = state;
+      if (!draft || draftKey(draft.place) !== key) return;
       set({ draft: { ...draft, composer: { ...draft.composer, ...choice } } });
     },
 
