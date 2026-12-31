@@ -136,6 +136,39 @@ test('a new session starts on Ask, and keeps what was chosen for it', async ({ a
   await expect(shield(app)).toBeVisible();
 });
 
+test('the page gives way to the card when the settings are not known any more', async ({
+  app,
+  core,
+}) => {
+  // The core forgets them when it loses the gateway. The fixture never does: this says it for it.
+  let forget = () => {};
+  await app.routeWebSocket(core, (socket) => {
+    const server = socket.connectToServer();
+    server.onMessage((received) => {
+      const message = JSON.parse(String(received));
+      if (message.event === 'conversation') {
+        forget = () => {
+          message.payload.composer.approvals = null;
+          socket.send(JSON.stringify(message));
+        };
+      }
+      socket.send(received);
+    });
+  });
+  await app.reload();
+  await session(app, 'Orbit', 'MER-366');
+  await openPage(app);
+  forget();
+
+  await expect(part(app)).toHaveCount(0);
+  await expect(onCard(app)).toHaveCount(0);
+  await expect(picker(app).locator('.cc-model')).toBeVisible();
+  // The keys are still in the drop-down.
+  await app.keyboard.press('Tab');
+  await expect(picker(app).locator(':focus')).toHaveCount(1);
+  await close(app);
+});
+
 test('⇧⌘A opens on the choice in use and closes, and the sheet and the finder have it', async ({
   app,
 }) => {
