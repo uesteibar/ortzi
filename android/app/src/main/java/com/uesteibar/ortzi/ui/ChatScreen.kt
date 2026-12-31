@@ -2,6 +2,7 @@ package com.uesteibar.ortzi.ui
 
 import android.Manifest
 import android.graphics.BitmapFactory
+import android.view.KeyEvent
 import androidx.annotation.DrawableRes
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -56,6 +57,7 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -87,6 +89,7 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.shadow.Shadow
+import androidx.compose.ui.input.key.onPreInterceptKeyBeforeSoftKeyboard
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.layout
@@ -98,6 +101,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -1939,6 +1943,30 @@ internal fun ComposerBox(
     // At rest it is one row. It opens for anything that he is doing with it.
     val open = focused || draft.isNotEmpty() || hasAttachments || isEditingQueued || controlsOpen
 
+    // With its selection, and with what a keyboard is composing in it: a String knows neither.
+    var held by remember { mutableStateOf(TextFieldValue(draft)) }
+    val value = held.copy(text = draft)
+    SideEffect { held = value }
+    // The text that the owner of the draft heard last. It is ahead of [draft] until the screen follows.
+    var told by remember(draft) { mutableStateOf(draft) }
+
+    // An Enter that sent spends this frame. A second one in it would still see the words, and
+    // would find nothing left to send, which stops a turn.
+    var spent by remember { mutableStateOf(false) }
+    LaunchedEffect(spent) {
+        if (spent) {
+            withFrameNanos {}
+            spent = false
+        }
+    }
+
+    /** Enter does what the send button does. With nothing to send it does nothing: it is never Stop. */
+    fun onEnter() {
+        if (spent || submitting || (told.isBlank() && !hasAttachments)) return
+        spent = true
+        onSubmit()
+    }
+
     ComposerSurface(modifier.testTag("composer_box")) {
         Column(
             modifier = Modifier
@@ -1999,8 +2027,14 @@ internal fun ComposerBox(
                 },
                 field = {
                     BasicTextField(
-                        value = draft,
-                        onValueChange = onDraftChange,
+                        value = value,
+                        onValueChange = { next ->
+                            held = next
+                            if (next.text != told) {
+                                told = next.text
+                                onDraftChange(next.text)
+                            }
+                        },
                         textStyle = OrtziBaseTextStyle.copy(
                             fontSize = 16.sp,
                             lineHeight = 24.sp,
@@ -2035,6 +2069,17 @@ internal fun ComposerBox(
                             .then(if (focusRequester != null) Modifier.focusRequester(focusRequester) else Modifier)
                             .then(if (cursor != null) Modifier.takes(cursor).holds(cursor) else Modifier)
                             .onFocusChanged { focused = it.isFocused }
+                            // Before the soft keyboard: it takes a hardware Enter for itself, as a line.
+                            .onPreInterceptKeyBeforeSoftKeyboard {
+                                val event = it.nativeKeyEvent
+                                // While the keyboard composes, the press is its own: it takes a candidate.
+                                if (!isSendKey(event) || held.composition != null) {
+                                    return@onPreInterceptKeyBeforeSoftKeyboard false
+                                }
+                                // A held key sends once. Its repeats add no line either.
+                                if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) onEnter()
+                                true
+                            }
                             .testTag("composer_input"),
                     )
                 },
@@ -2106,6 +2151,12 @@ internal fun ComposerBox(
         }
     }
 }
+
+/** Enter or the keypad's, without Shift, on a real keyboard. A soft keyboard's Enter is a line. */
+private fun isSendKey(event: KeyEvent): Boolean =
+    (event.keyCode == KeyEvent.KEYCODE_ENTER || event.keyCode == KeyEvent.KEYCODE_NUMPAD_ENTER) &&
+        !event.isShiftPressed &&
+        event.flags and KeyEvent.FLAG_SOFT_KEYBOARD == 0
 
 /** White, with one faint line and the softest shadow: the composer and the bar of a recording. */
 @Composable
