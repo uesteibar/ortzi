@@ -20,10 +20,7 @@ import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -54,6 +51,7 @@ import com.uesteibar.ortzi.ModelSelector
 import com.uesteibar.ortzi.OrtziState
 import com.uesteibar.ortzi.R
 import com.uesteibar.ortzi.theme.OrtziColors
+import com.uesteibar.ortzi.theme.OrtziRadii
 import com.uesteibar.ortzi.theme.OrtziWeights
 import uniffi.ortzi_core.Approvals
 import uniffi.ortzi_core.Confirm
@@ -69,7 +67,6 @@ private val CHECK_SIZE = 18.dp
 private val CHECK_GAP = 12.dp
 
 /** The one sheet behind the composer's name: model, effort and approvals. */
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ControlsSheet(
     state: OrtziState,
@@ -88,7 +85,6 @@ fun ControlsSheet(
     onSelectApproval: (uniffi.ortzi_core.Approval) -> Unit,
     onUseModel: () -> Unit,
 ) {
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val every = remember(botId, conversationId, state.roster?.revision, state.modelRevision) {
         state.models("", botId, conversationId, all = true)
     }
@@ -98,14 +94,7 @@ fun ControlsSheet(
     // In the core's order, with the one in use also when it is not among the first.
     val shown = listed.filter { it.id in first || it.id == modelId }
 
-    ModalBottomSheet(
-        onDismissRequest = onDismiss,
-        sheetState = sheetState,
-        containerColor = OrtziColors.Bg,
-        scrimColor = Color(0x4D141414),
-        shape = RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp),
-        dragHandle = { SheetDragHandle() },
-    ) {
+    OrtziSheet(onDismiss) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -360,8 +349,8 @@ private fun ApprovalSection(approvals: Approvals?, onSelect: (uniffi.ortzi_core.
         modifier = Modifier
             .padding(horizontal = 14.dp, vertical = 4.dp)
             .fillMaxWidth()
-            .clip(RoundedCornerShape(13.dp))
-            .background(OrtziColors.Sunk2)
+            .clip(RoundedCornerShape(OrtziRadii.Button))
+            .background(OrtziColors.Sunk)
             .padding(3.dp)
             .selectableGroup(),
     ) {
@@ -372,7 +361,7 @@ private fun ApprovalSection(approvals: Approvals?, onSelect: (uniffi.ortzi_core.
                 modifier = Modifier
                     .weight(1f)
                     .heightIn(min = 48.dp)
-                    .clip(RoundedCornerShape(10.dp))
+                    .clip(RoundedCornerShape(OrtziRadii.R2))
                     .background(if (selected) OrtziColors.Bg else Color.Transparent)
                     .selectable(
                         selected = selected,

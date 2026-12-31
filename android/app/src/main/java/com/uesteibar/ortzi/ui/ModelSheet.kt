@@ -1,7 +1,6 @@
 package com.uesteibar.ortzi.ui
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -14,7 +13,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
@@ -23,10 +21,7 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -66,7 +61,6 @@ internal fun rememberModelOption(
     ModelSelector.find(state.models("", botId, conversationId, all = true), modelId)
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ModelSheet(
     state: OrtziState,
@@ -79,7 +73,6 @@ fun ModelSheet(
     onSelectModel: (ModelOption) -> Unit,
     onKeepModel: (modelId: String, kept: Boolean) -> Unit,
 ) {
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     var query by remember { mutableStateOf("") }
     var editing by remember { mutableStateOf(false) }
     val trimmed = query.trim()
@@ -94,14 +87,7 @@ fun ModelSheet(
     val listState = rememberLazyListState()
     LaunchedEffect(editing, trimmed) { listState.scrollToItem(0) }
 
-    ModalBottomSheet(
-        onDismissRequest = onDismiss,
-        sheetState = sheetState,
-        containerColor = OrtziColors.Bg,
-        scrimColor = Color(0x4D141414),
-        shape = RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp),
-        dragHandle = { SheetDragHandle() },
-    ) {
+    OrtziSheet(onDismiss) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -274,24 +260,7 @@ private fun EditRow(model: ModelOption, showProvider: Boolean, onKeep: (Boolean)
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        val box = RoundedCornerShape(5.dp)
-        Box(
-            modifier = Modifier
-                .size(18.dp)
-                .clip(box)
-                .background(if (model.kept) OrtziColors.Ink else OrtziColors.Bg)
-                .border(1.5.dp, if (model.kept) OrtziColors.Ink else OrtziColors.Ink4, box),
-            contentAlignment = Alignment.Center,
-        ) {
-            if (model.kept) {
-                OrtziIcon(
-                    resId = R.drawable.ic_check,
-                    contentDescription = null,
-                    size = 14.dp,
-                    tint = OrtziColors.Bg,
-                )
-            }
-        }
+        CheckBox(model.kept)
         Text(
             text = model.name,
             fontSize = 16.sp,
