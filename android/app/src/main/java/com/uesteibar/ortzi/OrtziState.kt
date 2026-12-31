@@ -35,6 +35,7 @@ import uniffi.ortzi_core.PlaceRef
 import uniffi.ortzi_core.Places
 import uniffi.ortzi_core.Roster
 import uniffi.ortzi_core.SearchResults
+import uniffi.ortzi_core.SlashList
 import uniffi.ortzi_core.VoiceNote
 
 sealed interface SessionMode {
@@ -833,6 +834,10 @@ class OrtziState(
 
     fun places(query: String): Places =
         core?.places(query) ?: Places(emptyList(), emptyList())
+
+    /** The skills for a "/" at the start of [text]. The core says which, and when there is a list. */
+    fun slash(text: String, conversationId: String? = null, botId: String? = null): SlashList =
+        core?.slash(text, conversationId, botId) ?: SlashList(emptyList(), false, false)
 
     fun openDefaultDraft() {
         val target = DraftPlacePolicy.defaultPlace(places(""), roster) ?: return

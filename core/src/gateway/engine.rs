@@ -30,11 +30,12 @@ use super::tasks::{self, Processes, Stopped, Subagents};
 use super::usage;
 use super::wire::{
     ActiveSessions, Asset, Event, Guard, Method, ModelOptions, ModelUsage, Profile, Profiles,
-    ProjectTree, ReadState, Replay, Resumed, ServedFile, SessionList, Signal, SubagentRoster,
-    Submitted, Transcript, UsedModel,
+    ProjectTree, ReadState, Replay, Resumed, SKILLS_CHANGED, ServedFile, SessionList, Signal,
+    SubagentRoster, Submitted, Transcript, UsedModel,
 };
 use crate::OrtziCore;
 use crate::backend::{Attached, Carried, Secret};
+use crate::slash::{Catalog, Scope};
 use crate::view::{Approval, Connection, ConnectionState, FileKind, TaskKind, VoiceNote};
 
 /// Followed by the name of the file.
@@ -82,6 +83,7 @@ const LOST: &str = "Connection lost";
 const TRANSCRIBE_PATH: &str = "api/audio/transcribe";
 
 mod approvals;
+mod catalogs;
 pub(super) mod quota;
 pub(super) use approvals::Changing;
 
@@ -152,6 +154,10 @@ pub(crate) enum Order {
     },
     ReadApprovalMode {
         bot_id: String,
+    },
+    /// Have the skills and commands of a session or a bot.
+    ReadCatalog {
+        scope: Scope,
     },
     /// Write the read mark of a session.
     Mark {
@@ -233,6 +239,8 @@ fn too_late(error: &LinkError) -> bool {
 enum Note {
     Connected(Rpc),
     Approvals(approvals::Told),
+    /// What was asked for in this era of the catalogs.
+    Catalog(Scope, u64, Result<Catalog, LinkError>),
     /// A try to connect failed.
     Unconnected(LinkError),
     /// What the connection of this number hears.
@@ -1223,6 +1231,7 @@ pub(crate) struct Engine {
     ticked_ms: Option<i64>,
     /// Live session id → conversation id.
     attached: HashMap<String, String>,
+    catalogs: catalogs::Catalogs,
     /// The conversations that were opened or acted on: a new connection takes them up again.
     followed: HashSet<String>,
     /// The conversations that are being taken up, with the events that arrived meanwhile and
@@ -1294,6 +1303,7 @@ impl Engine {
             polling: false,
             models_read: false,
             quota: quota::Reads::default(),
+            catalogs: catalogs::Catalogs::default(),
             refreshed: now.checked_sub(timing.refresh_gap).unwrap_or(now),
             polled: now,
         }
@@ -1521,6 +1531,7 @@ impl Engine {
         self.models_read = false;
         self.quota.stop();
         self.mark_asks.clear();
+        self.catalogs_changed(core);
         self.sessions().pictures.retry();
         self.sessions().connected();
         if self.listed {
@@ -1751,6 +1762,7 @@ impl Engine {
                 switch,
             } => self.approve(core, gateway, conversation_id, mode, switch),
             Order::ReadApprovalMode { bot_id } => self.read_mode(gateway, bot_id),
+            Order::ReadCatalog { scope } => self.read_catalog(gateway, scope),
             Order::Load { conversation_id } => {
                 self.followed.insert(conversation_id.clone());
                 // It is read again, unless a catch up that reads it is on its way.
@@ -2202,7 +2214,11 @@ impl Engine {
             Note::Joining {
                 conversation_id,
                 live_id,
-            } => self.name_session(core, conversation_id, live_id),
+            } => {
+                self.name_session(core, conversation_id.clone(), live_id);
+                // Ahead of the first "/", and of a command that he sends while a turn runs.
+                self.read_catalog(Some(gateway), Scope::Conversation(conversation_id));
+            }
             Note::CaughtUp {
                 conversation_id,
                 answer,
@@ -2256,6 +2272,11 @@ impl Engine {
                 }
             }
             Note::Link(_, Incoming::Event(event)) => {
+                // It names no session.
+                if event.kind == SKILLS_CHANGED {
+                    self.catalogs_changed(core);
+                    return;
+                }
                 let signal = event.signal();
                 if matches!(signal, Signal::RosterChanged) {
                     self.dirty = true;
@@ -2281,6 +2302,7 @@ impl Engine {
                 }
             }
             Note::Approvals(told) => self.told_approvals(core, told),
+            Note::Catalog(scope, era, answer) => self.told_catalog(core, scope, era, answer),
             Note::Listed(Ok(listing)) => {
                 self.refreshing = false;
                 self.listed = true;
@@ -2399,7 +2421,8 @@ impl Engine {
                     self.change_again(core, gateway, &conversation_id);
                 }
                 self.tasks.stirred(&conversation_id);
-                self.name_session(core, conversation_id, live_id);
+                self.name_session(core, conversation_id.clone(), live_id);
+                self.read_catalog(Some(gateway), Scope::Conversation(conversation_id));
             }
             Note::Models(options, used) => {
                 let said = usage::said(&options, core.now_ms());

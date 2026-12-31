@@ -59,6 +59,9 @@ object OrtziColors {
     val FieldLine = Color(0x140F0F0F)
     val FieldShadow = Color(0x0A000000)
 
+    /** Under what opens over the page, as the list of skills. */
+    val PopShadow = Color(0x1A000000)
+
     /** On an ink ground: quiet words, code and selected text. */
     val OnInk2 = Color(0xFFBDBDBD)
     val OnInkCode = Color(0x29FFFFFF)

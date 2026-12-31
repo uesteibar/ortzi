@@ -11,6 +11,7 @@ use super::dm;
 use super::session::Change;
 use super::subagents::{self, Delegation, Dispatched, News, Report};
 use super::tasks::Call;
+use crate::slash::{Catalog, Skill};
 
 /// The role of the row of a tool.
 const TOOL: &str = "tool";
@@ -49,11 +50,12 @@ pub(crate) enum Method {
     FileAttach,
     ConfigGet,
     ConfigSet,
+    CommandsCatalog,
 }
 
 impl Method {
     #[cfg(test)]
-    pub const ALL: [Method; 29] = [
+    pub const ALL: [Method; 30] = [
         Method::Hello,
         Method::Capabilities,
         Method::Profiles,
@@ -83,6 +85,7 @@ impl Method {
         Method::FileAttach,
         Method::ConfigGet,
         Method::ConfigSet,
+        Method::CommandsCatalog,
     ];
 
     pub fn name(self) -> &'static str {
@@ -116,7 +119,61 @@ impl Method {
             Method::FileAttach => "file.attach",
             Method::ConfigGet => "config.get",
             Method::ConfigSet => "config.set",
+            Method::CommandsCatalog => "commands.catalog",
         }
+    }
+}
+
+/// The signal that the skills of the gateway changed.
+pub(crate) const SKILLS_CHANGED: &str = "skills.changed";
+
+/// The origin of a skill that came with Hermes.
+const BUNDLED: &str = "bundled";
+
+/// The answer of `commands.catalog`.
+#[derive(Debug, Default, Deserialize)]
+pub(crate) struct CommandsCatalog {
+    /// `[name, what it does]` of every command and skill that is offered.
+    #[serde(default)]
+    pairs: Vec<Vec<String>>,
+    /// Every name and other name, to the name that it stands for.
+    #[serde(default)]
+    canon: HashMap<String, String>,
+    /// The commands, also those that are not offered.
+    #[serde(default)]
+    commands: HashMap<String, Value>,
+    #[serde(default)]
+    skills: HashMap<String, SkillEntry>,
+}
+
+#[derive(Debug, Default, Deserialize)]
+struct SkillEntry {
+    #[serde(default)]
+    usage: u64,
+    #[serde(default)]
+    origin: String,
+}
+
+impl From<CommandsCatalog> for Catalog {
+    fn from(answer: CommandsCatalog) -> Self {
+        let mut abouts = HashMap::new();
+        let mut commands = Vec::new();
+        for pair in answer.pairs {
+            let mut pair = pair.into_iter();
+            if let Some(name) = pair.next() {
+                commands.push(name.clone());
+                abouts.insert(name, pair.next().unwrap_or_default());
+            }
+        }
+        commands.extend(answer.canon.into_keys());
+        commands.extend(answer.commands.into_keys());
+        let skills = answer.skills.into_iter().map(|(key, entry)| Skill {
+            about: abouts.remove(&key).unwrap_or_default(),
+            name: key.trim_start_matches('/').to_string(),
+            usage: entry.usage,
+            bundled: entry.origin == BUNDLED,
+        });
+        Catalog::new(skills.collect(), commands)
     }
 }
 
@@ -252,6 +309,9 @@ pub(crate) struct TextPlace {
 #[serde(default)]
 pub(crate) struct Complete {
     pub text: Option<String>,
+    pub status: Option<String>,
+    /// What the turn of the bot used. Absent when no turn ran: the gateway answered by itself.
+    pub usage: Option<Value>,
     pub persisted_turn: Option<PersistedTurn>,
 }
 

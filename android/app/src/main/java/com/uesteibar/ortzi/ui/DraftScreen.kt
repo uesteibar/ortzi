@@ -275,6 +275,7 @@ fun DraftScreen(
                 attachmentError = state.attachmentErrorForPlace(place),
                 onAttachClick = pickFiles,
                 onRemoveAttachment = { id -> state.removeAttachedFileForPlace(place, id) },
+                slash = rememberSlash(state, state.draftTextForPlace(place), botId = place.botId),
             )
         }
     }

@@ -1,11 +1,12 @@
 // What the core answers to a query. It is asked again when the query, the roster or what he keeps
 // of his models changes.
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { useCore, useCoreStore } from './core';
 
 export function useAnswer<T>(
-  method: 'search' | 'places' | 'models',
-  query: string,
+  method: 'search' | 'places' | 'models' | 'slash',
+  /** `null`: nothing is asked. */
+  query: string | null,
   /** What else the method takes. The same object for as long as it asks the same. */
   more?: object,
 ) {
@@ -17,22 +18,34 @@ export function useAnswer<T>(
   const all = (more as { all?: boolean } | undefined)?.all;
   const held = answer && answer.all === all ? answer : null;
 
+  const ask = useCallback(
+    (query: string) =>
+      store.ask<T>(
+        // The list of a "/" calls its query the text.
+        method === 'slash'
+          ? { method, params: { text: query, ...more } }
+          : { method, params: { query, ...more } },
+      ),
+    [store, method, more],
+  );
+
   useEffect(() => {
+    if (query === null) return;
     let late = false;
-    void store.ask<T>({ method, params: { query, ...more } }).then((got) => {
+    void ask(query).then((got) => {
       if (got && !late) setAnswer({ query, all, result: got.result });
     });
     return () => void (late = true);
-  }, [store, method, query, more, all, revision, modelPrefs]);
+  }, [ask, query, all, revision, modelPrefs]);
 
   return {
     /** The last answer. While he types it can be the one of the query before. */
-    result: held?.result,
+    result: query === null ? undefined : held?.result,
     query: held?.query,
     /** The answer to what is in the field now. A key that picks must not use an older one. */
-    current: async () =>
-      held?.query === query
-        ? held.result
-        : (await store.ask<T>({ method, params: { query, ...more } }))?.result,
+    current: async () => {
+      if (query === null) return undefined;
+      return held?.query === query ? held.result : (await ask(query))?.result;
+    },
   };
 }

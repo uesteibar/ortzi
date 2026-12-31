@@ -449,6 +449,15 @@ pub enum ItemBody {
     },
     /// What is left of an answered request, such as "Allowed once".
     Receipt { text: String },
+    /// A command that the gateway answered by itself, with no turn of the bot: one quiet line,
+    /// which opens to the whole answer. The gateway stores neither, so it goes with the app.
+    Ran {
+        /// What he typed, on one line.
+        command: String,
+        /// The first line of the answer, without markdown marks.
+        line: String,
+        markdown: String,
+    },
     /// A message that another bot sent to this one.
     Peer {
         /// The display name of that bot.
@@ -931,6 +940,33 @@ pub struct ModelGroup {
     /// The name to show.
     pub provider: String,
     pub models: Vec<ModelOption>,
+}
+
+/// The skills that the composer lists for a "/", and what the text does while a turn runs.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, TS, uniffi::Record)]
+#[serde(rename_all = "camelCase")]
+pub struct SlashList {
+    /// The rows, the one to choose first at the start. Empty: there is no list.
+    pub rows: Vec<SlashRow>,
+    /// The rows are not known yet. A roster tells when to ask again.
+    pub loading: bool,
+    /// Sent while a turn runs, the text waits in the queue and does not steer: it starts with a
+    /// skill or a command.
+    pub waits: bool,
+}
+
+/// One skill. Completed, the text of the composer is `/name `.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS, uniffi::Record)]
+#[serde(rename_all = "camelCase")]
+pub struct SlashRow {
+    /// Without the slash.
+    pub name: String,
+    /// What it does, in one line.
+    pub about: String,
+    /// The part of the name that the text matched, from `from` to before `to`, in UTF-16 units.
+    /// Both are 0 when no part of the name matched.
+    pub from: u32,
+    pub to: u32,
 }
 
 /// Without a query: `groups`. With one: `matches`.
