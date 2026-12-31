@@ -140,7 +140,7 @@ test('a first session makes the sessions column come in', async ({ app }) => {
 const REASON = 'The gateway did not create the session';
 
 const send = (page: Page) => page.getByRole('main').getByRole('button', { name: 'Send', exact: true });
-const working = (page: Page) => page.getByRole('main').locator('.send .mk-work');
+const working = (page: Page) => page.getByRole('main').locator('.send .loading');
 const newSession = (page: Page) => page.getByRole('button', { name: 'New session', exact: true });
 
 /** A draft of Civic whose core makes no session until the test says how that ends. */

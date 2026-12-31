@@ -2,7 +2,7 @@
 import { Funnel, Plus } from 'lucide-react';
 import { useRef, useState } from 'react';
 import { useCore, useCoreStore } from '../core';
-import { Face } from '../Face';
+import { Avatar } from '../Avatar';
 import { dragStrip } from '../frame';
 import { newSessionTip } from '../newSession';
 import { useEscape } from '../useEscape';
@@ -33,7 +33,7 @@ function Panel({ botId }: { botId: string }) {
   return (
     <div className="c2in">
       <div className="c2head" {...dragStrip}>
-        <Face face={bot.face} size={28} />
+        <Avatar face={bot.face} size={28} />
         <h2 className="cut">{bot.name}</h2>
         <button
           type="button"

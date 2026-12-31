@@ -2,7 +2,7 @@
 import { memo } from 'react';
 import type { NeedsYouRow } from '../../core/types';
 import { useCore, useCoreStore } from '../core';
-import { Face } from '../Face';
+import { Avatar } from '../Avatar';
 import { since } from '../format';
 import { Mark } from '../Mark';
 import { useNow } from '../useNow';
@@ -21,7 +21,7 @@ const NeedRow = memo(function NeedRow({ row, onOpen }: { row: NeedsYouRow; onOpe
         store.open(row.conversationId);
       }}
     >
-      <Face face={row.face} size={22} />
+      <Avatar face={row.face} size={22} />
       <span className="nx">
         <span className="nt">{row.asked}</span>
         <span className="nm cut">

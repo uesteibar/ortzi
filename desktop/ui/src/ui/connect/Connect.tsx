@@ -98,7 +98,7 @@ export function Connect({ initialAddress, keychain, onConnect, onDemo }: Props) 
         <button type="submit" className="btn btn-p" disabled={busy !== null}>
           {busy === 'connect' ? (
             <>
-              <span className="mk mk-work" aria-hidden="true" />
+              <span className="loading" aria-hidden="true" />
               Connecting…
             </>
           ) : (

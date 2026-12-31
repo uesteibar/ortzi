@@ -37,7 +37,7 @@
   --sh-pop: 0 0 0 .5px rgba(0, 0, 0, .1), 0 8px 28px rgba(0, 0, 0, .1);
   --sh-field: 0 0 0 1px rgba(15, 15, 15, .08), 0 2px 8px rgba(0, 0, 0, .04);
 
-  /* Motion: calm and sparse. The curve and the times of the signs are in ui/sign.ts. */
+  /* Motion: calm and sparse. The curve and the times of the signs are in ui/capsule.ts. */
   --out: cubic-bezier(.22, 1, .36, 1);
   --t1: 120ms; --t2: 200ms; --t3: 320ms;
 

@@ -11,7 +11,7 @@ import type {
   SearchResults,
 } from '../../core/types';
 import { useCoreStore } from '../core';
-import { Face } from '../Face';
+import { Avatar } from '../Avatar';
 import { when } from '../format';
 import { Caps } from '../HelpSheet';
 import { type Command, COMMANDS } from '../keymap';
@@ -48,7 +48,7 @@ function found(store: CoreStore, row: FoundConversation, now: number): Choice {
     content: (
       <>
         <Mark mark={row.mark} />
-        <Face face={row.face} size={20} />
+        <Avatar face={row.face} size={20} />
         <span className="f-t cut">{row.title}</span>
         <span className="f-p cut">{row.path}</span>
         <span className="f-at">{when(row.timeMs, now)}</span>
@@ -77,7 +77,7 @@ function searchGroups(store: CoreStore, results: SearchResults, now: number): Gr
             <span className="f-plus">
               <Plus size={13} />
             </span>
-            <Face face={place.face} size={20} />
+            <Avatar face={place.face} size={20} />
             <span className="f-t cut">New session in {place.label}</span>
             <span className="f-p cut">{noProject(place)}</span>
           </>
@@ -93,7 +93,7 @@ function placeGroups(store: CoreStore, { recent, all }: Places, query: string): 
     key: `${group}|${draftKey(place)}`,
     content: (
       <>
-        <Face face={place.face} size={20} />
+        <Avatar face={place.face} size={20} />
         <span className="f-t cut">{place.label}</span>
         <span className="f-p cut">{noProject(place)}</span>
       </>
@@ -123,7 +123,7 @@ function moreContent(row: FoundMore, now: number) {
   return (
     <>
       <Mark mark="none" />
-      {row.face && <Face face={row.face} size={20} />}
+      {row.face && <Avatar face={row.face} size={20} />}
       <span className="f-t cut">{row.title}</span>
       <span className="f-p cut">{row.path}</span>
       <span className="f-why">{row.reason}</span>

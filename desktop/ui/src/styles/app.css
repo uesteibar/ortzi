@@ -19,9 +19,6 @@ h1, h2, h3 { font-size: inherit; font-weight: inherit; }
 kbd { font: 500 11px/1 var(--font); color: var(--ink3); letter-spacing: .02em; }
 .grow { flex: 1 1 auto; }
 .cut { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.face { display: block; flex: none; }
-/* A bot's own picture, whole, with the corners of the squircle: 11 of 40. */
-img.face { object-fit: cover; border-radius: 27.5%; }
 .lucide { stroke-width: 1.75; }
 .nocore { padding: 24px; }
 
@@ -33,13 +30,28 @@ img.face { object-fit: cover; border-radius: 27.5%; }
 .col1 { scrollbar-width: none; }
 .col1::-webkit-scrollbar { display: none; }
 
-/* ------------------------------------------------------------ state marks: one system for every list */
-.mk { flex: none; width: 10px; height: 10px; display: inline-grid; place-items: center; }
-.mk::before { content: ""; width: 7px; height: 7px; border-radius: 50%; }
-.mk-none::before { display: none; }
-.mk-needs::before { background: var(--att); }
-.mk-unread::before { background: var(--ink); }
-.mk-work::before { width: 10px; height: 10px; border: 1.5px solid var(--ink4); border-top-color: var(--ink2); animation: turn 1.8s linear infinite; }
+/* ------------------------------------------------------------ the signs: one capsule, on an avatar and alone */
+/* Its forms and its movement are in `ui/capsule.ts`. Here are its colours, and the room it takes. */
+.face, .mk { position: relative; flex: none; display: block; }
+.face svg, .mk svg { display: block; overflow: visible; pointer-events: none; }
+.cap-part { position: absolute; top: 0; left: 0; }
+.cap { fill: var(--ink); }
+.cap[data-tone="work"] { fill: var(--work); }
+.cap[data-tone="needs"] { fill: var(--att); }
+.cap-part { fill: var(--work-ink); }
+.cap-part[data-tone="needs"] { fill: #fff; }
+:is(.on, .f-row.sel) .cap[data-tone="work"] { fill: #fff; }
+/* Alone, it is drawn 21 px wide and keeps the right edge of its place, which is as wide as the
+   form. In a row the place never changes, so that the title stays still while the capsule moves. */
+.mk { width: 21px; height: 13px; }
+.mk[data-st="needs"] { width: 13px; }
+.mk[data-st="unread"] { width: 9px; }
+.mk[data-st="none"] { width: 0; }
+:is(.srow, .gh, .f-row) .mk { width: 21px; }
+.mk > svg { position: absolute; top: 0; left: calc(100% - 21px); }
+
+/* A plain ring for what loads. It is not a bot at work. */
+.loading { flex: none; width: 10px; height: 10px; border: 1.5px solid var(--ink4); border-top-color: var(--ink2); border-radius: 50%; animation: turn 1.8s linear infinite; }
 @keyframes turn { to { transform: rotate(360deg); } }
 
 /* ------------------------------------------------------------ rows and buttons */
@@ -507,7 +519,7 @@ body:has(.toast) .jump { display: none; }
 .connect-swap { align-self: center; margin-top: 10px; color: var(--ink3); font-size: 12.5px; }
 .connect-swap:hover:enabled { color: var(--ink2); text-decoration: underline; }
 .connect .btn:disabled { cursor: default; }
-.connect .btn-p .mk-work::before { border-color: rgba(255, 255, 255, .35); border-top-color: #fff; }
+.connect .btn-p .loading { border-color: rgba(255, 255, 255, .35); border-top-color: #fff; }
 /* The foot of the column of bots: the line of an update, and the gateway. */
 .c1foot { flex: none; margin-top: auto; display: flex; flex-direction: column; gap: 4px; }
 /* While there is an update the foot stays in sight over a long list, down to the column's edge. */
@@ -554,7 +566,7 @@ button.updateline:not(.ib) { height: 26px; padding: 0 8px; border-radius: var(--
 .w[aria-expanded=true] { background: var(--sel); box-shadow: none; }
 .w:focus-visible { outline: 2px solid var(--ink); }
 @media (hover: hover) { .w:hover { background: var(--hov); box-shadow: none; } }
-.w .face { align-self: center; width: .8em; height: .8em; }
+.w .face { align-self: center; }
 .chev { flex: none; align-self: center; width: .3em; height: .3em; border: solid var(--ink3); border-width: 0 1.5px 1.5px 0; transform: translateY(-25%) rotate(45deg); }
 /* The menu under a word: it chooses one row, which carries a dot. */
 .menu.choose { min-width: 220px; max-width: 360px; font-size: 14px; overflow-y: auto; }

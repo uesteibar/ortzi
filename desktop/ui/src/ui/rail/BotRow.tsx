@@ -1,7 +1,7 @@
 import { memo, useCallback, useState } from 'react';
 import type { BotRow as Bot } from '../../core/types';
+import { Avatar } from '../Avatar';
 import { useCore, useCoreStore } from '../core';
-import { Face } from '../Face';
 import { when } from '../format';
 import { chord } from '../keys';
 import { Mark, MARK_CLASS, MARK_LABEL } from '../Mark';
@@ -71,7 +71,7 @@ export const BotRow = memo(function BotRow({ bot, index, rail, card }: Props) {
       onBlur={card.leave}
     >
       <span className="bf">
-        <Face face={bot.face} size={44} />
+        <Avatar face={bot.face} size={44} />
         {chat.mark !== 'none' && <i className="rm rm-top" data-k={MARK_CLASS[chat.mark]} />}
         {(sessions.needsYou > 0 || sessions.working > 0 || sessions.unread > 0) && (
           <i className={`rm rm-bot${sessions.needsYou ? ' att' : ''}`} />

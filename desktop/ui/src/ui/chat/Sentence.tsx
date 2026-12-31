@@ -3,7 +3,7 @@
 import { useCallback, useState, type MouseEvent } from 'react';
 import type { Place, PlaceRef } from '../../core/types';
 import { useCore, useCoreStore } from '../core';
-import { Face } from '../Face';
+import { Avatar } from '../Avatar';
 import { type At, Menu, type MenuItem } from '../Menu';
 import { changePlace } from '../newSession';
 import { placeWithBot } from '../place';
@@ -31,7 +31,7 @@ export function Sentence({ place }: { place: Place }) {
     return {
       id: b.id,
       label: b.name,
-      lead: <Face face={b.face} size={20} />,
+      lead: <Avatar face={b.face} size={20} />,
       note: checked ? undefined : count ? `${count} project${count > 1 ? 's' : ''}` : 'no projects',
       checked,
       run: () => {
@@ -71,7 +71,7 @@ export function Sentence({ place }: { place: Place }) {
       <p className="say">
         Start a session with{' '}
         <button {...word('bot')}>
-          <Face face={place.face} size={24} />
+          <Avatar face={place.face} size={24} />
           <span className="cut">{place.botName}</span>
           <span className="chev" />
         </button>{' '}

@@ -1,7 +1,7 @@
 // A new session before its first message: an empty chat for one place.
 import { draftKey } from '../../core/store';
 import { useCore } from '../core';
-import { Face } from '../Face';
+import { Avatar } from '../Avatar';
 import { dragStrip } from '../frame';
 import { usePrefs } from '../prefs';
 import { HeadSign } from '../ReturnSign';
@@ -33,7 +33,7 @@ export function DraftPane() {
       <header className="chead" {...dragStrip}>
         {has && <Toggle botId={botId} name={botName} off={closed} />}
         <span className={`hface${has ? '' : ' lone'}`}>
-          <Face face={face} size={24} />
+          <Avatar face={face} size={24} />
         </span>
         <div className="ctitle">
           <h1 className="ct">New session</h1>

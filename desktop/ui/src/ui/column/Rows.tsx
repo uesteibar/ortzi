@@ -2,8 +2,8 @@ import { Archive, Pencil } from 'lucide-react';
 import { memo, useCallback, useLayoutEffect, useRef, useState } from 'react';
 import type { BotChatRow, Face as FaceValue, SessionRow } from '../../core/types';
 import { archiveSession, arrive } from '../archive';
+import { Avatar } from '../Avatar';
 import { useCore, useCoreStore } from '../core';
-import { Face } from '../Face';
 import { when } from '../format';
 import type { RowKind } from '../keymap';
 import { Mark, MARK_CLASS } from '../Mark';
@@ -109,7 +109,7 @@ export const SessionEntry = memo(function SessionEntry({ row, face, onOpen }: Se
     >
       {renaming ? (
         <div className={face ? `${className} srow-pinned` : className} data-mark={MARK_CLASS[row.mark]}>
-          {face ? <Face face={face} size={22} /> : <Mark mark={row.mark} />}
+          {face ? <Avatar face={face} size={22} /> : <Mark mark={row.mark} />}
           <RenameField
             conversationId={row.conversationId}
             title={row.title}
@@ -131,7 +131,7 @@ export const SessionEntry = memo(function SessionEntry({ row, face, onOpen }: Se
             store.open(row.conversationId);
           }}
         >
-          {face ? <Face face={face} size={22} /> : <Mark mark={row.mark} />}
+          {face ? <Avatar face={face} size={22} /> : <Mark mark={row.mark} />}
           <span className="st cut">{row.title}</span>
           {!face && row.pin.pinned && <PinGlyph />}
           {onOpen && endMark}
