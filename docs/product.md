@@ -56,6 +56,7 @@ He builds it even if the official apps fix their bugs. His navigation, noise lev
 - The transcript shows the subagents that a bot started, where it started them: each one shows when it finishes and what it found. (Decided by the owner on 2026-12-31.)
 - On the Mac, the sidebar on the left or the right. (Decided by the owner on 2026-12-31.)
 - Quota tally: how much is used of each AI provider's quota and when it resets. (Decided by the owner on 2026-12-31.)
+- Skills by name: `/` in the composer lists the bot's skills. (Decided by the owner on 2026-12-31.)
 
 **After the review of the proof of concept**
 - Push on the phone, through Ortzi's own relay: approvals and questions in any conversation, and replies in a bot chat.

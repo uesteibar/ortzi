@@ -217,6 +217,7 @@ pub fn transcript(c: &Conversation) -> Vec<String> {
             }
             ItemBody::Receipt { text } => format!("receipt: {text}"),
             ItemBody::Peer { from, markdown } => format!("peer {from}: {markdown}"),
+            ItemBody::Ran { command, line, .. } => format!("ran {command}: {line}"),
             ItemBody::Subagents { subagents, .. } => {
                 let one = |s: &Subagent| format!("{} {:?}", s.goal, s.state);
                 let all: Vec<String> = subagents.iter().map(one).collect();

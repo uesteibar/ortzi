@@ -550,6 +550,136 @@ async fn a_silent_reply_of_a_rig_gateway_leaves_a_quiet_line_and_no_unread_mark(
     assert_eq!(support::shell::lines(&rig.conversation(&id)), lines);
 }
 
+/// The names of the rows that the core answers for `text`, once it has the catalog.
+async fn slash_names(shell: &mut Shell, text: &str, whose: &Value) -> Vec<String> {
+    let mut params = whose.clone();
+    params["text"] = json!(text);
+    let deadline = Instant::now() + PATIENCE;
+    loop {
+        let list = shell.ask("slash", params.clone()).await.expect("slash");
+        if list["loading"] == false {
+            let rows = list["rows"].as_array().expect("rows");
+            let name = |row: &Value| row["name"].as_str().expect("a name").to_string();
+            return rows.iter().map(name).collect();
+        }
+        assert!(Instant::now() < deadline, "the catalog never came");
+        shell.listen(Duration::from_millis(200)).await;
+    }
+}
+
+/// A skill of the rig's `alpha` whose whole text makes the model say that it read it.
+fn add_skill(rig: &Rig, name: &str) {
+    let folder = rig.home.join("profiles/alpha/skills").join(name);
+    std::fs::create_dir_all(&folder).expect("a folder of the skill");
+    let text = format!(
+        "---\nname: {name}\ndescription: A skill of the rig that takes notes.\n---\n\
+         [[say rig: loaded the {name} skill]]\n"
+    );
+    std::fs::write(folder.join("SKILL.md"), text).expect("the skill is written");
+}
+
+fn turn_ran(conversation: &Conversation) -> bool {
+    conversation.composer.turn_running || conversation.status.is_some()
+}
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "needs a rig: just core-rig-test"]
+async fn the_skills_and_a_command_of_a_rig_gateway() {
+    let rig = Rig::up();
+    let mut shell = Shell::start(&rig.url, &rig.token).await;
+    let place = json!({"botId": "alpha", "projectId": null});
+    let id = shell.new_session(&place, "[[say hi]]").await;
+    shell
+        .until("the first answer", |s| {
+            over(s.conversation(&id)) && s.lines(&id).contains(&"reply: hi".into())
+        })
+        .await;
+
+    // The skills of the bot, for its chat and for a draft of it.
+    let here = json!({"conversationId": id});
+    let names = slash_names(&mut shell, "/rig", &here).await;
+    println!("skills of the session: {names:?}");
+    assert!(names.contains(&"rig-key-1".to_string()));
+    let drafted = slash_names(&mut shell, "/rig", &json!({"botId": "alpha"})).await;
+    assert_eq!(drafted, names);
+
+    // A skill that is added while connected appears, after the gateway says that skills changed.
+    let skill = "rig-notes";
+    assert!(!names.contains(&skill.to_string()));
+    add_skill(&rig, skill);
+    let added = Instant::now();
+    while !slash_names(&mut shell, "/rig", &here)
+        .await
+        .contains(&skill.to_string())
+    {
+        assert!(added.elapsed() < PATIENCE, "the new skill never appeared");
+        shell.listen(Duration::from_secs(1)).await;
+    }
+    println!("{skill} appeared after {:?}", added.elapsed());
+
+    // During a turn the same intent that steers other text queues a skill, which then loads.
+    shell
+        .intent("send", &id, json!({"text": "[[tool 8]] [[say waited]]"}))
+        .await;
+    shell
+        .until("the turn that runs", |s| turn_ran(s.conversation(&id)))
+        .await;
+    let words = format!("/{skill} take these");
+    let list = shell
+        .ask("slash", json!({"text": words, "conversationId": id}))
+        .await
+        .expect("slash");
+    assert_eq!(list["waits"], true);
+    shell.intent("send", &id, json!({"text": words})).await;
+    shell
+        .until("the skill in the queue", |s| {
+            let queued = &s.conversation(&id).queue.messages;
+            queued.iter().any(|m| m.text == words)
+        })
+        .await;
+    let loaded = format!("reply: rig: loaded the {skill} skill");
+    shell
+        .until("the answer of the skill", |s| {
+            over(s.conversation(&id)) && s.lines(&id).contains(&loaded)
+        })
+        .await;
+    let lines = shell.lines(&id);
+    println!("lines: {lines:#?}");
+    assert!(lines.contains(&format!("user: {words}")));
+    assert!(!lines.contains(&format!("steer: {words}")));
+
+    // A command that the gateway answers by itself is one quiet line, and no bubble of his.
+    shell.intent("send", &id, json!({"text": "/context"})).await;
+    shell
+        .until("the quiet line", |s| {
+            let last = s.lines(&id).pop().unwrap_or_default();
+            last.starts_with("ran /context: ")
+        })
+        .await;
+    let lines = shell.lines(&id);
+    println!("the line: {:?}", lines.last());
+    assert!(!lines.contains(&"user: /context".into()));
+
+    // What the gateway turns into a long prompt of its own reads as he typed it, also from rows.
+    let typed = [
+        "/plan [[say planned]] a trip",
+        "/learn [[say learnt]] the steps",
+    ];
+    for (text, reply) in typed.iter().zip(["reply: planned", "reply: learnt"]) {
+        shell.intent("send", &id, json!({"text": text})).await;
+        shell
+            .until("the answer to the command", |s| {
+                over(s.conversation(&id)) && s.lines(&id).contains(&reply.into())
+            })
+            .await;
+    }
+    let again = support::shell::lines(&rig.conversation(&id));
+    println!("after a restart: {again:#?}");
+    for text in typed {
+        assert!(again.contains(&format!("user: {text}")));
+    }
+}
+
 #[tokio::test(flavor = "multi_thread")]
 #[ignore = "needs a rig: just core-rig-test"]
 async fn a_bot_of_a_rig_gateway_messages_another_one() {

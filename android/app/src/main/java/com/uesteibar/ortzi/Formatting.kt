@@ -381,6 +381,8 @@ object ComposerPolicy {
         hasText: Boolean,
         hasAttachments: Boolean = false,
         submitting: Boolean = false,
+        /** The text is a skill or a command: in a running turn it waits for its end. */
+        waits: Boolean = false,
     ): ComposerUiState {
         val hasContent = hasText || hasAttachments
         val steering = !isEditingQueued && request == null && turnRunning
@@ -395,7 +397,10 @@ object ComposerPolicy {
             steering -> "Steer $botName"
             else -> "Message $botName"
         }
-        val showActionButton = submitting || mode != ComposerActionMode.SEND || hasContent
+        // What waits cannot steer, so the one button says Queue. With files the send queues both.
+        val queuesOnly = steering && waits && hasText && !hasAttachments
+        val showActionButton =
+            !queuesOnly && (submitting || mode != ComposerActionMode.SEND || hasContent)
         val showMicButton = !submitting && !isEditingQueued && !hasText && !hasAttachments
         return ComposerUiState(
             mode = mode,

@@ -35,6 +35,15 @@ pub enum Call {
     Places {
         query: String,
     },
+    Slash {
+        text: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[ts(optional)]
+        conversation_id: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[ts(optional)]
+        bot_id: Option<String>,
+    },
     Models {
         query: String,
         #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -290,6 +299,11 @@ impl Call {
                 value(core.search_with_commands(query, commands.unwrap_or_default()))
             }
             Call::Places { query } => value(core.places(query)),
+            Call::Slash {
+                text,
+                conversation_id,
+                bot_id,
+            } => value(core.slash(text, conversation_id, bot_id)),
             Call::Models {
                 query,
                 bot_id,

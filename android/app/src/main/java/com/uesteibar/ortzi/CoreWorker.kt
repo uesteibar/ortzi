@@ -13,6 +13,7 @@ import uniffi.ortzi_core.PlaceRef
 import uniffi.ortzi_core.Places
 import uniffi.ortzi_core.Roster
 import uniffi.ortzi_core.SearchResults
+import uniffi.ortzi_core.SlashList
 import uniffi.ortzi_core.VoiceNote
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
@@ -55,6 +56,7 @@ internal interface CoreClient {
     fun conversation(conversationId: String): Conversation
     fun search(query: String): SearchResults
     fun places(query: String): Places
+    fun slash(text: String, conversationId: String? = null, botId: String? = null): SlashList
     fun models(
         query: String,
         botId: String? = null,
@@ -119,6 +121,8 @@ internal class RealCoreClient(
     override fun conversation(conversationId: String): Conversation = raw.conversation(conversationId)
     override fun search(query: String): SearchResults = raw.search(query)
     override fun places(query: String): Places = raw.places(query)
+    override fun slash(text: String, conversationId: String?, botId: String?): SlashList =
+        raw.slash(text, conversationId, botId)
     override fun models(
         query: String,
         botId: String?,

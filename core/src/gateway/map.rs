@@ -390,13 +390,30 @@ impl Kept {
         self.marks.sort_by_key(|m| m.after_row);
     }
 
-    /// The transcript was read anew: what is about rows that are no longer in it goes.
-    pub fn forget_the_gone(&mut self, rows: &BTreeMap<i64, Row>) {
+    /// A command that was answered by itself, which no row will ever hold.
+    pub fn keep_ran(&mut self, after_row: i64, turn: &Turn) {
+        let items = turn.items(&Asked::default(), &[], &[]);
+        // He typed it after all that the reply of that row did, its calls among it.
+        self.mark(after_row, usize::MAX, Some(turn.sent()), items);
+    }
+
+    /// The transcript was read anew: what is about rows that are no longer in it goes. A command's
+    /// line that stood after `last`, the newest row until now, stands after the newest one:
+    /// `/compress` writes the rows anew under its own line.
+    pub fn forget_the_gone(&mut self, rows: &BTreeMap<i64, Row>, last: Option<i64>) {
         self.names.retain(|row, _| rows.contains_key(row));
         self.answered.retain(|row, _| rows.contains_key(row));
+        let end = rows.keys().next_back().copied().unwrap_or(0);
         // A mark after no row at all stood in a transcript that had none yet.
-        self.marks
-            .retain(|m| m.after_row == 0 || rows.contains_key(&m.after_row));
+        self.marks.retain_mut(|mark| {
+            if mark.after_row == 0 || rows.contains_key(&mark.after_row) {
+                return true;
+            }
+            let ran = |item: &Item| matches!(item.body, ItemBody::Ran { .. });
+            let stays = Some(mark.after_row) == last && mark.items.iter().any(ran);
+            mark.after_row = end;
+            stays
+        });
     }
 
     /// Takes over what the rows of a turn do not say: the ids of its steers, where its receipts
@@ -761,6 +778,7 @@ mod tests {
                 ItemBody::Reply { markdown, .. } => format!("reply: {markdown}"),
                 ItemBody::Receipt { text } => format!("receipt: {text}"),
                 ItemBody::Peer { from, markdown } => format!("peer {from}: {markdown}"),
+                ItemBody::Ran { command, line, .. } => format!("ran {command}: {line}"),
                 ItemBody::Subagents { subagents, .. } => format!("{} subagents", subagents.len()),
             })
             .collect()
