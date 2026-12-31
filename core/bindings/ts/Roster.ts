@@ -25,7 +25,7 @@ pinned: Array<PinnedRow>, bots: Array<BotRow>,
  */
 connection?: Connection, 
 /**
- * What is left of the quota of each AI provider: those with a reading first. Empty: there is
+ * What is used of the quota of each AI provider: those with a reading first. Empty: there is
  * nothing to tell of. The core always sends it; it is optional as `connection` is.
  */
 quota?: Array<QuotaBlock>, };

@@ -16,8 +16,8 @@ const GONE_AFTER: i64 = 6 * 60 * MINUTE;
 /// The resets of one limit, as two bots tell it, are no further apart.
 const SAME_RESET: i64 = MINUTE;
 const STROKES: u32 = 20;
-/// The most percent left that is low.
-const LOW: u32 = 20;
+/// The least percent used at which a limit is low.
+const LOW: u32 = 80;
 const LIMITED: &str = "Limited";
 
 /// A limit as the provider said it last.
@@ -362,7 +362,7 @@ impl Quotas {
             }
         }
         // Stable, so that both parts keep the order of the gateway.
-        blocks.sort_by_key(|block| block.left.is_none());
+        blocks.sort_by_key(|block| block.used.is_none());
         blocks
     }
 }
@@ -451,33 +451,32 @@ fn shown(group: &Group, waits: bool, now_ms: i64) -> QuotaBlock {
         },
         note: limited.map(|_| LIMITED.to_string()),
         note_until_ms: limited.and_then(|limited| limited.until_ms),
-        left: counted.map(|w| part(w.used, 100)).min(),
+        used: counted.map(|w| part(w.used, 100)).max(),
         limits: windows.iter().map(|w| limit(w)).collect(),
     }
 }
 
 fn limit(window: &Window) -> QuotaLimit {
-    let left = part(window.used, 100);
+    let used = part(window.used, 100);
     QuotaLimit {
         name: window.name.clone(),
-        left,
+        used,
         strokes: part(window.used, STROKES),
-        low: left <= LOW,
-        out: left == 0,
+        low: used >= LOW,
+        out: used == 100,
         resets_ms: window.resets_ms,
     }
 }
 
-/// How many of `whole` parts are left. None only when nothing is left, all only when nothing is
-/// used.
+/// How many of `whole` parts are used. None only when nothing is used, all only when nothing is
+/// left.
 fn part(used: f64, whole: u32) -> u32 {
-    let left = 100.0 - used;
-    if left <= 0.0 {
+    if used <= 0.0 {
         0
-    } else if left >= 100.0 {
+    } else if used >= 100.0 {
         whole
     } else {
-        ((left / 100.0 * f64::from(whole)).round() as u32).clamp(1, whole - 1)
+        ((used / 100.0 * f64::from(whole)).round() as u32).clamp(1, whole - 1)
     }
 }
 

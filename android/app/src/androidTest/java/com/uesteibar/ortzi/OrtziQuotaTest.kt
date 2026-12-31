@@ -43,7 +43,7 @@ class OrtziQuotaTest {
         }
 
     @Test
-    fun theMeterSaysWhatIsLeftAndOpensTheSheet() {
+    fun theMeterSaysWhatIsUsedAndOpensTheSheet() {
         val refreshes = AtomicInteger()
         rule.awaitShown("home_quota")
         rule.runOnIdle {
@@ -62,7 +62,7 @@ class OrtziQuotaTest {
             .assertHeightIsAtLeast(48.dp)
         assertEquals(
             listOf(
-                "Quota. Claude 38 % left, Codex Work 0 % left, Codex Home 52 % left, Gemini 16 % left, " +
+                "Quota. Claude 62 % used, Codex Work 100 % used, Codex Home 48 % used, Gemini 84 % used, " +
                     "Mistral no reading, OpenCode Go no reading, Kimi no reading",
             ),
             rule.spokenOn("home_quota"),
@@ -80,14 +80,14 @@ class OrtziQuotaTest {
 
         val time = """(\w{3} )?\d\d:\d\d"""
         val expected = listOf(
-            "Session: 63 % left, resets $time",
-            """Week: 38 % left, resets \w{3} \d\d:\d\d""",
-            """Opus week: 3 % left, resets \w{3} \d\d:\d\d""",
-            "Session: 0 % left, resets $time",
-            """Week: 74 % left, resets \w{3} \d\d:\d\d""",
-            "Session: 100 % left",
-            """Month: 52 % left, resets \d{1,2} \w{3}""",
-            "Day: 16 % left, resets $time",
+            "Session: 37 % used, resets $time",
+            """Week: 62 % used, resets \w{3} \d\d:\d\d""",
+            """Opus week: 97 % used, resets \w{3} \d\d:\d\d""",
+            "Session: 100 % used, resets $time",
+            """Week: 26 % used, resets \w{3} \d\d:\d\d""",
+            "Session: 0 % used",
+            """Month: 48 % used, resets \d{1,2} \w{3}""",
+            "Day: 84 % used, resets $time",
         )
         val spoken = spokenLimits()
         assertEquals(expected.size, spoken.size)

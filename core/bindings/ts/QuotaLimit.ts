@@ -6,15 +6,15 @@ export type QuotaLimit = {
  */
 name: string, 
 /**
- * Whole percent. 0 only when nothing is left, 100 only when nothing is used.
+ * Whole percent. 0 only when nothing is used, 100 only when nothing is left.
  */
-left: number, 
+used: number, 
 /**
  * How many of the 20 strokes are on, by the same rule.
  */
 strokes: number, 
 /**
- * 20 % left or less.
+ * 80 % used or more.
  */
 low: boolean, 
 /**

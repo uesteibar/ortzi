@@ -67,8 +67,8 @@ private const val NO_READING = "No reading"
 private const val BARS = 6
 private const val STROKES = 20
 
-/** What is spent. */
-private val Spent = OrtziColors.Ink.copy(alpha = 0.13f)
+/** A stroke or a bar that is not used. */
+private val Off = OrtziColors.Ink.copy(alpha = 0.13f)
 
 private val RowText = OrtziBaseTextStyle.copy(fontSize = 15.sp, lineHeight = 20.sp)
 private val StrokesWidth = 118.dp
@@ -81,10 +81,10 @@ private val ColumnGap = 10.dp
 /** The meter, read aloud. */
 private fun said(blocks: List<QuotaBlock>): String = blocks.joinToString(", ", prefix = "Quota. ") { block ->
     val name = listOfNotNull(block.name, block.account).joinToString(" ")
-    "$name ${block.left?.let { "$it % left" } ?: NO_READING.lowercase()}"
+    "$name ${block.used?.let { "$it % used" } ?: NO_READING.lowercase()}"
 }
 
-/** One bar for each login, as high as what is left of its tightest limit. It opens the tally. */
+/** One bar for each login, as high as what is used of its tightest limit. It opens the tally. */
 @Composable
 internal fun QuotaMeter(blocks: List<QuotaBlock>, onClick: () -> Unit) {
     val shown = blocks.take(BARS)
@@ -99,28 +99,28 @@ internal fun QuotaMeter(blocks: List<QuotaBlock>, onClick: () -> Unit) {
     ) {
         Row(horizontalArrangement = Arrangement.spacedBy(2.25.dp)) {
             for (block in shown) {
-                key(block.id) { Bar(block.left?.toInt(), old = block.state is QuotaState.Old) }
+                key(block.id) { Bar(block.used?.toInt(), old = block.state is QuotaState.Old) }
             }
         }
     }
 }
 
 @Composable
-private fun Bar(left: Int?, old: Boolean) {
+private fun Bar(used: Int?, old: Boolean) {
     val share by animateFloatAsState(
-        targetValue = (left ?: 0) / 100f,
+        targetValue = (used ?: 0) / 100f,
         animationSpec = tween(OrtziMotion.ROW_MS, easing = OrtziMotion.Out),
         label = "quota",
     )
     Canvas(Modifier.size(width = 3.375.dp, height = 18.dp)) {
         val round = CornerRadius(size.width / 2)
-        if (left == null) {
-            drawCircle(Spent, size.width / 2, Offset(size.width / 2, size.height - size.width / 2))
+        if (used == null) {
+            drawCircle(Off, size.width / 2, Offset(size.width / 2, size.height - size.width / 2))
             return@Canvas
         }
-        drawRoundRect(Spent, cornerRadius = round)
-        if (left > 0) {
-            // What is left never reads as nothing.
+        drawRoundRect(Off, cornerRadius = round)
+        if (used > 0) {
+            // What is used never reads as nothing.
             val height = (share * size.height).coerceAtLeast(size.width)
             val color = if (old) OrtziColors.Ink4 else OrtziColors.Ink2
             drawRoundRect(color, Offset(0f, size.height - height), Size(size.width, height), round)
@@ -128,7 +128,7 @@ private fun Bar(left: Int?, old: Boolean) {
     }
 }
 
-/** What is left of the quota of each AI provider. Its heading stays while the rest scrolls. */
+/** What is used of the quota of each AI provider. Its heading stays while the rest scrolls. */
 @Composable
 internal fun QuotaSheet(blocks: List<QuotaBlock>, onOpen: () -> Unit, onDismiss: () -> Unit) {
     LaunchedEffect(Unit) { onOpen() }
@@ -155,7 +155,7 @@ internal fun QuotaTally(blocks: List<QuotaBlock>, nowMs: Long, modifier: Modifie
             Row(verticalAlignment = Alignment.Bottom) {
                 if (columns.stacked) Spacer(Modifier.weight(1f)) else title(Modifier.weight(1f))
                 if (blocks.any { it.limits.isNotEmpty() }) {
-                    for ((word, width) in listOf("left" to columns.left, "resets" to columns.resets)) {
+                    for ((word, width) in listOf("used" to columns.used, "resets" to columns.resets)) {
                         Text(
                             text = word,
                             fontSize = 13.sp,
@@ -191,7 +191,7 @@ internal fun QuotaTally(blocks: List<QuotaBlock>, nowMs: Long, modifier: Modifie
 
 /** How wide each column is, the same in every row. */
 private class Columns(
-    val left: Dp,
+    val used: Dp,
     val resets: Dp,
     /** Null: there is no room for the strokes. */
     val strokes: Dp?,
@@ -209,13 +209,13 @@ private fun columnsFor(blocks: List<QuotaBlock>, nowMs: Long, width: Dp): Column
         (texts.maxOfOrNull { measurer.measure(it, style, softWrap = false).size.width } ?: 0).toDp() + 1.dp
     }
     val limits = blocks.flatMap { it.limits }
-    val left = maxOf(widest(listOf("100%")), widest(listOf("left"), 13))
+    val used = maxOf(widest(listOf("100%")), widest(listOf("used"), 13))
     val times = limits.mapNotNull { limit -> limit.resetsMs?.let { Formatting.formatReset(it, nowMs) } }
     val resets = maxOf(widest(times), widest(listOf("resets"), 13))
-    val rest = width - left - resets - ColumnGap * 2
+    val rest = width - used - resets - ColumnGap * 2
     val strokes = rest - maxOf(LeastNameWidth, widest(limits.map { it.name })) - ColumnGap
     return Columns(
-        left = left,
+        used = used,
         resets = resets,
         strokes = strokes.takeIf { it >= LeastStrokesWidth }?.coerceAtMost(StrokesWidth),
         // A name can go on in a second line, but not in the middle of a word.
@@ -268,7 +268,7 @@ private fun Block(block: QuotaBlock, nowMs: Long, columns: Columns) {
 @Composable
 private fun Limit(limit: QuotaLimit, old: Boolean, nowMs: Long, columns: Columns) {
     val time = limit.resetsMs?.let { Formatting.formatReset(it, nowMs) }
-    val spoken = "${limit.name}: ${limit.left} % left" + time?.let { ", resets $it" }.orEmpty()
+    val spoken = "${limit.name}: ${limit.used} % used" + time?.let { ", resets $it" }.orEmpty()
     val name = @Composable { modifier: Modifier ->
         Text(limit.name, style = RowText, color = OrtziColors.Ink2, modifier = modifier)
     }
@@ -285,7 +285,7 @@ private fun Limit(limit: QuotaLimit, old: Boolean, nowMs: Long, columns: Columns
         Row(verticalAlignment = Alignment.CenterVertically) {
             if (columns.stacked) Spacer(Modifier.weight(1f)) else name(Modifier.weight(1f))
             columns.strokes?.let { Strokes(limit.strokes.toInt(), old, Modifier.padding(start = ColumnGap).width(it)) }
-            Number("${limit.left}%", columns.left, OrtziColors.Ink, if (limit.low) OrtziWeights.Strong else OrtziWeights.Medium)
+            Number("${limit.used}%", columns.used, OrtziColors.Ink, if (limit.low) OrtziWeights.Strong else OrtziWeights.Medium)
             Number(
                 text = time.orEmpty(),
                 width = columns.resets,
@@ -309,14 +309,14 @@ private fun Number(text: String, width: Dp, color: Color, weight: FontWeight) {
     )
 }
 
-/** Twenty strokes, and one goes for each 5 % that is spent. The core counts them. */
+/** Twenty strokes, and one comes on for each 5 % that is used. The core counts them. */
 @Composable
 private fun Strokes(on: Int, old: Boolean, modifier: Modifier) {
     Canvas(modifier.height(12.dp)) {
         val stroke = Size(2.5.dp.toPx(), size.height)
         val step = (size.width - stroke.width) / (STROKES - 1)
         repeat(STROKES) { i ->
-            val color = if (i >= on) Spent else if (old) OrtziColors.Ink4 else OrtziColors.Ink
+            val color = if (i >= on) Off else if (old) OrtziColors.Ink4 else OrtziColors.Ink
             drawRoundRect(color, Offset(i * step, 0f), stroke, CornerRadius(stroke.width / 2))
         }
     }

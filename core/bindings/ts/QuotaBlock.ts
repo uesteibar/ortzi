@@ -28,10 +28,10 @@ note: string | null,
  */
 noteUntilMs: number | null, 
 /**
- * The whole percent left of its tightest limit, for the meter. A limit of some models only
+ * The whole percent used of its tightest limit, for the meter. A limit of some models only
  * does not count beside one of the whole login. Null: no reading.
  */
-left: number | null, 
+used: number | null, 
 /**
  * In the order of the provider. Empty without a reading.
  */

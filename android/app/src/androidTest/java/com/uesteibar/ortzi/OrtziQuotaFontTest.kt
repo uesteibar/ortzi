@@ -46,12 +46,12 @@ class OrtziQuotaFontTest {
 
     private val now = System.currentTimeMillis()
 
-    private fun limit(name: String, left: Int, resetsMs: Long?) = QuotaLimit(
+    private fun limit(name: String, used: Int, resetsMs: Long?) = QuotaLimit(
         name = name,
-        left = left.toUInt(),
-        strokes = (left / 5).toUInt(),
-        low = left <= 20,
-        out = left == 0,
+        used = used.toUInt(),
+        strokes = (used / 5).toUInt(),
+        low = used >= 80,
+        out = used == 100,
         resetsMs = resetsMs,
     )
 
@@ -62,7 +62,7 @@ class OrtziQuotaFontTest {
         state = state,
         note = null,
         noteUntilMs = null,
-        left = limits.minOfOrNull { it.left },
+        used = limits.maxOfOrNull { it.used },
         limits = limits,
     )
 

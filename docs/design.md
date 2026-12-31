@@ -370,13 +370,13 @@ Whether a chat asks before a risky action, chosen in the composer (decided by th
 
 ## Quota
 
-How much is left for each AI provider, and when it resets. Decided by the owner on 2026-12-31, from a prototype. Greys only: a low quota is not "needs you".
+How much is used of each AI provider's quota, and when it resets. Decided by the owner on 2026-12-31, from a prototype. Greys only: a low quota is not "needs you".
 
-- **The meter** is always in sight: one thin bar for each login, as high as what is left of its tightest limit, and a dot for a login with no reading. Six at most, those with a reading first. With no provider there is no meter.
+- **The meter** is always in sight: one thin bar for each login, as high as what is used of its tightest limit, and a dot for a login with no reading. Six at most, those with a reading first. With no provider there is no meter.
   - Mac: over "Ortzi" at the foot of the bots column, which stays in sight over a long list. Hover or a press opens the tally beside the column, like "Pinned".
   - Phone: in the top bar of Home, before Search. A tap opens the tally as a bottom sheet.
-- **The tally** has a block for each login: the provider, the account in grey when the provider has more than one, then a row for each limit with its name, twenty strokes, the percent left and the time of the reset. One stroke goes for each 5 % that is spent. The heading row stays while the rest scrolls.
-  - 20 % left or less: the percent is bold. 0 %: the time of the reset is bold too.
+- **The tally** has a block for each login: the provider, the account in grey when the provider has more than one, then a row for each limit with its name, twenty strokes, the percent used and the time of the reset. One stroke comes on for each 5 % that is used. The heading row stays while the rest scrolls.
+  - 80 % used or more: the percent is bold. 100 %: the time of the reset is bold too.
   - The time is "17:50" today, "Mon 04:00" on another day, and "12 Jan" more than six days away.
   - An old reading is lighter and says "read at 14:16". Without numbers a block says "Limited until 15:30", "Reading…" or "No reading". It never shows a guessed number.
 - With a large font on the phone the strokes give way first, then a name takes a line of its own over its numbers.
