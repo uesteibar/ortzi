@@ -3,6 +3,7 @@
 import type { CoreStore } from '../core/store';
 import { showNews, updates } from '../update/store';
 import { archiveSession, canUndoArchive, undoArchive } from './archive';
+import { openFind } from './chat/find';
 import { setColumnClosed } from './column/useColumn';
 import { MAC } from './keys';
 import { composerField, newHere } from './newSession';
@@ -57,6 +58,8 @@ export interface Command {
   caps?: RowKind[];
   /** Heard before what a field would do with the key. */
   first?: true;
+  /** The browser never gets the key, also where it does nothing. */
+  ours?: true;
   /** A key that is held down does it again and again, not once. */
   repeats?: true;
   /** More words that the finder finds it by. */
@@ -190,6 +193,22 @@ export function stopTurn(store: CoreStore) {
   return true;
 }
 
+/** The conversation on screen, once it is the one that he asked for. */
+function chatOnScreen(store: CoreStore) {
+  const { conversation, openId } = store.getState();
+  return conversation && conversation.id === openId ? conversation.id : null;
+}
+
+/** Opens the find bar, or goes back to it with its text selected. */
+function findHere(store: CoreStore) {
+  const id = chatOnScreen(store);
+  if (!id) return;
+  const field = document.querySelector<HTMLInputElement>('[data-find]');
+  if (!field) return openFind(id);
+  field.focus();
+  field.select();
+}
+
 /** A page of the chat: most of the view, so that a little of what he read stays in sight. */
 const PAGE = 0.875;
 
@@ -234,6 +253,7 @@ const travel = (id: string, label: string, direction: -1 | 1, combo: Combo): Com
   combos: [combo],
   // In a field too, before it can do anything else with the key.
   first: true,
+  ours: true,
   offered: (store) => store.canGo(direction),
   run: (store) => void store.go(direction),
 });
@@ -464,6 +484,17 @@ export const COMMANDS: readonly Command[] = [
     run: () => press('newest'),
   },
   {
+    id: 'find',
+    group: 'chat',
+    label: 'Find in this chat',
+    keys: [[MOD, 'F']],
+    combos: [{ key: 'f', mod: true }],
+    words: 'search text messages',
+    ours: true,
+    offered: (store) => !!chatOnScreen(store),
+    run: findHere,
+  },
+  {
     id: 'renameChat',
     group: 'chat',
     label: 'Rename this session',
@@ -689,9 +720,12 @@ function hearsBracket({ key, bracket }: Combo, event: KeyboardEvent, mod: boolea
   return mod && !event.shiftKey && event.code === bracket && !NOT_A_BRACKET.has(event.key);
 }
 
-/** Back or forward, under a layer too, where the key does nothing and must still not navigate. */
-export const isTravel = (event: KeyboardEvent) =>
-  COMMANDS.some((c) => c.combos?.some((o) => o.bracket && hears(o, event, hasMod(event))));
+/**
+ * Back, forward or find, under a layer too, where the key does nothing and must still not be the
+ * browser's.
+ */
+export const isOurs = (event: KeyboardEvent) =>
+  COMMANDS.some((c) => c.ours && c.combos?.some((o) => hears(o, event, hasMod(event))));
 
 /** AltGr arrives as Ctrl and Alt on some systems: it types. In a field on a Mac, Ctrl moves. */
 const hasMod = (event: KeyboardEvent) =>
