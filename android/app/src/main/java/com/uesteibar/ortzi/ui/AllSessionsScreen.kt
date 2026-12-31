@@ -52,6 +52,7 @@ import com.uesteibar.ortzi.R
 import com.uesteibar.ortzi.SessionFilter
 import com.uesteibar.ortzi.theme.OrtziBaseTextStyle
 import com.uesteibar.ortzi.theme.OrtziColors
+import com.uesteibar.ortzi.theme.OrtziRadii
 import com.uesteibar.ortzi.theme.OrtziWeights
 import uniffi.ortzi_core.BotRow
 import uniffi.ortzi_core.Connection
@@ -247,7 +248,7 @@ private fun FilterField(
         decorationBox = { innerTextField ->
             Row(
                 modifier = Modifier
-                    .background(OrtziColors.Sunk, RoundedCornerShape(14.dp))
+                    .background(OrtziColors.Sunk, RoundedCornerShape(OrtziRadii.R3))
                     .heightIn(min = 48.dp)
                     .padding(horizontal = 14.dp),
                 verticalAlignment = Alignment.CenterVertically,

@@ -22,6 +22,7 @@ import androidx.compose.ui.graphics.ImageShader
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.ShaderBrush
 import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.CanvasDrawScope
 import androidx.compose.ui.graphics.drawscope.DrawScope
@@ -34,12 +35,14 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
+import androidx.core.graphics.scale
 import uniffi.ortzi_core.Face
 import uniffi.ortzi_core.FacePath
 import uniffi.ortzi_core.FaceShape
 import uniffi.ortzi_core.Mark
 import java.util.Base64
 import java.util.Locale
+import kotlin.math.roundToInt
 
 private const val VIEWBOX = 40f
 private const val PATHS_VIEWBOX = 100f
@@ -110,8 +113,11 @@ internal object FacePathGeometry {
     }
 }
 
-/** An uploaded picture is read at no more than twice this size: the largest avatar is far smaller. */
-private const val PICTURE_PX = 384
+/** The longer side of an uploaded picture that is kept: that of the largest avatar on a dense screen. */
+private const val PICTURE_PX = 192
+
+/** Reading in steps skips pixels, so it stops this many times over [PICTURE_PX]. */
+private const val READ_OVER = 4
 
 private fun decodeFaceBitmap(dataUrl: String): Bitmap? {
     val bytes = FacePathGeometry.decodeImageDataUrl(dataUrl) ?: return null
@@ -122,11 +128,37 @@ private fun decodeFaceBitmap(dataUrl: String): Bitmap? {
         val longer = maxOf(options.outWidth, options.outHeight)
         options.inJustDecodeBounds = false
         options.inSampleSize = 1
-        while (longer / (options.inSampleSize * 2) >= PICTURE_PX) options.inSampleSize *= 2
-        BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options)?.apply { setHasMipMap(true) }
+        while (longer / (options.inSampleSize * 2) >= PICTURE_PX * READ_OVER) options.inSampleSize *= 2
+        BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options)?.let(::shrink)
     } catch (_: Throwable) {
         null
     }
+}
+
+/** By halves, as one large step leaves rough edges in the picture. */
+private fun shrink(picture: Bitmap): Bitmap {
+    var small = picture
+    while (true) {
+        val longer = maxOf(small.width, small.height)
+        if (longer <= PICTURE_PX) return small
+        val part = maxOf(0.5f, PICTURE_PX.toFloat() / longer)
+        small = small.scale(
+            width = (small.width * part).roundToInt().coerceAtLeast(1),
+            height = (small.height * part).roundToInt().coerceAtLeast(1),
+        )
+    }
+}
+
+private fun withRoundCorners(picture: Bitmap): Bitmap {
+    val size = Size(picture.width.toFloat(), picture.height.toFloat())
+    val round = ImageBitmap(picture.width, picture.height)
+    CanvasDrawScope().draw(Density(1f), LayoutDirection.Ltr, Canvas(round), size) {
+        drawRoundRect(
+            brush = ShaderBrush(ImageShader(picture.asImageBitmap())),
+            cornerRadius = CornerRadius(size.minDimension * FaceTrim.CORNER),
+        )
+    }
+    return round.asAndroidBitmap()
 }
 
 private data class ParsedFacePath(
@@ -232,16 +264,10 @@ private fun uploadedPicture(dataUrl: String): FacePicture? {
     val argb = IntArray(bitmap.width * bitmap.height)
     bitmap.getPixels(argb, 0, bitmap.width, 0, 0, bitmap.width, bitmap.height)
     val box = FaceTrim.visibleBox(argb, bitmap.width, bitmap.height) ?: return null
-    val image = bitmap.asImageBitmap()
-    val size = Size(bitmap.width.toFloat(), bitmap.height.toFloat())
-    val paint: DrawScope.() -> Unit = if (FaceTrim.isOpaque(argb)) {
-        val brush = ShaderBrush(ImageShader(image))
-        val corner = CornerRadius(size.minDimension * FaceTrim.CORNER);
-        { drawRoundRect(brush = brush, size = size, cornerRadius = corner) }
-    } else {
-        { drawImage(image) }
-    }
-    return FacePicture("face_image", size.width, size.height, box, paint)
+    val shown = if (FaceTrim.isOpaque(argb)) withRoundCorners(bitmap) else bitmap
+    shown.setHasMipMap(true)
+    val image = shown.asImageBitmap()
+    return FacePicture("face_image", bitmap.width.toFloat(), bitmap.height.toFloat(), box) { drawImage(image) }
 }
 
 private fun pathsPicture(paths: List<FacePath>): FacePicture? {

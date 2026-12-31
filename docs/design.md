@@ -94,12 +94,13 @@ Three signs say the state of a conversation. They are one capsule that changes i
 | It needs him | The capsule closes to the circle, the dots meet and become "!" |
 | He answers | The circle opens and the "!" parts into three dots |
 | He reads it | The dot goes back into the corner, the name gets lighter |
-| A bot moves up | The row slides to its new place, 320 ms |
+| A bot moves up | The row slides over the others to its new place, 320 ms |
 
 **The number of sessions** is the second, quieter mark of product rule 1. It is a number, so it cannot be confused with a sign, and it never stands in the corner of the sign.
 
 - It says the strongest thing only: how many sessions need him (magenta, with a magenta ring), else how many are unread (grey), else three small grey dots when they only work. Nothing when they are quiet.
 - Desktop list: right after the name. Rail: at the top right of the avatar. Phone: in place of the chevron that opens the bot; it gives its place back to the chevron while the bot is open.
+- Read aloud it says all of it: "Sessions of Orbit, 1 needs you, 2 working, 1 unread".
 
 ## The bot row
 
@@ -135,6 +136,7 @@ Three signs say the state of a conversation. They are one capsule that changes i
 - Phone: a section pinned at the top of home, a grey tray with one row per request. Desktop: one button at the top of the bots column, with the sign and the count (in list mode also the words "Needs you"), which opens a small panel.
 - Each row: the avatar with its sign, what is asked, where, and how long it waits. It opens the conversation with the request card visible.
 - With nothing waiting, the section or button does not exist.
+- Phone: a row comes and goes in 320 ms. It fades while the rows under it slide.
 
 ## Pinned and archived sessions
 
