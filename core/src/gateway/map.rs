@@ -105,6 +105,14 @@ fn says(row: &Row, bubble: &str) -> bool {
         .is_some_and(|text| words(text).trim() == bubble)
 }
 
+/// Whether a row holds these words of a bubble and more: the gateway stores the steers that the
+/// bot read together as one message, each on lines of its own.
+fn holds(row: &Row, bubble: &str) -> bool {
+    let text = words(row.text.as_deref().unwrap_or_default());
+    let text = text.trim();
+    text != bubble && format!("\n{text}\n").contains(&format!("\n{bubble}\n"))
+}
+
 /// The message that a turn answers, as the rows are searched for it.
 pub(crate) struct Sent {
     pub submission_id: String,
@@ -365,7 +373,7 @@ impl Kept {
         let mut floor = own;
         for cut in &turn.cuts {
             if cut.is_steer() {
-                let row = of_turn.iter().find(|(id, row)| {
+                let own_row = of_turn.iter().find(|(id, row)| {
                     // By the name that the gateway gave it, else by its words.
                     let is_it = match cut.stored_as.as_deref() {
                         Some(name) => submission(row) == Some(name),
@@ -373,7 +381,12 @@ impl Kept {
                     };
                     row.role == USER && !self.names.contains_key(id) && is_it
                 });
-                match row {
+                // The last steer of a joined row names it, so that the reply below keeps its id.
+                let joined = || {
+                    let mut his = of_turn.iter().filter(|(_, row)| row.role == USER);
+                    his.find(|(_, row)| holds(row, cut.text().trim()))
+                };
+                match own_row.or_else(joined) {
                     Some((id, _)) => {
                         self.names.insert(*id, cut.item.id.clone());
                         floor = *id;

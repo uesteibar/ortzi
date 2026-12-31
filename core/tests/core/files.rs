@@ -188,7 +188,7 @@ fn files_cannot_steer_a_turn_so_they_are_queued() {
     let submitted = gateway.called("prompt.submit");
     assert_eq!(submitted["queued"], true);
     assert_eq!(submitted["text"], DOCUMENT_REF);
-    assert_eq!(gateway.calls("session.steer"), 0);
+    assert_eq!(gateway.calls("session.redirect"), 0);
     let waiting = harness.conversation("slow").queue.messages;
     assert_eq!(waiting[0].text, "notes.txt");
 }

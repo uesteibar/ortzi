@@ -88,7 +88,7 @@ fn a_note_during_a_running_turn_is_a_steer_and_stays_a_note_when_the_rows_come()
         .send("slow".into(), String::new(), note())
         .unwrap();
 
-    assert_eq!(gateway.called("session.steer")["text"], "Also this.");
+    assert_eq!(gateway.called("session.redirect")["text"], "Also this.");
     let lines = ["user: Go.", "reply: First.", "steer: Also this."];
     wait_for_lines(&harness, "slow", &lines);
     assert_eq!(voices(&harness, "slow"), [None, Some(7)]);
@@ -170,11 +170,11 @@ fn what_he_sends_after_a_note_goes_after_it() {
     });
 
     assert_eq!(gateway.called("prompt.submit")["text"], HEARD);
-    assert_eq!(gateway.called("session.steer")["text"], "Typed.");
+    assert_eq!(gateway.called("session.redirect")["text"], "Typed.");
     let queued = gateway.called("prompt.submit");
     assert_eq!(queued["text"], "Later.");
     assert_eq!(queued["queued"], true);
-    assert_eq!(gateway.called("session.steer")["text"], "Second note.");
+    assert_eq!(gateway.called("session.redirect")["text"], "Second note.");
 }
 
 fn queued(harness: &Harness) -> Vec<(String, String)> {
@@ -281,7 +281,7 @@ fn what_he_sends_into_a_draft_after_its_note_goes_into_that_session() {
 
     gateway.called("session.create");
     assert_eq!(gateway.called("prompt.submit")["text"], HEARD);
-    assert_eq!(gateway.called("session.steer")["text"], "Typed.");
+    assert_eq!(gateway.called("session.redirect")["text"], "Typed.");
     assert_eq!(gateway.calls("session.create"), 0);
 }
 
