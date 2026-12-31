@@ -7,6 +7,8 @@ pub mod recording;
 pub mod scene;
 
 use std::sync::{Arc, Mutex};
+use std::thread::sleep;
+use std::time::{Duration, Instant};
 
 use ortzi_core::*;
 
@@ -107,6 +109,20 @@ impl Harness {
             }
         }
         (replayed.expect("never opened"), applied)
+    }
+
+    /// The replay once the listener has heard everything. Another thread can deliver a push a
+    /// moment after the conversation shows its change.
+    pub fn caught_up(&self, id: &str) -> Conversation {
+        let deadline = Instant::now() + scene::PATIENCE;
+        loop {
+            let (replayed, now) = (self.replay(id).0, self.conversation(id));
+            if replayed == now || Instant::now() >= deadline {
+                assert_eq!(replayed, now, "the patches add up");
+                return replayed;
+            }
+            sleep(Duration::from_millis(5));
+        }
     }
 
     /// How often the conversation was pushed whole.

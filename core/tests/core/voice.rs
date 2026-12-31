@@ -200,7 +200,7 @@ fn what_waits_behind_a_note_shows_at_once_and_the_note_comes_in_above_it() {
         let later = queued(&harness);
         assert_eq!(later.len(), 1);
         assert_eq!(later[0].1, "Later.");
-        let replayed = harness.replay(CHAT).0;
+        let replayed = harness.caught_up(CHAT);
         assert_eq!(replayed.items, waiting.items);
         assert_eq!(replayed.queue, waiting.queue);
         gateway.release();
@@ -215,7 +215,7 @@ fn what_waits_behind_a_note_shows_at_once_and_the_note_comes_in_above_it() {
     );
     assert_eq!(after.items[before + 1].id, typed);
     assert_eq!(queued(&harness), later);
-    let replayed = harness.replay(CHAT).0;
+    let replayed = harness.caught_up(CHAT);
     assert_eq!(replayed.items, after.items);
     assert_eq!(replayed.queue, after.queue);
     assert_eq!(harness.snapshots(CHAT), 1);
