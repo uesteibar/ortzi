@@ -2,7 +2,7 @@
 // are in approvals.spec.ts). On the fixture he keeps Fable 5.2 (which remembers X-high), Opus 5.6 and
 // GPT-6.2 Sol (nine levels), GPT-5.6 Tera (two) and Gemma 4 27B (none). Not Sonnet 5.6.
 import type { Locator, Page } from '@playwright/test';
-import type { ModelList } from '../src/core/types';
+import type { Effort, ModelList } from '../src/core/types';
 import { botRow, expect, startCore, test } from './harness';
 
 const CONTROLS = 'Model, effort and approvals';
@@ -766,8 +766,8 @@ for (const [refused, choose, reason] of [
   });
 }
 
-test('a model with one level has its name on the card and no slider', async ({ app, core }) => {
-  // The fixture has no such model: Opus 5.6 is made one.
+/** Gives Opus 5.6 other levels at the wire, as the fixture has no such model. */
+async function giveOpus(app: Page, core: string, efforts: Effort[]) {
   await app.routeWebSocket(core, (socket) => {
     const server = socket.connectToServer();
     const lists = new Set<number>();
@@ -780,13 +780,17 @@ test('a model with one level has its name on the card and no slider', async ({ a
       const message = JSON.parse(String(received)) as { id: number; result: ModelList };
       if (lists.has(message.id)) {
         for (const { models } of message.result.groups) {
-          for (const one of models) if (one.name === 'Opus 5.6') one.efforts = ['medium'];
+          for (const one of models) if (one.name === 'Opus 5.6') one.efforts = efforts;
         }
       }
       socket.send(JSON.stringify(message));
     });
   });
   await app.reload();
+}
+
+test('a model with one level has its name on the card and no slider', async ({ app, core }) => {
+  await giveOpus(app, core, ['medium']);
   await orbit(app);
   await chipSays(app, 'Opus 5.6', 'Medium');
   await app.keyboard.press('Control+Shift+E');
@@ -795,6 +799,20 @@ test('a model with one level has its name on the card and no slider', async ({ a
   await expect(model(app)).toBeFocused();
   await app.keyboard.press('Control+Shift+E');
   await expect(picker(app)).toBeHidden();
+});
+
+test('a level that the model does not have shows no knob, and a press takes a level', async ({
+  app,
+  core,
+}) => {
+  await giveOpus(app, core, ['low', 'high']);
+  await orbit(app);
+  await chip(app).click();
+  await expect(level(app)).toHaveText('Medium');
+  await expect(slider(app).locator('.eff-knob, .eff-fill')).toHaveCount(0);
+  await app.keyboard.press('End');
+  await expect(slider(app).locator('.eff-knob')).toBeVisible();
+  await chipSays(app, 'Opus 5.6', 'High');
 });
 
 for (const height of [900, 600]) {

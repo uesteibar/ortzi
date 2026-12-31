@@ -64,6 +64,8 @@ interface Props {
 export function EffortSlider({ levels, at, onEnter }: Props) {
   const index = levels.indexOf(at.level);
   const last = levels.length - 1;
+  /** A chat can hold a level that its model does not have: then there is no knob. */
+  const listed = index >= 0;
   const nearest = (stop: number) => levels[Math.max(0, Math.min(last, stop))]!;
 
   const under = (event: React.PointerEvent) => {
@@ -116,7 +118,7 @@ export function EffortSlider({ levels, at, onEnter }: Props) {
       onPointerCancel={at.drop}
     >
       <span className="eff-track">
-        <span className="eff-fill" />
+        {listed && <span className="eff-fill" />}
       </span>
       {levels.map((level, i) => (
         <i
@@ -125,7 +127,7 @@ export function EffortSlider({ levels, at, onEnter }: Props) {
           style={{ '--i': i / last } as CSSProperties}
         />
       ))}
-      <span className="eff-knob" />
+      {listed && <span className="eff-knob" />}
     </div>
   );
 }

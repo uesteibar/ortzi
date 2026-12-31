@@ -22,3 +22,5 @@ was chosen while building it:
 - **The approvals page gives way to the card** when the settings are forgotten with the connection.
 - **⇥ also stops at the header of the approvals**, as it does at the chevron of the models.
 - **The dots of the slider have no tooltips.** The level is over them in large type.
+- **A level that the model does not have shows its name and no knob**, as on the phone. The first press or
+  key takes one that it has.
