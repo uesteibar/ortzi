@@ -2,6 +2,10 @@
 import type { Page } from '@playwright/test';
 import { expect, test } from './harness';
 
+/** The composer's one drop-down: model, effort and approvals. */
+const dropDown = (app: Page) =>
+  app.getByRole('dialog', { name: 'Model, effort and approvals', exact: true });
+
 const RUNNING = 'MER-378';
 const REST_MS = 300;
 
@@ -81,9 +85,12 @@ const LAYERS: [string, (app: Page) => Promise<unknown>, (app: Page) => Promise<u
     (app) => expect(app.getByRole('menu')).toHaveCount(0),
   ],
   [
-    'a popover',
-    (app) => app.keyboard.press('Control+Shift+E'),
-    (app) => expect(app.getByRole('menu')).toHaveCount(0),
+    'the composer’s drop-down',
+    async (app) => {
+      await app.keyboard.press('Control+Shift+M');
+      await expect(dropDown(app)).toBeVisible();
+    },
+    (app) => expect(dropDown(app)).toHaveCount(0),
   ],
   [
     'the running tasks',
@@ -94,12 +101,12 @@ const LAYERS: [string, (app: Page) => Promise<unknown>, (app: Page) => Promise<u
     (app) => expect(app.getByRole('list', { name: 'Running tasks' })).toHaveCount(0),
   ],
   [
-    'the approvals popover',
+    'the drop-down on the approvals',
     async (app) => {
       await app.keyboard.press('Control+Shift+A');
-      await expect(app.getByRole('menu')).toBeVisible();
+      await expect(dropDown(app)).toBeVisible();
     },
-    (app) => expect(app.getByRole('menu')).toHaveCount(0),
+    (app) => expect(dropDown(app)).toHaveCount(0),
   ],
   [
     'a title being renamed',

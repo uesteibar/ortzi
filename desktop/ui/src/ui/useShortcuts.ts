@@ -17,8 +17,8 @@ function typeInDraft(store: CoreStore, event: KeyboardEvent) {
   if (!store.getState().draft || !printable || event.ctrlKey || event.metaKey) return;
   const target = event.target as HTMLElement;
   if (target.matches('input, textarea') || target.isContentEditable) return;
-  // An open menu keeps the keys.
-  if (target.closest('[role="menu"]')) return;
+  // An open menu or drop-down keeps the keys.
+  if (target.closest('[role="menu"], [data-typing]')) return;
   composerField()?.focus();
 }
 

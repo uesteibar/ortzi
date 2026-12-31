@@ -60,10 +60,7 @@ for (const size of [
 
     await app.keyboard.press('Alt+n');
     await inside('.chead');
-    await app.getByTitle('Model', { exact: true }).click();
-    await inside('.pop');
-    await app.keyboard.press('Escape');
-    await app.getByTitle('Effort', { exact: true }).click();
+    await app.getByTitle('Model, effort and approvals', { exact: true }).click();
     await inside('.pop');
     await app.keyboard.press('Escape');
     await app.keyboard.press('Escape');
@@ -89,4 +86,107 @@ test('in the smallest window the composer keeps its buttons and the model name w
   expect(await row.evaluate((node) => node.scrollWidth - node.clientWidth)).toBeLessThanOrEqual(0);
   const model = row.locator('.chip .cut');
   expect(await model.evaluate((node) => node.scrollWidth - node.clientWidth)).toBeLessThanOrEqual(0);
+});
+
+test('with the bots as names, every control of the composer stays inside it at 900 px', async ({
+  app,
+}) => {
+  await app.setViewportSize({ width: 900, height: 600 });
+  await botRow(app, 'Orbit').click();
+  await app.getByRole('complementary').getByRole('button', { name: /MER-378/ }).click();
+  const field = app.getByRole('textbox', { name: 'Message' });
+  const composer = app.locator('.composer');
+  const stop = app.getByRole('main').getByRole('button', { name: 'Stop', exact: true });
+  /** The controls that reach out of the composer, by name. */
+  const outside = () =>
+    composer.evaluate((node) => {
+      const box = node.getBoundingClientRect();
+      return [...node.querySelectorAll('button')]
+        .filter((control) => {
+          const at = control.getBoundingClientRect();
+          return at.left < box.left - 0.5 || at.right > box.right + 0.5;
+        })
+        .map((control) => control.getAttribute('aria-label') ?? control.textContent);
+    });
+  const name = composer.locator('[data-act="model"] .mdl');
+  /** Whether the model's name is drawn whole: the effort after it is what the chip cuts first. */
+  const whole = () =>
+    name.evaluate((node) => {
+      const run = node.parentElement!;
+      const room = run.getBoundingClientRect().right - node.getBoundingClientRect().right;
+      const ellipsis = 12;
+      return run.scrollWidth <= run.clientWidth || room >= ellipsis;
+    });
+  const chip = composer.locator('[data-act="model"]');
+  const shield = chip.locator('.lucide-shield-off');
+  const approve = async (choice: string) => {
+    await chip.click();
+    await app.getByRole('radiogroup', { name: /^Approvals/ }).getByRole('radio', { name: choice }).click();
+    await app.keyboard.press('Escape');
+  };
+
+  await app.keyboard.press('Control+b'); // the bots as names
+  await expect
+    .poll(async () => (await app.getByRole('navigation', { name: 'Bots' }).boundingBox())!.width)
+    .toBe(272);
+
+  for (const side of ['left', 'right']) {
+    if (side === 'right') {
+      await app.keyboard.press('Control+k');
+      await app.keyboard.type('Move the sidebar to the right');
+      await app.keyboard.press('Enter');
+    }
+    await field.fill('');
+    await expect(stop).toBeVisible();
+    await expect.poll(outside).toEqual([]);
+    await stop.click({ trial: true }); // nothing lies over it
+    expect(await whole()).toBe(true);
+
+    await field.fill('Also check the old links'); // Queue joins the row
+    await expect(app.locator('.qbtn')).toBeEnabled();
+    await expect.poll(outside).toEqual([]);
+    expect(await whole()).toBe(true);
+
+    // Approvals that are Off put a shield in the chip. A long name is what gives way to it.
+    await approve('Off');
+    await expect(shield).toBeVisible();
+    const real = (await name.textContent())!;
+    await name.evaluate((node) => {
+      node.textContent = 'A model with a name far longer than the row has room for';
+    });
+    await expect.poll(outside).toEqual([]);
+    const cut = await chip.evaluate((node) => {
+      const box = node.getBoundingClientRect();
+      return [...node.children]
+        .filter((part) => !part.classList.contains('cut'))
+        .filter((part) => {
+          const at = part.getBoundingClientRect();
+          return at.width === 0 || at.left < box.left || at.right > box.right;
+        }).length;
+    });
+    expect(cut).toBe(0); // the shield and the chevron stay whole
+    // React does not write over a name that did not change: put it back for the other side.
+    await name.evaluate((node, text) => (node.textContent = text), real);
+    await approve('Ask');
+    await expect(shield).toHaveCount(0);
+  }
+});
+
+test('the drop-down fits the smallest window, with the efforts and the approvals in sight', async ({
+  app,
+}) => {
+  await app.setViewportSize({ width: 900, height: 600 });
+  await botRow(app, 'Orbit').click();
+  await expect(app.getByRole('main').getByRole('heading', { level: 1 })).toHaveText('Orbit');
+  await app.getByTitle('Model, effort and approvals', { exact: true }).click();
+
+  const pop = app.locator('.pop');
+  await expect(pop).toBeInViewport({ ratio: 1 });
+  expect(await pop.evaluate((node) => node.scrollHeight - node.clientHeight)).toBeLessThanOrEqual(0);
+  for (const part of await pop.getByRole('radio').all()) {
+    await expect(part).toBeInViewport({ ratio: 1 });
+  }
+  // Nine levels and three modes, and the models still have room of their own.
+  expect(await pop.getByRole('radio').count()).toBe(12);
+  expect(await app.locator('.pm-list').evaluate((node) => node.clientHeight)).toBeGreaterThan(60);
 });

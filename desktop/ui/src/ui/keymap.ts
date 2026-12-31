@@ -80,6 +80,20 @@ export function press(act: string): boolean {
   return true;
 }
 
+/** The composer's one chip says which parts its drop-down has. */
+const hasPart = (part: 'effort' | 'approvals') => () => control('model')?.dataset[part] !== undefined;
+
+/** Its keys press it with the part that they are for. `false`: there is no such part. */
+function openControls(section: 'model' | 'effort' | 'approvals'): boolean {
+  if (section !== 'model' && !hasPart(section)()) return false;
+  const chip = control('model');
+  if (!chip) return false;
+  chip.dataset.section = section;
+  const pressed = press('model');
+  delete chip.dataset.section;
+  return pressed;
+}
+
 export const focusedRow = () =>
   document.activeElement?.closest<HTMLElement>('[data-row]') ?? null;
 
@@ -339,7 +353,7 @@ export const COMMANDS: readonly Command[] = [
     keys: [['⇧', MOD, 'M']],
     combos: [{ key: 'm', mod: true, shift: true }],
     offered: has('model'),
-    run: () => press('model'),
+    run: () => openControls('model'),
   },
   {
     id: 'effort',
@@ -347,9 +361,9 @@ export const COMMANDS: readonly Command[] = [
     label: 'Change the effort',
     keys: [['⇧', MOD, 'E']],
     combos: [{ key: 'e', mod: true, shift: true }],
-    // A model without levels has no chip, and the key does nothing.
-    offered: has('effort'),
-    run: () => press('effort'),
+    // A model without levels has no effort part, and the key does nothing.
+    offered: hasPart('effort'),
+    run: () => openControls('effort'),
   },
   {
     id: 'approvals',
@@ -357,9 +371,9 @@ export const COMMANDS: readonly Command[] = [
     label: 'Change the approvals',
     keys: [['⇧', MOD, 'A']],
     combos: [{ key: 'a', mod: true, shift: true }],
-    // There is no chip until the settings are read.
-    offered: has('approvals'),
-    run: () => press('approvals'),
+    // There is no approvals part until the settings are read.
+    offered: hasPart('approvals'),
+    run: () => openControls('approvals'),
   },
   {
     id: 'attach',
@@ -643,9 +657,9 @@ function hears(combo: Combo, event: KeyboardEvent, mod: boolean) {
   return event.key.toLowerCase() === combo.key.toLowerCase() || event.code === combo.key;
 }
 
-/** Where letters are text. */
+/** Where letters are text, or an open menu or drop-down keeps them. */
 const TYPING =
-  'input, textarea, select, [contenteditable]:not([contenteditable="false"]), [role="menu"]';
+  'input, textarea, select, [contenteditable]:not([contenteditable="false"]), [role="menu"], [data-typing]';
 
 /** The command that a key asks for, among those that are heard `first` or later. */
 export function commandFor(event: KeyboardEvent, first: boolean): Command | undefined {
