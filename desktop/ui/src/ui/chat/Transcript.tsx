@@ -79,6 +79,8 @@ export function Transcript() {
   const pressed = useRef<string | undefined>(undefined);
   /** While what he opened unfolds, the end is near and is not where he reads. */
   const unfolds = useRef(0);
+  /** The item that began above the view and closes by itself: what follows it stays to the end. */
+  const folds = useRef<{ key?: unknown; until: number }>({ until: 0 });
   const toggle = useCallback(
     (id: string, within?: Item) => {
       // He reads what he opened: the view must not run to the end past it.
@@ -149,10 +151,15 @@ export function Transcript() {
   // At the tail only `follow` moves the view: the library would move it from where it last saw it.
   virtualizer.shouldAdjustScrollPositionOnItemSizeChange = (row, _delta, list) => {
     const top = list.scrollOffset ?? 0;
-    if (atTail.current || row.start >= top) return false;
+    const now = performance.now();
+    if (atTail.current) return false;
     // In what he has open, or has just pressed, he reads the part in the view, not what follows.
     const reads = opened.has(String(row.key)) || pressed.current === row.key;
-    return row.end <= top || !reads;
+    if (row.start < top && (row.end <= top || !reads)) {
+      folds.current = { key: row.key, until: now + UNFOLD_MS };
+      return true;
+    }
+    return !reads && folds.current.key === row.key && now < folds.current.until;
   };
 
   /** Reads where he is. Only a move up takes him off the tail: what grows below him does not. */

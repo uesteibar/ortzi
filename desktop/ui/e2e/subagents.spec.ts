@@ -215,19 +215,18 @@ test('further up, the message he reads stays where it is while a group above it 
     ...replies('after', 40),
   ]);
   const read = main(page).getByText('Short after 3.');
-  // The group is half above the view, then wholly.
-  for (const [top, rows] of [
-    [80, ['finished', 'failed', 'running']],
-    [300, ['finished', 'failed', 'finished']],
-  ] as const) {
+  // The line of the group is above the view and comes back into it, then all of the group is above.
+  for (const top of [50, 300]) {
+    change(subagents(['running', 'running', 'running']));
     await scroller(page).evaluate((node) => (node.scrollTop = 0));
+    await expect.poll(async () => (await box(group(page))).height).toBe(26 + 3 * 34);
     await expect(read).toBeInViewport();
     const offset = (await box(group(page))).y - (await box(scroller(page))).y;
     await page.mouse.move(700, 400);
     await page.mouse.wheel(0, offset + top);
     await expect.poll(async () => (await box(group(page))).y).toBeLessThan((await box(scroller(page))).y);
     const { y } = await box(read);
-    change(subagents([...rows]));
+    change(subagents(['finished', 'failed', 'finished']));
     await page.waitForTimeout(500);
     expect((await box(read)).y).toBeCloseTo(y, 0);
   }

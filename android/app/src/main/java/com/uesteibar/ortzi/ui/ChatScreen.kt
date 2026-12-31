@@ -128,6 +128,7 @@ import com.uesteibar.ortzi.theme.AlloChatFontFamily
 import com.uesteibar.ortzi.theme.AlloFontFamily
 import com.uesteibar.ortzi.theme.OrtziBaseTextStyle
 import com.uesteibar.ortzi.theme.OrtziColors
+import com.uesteibar.ortzi.theme.OrtziMotion
 import com.uesteibar.ortzi.theme.OrtziRadii
 import com.uesteibar.ortzi.theme.OrtziWeights
 import kotlinx.coroutines.delay
@@ -245,6 +246,50 @@ fun ChatScreen(
     val latestLoadingOlder by rememberUpdatedState(loadingOlder)
     val latestIsOnline by rememberUpdatedState(isOnline)
     val latestInitialPositioned by rememberUpdatedState(initialPositioned)
+
+    // The groups and the rows of subagents that he has open. Kept here, as rows out of sight are not.
+    var openSubagents by remember(conversation.id) { mutableStateOf(emptySet<String>()) }
+    // The item that he tapped, until it has its new height.
+    var tappedSubagents by remember(conversation.id) { mutableStateOf<String?>(null) }
+    // The item whose top stays while its height changes.
+    var heldSubagents by remember(conversation.id) { mutableStateOf<String?>(null) }
+    // The list keeps the end of an item in its place when its height changes. Away from the bottom
+    // he reads from its top, so that stays: when it is in the view, or when he opened something in it.
+    // What a change begins with goes for all the frames of its movement.
+    val onResizeSubagents = { itemId: String, begins: Boolean ->
+        val info = listState.layoutInfo
+        val shown = info.visibleItemsInfo.firstOrNull { it.key == itemId }
+        val top = shown?.let { it.offset + it.size } ?: 0
+        if (begins) {
+            val tapped = tappedSubagents == itemId
+            if (tapped) tappedSubagents = null
+            val inView = top <= info.viewportEndOffset - info.afterContentPadding
+            val held = tapped || (!pinnedToBottom && (inView || itemId in openSubagents))
+            heldSubagents = itemId.takeIf { held }
+        }
+        val at = latestItems.indexOfFirst { it.id == itemId }
+        if (heldSubagents == itemId && shown != null && at > 0 && !listState.isScrollInProgress) {
+            val prefix = latestPendingSends.size + if (latestHasStatus) 1 else 0
+            // The item above it, by its lower edge.
+            listState.requestScrollToItem(prefix + latestItems.lastIndex - at + 1, -top)
+        }
+    }
+    val onToggleSubagents = { item: Item, id: String ->
+        // He reads what he opens: the view must not run to the end past it.
+        if (id !in openSubagents) pinnedToBottom = false
+        tappedSubagents = item.id
+        openSubagents = toggledSubagents(openSubagents, item, id)
+        coroutineScope.launch {
+            // The group has its new height.
+            delay(OrtziMotion.ROW_MS + 50L)
+            pinnedToBottom = TranscriptScrollPolicy.isAtBottom(
+                listState.firstVisibleItemIndex,
+                listState.firstVisibleItemScrollOffset,
+                atBottomSlopPx,
+            )
+        }
+        Unit
+    }
 
     val showGoToBottom by remember(conversation.id) {
         derivedStateOf {
@@ -444,7 +489,7 @@ fun ChatScreen(
         is ItemBody.User -> tailBody.text.length
         is ItemBody.Receipt -> tailBody.text.length
         is ItemBody.Peer -> tailBody.markdown.length
-        null -> 0
+        is ItemBody.Subagents, null -> 0
     }
     var lastObservedTailId by remember(conversation.id) { mutableStateOf(tailItemId) }
     var lastObservedTailLength by remember(conversation.id) { mutableIntStateOf(tailTextLength) }
@@ -581,6 +626,7 @@ fun ChatScreen(
                                 is ItemBody.Reply -> "reply"
                                 is ItemBody.Receipt -> "receipt"
                                 is ItemBody.Peer -> "peer"
+                                is ItemBody.Subagents -> "subagents"
                             }
                         },
                     ) { idx ->
@@ -597,6 +643,9 @@ fun ChatScreen(
                                 item = item,
                                 peerOpen = item.id in openPeerIds,
                                 onTogglePeer = onTogglePeer,
+                                openSubagents = openSubagents,
+                                onToggleSubagents = onToggleSubagents,
+                                onResizeSubagents = onResizeSubagents,
                             )
                         }
                     }
@@ -620,6 +669,8 @@ fun ChatScreen(
                     }
                 }
             }
+
+            key(conversation.id) { SubagentNews(conversation.items) }
 
             GoToBottomButton(
                 visible = initialPositioned && showGoToBottom,
@@ -869,8 +920,24 @@ private fun TranscriptRow(
     item: Item,
     peerOpen: Boolean,
     onTogglePeer: (String) -> Unit,
+    openSubagents: Set<String>,
+    onToggleSubagents: (Item, String) -> Unit,
+    onResizeSubagents: (String, Boolean) -> Unit,
 ) {
     when (val body = item.body) {
+        is ItemBody.Subagents -> SubagentsItem(
+            itemId = item.id,
+            body = body,
+            open = (body.subagents.map { it.id } + item.id).filterTo(mutableSetOf()) { it in openSubagents },
+            onToggle = { id -> onToggleSubagents(item, id) },
+            onResize = { begins -> onResizeSubagents(item.id, begins) },
+            modifier = Modifier.padding(
+                start = TRANSCRIPT_MARGIN - SUBAGENT_PADDING,
+                end = TRANSCRIPT_MARGIN,
+                top = 20.dp,
+            ),
+        )
+
         is ItemBody.Receipt -> {
             val isNotSent = body.text.equals("Not sent", ignoreCase = true)
             Box(
