@@ -6,7 +6,7 @@ import { archiveSession, canUndoArchive, undoArchive } from './archive';
 import { setColumnClosed } from './column/useColumn';
 import { MAC } from './keys';
 import { composerField, newHere } from './newSession';
-import { getPrefs, setPinned } from './prefs';
+import { getPrefs, type Prefs, setPinned, setPrefs } from './prefs';
 import { toggleBots } from './rail/BotColumn';
 import { togglePinnedSession } from './pins';
 import { botOf, hasColumn, placeOf, sessionRow, shownBot } from './roster';
@@ -198,6 +198,17 @@ const sized = (id: string, label: string, by: -1 | 0 | 1, cap: string, keys: str
   offered: always,
   run: () => stepText(by),
 });
+
+/** Only the finder has these, the one that applies. */
+function sidebarTo(side: Prefs['side']): Command {
+  return {
+    id: `sidebar-${side}`,
+    label: `Move the sidebar to the ${side}`,
+    words: 'layout side bots sessions',
+    offered: () => getPrefs().side !== side,
+    run: () => setPrefs(() => ({ side })),
+  };
+}
 
 export const COMMANDS: readonly Command[] = [
   {
@@ -571,6 +582,8 @@ export const COMMANDS: readonly Command[] = [
     note: 'when no turn runs',
   },
 
+  sidebarTo('right'),
+  sidebarTo('left'),
   {
     id: 'news',
     label: 'What’s new',

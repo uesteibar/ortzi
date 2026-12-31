@@ -1,4 +1,4 @@
-import { ChevronRight, PanelLeft, Pencil, Plus } from 'lucide-react';
+import { ChevronRight, PanelLeft, PanelRight, Pencil, Plus } from 'lucide-react';
 import { memo, useCallback, useState } from 'react';
 import type { Face as FaceValue, Pin } from '../../core/types';
 import { Avatar } from '../Avatar';
@@ -18,6 +18,7 @@ import { renamingChat, useForgetRename } from '../screen';
 import { Tasks } from './Tasks';
 
 export const Toggle = memo(function Toggle({ botId, name, off }: { botId: string; name: string; off: boolean }) {
+  const right = usePrefs((p) => p.side === 'right');
   return (
     <button
       type="button"
@@ -27,7 +28,7 @@ export const Toggle = memo(function Toggle({ botId, name, off }: { botId: string
       title={`${off ? 'Show' : 'Hide'} sessions (${chord('.')})`}
       onClick={() => setColumnClosed(botId, !off)}
     >
-      <PanelLeft size={18} />
+      {right ? <PanelRight size={18} /> : <PanelLeft size={18} />}
     </button>
   );
 });
@@ -108,14 +109,17 @@ export function ChatHead() {
     return !!bot && hasColumn(bot);
   });
   const closed = usePrefs((p) => !!(botId && p.closed[botId]));
+  const right = usePrefs((p) => p.side === 'right');
   if (!botId || !face) return <header className="chead" {...dragStrip} />;
   // Closed by choice. Then the header carries the way back.
   const off = has && closed;
+  // The button stands beside its column: at the start of the header, or at its end.
+  const toggle = has && <Toggle botId={botId} name={name} off={off} />;
 
   return (
     <header className="chead" {...dragStrip}>
-      {has && <Toggle botId={botId} name={name} off={off} />}
-      <span className={`hface${has ? '' : ' lone'}`}>
+      {!right && toggle}
+      <span className={`hface${toggle && !right ? '' : ' lone'}`}>
         <Avatar face={face} size={24} />
       </span>
       <div className="ctitle">
@@ -163,6 +167,7 @@ export function ChatHead() {
         </button>
       )}
       <Tasks key={id} />
+      {right && toggle}
     </header>
   );
 }

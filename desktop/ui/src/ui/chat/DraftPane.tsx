@@ -20,25 +20,28 @@ export function DraftPane() {
     return !!bot && hasColumn(bot);
   });
   const closed = usePrefs((p) => !!(place && p.closed[place.botId]));
+  const right = usePrefs((p) => p.side === 'right');
   const key = place ? draftKey(place) : '';
   const sent = useSent(key);
   const making = useCore((s) => s.making.has(key));
   if (!place) return null;
   const held = making || sent.some((note) => note.reason === null);
   const { botId, botName, face } = place;
+  const toggle = has && <Toggle botId={botId} name={botName} off={closed} />;
 
   return (
     <main className="main">
       <ConnectionLine />
       <header className="chead" {...dragStrip}>
-        {has && <Toggle botId={botId} name={botName} off={closed} />}
-        <span className={`hface${has ? '' : ' lone'}`}>
+        {!right && toggle}
+        <span className={`hface${toggle && !right ? '' : ' lone'}`}>
           <Avatar face={face} size={24} />
         </span>
         <div className="ctitle">
           <h1 className="ct">New session</h1>
           <HeadSign />
         </div>
+        {right && toggle}
       </header>
       <div className="scroll">
         <div className="tr">

@@ -144,6 +144,24 @@ button:disabled.ib, button:disabled.searchbtn, button:disabled.newbtn, button:di
    `clip` needs `min-height: 0` for the list to scroll. */
 .col2 { width: 252px; min-width: 0; min-height: 0; overflow: clip; border-right: 1px solid var(--line); background: var(--bg); transition: width 220ms var(--out); }
 .col2-off .col2 { width: 0; border-right-width: 0; }
+/* The sidebar at the right: the same columns in the same DOM order, so that the chat does not
+   mount again, placed mirrored. The bots stand at the outer edge. */
+.side-right { grid-template-columns: minmax(0, 1fr) auto auto; }
+.side-right > .main { order: 1; }
+.side-right > .col2 { order: 2; display: flex; justify-content: flex-end; border-right: 0; border-left: 1px solid var(--line); }
+.side-right.col2-off > .col2 { border-left-width: 0; }
+/* The content stays at the outer side while the column closes over it. */
+.side-right .c2in { flex: none; }
+.side-right > .col1 { order: 3; padding: 10px 10px 16px 9px; border-right: 0; border-left: 1px solid var(--line); }
+.side-right .chead { padding-right: 10px; }
+/* The window buttons of the Mac stay at the top left, over the chat header, which makes room for
+   them. The bots need none, and the strip of a lost gateway comes under the header. */
+.side-right .winbar { display: none; }
+:root:not([data-fullscreen]) .side-right .col1:has(.winbar) { padding-top: 10px; }
+.side-right:has(.winbar) .chead { order: -1; }
+:root:not([data-fullscreen]) .side-right:has(.winbar) .chead { padding-left: 72px; }
+.side-right :is(.npanel, .rcard) { animation-name: from-right; }
+@keyframes from-right { from { opacity: 0; transform: translateX(4px); } }
 .c2in { position: relative; width: 252px; height: 100%; display: flex; flex-direction: column; }
 .c2head { flex: none; height: 52px; display: flex; align-items: center; gap: 8px; padding: 0 9px 0 18px; }
 .c2head h2 { flex: 1 1 auto; font-size: 15px; font-weight: 600; }

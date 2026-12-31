@@ -1,5 +1,7 @@
 // Moving in the lists: J K and ↑ ↓ move, ← → change column, and on a project header ← collapses
 // and → opens. Enter is the click of the button.
+import { getPrefs } from './prefs';
+
 const ROW = '[data-row]';
 const SCOPE = '.npanel, [data-column]';
 const LETTERS: Record<string, string> = { j: 'ArrowDown', k: 'ArrowUp' };
@@ -17,7 +19,9 @@ function inColumn(name: string): HTMLElement | null {
 }
 
 function otherColumn(scope: HTMLElement, key: string): HTMLElement | null {
-  const want = key === 'ArrowRight' ? 'sessions' : 'bots';
+  // The arrows follow what is on screen: the sessions stand between the bots and the chat.
+  const inwards = getPrefs().side === 'left' ? 'ArrowRight' : 'ArrowLeft';
+  const want = key === inwards ? 'sessions' : 'bots';
   return !scope.dataset.column || scope.dataset.column === want ? null : inColumn(want);
 }
 

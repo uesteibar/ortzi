@@ -34,9 +34,10 @@ function useOpenConversation() {
 
 function Columns() {
   const bots = usePrefs((p) => p.bots);
+  const side = usePrefs((p) => p.side);
   const { off } = useColumn();
   return (
-    <div className={`app bots-${bots}${off ? ' col2-off' : ''}`}>
+    <div className={`app side-${side} bots-${bots}${off ? ' col2-off' : ''}`}>
       <BotColumn />
       <SessionsColumn />
       <ChatPane />
