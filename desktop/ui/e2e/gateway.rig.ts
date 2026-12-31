@@ -114,7 +114,7 @@ async function recordStatus(page: Page) {
   await page.evaluate(() => {
     const seen = ((window as { statuses?: string[] }).statuses = [] as string[]);
     new MutationObserver(() => {
-      const text = document.querySelector('.status > span:not([class])')?.textContent;
+      const text = document.querySelector('.status .step-w')?.textContent;
       if (text && seen.at(-1) !== text) seen.push(text);
     }).observe(document.body, { childList: true, subtree: true, characterData: true });
   });
@@ -141,7 +141,10 @@ test('the UI reads a rig gateway and talks to it', async ({ live: page }) => {
   // A steer during a tool call shows at once, and the turn ends with the reply below it. The bot
   // does not wait for the command, which would run for a minute.
   await type(page, '[[tool 60 | Running the tool first.]] [[say Done with the tool.]]');
-  await expect(statusLine(page)).toContainText('Running a command', TURN);
+  await expect(statusLine(page)).toContainText('sleep 60 && echo rig-tool-finished', TURN);
+  await statusLine(page).click();
+  await expect(statusLine(page)).toContainText('Running a command');
+  await expect(main(page).locator('.step')).toHaveText([/^sleep 60 && echo rig-tool-finished/]);
   await type(page, 'Name the file atlas.md.');
   const steer = main(page).locator('.row.me.steer').filter({ hasText: 'Name the file atlas.md.' });
   await expect(steer).toBeVisible();
@@ -150,6 +153,12 @@ test('the UI reads a rig gateway and talks to it', async ({ live: page }) => {
   await expect(reply).toBeVisible(TURN);
   await turnOver(page);
   expect((await steer.boundingBox())!.y).toBeLessThan((await reply.boundingBox())!.y);
+
+  // The steps that he opened are still there, over one small line.
+  const worked = main(page).locator('.steps-h');
+  await expect(worked).toHaveText(/^Worked( for \d+s)? · 1 step$/);
+  await expect(worked).toHaveAttribute('aria-expanded', 'true');
+  await expect(main(page).locator('.step')).toHaveCount(1);
 
   // Stop ends a running turn, long before its reply is through.
   await type(page, '[[stream 60 0.5]]');
@@ -188,7 +197,7 @@ test('a new session starts in the project that it was asked for', async ({ live:
 test('queued messages can be edited and removed, and then run', async ({ live: page }) => {
   await newSession(page, 'Atlas', 'Ready to queue.');
   await type(page, '[[tool 10 | Checking.]] [[say First done.]]');
-  await expect(statusLine(page)).toContainText('Running a command', TURN);
+  await expect(statusLine(page)).toContainText('sleep 10 && echo rig-tool-finished', TURN);
 
   const tray = main(page).getByRole('group', { name: 'Queued messages' });
   await type(page, '[[say Second.]]', 'Control+Enter');

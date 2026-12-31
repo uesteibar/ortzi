@@ -95,20 +95,28 @@ export function Transcript() {
   );
   /** What he pressed in the steps of a turn, and where it stood. They open over their line. */
   const held = useRef<{ at: HTMLElement; block: Element; y: number; until: number }>(undefined);
-  /** Hears each frame in which the pressed steps open or close. */
-  const unfolding = useRef<ResizeObserver>(undefined);
+  const frame = useRef(0);
   const press = useCallback<Press>((at, ids) => {
     const block = at.closest('.steps')!;
     // A step opens downwards: as with the rest that he opens, the view must not run to the end.
     if (at.parentElement !== block) atTail.current = false;
-    held.current = {
-      at,
-      block,
-      y: at.getBoundingClientRect().top,
-      until: performance.now() + HOLD_MS,
+    const until = performance.now() + HOLD_MS;
+    held.current = { at, block, y: at.getBoundingClientRect().top, until };
+    // Each frame is measured before it is painted: a frame later the pressed line would shake.
+    let height = 0;
+    const watch = () => {
+      if (!held.current) return;
+      if (performance.now() > until) {
+        held.current = undefined;
+        return;
+      }
+      const now = block.getBoundingClientRect().height;
+      if (now !== height) flushSync(redraw);
+      height = now;
+      frame.current = requestAnimationFrame(watch);
     };
-    unfolding.current!.disconnect();
-    unfolding.current!.observe(block);
+    cancelAnimationFrame(frame.current);
+    frame.current = requestAnimationFrame(watch);
     setOpened((was) => {
       const next = new Set(was);
       const closed = ids.map((id) => next.delete(id));
@@ -178,8 +186,8 @@ export function Transcript() {
     const top = list.scrollOffset ?? 0;
     const now = performance.now();
     // `hold` moves the view for the steps that he pressed.
-    if (atTail.current || held.current?.block.closest('[data-index]') === list.elementsCache.get(row.key))
-      return false;
+    const holds = held.current && list.elementsCache.get(row.key)?.contains(held.current.block);
+    if (atTail.current || holds) return false;
     // In what he has open, or has just pressed, he reads the part in the view, not what follows.
     const reads = opened.has(String(row.key)) || pressed.current === row.key;
     if (row.start < top && (row.end <= top || !reads)) {
@@ -211,13 +219,8 @@ export function Transcript() {
    * or close. Only where the view has no room for all of them it moves, as far as it must.
    */
   const hold = () => {
-    if (!held.current) return;
-    const { at, block, y, until } = held.current;
-    if (!at.isConnected || performance.now() > until) {
-      held.current = undefined;
-      unfolding.current!.disconnect();
-      return;
-    }
+    if (!held.current?.at.isConnected) return;
+    const { at, block, y } = held.current;
     const node = scroller.current!;
     sizer.current!.style.height = `${virtualizer.getTotalSize()}px`;
     const view = node.getBoundingClientRect();
@@ -323,11 +326,9 @@ export function Transcript() {
     const sizes = new ResizeObserver(() => followNow.current());
     sizes.observe(scroller.current!);
     sizes.observe(sizer.current!);
-    // Each frame is measured before it is painted: a frame later the pressed line would shake.
-    unfolding.current = new ResizeObserver(() => flushSync(redraw));
     return () => {
       sizes.disconnect();
-      unfolding.current!.disconnect();
+      held.current = undefined;
     };
   }, []);
 

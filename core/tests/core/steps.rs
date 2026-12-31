@@ -800,7 +800,7 @@ fn the_fixture_plays_a_turn_with_every_kind_of_step() {
 #[test]
 fn the_fixture_has_a_past_turn_and_running_ones_with_steps() {
     let harness = harness();
-    let past = harness.open("s_mer366");
+    let past = harness.open("s_harbor_bug");
     let lines = past.items.iter().filter_map(|item| match &item.body {
         ItemBody::Worked { line, steps } => Some((
             line.as_str(),

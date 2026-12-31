@@ -27,11 +27,14 @@ fn lines_of(steps: &[Step]) -> Vec<&str> {
     steps.iter().map(|step| step.line.as_str()).collect()
 }
 
-/// The items of a history. Only the client that sent a steer knows the id of its bubble.
+/// The items of a history. Only the client that sent a steer knows the id of its bubble, after
+/// which the reply below it is named.
 fn told(conversation: &Conversation) -> Vec<Item> {
     let mut items = as_history(conversation);
-    for item in &mut items {
-        if matches!(item.body, ItemBody::User { steer: true, .. }) {
+    let steer = |item: &Item| matches!(item.body, ItemBody::User { steer: true, .. });
+    let from = items.iter().position(steer).unwrap_or(items.len());
+    for item in &mut items[from..] {
+        if !matches!(item.body, ItemBody::Worked { .. }) {
             item.id.clear();
         }
     }

@@ -176,7 +176,7 @@ pub(super) const RUNNING: [Running; 5] = [
 
 /// A turn that is over: its conversation, how long it took, and its steps.
 pub(super) const WORKED: Running = (
-    "s_mer366",
+    "s_harbor_bug",
     138,
     &[
         played(TERMINAL, "git status --short", 2_000, 1_000),

@@ -88,7 +88,7 @@ test('the line says what runs now, and one press shows all that the turn did', a
 test('a line of the history opens with the keys, and a command is there to copy', async ({ app, context }) => {
   await context.grantPermissions(['clipboard-read', 'clipboard-write']);
   await botRow(app, 'Orbit').click();
-  await app.getByRole('complementary', { name: 'Sessions' }).getByText('MER-366').click();
+  await app.getByRole('complementary', { name: 'Sessions' }).getByText('Bug bash').click();
   await expect(stays(app)).toHaveText('Worked for 2m 18s · 9 steps');
   await stays(app).focus();
   await app.keyboard.press('Enter');
