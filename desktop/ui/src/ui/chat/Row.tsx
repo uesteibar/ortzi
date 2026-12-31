@@ -68,7 +68,7 @@ export function VoiceBubble({ seconds, text }: { seconds: number; text: string }
 
 interface Props {
   item: Item;
-  /** A message from another bot whose line is open. */
+  /** A line that he opened: a message from another bot, or the answer of a command. */
   open: boolean;
   toggle(itemId: string): void;
 }
@@ -102,6 +102,27 @@ export const Row = memo(function Row({ item, open, toggle }: Props) {
             onClick={() => toggle(item.id)}
           >
             Message from {body.from}
+            <ChevronRight size={13} />
+          </button>
+          {open && (
+            <div className="peer-body">
+              <Reply body={body} />
+            </div>
+          )}
+        </div>
+      );
+    case 'ran':
+      return (
+        <div className="peer">
+          <button
+            type="button"
+            className="peer-line"
+            aria-expanded={open}
+            onClick={() => toggle(item.id)}
+          >
+            <span className="cut">
+              <b className="ran">{body.command}</b> {body.line}
+            </span>
             <ChevronRight size={13} />
           </button>
           {open && (
