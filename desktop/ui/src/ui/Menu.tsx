@@ -22,6 +22,8 @@ export interface MenuItem {
   run(): void;
 }
 
+/** The size of an icon before a label. */
+export const MENU_ICON_PX = 15;
 const EDGE_PX = 8;
 
 interface Props {

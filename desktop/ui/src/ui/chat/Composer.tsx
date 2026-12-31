@@ -513,7 +513,7 @@ export function Composer({ conversationId, editing, onEdited }: Props) {
         >
           <span className="send-c">
             {making ? (
-              <span className="mk mk-work" aria-hidden="true" />
+              <span className="loading" aria-hidden="true" />
             ) : stops ? (
               <Square size={12} strokeWidth={2} />
             ) : (
