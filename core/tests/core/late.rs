@@ -515,7 +515,8 @@ fn list_late(gateway: &FakeGateway) {
     let statuses = "session.active_list".into();
     gateway.state.lock().unwrap().holding.push(statuses);
     gateway.event(None, "sessions.changed", json!({}));
-    held(gateway, 2);
+    // The listing asks each of the three bots at once, and the poll its first one.
+    held(gateway, 4);
 }
 
 #[test]
