@@ -319,33 +319,44 @@ button:disabled.gplus { cursor: default; }
 .shelved { display: flex; align-items: center; justify-content: center; gap: 12px; min-height: 44px; color: var(--ink3); font-size: 13px; }
 .coreerr { padding: 0 6px; color: var(--bad); font-size: 12.5px; }
 
-.req { min-height: 120px; max-height: 60vh; padding: 13px 14px 12px 16px; display: flex; flex-direction: column; border-radius: var(--r3); border: 1px solid var(--att-line); background: var(--bg); }
-/* What it says scrolls inside the card. The room at its edges is for a focus ring. */
-.req-b { min-height: 0; margin: -4px; padding: 4px; overflow-y: auto; scrollbar-width: thin; }
-.req-b ~ * { flex: none; }
-.req-h { display: flex; align-items: flex-start; gap: 9px; }
-.req-h .mk { margin-top: 5px; }
-.req-h h2 { flex: 1 1 auto; min-width: 0; font-size: 14px; font-weight: 560; line-height: 20px; overflow-wrap: anywhere; }
+/* A request: a grey tray, the title and the sign on top, a white sheet, then what answers it. The
+   sheet scrolls when the card is tall, and so does a very long title. */
+.req { max-height: 60vh; padding: 12px; display: flex; flex-direction: column; gap: 10px; border-radius: var(--r4); background: var(--tray); }
+.req > * { flex: none; }
+/* How far it gives way: one line of title, a line of the sheet and the buttons. */
+.req:has(.req-sheet) { min-height: 95px; }
+.req:has(.req-sheet):has(.req-act) { min-height: 137px; }
+.req:has(.req-sheet):has(form) { min-height: 177px; }
+.req > .req-h { flex: 0 1 auto; min-height: 21px; max-height: 30vh; display: flex; gap: 10px; padding: 1px 4px 0; }
+.req-h h2 { flex: 1 1 auto; min-width: 0; overflow-y: auto; scrollbar-width: thin; font-size: 14px; font-weight: 600; line-height: 20px; overflow-wrap: anywhere; }
+.req-h .mk { margin-top: 3px; }
 .req-w { flex: none; color: var(--ink3); font-size: 12px; line-height: 20px; }
-.req-cmd { margin-top: 10px; padding: 9px 12px; border-radius: var(--r2); background: var(--sunk); font-family: var(--mono); font-size: 12.5px; line-height: 1.55; white-space: pre-wrap; overflow-wrap: anywhere; }
-.req-why { margin-top: 8px; color: var(--ink2); font-size: 13.5px; }
-.req-act { display: flex; align-items: center; gap: 8px; margin-top: 12px; }
-.req-ch { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
-.req-ch .btn { max-width: 100%; height: auto; min-height: 34px; padding-block: 7px; line-height: 20px; white-space: normal; overflow-wrap: anywhere; }
-.req-many .btn { width: 100%; align-items: flex-start; justify-content: flex-start; gap: 10px; }
-.req-many .btn[aria-checked="true"] { box-shadow: inset 0 0 0 1px var(--ink); }
+.req > .req-sheet { flex: 0 1 auto; min-height: 40px; overflow-y: auto; padding: 11px 14px; border-radius: 11px; background: var(--bg); scrollbar-width: thin; }
+.req > .req-list { padding: 0; }
+.req-cmd { font-family: var(--mono); font-size: 12.5px; line-height: 1.6; white-space: pre-wrap; overflow-wrap: anywhere; }
+.req-why { color: var(--ink2); font-size: 13px; }
+.req-cmd + .req-why { margin-top: 5px; }
+.req-act { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.req-act .far { margin-left: auto; }
+.req-act small { flex: 1 1 0; padding-left: 4px; color: var(--ink2); font-size: 12.5px; }
+.req-act .btn:disabled { background: var(--sunk2); color: var(--ink3); cursor: default; }
+.req form { display: flex; flex-direction: column; gap: 8px; }
+/* Skip alone has no fill to be seen, only its word. */
+.req form > .req-act:not(:has(.btn-p)) { margin: -4px 0; }
+/* One choice of the sheet. */
+.req-row { display: flex; align-items: flex-start; gap: 10px; width: 100%; min-height: 40px; padding: 10px 12px 10px 14px; font-weight: 480; line-height: 20px; outline-offset: -2px; transition: background-color var(--t1); }
+.req-row + .req-row { border-top: 1px solid var(--line2); }
+.req-row:focus-visible { border-radius: 11px; }
+.req-row:active { background: var(--sel); }
+@media (hover: hover) { .req-row:hover { background: var(--hov); } }
+.req-row > .lucide { margin-top: 2.5px; color: var(--ink4); }
+.req-words { flex: 1 1 auto; min-width: 0; overflow-wrap: anywhere; }
 .req-box { flex: none; width: 16px; height: 16px; margin-top: 2px; display: grid; place-items: center; border-radius: 5px; box-shadow: inset 0 0 0 1.5px var(--ink4); color: transparent; }
 [aria-checked="true"] > .req-box { background: var(--ink); box-shadow: none; color: #fff; }
-.req-f { display: flex; align-items: center; height: 40px; margin-top: 10px; padding: 0 3px 0 12px; border: 1px solid var(--line); border-radius: var(--r2); transition: border-color var(--t1); }
-.req-f:has(input:focus) { border-color: var(--ink); box-shadow: 0 0 0 1px var(--ink); }
+.req-f { display: flex; align-items: center; height: 40px; padding: 0 4px 0 14px; border-radius: 11px; background: var(--bg); }
+.req-f:has(input:focus) { box-shadow: inset 0 0 0 2px var(--ink); }
 .req-f input { flex: 1 1 auto; min-width: 0; height: 100%; border: 0; outline: 0; background: none; font-size: 14px; }
 .req-f input::placeholder { color: var(--ink3); }
-.req-go { width: 100%; height: 36px; margin-top: 10px; }
-.req-go:disabled { background: var(--sunk2); color: var(--ink3); cursor: default; }
-.req-foot { display: flex; align-items: center; gap: 10px; margin-top: 8px; }
-.req-foot small { flex: 1 1 auto; color: var(--ink3); font-size: 12.5px; }
-.req-foot .btn { margin-right: -4px; }
-@media (hover: hover) { .req-foot .btn:hover { color: var(--ink); } }
 
 .tasksbtn { flex: none; display: inline-flex; align-items: center; gap: 7px; height: 30px; padding: 0 8px; border-radius: var(--r1); color: var(--ink3); font-size: 12.5px; white-space: nowrap; }
 .tasksbtn svg { transition: transform var(--t1); }

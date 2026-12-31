@@ -1,6 +1,7 @@
-// What waits for him, docked above the composer so that it cannot scroll away. The text of a tall
-// card scrolls, and what answers it stays in sight.
-import { Check } from 'lucide-react';
+// What waits for him, docked above the composer so that it cannot scroll away: a grey tray with the
+// title and the sign, a white sheet and the buttons. The sheet of a tall card scrolls, and what
+// answers it stays in sight.
+import { Check, ChevronRight } from 'lucide-react';
 import { useState, type ReactNode } from 'react';
 import type { ApprovalDecision, Request } from '../../core/types';
 import { useCore, useCoreStore } from '../core';
@@ -30,21 +31,20 @@ function Actions({ conversationId, request }: Of<'approval'>) {
   const offers = (decision: ApprovalDecision) => request.choices.includes(decision);
   return (
     <div className="req-act">
-      {offers('deny') && (
-        <button type="button" className="btn btn-q" data-act="deny" onClick={() => decide('deny')}>
-          Deny
+      {offers('allowOnce') && (
+        <button type="button" className="btn btn-p" data-act="allow-once" onClick={() => decide('allowOnce')}>
+          Allow once
+          <kbd>{chord('↵')}</kbd>
         </button>
       )}
-      <span className="grow" />
       {offers('allowSession') && (
         <button type="button" className="btn btn-s" data-act="allow-session" onClick={() => decide('allowSession')}>
           Always in this session
         </button>
       )}
-      {offers('allowOnce') && (
-        <button type="button" className="btn btn-p" data-act="allow-once" onClick={() => decide('allowOnce')}>
-          Allow once
-          <kbd>{chord('↵')}</kbd>
+      {offers('deny') && (
+        <button type="button" className="btn btn-q far" data-act="deny" onClick={() => decide('deny')}>
+          Deny
         </button>
       )}
     </div>
@@ -56,11 +56,11 @@ function Choices({ conversationId, request }: Of<'question'>) {
   const store = useCoreStore();
   if (!request.choices.length) return null;
   return (
-    <div className="req-ch">
+    <div className="req-sheet req-list">
       {request.choices.map((choice, index) => (
         <button
           type="button"
-          className="btn btn-s"
+          className="req-row"
           key={choice}
           data-act={`choice-${index + 1}`}
           onClick={() =>
@@ -70,7 +70,8 @@ function Choices({ conversationId, request }: Of<'question'>) {
             })
           }
         >
-          {choice}
+          <span className="req-words">{choice}</span>
+          <ChevronRight size={15} />
         </button>
       ))}
     </div>
@@ -84,13 +85,13 @@ function ManyChoices({ request, picked, onPick }: {
   onPick(choice: string): void;
 }) {
   return (
-    <div className="req-ch req-many">
+    <div className="req-sheet req-list">
       {request.choices.map((choice, index) => (
         <button
           type="button"
           role="checkbox"
           aria-checked={picked.includes(choice)}
-          className="btn btn-s"
+          className="req-row"
           key={choice}
           data-act={`choice-${index + 1}`}
           onClick={() => onPick(choice)}
@@ -98,7 +99,7 @@ function ManyChoices({ request, picked, onPick }: {
           <span className="req-box">
             <Check size={12} strokeWidth={3} />
           </span>
-          {choice}
+          <span className="req-words">{choice}</span>
         </button>
       ))}
     </div>
@@ -119,10 +120,10 @@ function Card({ conversationId, request }: { conversationId: string; request: Re
   switch (request.type) {
     case 'approval':
       text = (
-        <>
+        <div className="req-sheet">
           <pre className="req-cmd">{request.command}</pre>
-          <p className="req-why">{request.reason}</p>
-        </>
+          {request.reason && <p className="req-why">{request.reason}</p>}
+        </div>
       );
       answer = <Actions conversationId={conversationId} request={request} />;
       break;
@@ -134,52 +135,60 @@ function Card({ conversationId, request }: { conversationId: string; request: Re
       }
       text = <ManyChoices request={request} picked={picked} onPick={toggle} />;
       answer = (
-        <button
-          type="button"
-          className="btn btn-p req-go"
-          disabled={!picked.length}
-          onClick={() => {
-            // In the order of the card, not of his presses.
-            const choices = request.choices.filter((choice) => picked.includes(choice));
-            void store.send({
-              method: 'answerChoices',
-              params: { conversationId, requestId: request.id, choices },
-            });
-          }}
-        >
-          Send
-        </button>
+        <div className="req-act">
+          <button
+            type="button"
+            className="btn btn-p"
+            disabled={!picked.length}
+            onClick={() => {
+              // In the order of the card, not of his presses.
+              const choices = request.choices.filter((choice) => picked.includes(choice));
+              void store.send({
+                method: 'answerChoices',
+                params: { conversationId, requestId: request.id, choices },
+              });
+            }}
+          >
+            Send
+          </button>
+        </div>
       );
       break;
     case 'secret':
-      text = (
-        <>
+      text = (request.detail || request.prompt) && (
+        <div className="req-sheet">
           {request.detail && <pre className="req-cmd">{request.detail}</pre>}
           {request.prompt && <p className="req-why">{request.prompt}</p>}
-        </>
+        </div>
       );
       answer = <SecretFields conversationId={conversationId} request={request} />;
       break;
     case 'login':
-      text = <pre className="req-cmd">{request.site}</pre>;
+      text = (
+        <div className="req-sheet">
+          <pre className="req-cmd">{request.site}</pre>
+        </div>
+      );
       answer = <LoginFields conversationId={conversationId} request={request} />;
       break;
     case 'unsupported':
-      text = <p className="req-why">Ortzi cannot show this request. Answer it in the official app.</p>;
+      text = (
+        <div className="req-sheet">
+          <p className="req-why">Ortzi cannot show this request. Answer it in the official app.</p>
+        </div>
+      );
   }
 
   return (
     <div className="req" role="group" aria-label={`${NAME[request.type]} waiting for you`}>
-      <div className="req-b">
-        <div className="req-h">
-          <Mark mark="needsYou" />
-          <h2>{request.title}</h2>
-          <span className="req-w">
-            {step}Waiting {waited}
-          </span>
-        </div>
-        {text}
+      <div className="req-h">
+        <h2>{request.title}</h2>
+        <span className="req-w">
+          {step}Waiting {waited}
+        </span>
+        <Mark mark="needsYou" />
       </div>
+      {text}
       {answer}
     </div>
   );

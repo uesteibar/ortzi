@@ -37,19 +37,17 @@ function Masked(props: { label: string; field: RefObject<HTMLInputElement | null
   );
 }
 
-function Skip({ conversationId, requestId, note }: { conversationId: string; requestId: string; note?: string }) {
+/** At the far end of the buttons. */
+function Skip({ conversationId, requestId }: { conversationId: string; requestId: string }) {
   const store = useCoreStore();
   return (
-    <div className="req-foot">
-      <small>{note}</small>
-      <button
-        type="button"
-        className="btn btn-q"
-        onClick={() => void store.send({ method: 'skipRequest', params: { conversationId, requestId } })}
-      >
-        Skip
-      </button>
-    </div>
+    <button
+      type="button"
+      className="btn btn-q far"
+      onClick={() => void store.send({ method: 'skipRequest', params: { conversationId, requestId } })}
+    >
+      Skip
+    </button>
   );
 }
 
@@ -73,11 +71,10 @@ export function SecretFields({ conversationId, request }: Of<'secret'>) {
           </span>
         </button>
       </div>
-      <Skip
-        conversationId={conversationId}
-        requestId={requestId}
-        note={request.kind === 'key' ? KEY_NOTE : undefined}
-      />
+      <div className="req-act">
+        {request.kind === 'key' && <small>{KEY_NOTE}</small>}
+        <Skip conversationId={conversationId} requestId={requestId} />
+      </div>
     </form>
   );
 }
@@ -111,10 +108,12 @@ export function LoginFields({ conversationId, request }: Of<'login'>) {
       <div className="req-f">
         <Masked label="Password" field={password} onHas={setHas} />
       </div>
-      <button type="submit" className="btn btn-p req-go" disabled={!ready}>
-        Save login
-      </button>
-      <Skip conversationId={conversationId} requestId={requestId} />
+      <div className="req-act">
+        <button type="submit" className="btn btn-p" disabled={!ready}>
+          Save login
+        </button>
+        <Skip conversationId={conversationId} requestId={requestId} />
+      </div>
     </form>
   );
 }
