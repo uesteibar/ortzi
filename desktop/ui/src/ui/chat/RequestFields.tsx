@@ -4,6 +4,7 @@ import { ArrowUp } from 'lucide-react';
 import { useRef, useState, type FormEvent, type RefObject } from 'react';
 import type { Request, SecretKind } from '../../core/types';
 import { useCoreStore } from '../core';
+import { holdComposing } from '../keys';
 
 type Of<T extends Request['type']> = { conversationId: string; request: Extract<Request, { type: T }> };
 
@@ -62,7 +63,7 @@ export function SecretFields({ conversationId, request }: Of<'secret'>) {
     if (value) void store.send({ method: 'answerSecret', params: { conversationId, requestId, value } });
   };
   return (
-    <form onSubmit={submit}>
+    <form onSubmit={submit} onKeyDown={holdComposing}>
       <div className="req-f">
         <Masked label={FIELD[request.kind]} field={field} onHas={setHas} />
         <button type="submit" className="send" aria-label="Send" title="Send (↵)" disabled={!has}>
@@ -93,7 +94,7 @@ export function LoginFields({ conversationId, request }: Of<'login'>) {
     void store.send({ method: 'answerLogin', params });
   };
   return (
-    <form onSubmit={submit}>
+    <form onSubmit={submit} onKeyDown={holdComposing}>
       <div className="req-f">
         <input
           type="text"

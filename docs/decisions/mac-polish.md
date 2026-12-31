@@ -20,3 +20,9 @@
 - They scroll the chat from the composer, from a row of the bots or sessions, and with nothing
   focused. A dialog, the finder, a menu, a list or a popover that is open keeps them, and so does
   another text field.
+
+## Enter during an input-method composition
+
+- One test says what an input method's key is: `isComposing`, or the key code 229, which is all
+  that WebKit says about the Enter that ends a composition.
+- The forms (connect, a secret, a login) stop that Enter before the browser submits them.
