@@ -30,15 +30,11 @@ pub mod release {
 
     use serde::Serialize;
     use serde_json::Value;
-    use tauri::menu::{Menu, MenuItem, MenuItemKind};
-    use tauri::{AppHandle, Builder, Emitter, Manager, Runtime, State};
+    use tauri::{AppHandle, Builder, Emitter, Runtime, State};
     use tauri_plugin_updater::{Update, UpdaterExt};
 
-    /// The menu item was chosen.
-    const CHECK_EVENT: &str = "check-updates";
     /// How much of the download is here, in percent.
     const PROGRESS_EVENT: &str = "update-progress";
-    const CHECK_ITEM: &str = "check-updates";
     const CHECK_PATIENCE: Duration = Duration::from_secs(30);
     const DOWNLOAD_PATIENCE: Duration = Duration::from_secs(10 * 60);
 
@@ -109,28 +105,9 @@ pub mod release {
         Ok(())
     }
 
-    /// The app menu of macOS, with the check under "About".
-    fn menu<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Menu<R>> {
-        let menu = Menu::default(app)?;
-        let check = MenuItem::with_id(app, CHECK_ITEM, "Check for updates…", true, None::<&str>)?;
-        if let Some(MenuItemKind::Submenu(first)) = menu.items()?.first() {
-            first.insert(&check, 1)?;
-        }
-        Ok(menu)
-    }
-
     pub fn add<R: Runtime>(builder: Builder<R>) -> Builder<R> {
         builder
             .plugin(tauri_plugin_updater::Builder::new().build())
             .manage(Found::default())
-            .menu(menu)
-            .on_menu_event(|app, event| {
-                if event.id() == CHECK_ITEM {
-                    if let Some(window) = app.get_webview_window("main") {
-                        let _ = window.set_focus();
-                    }
-                    let _ = app.emit(CHECK_EVENT, ());
-                }
-            })
     }
 }
