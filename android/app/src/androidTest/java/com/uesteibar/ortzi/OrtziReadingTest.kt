@@ -217,6 +217,7 @@ class OrtziReadingTest {
     @Test
     fun theFirstMessageOfEachDayHasItsDayAboveIt() {
         openReadingSession()
+        moveLastExchangeToNow()
         val zone = ZoneId.systemDefault()
         val today = Formatting.localDay(System.currentTimeMillis(), zone)
         val items = items()
