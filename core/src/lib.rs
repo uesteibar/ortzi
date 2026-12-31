@@ -17,6 +17,7 @@ mod handle;
 mod patch;
 mod project;
 mod quota;
+mod slash;
 mod state;
 mod view;
 

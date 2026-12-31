@@ -70,7 +70,15 @@ fn added_blocks() -> Vec<(String, &'static str)> {
 }
 
 /// The same as the gateway lists them: one line, cut at 80 characters.
-const PREVIEWS: [(&str, &str); 9] = [
+const PREVIEWS: [(&str, &str); 11] = [
+    (
+        "[/plan — plan mode]  For this turn, you are in PLAN MODE — planning only.  - ...",
+        "/plan",
+    ),
+    (
+        "[/learn] The user wants you to learn a reusable skill from the request below...",
+        "/learn",
+    ),
     (
         "added in @url:`https://example.org/a/b/1`",
         "added in https://example.org/a/b/1",
@@ -174,6 +182,44 @@ fn home_shows_the_same_words_also_of_a_cut_preview() {
         });
         assert_eq!(harness.bot("alpha").chat.preview, *read, "{listed}");
     }
+}
+
+/// A `/plan` as the gateway stores it: a prompt of its own around what he typed.
+fn planned(task: &str) -> String {
+    format!(
+        "[/plan — plan mode]\n\nFor this turn, you only plan.\n\n{task}\n\
+         Write the plan for an implementer with zero context.\n\n- Goal"
+    )
+}
+
+/// A `/learn` as the gateway stores it.
+fn learned(request: &str) -> String {
+    format!(
+        "[/learn] The user wants you to learn a reusable skill from the request below, and save \
+         it.\n\nTHE REQUEST:\n{request}\n\nThe request is open-ended and may mix two kinds.\n\n\
+         Do this:"
+    )
+}
+
+#[test]
+fn a_command_that_the_gateway_turns_into_a_prompt_reads_as_he_typed_it() {
+    let unsaid = "No explicit task was given with /plan — infer it.\n";
+    let workflow = "the workflow we just went through in this conversation — review the steps";
+    // A shape that the core does not know is left as it is.
+    let unknown = "[/plan — plan mode]\n\nSomething else.";
+    let sent = [
+        (
+            planned("Task to plan:\nA trip @url:https://example.org/t\nin May\n"),
+            "/plan A trip https://example.org/t\nin May",
+        ),
+        (planned(unsaid), "/plan"),
+        (learned("How we ship"), "/learn How we ship"),
+        (learned(workflow), "/learn"),
+        (unknown.to_string(), unknown),
+    ];
+    let sent: Vec<(&str, &str)> = sent.iter().map(|(a, b)| (a.as_str(), *b)).collect();
+
+    shows(&sent);
 }
 
 #[test]

@@ -167,6 +167,7 @@ fn world(connection: Connection) -> World {
         other_results: Vec::new(),
         next_id: 0,
         models_listed: 0,
+        catalogs: Default::default(),
         approval_modes: Default::default(),
         unasked: Default::default(),
         quotas: Default::default(),
@@ -319,6 +320,9 @@ impl Backend for GatewayBackend {
             }
             Command::ReadApprovalMode { bot_id } => {
                 let _ = self.orders.send(Order::ReadApprovalMode { bot_id });
+            }
+            Command::ReadCatalog { scope } => {
+                let _ = self.orders.send(Order::ReadCatalog { scope });
             }
             Command::SetUnread {
                 conversation_id,

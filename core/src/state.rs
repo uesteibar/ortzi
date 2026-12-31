@@ -4,6 +4,7 @@ use std::collections::{HashMap, HashSet};
 
 use crate::project;
 use crate::quota::Quotas;
+use crate::slash::{Catalog, Scope};
 use crate::view::*;
 
 pub(crate) struct Bot {
@@ -254,8 +255,10 @@ pub(crate) struct World {
     pub other_results: Vec<OtherResult>,
     pub next_id: u64,
     /// Grows each time something that a draft shows and the roster does not is read anew: the
-    /// models and the defaults, and the approval mode of a bot.
+    /// models and the defaults, the approval mode of a bot, and the skills.
     pub models_listed: u64,
+    /// The skills and commands of each session and bot, once read.
+    pub catalogs: HashMap<Scope, Catalog>,
     /// Bot id → its approval mode, once read. Never `Ask`.
     pub approval_modes: HashMap<String, Approval>,
     /// Conversation id → whether its own switch is on, so that it runs without asking, once read.
@@ -298,6 +301,12 @@ impl World {
         let bot_id = self.conv(conversation_id).map(|c| &c.bot_id);
         let bot = self.bots.iter().find(|b| Some(&b.id) == bot_id);
         bot.map(|b| b.name.clone()).unwrap_or_default()
+    }
+
+    /// Whether the message starts with a skill or a command of the session.
+    pub fn starts_a_command(&self, conversation_id: &str, text: &str) -> bool {
+        let scope = Scope::Conversation(conversation_id.to_string());
+        self.catalogs.get(&scope).is_some_and(|c| c.knows(text))
     }
 
     pub fn mint(&mut self, prefix: &str) -> String {
