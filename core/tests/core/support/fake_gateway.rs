@@ -44,6 +44,10 @@ pub struct State {
     pub open_requests: Vec<Value>,
     /// Session id → transcript rows.
     pub rows: HashMap<String, Value>,
+    /// Session id → the subagents that run for it, as `subagent.list` gives them.
+    pub subagents: HashMap<String, Vec<Value>>,
+    /// Subagent id → its own transcript. Of others there is none.
+    pub told: HashMap<String, Value>,
     /// How many connections are refused with "still starting".
     pub starting: u32,
     /// The paths that came with a WebSocket, and the headers of the REST calls.
@@ -752,6 +756,20 @@ fn page(rows: Option<&Value>, params: &Value) -> Value {
     })
 }
 
+/// The sessions of a profile that something runs for, attached or not.
+fn at_work(state: &State, params: &Value) -> Vec<Value> {
+    let of_profile = |id: &str| {
+        let mut sessions = state.sessions.iter();
+        sessions.any(|s| s["id"] == id && s["profile"] == params["profile"])
+    };
+    let running = state.subagents.iter().filter(|(id, _)| of_profile(id));
+    running
+        .map(|(id, subagents)| {
+            json!({"session_id": id, "subagents": subagents.len(), "background": 1})
+        })
+        .collect()
+}
+
 fn answer(state: &State, method: &str, params: &Value) -> Value {
     let session = params["session_id"].as_str().unwrap_or_default();
     if let Some(answer) = state.answers.get(method) {
@@ -788,7 +806,18 @@ fn answer(state: &State, method: &str, params: &Value) -> Value {
             "execution_generation": 0,
             "info": {"model": "fake-model"},
         }),
-        "session.transcript" => page(state.rows.get(session), params),
+        "session.transcript" => match params["subagent_id"].as_str() {
+            Some(subagent) => state
+                .told
+                .get(subagent)
+                .cloned()
+                .unwrap_or_else(|| json!({"available": false, "rows": []})),
+            None => page(state.rows.get(session), params),
+        },
+        "subagent.list" => {
+            json!({"subagents": state.subagents.get(session).cloned().unwrap_or_default()})
+        }
+        "subagent.roster" => json!({"sessions": at_work(state, params)}),
         "file.attach" => attached(params),
         "prompt.submit" | "prompt.replace_queued" => json!({
             "status": "queued",

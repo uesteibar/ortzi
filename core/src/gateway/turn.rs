@@ -2,12 +2,14 @@
 //! splits the reply, such as a steer or the receipt of an answer.
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::ops::Range;
 use std::time::Instant;
 
 use super::dm::Asked;
-use super::map;
+use super::map::{self, Part, Stored};
 use super::notes;
 use super::silent;
+use super::subagents::{Delegation, Report};
 use super::wire::TextPlace;
 use crate::slash;
 use crate::state::Bot;
@@ -57,6 +59,15 @@ impl Cut {
     }
 }
 
+/// Where the bot started subagents: between two messages, and unlike a cut it leaves the reply one.
+struct Place {
+    /// How many cuts stand above it.
+    cuts: usize,
+    /// The last message above it that had text, and how far its text had come.
+    above: Option<(Offset, usize)>,
+    call: Delegation,
+}
+
 pub(super) struct Turn {
     pub bubble: Item,
     /// The gateway started it with a note of its own: its bubble only names the reply.
@@ -76,6 +87,10 @@ pub(super) struct Turn {
     /// Something of the turn did not reach this device.
     missed: bool,
     pub cuts: Vec<Cut>,
+    /// The calls that started subagents, in their order.
+    places: Vec<Place>,
+    /// What the note that started it says of subagents.
+    pub reports: Vec<Report>,
     /// When the gateway ended it. The stored rows take its place when they arrive.
     pub ended: Option<Instant>,
     /// The last row that the gateway saved for it.
@@ -104,6 +119,8 @@ impl Turn {
             one_shot: false,
             missed: false,
             cuts: Vec::new(),
+            places: Vec::new(),
+            reports: Vec::new(),
             ended: None,
             final_row: None,
             over: false,
@@ -185,6 +202,55 @@ impl Turn {
         self.missed && (self.one_shot || !self.heard_from_start()) && self.cuts.is_empty()
     }
 
+    /// The bot starts subagents, here. Told again, the call stays where it was.
+    pub fn call(&mut self, call: Delegation) {
+        if self.calls().all(|held| held.call_id != call.call_id) {
+            self.places.push(Place {
+                cuts: self.cuts.len(),
+                above: self.segments.keys().next_back().map(|_| self.end()),
+                call,
+            });
+        }
+    }
+
+    pub fn calls(&self) -> impl Iterator<Item = &Delegation> {
+        self.places.iter().map(|place| &place.call)
+    }
+
+    /// The ids of the calls that stand above the cut of this number.
+    pub fn calls_above(&self, cut: usize) -> Vec<&str> {
+        let above = self.places.iter().filter(|place| place.cuts <= cut);
+        above.map(|place| place.call.call_id.as_str()).collect()
+    }
+
+    /// The places of the calls that did not reach this device, as the rows tell them: each after
+    /// as many messages as it has there.
+    fn missed_places(&self, stored: &[Stored]) -> Vec<Place> {
+        let mut messages = self
+            .segments
+            .iter()
+            .filter(|(_, s)| !s.text.trim().is_empty());
+        let mut above = None;
+        let mut missed = Vec::new();
+        for row in stored {
+            match row {
+                Stored::Said(..) => {
+                    let next = messages.next();
+                    above = next.map(|(number, s)| (*number, s.text.len())).or(above);
+                }
+                Stored::Called(call) => {
+                    if self.calls().all(|held| held.call_id != call.call_id) {
+                        let cuts = self.cuts.iter();
+                        let cuts = cuts.filter(|c| Some((c.segment, c.at)) <= above).count();
+                        let call = (*call).clone();
+                        missed.push(Place { cuts, above, call });
+                    }
+                }
+            }
+        }
+        missed
+    }
+
     /// Whether the gateway has said that this message is complete.
     fn complete(&self, (segment, from): Offset) -> bool {
         let mut after = self.ends.range((segment, from + 1)..=(segment, usize::MAX));
@@ -218,44 +284,63 @@ impl Turn {
     }
 
     /// What the bot said between two places, each with its time: its messages, or the quiet line
-    /// of a reply that was only the marker. `cut`: the one that the first place is of.
-    /// `streaming`: whether the text that is last may still grow. A message that may yet be the
-    /// marker is left out. `saved`: the messages that the rows hold, which stand for the same
-    /// ones of the stream.
-    fn said(
+    /// of a reply that was only the marker. `cut`: the one that the first place is of. `places`:
+    /// the calls between the two, each of which goes where it was made. `streaming`: whether the
+    /// text that is last may still grow. A message that may yet be the marker is left out.
+    /// `saved`: what the rows hold, which stands for the same of the stream.
+    fn said<'a>(
         &self,
-        from: (Offset, usize),
-        to: (Offset, usize),
+        Range {
+            start: from,
+            end: to,
+        }: Range<(Offset, usize)>,
         cut: Option<&Cut>,
-        saved: &[(i64, &str)],
+        places: impl Iterator<Item = &'a Place>,
+        saved: &[Stored<'a>],
         replies_to: &Option<String>,
         streaming: bool,
-    ) -> Vec<(i64, ItemBody)> {
+    ) -> Vec<Part<'a>> {
         let growing = streaming && self.ended.is_none();
         let last = self.segments.keys().next_back().copied();
         let mut silenced = None;
         let mut replies_to = replies_to.clone();
-        let mut said = Vec::new();
+        let mut parts = Vec::new();
         let mut message = |time_ms: i64, shown: &str, streaming: bool| {
             let markdown = shown.trim();
-            if !markdown.is_empty() {
-                said.push((
-                    time_ms,
-                    ItemBody::Reply {
-                        markdown: markdown.to_string(),
-                        streaming,
-                        to: replies_to.take(),
-                    },
-                ));
-            }
+            (!markdown.is_empty()).then(|| {
+                let body = ItemBody::Reply {
+                    markdown: markdown.to_string(),
+                    streaming,
+                    to: replies_to.take(),
+                };
+                Part::Said(time_ms, body)
+            })
         };
-        for (time_ms, text) in saved {
-            if !silent::is_silent(text) {
-                message(*time_ms, text, false);
+        let mut messages = Vec::new();
+        let mut called = Vec::new();
+        for row in saved {
+            match row {
+                Stored::Said(time_ms, text) => {
+                    messages.push(*text);
+                    if !silent::is_silent(text) {
+                        parts.extend(message(*time_ms, text, false));
+                    }
+                }
+                Stored::Called(call) => {
+                    called.push(call.call_id.as_str());
+                    parts.push(Part::Called(call));
+                }
             }
         }
-        let mut unmatched = saved.iter();
+        let mut places = places
+            .filter(|place| !called.contains(&place.call.call_id.as_str()))
+            .peekable();
+        let mut unmatched = messages.iter();
         for (number, segment, text) in self.parts_between(from, to) {
+            let start = if number == from.0 { from.1 } else { 0 };
+            while let Some(place) = places.next_if(|p| p.above <= Some((number, start))) {
+                parts.push(Part::Called(&place.call));
+            }
             // What a cut left below it of a segment is dated by when it came.
             let below = cut.filter(|_| number == from.0);
             let time_ms = below.and_then(|c| c.below_ms).unwrap_or(segment.heard_ms);
@@ -267,7 +352,7 @@ impl Turn {
             let part = text.trim();
             if !part.is_empty() {
                 let mut later = unmatched.clone();
-                let found = later.any(|(_, saved)| {
+                let found = later.any(|saved| {
                     let saved = saved.trim();
                     saved == part && (complete || is_last) || complete && saved.starts_with(part)
                 });
@@ -284,20 +369,22 @@ impl Turn {
                 continue;
             }
             let shown = if grows { silent::held(text) } else { text };
-            message(time_ms, shown, counts);
+            parts.extend(message(time_ms, shown, counts));
         }
-        if said.is_empty()
+        parts.extend(places.map(|place| Part::Called(&place.call)));
+        if !parts.iter().any(is_message)
             && !growing
             && let Some(time_ms) = silenced
         {
             let text = STAYED_SILENT.to_string();
-            said.push((time_ms, ItemBody::Receipt { text }));
+            parts.push(Part::Said(time_ms, ItemBody::Receipt { text }));
         }
-        said
+        parts
     }
 
-    /// `asked` and `bots`: see [`map::items`]. `saved`: see [`Turn::needs_rows`].
-    pub fn items(&self, asked: &Asked, bots: &[Bot], saved: &[(i64, &str)]) -> Vec<Item> {
+    /// `asked` and `bots`: see [`map::items`]. `stored`: what the rows hold of a turn of which
+    /// something did not reach this device.
+    pub fn items(&self, asked: &Asked, bots: &[Bot], stored: &[Stored]) -> Vec<Item> {
         if let (Some(answer), Some(typed)) = (&self.ran, self.words()) {
             return vec![Item {
                 id: self.bubble.id.clone(),
@@ -309,23 +396,25 @@ impl Turn {
         let mut from = (Offset::default(), 0);
         let mut after = self.bubble.id.as_str();
         let mut above: Option<&Cut> = None;
-        let messages = |after: &str, said: Vec<(i64, ItemBody)>| {
-            let said = said.into_iter().enumerate();
-            let items = said.map(|(number, (time_ms, body))| Item {
-                id: map::message_id(after, number),
-                time_ms,
-                body,
-            });
-            items.collect::<Vec<_>>()
+        let (saved, missed) = match self.needs_rows() {
+            true => (stored, Vec::new()),
+            false => (&[][..], self.missed_places(stored)),
         };
-        for cut in &self.cuts {
-            let said = self.said(from, (cut.segment, cut.at), above, &[], &to, false);
+        let mut places: Vec<&Place> = self.places.iter().chain(&missed).collect();
+        places.sort_by_key(|place| (place.cuts, place.above));
+        let of = |cuts: usize| {
+            let places = places.iter().copied();
+            places.filter(move |place| place.cuts == cuts)
+        };
+        for (number, cut) in self.cuts.iter().enumerate() {
+            let to_here = (cut.segment, cut.at);
+            let said = self.said(from..to_here, above, of(number), &[], &to, false);
             // Only the first message of a reply says whom it replies to. What follows a steer
             // answers him.
-            if !said.is_empty() || cut.is_steer() {
+            if said.iter().any(is_message) || cut.is_steer() {
                 to = None;
             }
-            items.extend(messages(after, said));
+            items.extend(map::reply_items(after, said));
             items.push(cut.item.clone());
             if cut.failed {
                 items.push(not_sent(&cut.item));
@@ -336,8 +425,9 @@ impl Turn {
         }
         let streaming = !self.over && !self.stopped;
         let end = ((u32::MAX, usize::MAX), usize::MAX);
-        let said = self.said(from, end, above, saved, &to, streaming);
-        items.extend(messages(after, said));
+        let last = of(self.cuts.len());
+        let said = self.said(from..end, above, last, saved, &to, streaming);
+        items.extend(map::reply_items(after, said));
         if self.failed && !self.unsaid {
             items.push(not_sent(&self.bubble));
         }
@@ -396,7 +486,13 @@ impl Turn {
 
     /// Takes a cut away again: the text around it is one reply.
     pub fn uncut(&mut self, item_id: &str) {
-        self.cuts.retain(|c| c.item.id != item_id);
+        let Some(at) = self.cuts.iter().position(|c| c.item.id == item_id) else {
+            return;
+        };
+        self.cuts.remove(at);
+        for place in self.places.iter_mut().filter(|place| place.cuts > at) {
+            place.cuts -= 1;
+        }
     }
 
     /// The message that starts there, for text that arrived now.
@@ -456,6 +552,11 @@ impl Turn {
         self.ends.insert(self.heard_to);
     }
 
+    /// Whether the rows may know more of it than this device heard.
+    pub fn missed(&self) -> bool {
+        self.missed
+    }
+
     /// The full text of a segment. An empty one says nothing: what streamed stays.
     pub fn whole(&mut self, place: TextPlace, now_ms: i64) {
         if place.text.is_empty() {
@@ -505,6 +606,10 @@ impl Turn {
             self.fill(number, text, now_ms);
         }
     }
+}
+
+fn is_message(part: &Part) -> bool {
+    matches!(part, Part::Said(..))
 }
 
 /// The line under a bubble whose message did not reach the bot.

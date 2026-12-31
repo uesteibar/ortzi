@@ -25,12 +25,13 @@ use super::queue::Replacement;
 use super::session::{
     ABOUT_TO_START, Change, Listing, Outcome, Reported, Sessions, Statuses, WAITING,
 };
+use super::subagents::Told;
 use super::tasks::{self, Processes, Stopped, Subagents};
 use super::usage;
 use super::wire::{
     ActiveSessions, Asset, Event, Guard, Method, ModelOptions, ModelUsage, Profile, Profiles,
     ProjectTree, ReadState, Replay, Resumed, SKILLS_CHANGED, ServedFile, SessionList, Signal,
-    Submitted, Transcript, UsedModel,
+    SubagentRoster, Submitted, Transcript, UsedModel,
 };
 use crate::OrtziCore;
 use crate::backend::{Attached, Carried, Secret};
@@ -49,6 +50,8 @@ const USAGE_DAYS: &str = "90";
 const NEWEST_ROWS: u32 = 200;
 /// The rows that show first: some screens of them, a fraction of the whole page to send.
 const FIRST_ROWS: u32 = 40;
+/// The rows that say how a subagent ended.
+const LAST_ROWS: u32 = 3;
 /// The stored file of a bot that is its picture.
 const AVATAR: &str = "avatar";
 pub(super) const TICK: Duration = Duration::from_millis(250);
@@ -273,8 +276,13 @@ enum Note {
     Models(Vec<(String, ModelOptions)>, Vec<UsedModel>),
     /// The same of some profiles, for their quota, and the number of the ask that it answers.
     Quota(u64, Vec<(String, ModelOptions)>),
-    /// What runs for a conversation. A list that could not be read is missing.
-    Tasks(String, Option<Processes>, Option<Subagents>),
+    /// What runs for a conversation, as it was asked for then. A list that could not be read is
+    /// missing.
+    Tasks(String, Instant, Option<Processes>, Option<Subagents>),
+    /// The sessions of a bot that subagents run for, as they were asked for then.
+    AtWork(String, Instant, Option<HashSet<String>>),
+    /// The own conversation of a subagent, by the conversation that it is of and its id.
+    Subagent(String, String, Option<Told>),
     /// What came of stopping a task, by conversation and task, and who waits to hear it.
     TaskStopped(String, String, Stopped, Sender<Stopped>),
     /// A bot's stored picture. Not `Debug`: it is never written to a log.
@@ -434,12 +442,31 @@ impl Gateway {
 
     /// Asks what runs for an attached session.
     async fn tasks(&self, profile: &str, id: String, live_id: String) {
+        let asked = Instant::now();
         let params = json!({"profile": profile, "session_id": live_id});
         let (processes, subagents) = tokio::join!(
             self.rpc.call(Method::Processes, params.clone()),
             self.rpc.call(Method::Subagents, params),
         );
-        self.note(Note::Tasks(id, processes.ok(), subagents.ok()));
+        self.note(Note::Tasks(id, asked, processes.ok(), subagents.ok()));
+    }
+
+    /// Asks which sessions of a bot subagents run for, attached or not. An older gateway cannot
+    /// tell.
+    async fn at_work(&self, profile: &str) -> Option<HashSet<String>> {
+        let params = json!({"profile": profile});
+        let roster: Result<SubagentRoster, _> = self.rpc.call(Method::SubagentRoster, params).await;
+        roster.ok().map(SubagentRoster::sessions)
+    }
+
+    /// Reads the end of the own conversation of a subagent.
+    async fn subagent(&self, profile: &str, id: String, subagent_id: String) {
+        let params = json!({
+            "profile": profile, "session_id": id, "subagent_id": subagent_id,
+            "order": "latest", "limit": LAST_ROWS,
+        });
+        let told = self.rpc.call(Method::Transcript, params).await.ok();
+        self.note(Note::Subagent(id, subagent_id, told));
     }
 
     /// Has a task stopped. When the order is not taken, the list says why: a task that is not
@@ -1024,6 +1051,12 @@ impl Gateway {
                 }
             }
         }
+        // After the statuses: a turn that has ended by then has started its subagents.
+        let at_work = join_all(names.iter().map(|name| async move {
+            let asked = Instant::now();
+            Some((name.clone(), asked, self.at_work(name).await?))
+        }));
+        let at_work = at_work.await.into_iter().flatten().collect();
         let mut pages = Vec::new();
         for profile in &profiles {
             let Some(chat) = &profile.canonical_session else {
@@ -1043,6 +1076,7 @@ impl Gateway {
             statuses,
             asked,
             held,
+            at_work,
             pages,
             started,
         })
@@ -1213,6 +1247,8 @@ pub(crate) struct Engine {
     marks: HashMap<String, Mark>,
     /// When what runs for the conversations is read.
     tasks: tasks::Reads,
+    /// When it is read, by bot, which sessions subagents run for.
+    at_work: tasks::Reads,
     /// The bot chats whose read mark was asked for on this connection.
     mark_asks: HashMap<String, MarkAsk>,
     /// The number of the last ask for a read mark.
@@ -1257,6 +1293,7 @@ impl Engine {
             in_line: HashMap::new(),
             marks: HashMap::new(),
             tasks: tasks::Reads::default(),
+            at_work: tasks::Reads::default(),
             mark_asks: HashMap::new(),
             asked: 0,
             profiles: Vec::new(),
@@ -1340,6 +1377,7 @@ impl Engine {
                         }
                         Some(gateway) => {
                             self.read_tasks(&core, gateway);
+                            self.read_at_work(gateway);
                             self.tick(gateway);
                         }
                         None if self.gap.as_ref().is_some_and(|gap| gap.until <= Instant::now()) => {
@@ -1548,8 +1586,16 @@ impl Engine {
         let signal = event.signal();
         self.mark(&conversation_id, &event);
         let ended = matches!(signal, Signal::Complete(_));
-        if ended || matches!(signal, Signal::ToolEnded(_) | Signal::TasksStirred) {
+        let subagent = matches!(signal, Signal::Subagent(_));
+        if ended || subagent || matches!(signal, Signal::ToolEnded { .. } | Signal::TasksStirred) {
             self.tasks.stirred(&conversation_id);
+        }
+        if subagent {
+            let profile = self
+                .sessions()
+                .profile(&conversation_id)
+                .map(str::to_string);
+            profile.iter().for_each(|bot| self.at_work.stirred(bot));
         }
         if ended {
             self.wish_quota(core);
@@ -1575,8 +1621,26 @@ impl Engine {
             self.mark_again(gateway, &conversation_id, None);
         }
         self.change_again(core, gateway, &conversation_id);
+        if subagent {
+            self.read_unclear(gateway, &conversation_id);
+        }
         if read {
             self.read(gateway, conversation_id);
+        }
+    }
+
+    /// Reads the own words of the subagents whose end is not told, or told in part.
+    fn read_unclear(&self, gateway: &Gateway, conversation_id: &str) {
+        // The second reading of the list that is without one comes a little later than this.
+        let patience = self.timing.task_poll * 4 / 5;
+        let unclear = self.sessions().unclear_subagents(conversation_id, patience);
+        let Some((profile, subagents)) = unclear else {
+            return;
+        };
+        for subagent in subagents {
+            let (gateway, profile) = (gateway.clone(), profile.clone());
+            let id = conversation_id.to_string();
+            tokio::spawn(async move { gateway.subagent(&profile, id, subagent).await });
         }
     }
 
@@ -1674,6 +1738,7 @@ impl Engine {
         self.joining.clear();
         self.unnamed.clear();
         self.tasks.reset();
+        self.at_work.reset();
         self.quota.stop();
         self.refreshing = false;
         self.polling = false;
@@ -2243,6 +2308,9 @@ impl Engine {
                 self.listed = true;
                 self.profiles = listing.profiles.iter().map(|p| p.name.clone()).collect();
                 self.statuses = listing.statuses.clone();
+                for (bot, _, sessions) in &listing.at_work {
+                    self.at_work.answered(bot, !sessions.is_empty());
+                }
                 let pictured = self.sessions().pictures.wanted(&listing.profiles);
                 for bot in pictured {
                     let gateway = gateway.clone();
@@ -2368,17 +2436,35 @@ impl Engine {
                 core.update(|world, _, _| self.sessions().pictured(world, &bot, asset.data));
             }
             Note::Picture(bot, Err(_)) => self.sessions().pictures.failed(&bot),
-            Note::Tasks(id, processes, subagents) => {
+            Note::Tasks(id, asked, processes, subagents) => {
                 let running = core.update(|world, _, now_ms| {
+                    let mut sessions = self.sessions();
+                    let subagents_run =
+                        sessions.list_subagents(world, &id, subagents.as_ref(), asked);
                     let Some(conv) = world.conv_mut(&id) else {
                         return false;
                     };
                     conv.tasks = tasks::read(processes, subagents, &conv.tasks, now_ms);
-                    self.sessions().complete_tasks(&id, &mut conv.tasks);
-                    !conv.tasks.is_empty()
+                    sessions.complete_tasks(&id, &mut conv.tasks);
+                    subagents_run || !conv.tasks.is_empty()
                 });
                 self.tasks.answered(&id, running);
+                self.read_unclear(gateway, &id);
             }
+            Note::AtWork(bot, asked, sessions) => {
+                // A reading that failed changes nothing, and is tried again if there was one.
+                if let Some(sessions) = sessions {
+                    self.at_work.answered(&bot, !sessions.is_empty());
+                    core.update(|world, _, _| {
+                        self.sessions().apply_at_work(world, &bot, asked, &sessions);
+                    });
+                } else {
+                    self.at_work.failed(&bot);
+                }
+            }
+            Note::Subagent(id, subagent, told) => core.update(|world, _, _| {
+                self.sessions().subagent_told(world, &id, &subagent, told);
+            }),
             Note::TaskStopped(id, task_id, stopped, reply) => {
                 if stopped == Stopped::NotHere {
                     core.update(|world, _, _| {
@@ -2539,6 +2625,23 @@ impl Engine {
             };
             let gateway = gateway.clone();
             tokio::spawn(async move { gateway.tasks(&profile, id, live_id).await });
+        }
+    }
+
+    /// Reads which sessions subagents run for, of the bots whose subagents began or ended, and
+    /// again and again of those that had some. The listing reads it of every bot.
+    fn read_at_work(&mut self, gateway: &Gateway) {
+        let now = Instant::now();
+        let mut ready = self.at_work.changed(now, self.timing.task_gap);
+        ready.extend(self.at_work.polled(now, self.timing.task_poll));
+        for bot in ready {
+            self.at_work.asked(&bot, now);
+            let gateway = gateway.clone();
+            tokio::spawn(async move {
+                let asked = Instant::now();
+                let sessions = gateway.at_work(&bot).await;
+                gateway.note(Note::AtWork(bot, asked, sessions));
+            });
         }
     }
 

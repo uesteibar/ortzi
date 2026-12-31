@@ -1,4 +1,4 @@
-// One item of the transcript. It draws again only when its item changes.
+// One item of the transcript. It draws again only when its item changes, or what he has open.
 import { ChevronRight, CornerDownRight, Mic } from 'lucide-react';
 import { Fragment, memo } from 'react';
 import type { Item } from '../../core/types';
@@ -6,6 +6,7 @@ import { clock, duration } from '../format';
 import { splitAddresses } from './address';
 import { MessageFiles } from './FileViews';
 import { Reply } from './Reply';
+import { Subagents } from './Subagents';
 
 /** A fenced block, with the empty lines around it: the block has space of its own. */
 const FENCE = /\n*^```[^`\n]*\n([^]*?)\n?^```[ \t]*$\n*/gm;
@@ -68,13 +69,15 @@ export function VoiceBubble({ seconds, text }: { seconds: number; text: string }
 
 interface Props {
   item: Item;
-  /** A line that he opened: a message from another bot, or the answer of a command. */
-  open: boolean;
-  toggle(itemId: string): void;
+  /** The messages from other bots, the answers of commands, the groups and the subagents that
+   *  he has open. */
+  opened: ReadonlySet<string>;
+  toggle(id: string, within?: Item): void;
 }
 
-export const Row = memo(function Row({ item, open, toggle }: Props) {
+export const Row = memo(function Row({ item, opened, toggle }: Props) {
   const { body, timeMs } = item;
+  const open = opened.has(item.id);
   const at = <time className="at">{clock(timeMs)}</time>;
   switch (body.type) {
     case 'reply': {
@@ -132,6 +135,8 @@ export const Row = memo(function Row({ item, open, toggle }: Props) {
           )}
         </div>
       );
+    case 'subagents':
+      return <Subagents item={item} body={body} opened={opened} toggle={toggle} />;
     case 'receipt':
       return (
         <div className="row receipt">

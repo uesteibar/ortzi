@@ -272,6 +272,25 @@ breaks kept. A shell shows it when the row is opened.
   can until the gateway has refused once, with `This sub-agent cannot be stopped from here`; then
   its `canStop` is false. Any other refusal is `The gateway did not stop it`.
 
+## Subagents in the transcript
+
+An item `{ "type": "subagents", "line", "tookMs", "subagents" }` holds the subagents that the bot
+started in one place: with one call, or with several and no message between them.
+
+- Each has `id`, `goal` (one line), `task` (all of it), `state`, `startedMs`, `endedMs` and `found`.
+  `state` is `running` (it may wait for its turn), `finished`, `failed`, `stopped` or `ended`: it is
+  over and nothing says how. `endedMs` is null while it runs and when it is `ended`.
+- `found` is Markdown, without the lines of the gateway's own. For a failure it is the reason, an
+  empty line and what it had found until then. It is null when nothing was told.
+- `line` is what stands over the rows, such as `2 of 3 subagents running`; null for one alone.
+  `tookMs` is how long all of them took, set once none runs. A shell writes the times.
+- The item keeps its place and its `id`, and every subagent its own, live, after a reconnect and
+  from history. Each change is an `itemReplaced`.
+- It is no message: it is never a preview, never unread and never `firstNewItemId`.
+- `tasks` still lists the ones that run, and `stopTask` stops them.
+- While subagents run and no turn does, the mark of the chat is `working`, `status` is null and
+  `turnRunning` is false. `archive` refuses it as it does during a turn.
+
 ## The finder
 
 - The query is split into terms on spaces. **Every term has to match, in any order**, as a chain of
@@ -531,6 +550,9 @@ moment it starts. Nothing is kept: a restart gives the same content again.
 - `s_mer378` has two tasks: a process with a long command of several lines, which cannot be stopped
   and ends by itself, and a sub-agent that runs until `stopTask` ends it, after a moment.
 - `s_cron` ends with a silent turn.
+- `s_backup` has three subagents and no turn. Once it is open one finishes after 4 seconds, one
+  fails after 8 and the last finishes after 12; then the bot answers. `s_mer357` holds a group that
+  is over (finished, stopped, ended) and `s_keys` a single one.
 - The quota has a block for every state: live, low, out, two accounts, old, limited, none, reading.
 - A message to an idle conversation starts a turn: a status line, then a reply in word chunks,
   then the turn ends. A steer closes the reply and a new one follows it.

@@ -303,6 +303,30 @@ button:disabled.gplus { cursor: default; }
 .peer-body .body pre code { background: none; }
 .answer { display: flex; flex-direction: column; gap: 4px; }
 .replied { margin: 0; color: var(--ink3); font-size: 12.5px; }
+/* The subagents of one place: a row for each, and over a group the line that it closes into. The
+   signs stand under the start of the text. The sizes follow the text of the chat. */
+.ags { display: flex; flex-direction: column; margin-left: -10px; }
+.ags-h { align-self: flex-start; display: inline-flex; align-items: center; gap: 4px; min-height: 26px; padding: 0 10px; border-radius: 13px; color: var(--ink3); font-size: calc(var(--chat-text) * .833); transition: background-color var(--t1), color var(--t1); }
+.ags-h .lucide, .ag-r > .lucide { color: var(--ink3); transition: transform 180ms var(--out); }
+.ags-h[aria-expanded="true"] .lucide, .ag-r[aria-expanded="true"] > .lucide { transform: rotate(90deg); }
+@media (hover: hover) { button.ags-h:hover { background: var(--hov); color: var(--ink); } .ag-r:hover { background: var(--hov); } }
+.ags-l { display: grid; grid-template-rows: 0fr; opacity: 0; transition: grid-template-rows var(--t3) var(--out), opacity var(--t2) var(--out); }
+.ags-l[data-open="true"] { grid-template-rows: 1fr; opacity: 1; }
+.ags-l > div { min-height: 0; overflow: hidden; }
+.ag-r { width: 100%; display: flex; align-items: center; gap: 9px; min-height: 34px; padding: 0 10px; border-radius: 9px; outline-offset: -2px; font-size: calc(var(--chat-text) * .933); }
+.ag-g { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ag-t { flex: none; margin-left: auto; color: var(--ink3); font-size: calc(var(--chat-text) * .8); }
+.ag-s { flex: none; width: 21px; height: 15px; display: inline-grid; place-items: center; }
+.ag-w { grid-area: 1/1; display: inline-grid; }
+.ag-s > .lucide { grid-area: 1/1; color: var(--ink2); animation: ag-in 300ms var(--out); }
+.ag-s[data-state="failed"] > .lucide { color: var(--bad); }
+.ag-s:is([data-state="stopped"], [data-state="ended"]) > .lucide { color: var(--ink3); }
+@keyframes ag-in { from { opacity: 0; transform: scale(.6); } }
+.ag-b { margin: 2px 10px 8px 40px; }
+.ag-b .body, .ag-d { font-size: calc(var(--chat-text) * .9); }
+.ag-d { color: var(--ink2); line-height: 1.55; white-space: pre-line; overflow-wrap: anywhere; }
+/* Words that are only read aloud. */
+.unseen { position: absolute; top: 0; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 .vnote { display: flex; align-items: center; gap: 10px; }
 .vbars { display: inline-flex; align-items: center; gap: 2px; height: 20px; }
 .vbars i { width: 2px; border-radius: 1px; background: rgba(255, 255, 255, .7); }

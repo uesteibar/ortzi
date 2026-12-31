@@ -1,7 +1,7 @@
 //! The messages of the gateway that Ortzi uses, written by hand. Every type takes unknown fields
 //! and missing optional ones: the gateway grows.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use serde::{Deserialize, Deserializer};
 use serde_json::{Value, json};
@@ -9,11 +9,14 @@ use serde_json::{Value, json};
 use super::asked::{Asked, OpenRequest};
 use super::dm;
 use super::session::Change;
+use super::subagents::{self, Delegation, Dispatched, News, Report};
 use super::tasks::Call;
 use crate::slash::{Catalog, Skill};
 
 /// The role of the row of a tool.
 const TOOL: &str = "tool";
+/// The role of the row of a message of his, and of a note of the gateway.
+const USER: &str = "user";
 
 /// Every JSON-RPC method the core calls. `contract/` is checked against this list.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -41,6 +44,7 @@ pub(crate) enum Method {
     EventsSince,
     Processes,
     Subagents,
+    SubagentRoster,
     StopProcess,
     StopSubagent,
     FileAttach,
@@ -51,7 +55,7 @@ pub(crate) enum Method {
 
 impl Method {
     #[cfg(test)]
-    pub const ALL: [Method; 29] = [
+    pub const ALL: [Method; 30] = [
         Method::Hello,
         Method::Capabilities,
         Method::Profiles,
@@ -75,6 +79,7 @@ impl Method {
         Method::EventsSince,
         Method::Processes,
         Method::Subagents,
+        Method::SubagentRoster,
         Method::StopProcess,
         Method::StopSubagent,
         Method::FileAttach,
@@ -108,6 +113,7 @@ impl Method {
             Method::EventsSince => "session.events.since",
             Method::Processes => "process.list",
             Method::Subagents => "subagent.list",
+            Method::SubagentRoster => "subagent.roster",
             Method::StopProcess => "process.kill",
             Method::StopSubagent => "subagent.interrupt",
             Method::FileAttach => "file.attach",
@@ -227,8 +233,15 @@ pub(crate) enum Signal {
         name: String,
         /// Of a terminal call.
         call: Option<Call>,
+        /// Of a call that starts subagents.
+        delegation: Option<Delegation>,
     },
-    ToolEnded(Option<Call>),
+    ToolEnded {
+        call: Option<Call>,
+        delegation: Option<(Delegation, Box<Dispatched>)>,
+    },
+    /// A subagent that the bot of the session started has begun, or ended.
+    Subagent(Box<News>),
     /// The turn waits for him.
     Asked(Box<Asked>),
     /// Somebody settled it, or the gateway gave up waiting.
@@ -238,7 +251,7 @@ pub(crate) enum Signal {
     Info(Info),
     /// The session has a new title, which somebody gave it.
     Renamed(String),
-    /// A sub-agent started or ended, or the gateway told of a background process.
+    /// A subagent of a subagent started or ended, or the gateway told of a background process.
     TasksStirred,
     Guarded(Box<Guarded>),
     /// The session holds another model now, or another provider of it.
@@ -314,6 +327,7 @@ pub(crate) struct PersistedTurn {
 struct Tool {
     name: Option<String>,
     tool_name: Option<String>,
+    tool_call_id: Option<String>,
     args: Option<Value>,
     result: Option<Value>,
 }
@@ -326,6 +340,12 @@ impl Tool {
 
     fn call(&self) -> Option<Call> {
         Call::of(self.name(), self.args.as_ref(), self.result.as_ref())
+    }
+
+    /// Who hears it says when it was.
+    fn delegation(&self) -> Option<Delegation> {
+        let id = self.tool_call_id.as_deref();
+        Delegation::of(self.name(), self.args.as_ref()?, id, 0)
     }
 }
 
@@ -465,10 +485,24 @@ impl Event {
                 Signal::ToolStarted {
                     name: tool.name().to_string(),
                     call: tool.call(),
+                    delegation: tool.delegation(),
                 }
             }
-            "tool.complete" => Signal::ToolEnded(read::<Tool>(&self.payload).call()),
-            "subagent.start" | "subagent.complete" => Signal::TasksStirred,
+            "tool.complete" => {
+                let tool: Tool = read(&self.payload);
+                let result = || Box::new(Dispatched::of(tool.result.as_ref()));
+                Signal::ToolEnded {
+                    call: tool.call(),
+                    delegation: tool.delegation().map(|delegation| (delegation, result())),
+                }
+            }
+            "subagent.start" | "subagent.complete" => {
+                let news: News = read(&self.payload);
+                match news.is_own() {
+                    true => Signal::Subagent(Box::new(news)),
+                    false => Signal::TasksStirred,
+                }
+            }
             "status.update" => {
                 let status: Status = read(&self.payload);
                 let notice = (status.kind == FALLBACK_STATUS).then(|| Notice::of(&status.text));
@@ -543,6 +577,29 @@ pub(crate) struct ActiveSession {
     pub id: String,
     pub session_key: Option<String>,
     pub status: Option<String>,
+}
+
+/// `subagent.roster`: the sessions of a profile that something runs for.
+#[derive(Debug, Default, Deserialize)]
+#[serde(default)]
+pub(crate) struct SubagentRoster {
+    sessions: Vec<AtWork>,
+}
+
+#[derive(Debug, Default, Deserialize)]
+#[serde(default)]
+struct AtWork {
+    session_id: String,
+    /// How many subagents. A session with background processes only has 0.
+    subagents: u32,
+}
+
+impl SubagentRoster {
+    /// The stored ids of the sessions that subagents run for.
+    pub fn sessions(self) -> HashSet<String> {
+        let sessions = self.sessions.into_iter().filter(|s| s.subagents > 0);
+        sessions.map(|s| s.session_id).collect()
+    }
 }
 
 #[derive(Debug, Deserialize)]
@@ -834,10 +891,12 @@ impl Transcript {
     }
 
     /// Its rows by their id. A tool row has none and is not kept: the row before it says that
-    /// tools ran, and to which bots they wrote.
+    /// tools ran, to which bots they wrote, and which subagents they started.
     pub fn into_rows(self) -> Vec<(i64, Row)> {
         let mut rows: Vec<(i64, Row)> = Vec::with_capacity(self.rows.len());
-        for row in self.rows {
+        let mut first: Vec<Delegation> = Vec::new();
+        for mut row in self.rows {
+            let called = (row.role == TOOL).then(|| Delegation::of_row(&row));
             if row.role == TOOL
                 && let Some((_, before)) = rows.last_mut()
             {
@@ -848,7 +907,15 @@ impl Transcript {
                     targets.push(target.to_string());
                 }
             }
+            let calls = rows
+                .last_mut()
+                .map_or(&mut first, |(_, row)| &mut row.called);
+            calls.extend(called.flatten());
             if let Some(id) = row.row_id {
+                row.called_before = std::mem::take(&mut first);
+                if row.role == USER {
+                    row.reports = subagents::reports(row.text.as_deref().unwrap_or_default());
+                }
                 rows.push((id, row));
             }
         }
@@ -873,11 +940,25 @@ pub(crate) struct Row {
     /// whom this bot wrote to with them.
     #[serde(skip)]
     pub ran_after: Option<Vec<String>>,
+    /// The id of the call, of a tool row.
+    pub tool_call_id: Option<String>,
+    /// Set by [`Transcript::into_rows`]: the calls after this row that started subagents, and
+    /// those before it, of a page that begins with them.
+    #[serde(skip)]
+    pub called: Vec<Delegation>,
+    #[serde(skip)]
+    pub called_before: Vec<Delegation>,
+    /// Set by [`Transcript::into_rows`]: what a note of the gateway says of subagents.
+    #[serde(skip)]
+    pub reports: Vec<Report>,
 }
 
 #[derive(Debug, Clone, Default, Deserialize)]
 pub(crate) struct DisplayMetadata {
     pub submission_id: Option<String>,
+    /// Of a turn that failed.
+    #[serde(default, deserialize_with = "if_known")]
+    pub error: Option<String>,
 }
 
 #[derive(Debug, Deserialize)]

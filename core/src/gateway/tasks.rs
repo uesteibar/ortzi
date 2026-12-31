@@ -134,12 +134,15 @@ pub(crate) struct Subagents {
 
 #[derive(Default, Deserialize)]
 #[serde(default)]
-struct Subagent {
-    subagent_id: String,
-    goal: String,
+pub(crate) struct Subagent {
+    pub subagent_id: String,
+    pub goal: String,
     status: String,
     /// Seconds since 1970.
-    started_at: f64,
+    pub started_at: f64,
+    /// The subagent that started it. One that the bot of the conversation started has none.
+    parent_id: Option<String>,
+    pub delegation_id: Option<String>,
 }
 
 impl Processes {
@@ -154,9 +157,21 @@ impl Subagents {
         let mut running = self.subagents.iter().filter(|s| s.runs());
         running.any(|s| s.subagent_id == id)
     }
+
+    /// Those that the bot of the conversation started itself, and that run.
+    pub fn own(&self) -> impl Iterator<Item = &Subagent> {
+        let own = self.subagents.iter().filter(|s| s.parent_id.is_none());
+        own.filter(|s| s.runs())
+    }
 }
 
 impl Subagent {
+    /// Its place among the tasks of its call, which only its id says on every gateway.
+    pub fn index(&self) -> usize {
+        let place = self.subagent_id.split('-').nth(1);
+        place.and_then(|n| n.parse().ok()).unwrap_or_default()
+    }
+
     fn runs(&self) -> bool {
         matches!(self.status.as_str(), "" | RUNNING | QUEUED)
     }
@@ -237,7 +252,8 @@ fn title(text: &str) -> String {
     cut
 }
 
-/// Which conversations are to be read, and when.
+/// Which conversations are to be read, and when. The same goes for the bots, of which it is read
+/// where their subagents run.
 #[derive(Default)]
 pub(crate) struct Reads {
     /// Conversation → the live session that carries it on this connection.
@@ -303,9 +319,19 @@ impl Reads {
     /// The live session to ask; the conversation counts as asked from here.
     pub fn ask(&mut self, conversation_id: &str, now: Instant) -> Option<String> {
         let live_id = self.live.get(conversation_id)?.clone();
-        self.out.insert(conversation_id.to_string());
-        self.asked.insert(conversation_id.to_string(), now);
+        self.asked(conversation_id, now);
         Some(live_id)
+    }
+
+    /// It counts as asked from here.
+    pub fn asked(&mut self, id: &str, now: Instant) {
+        self.out.insert(id.to_string());
+        self.asked.insert(id.to_string(), now);
+    }
+
+    /// The reading failed: what the last one found stands.
+    pub fn failed(&mut self, id: &str) {
+        self.out.remove(id);
     }
 
     pub fn answered(&mut self, conversation_id: &str, running: bool) {

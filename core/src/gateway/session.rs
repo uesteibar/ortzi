@@ -2,7 +2,7 @@
 //! order of a live turn. No network here.
 
 use std::collections::{BTreeMap, HashMap, HashSet};
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use serde_json::{Value, json};
 
@@ -16,7 +16,8 @@ use super::notes;
 use super::pictures::Pictures;
 use super::queue::{Replacement, Waiting};
 use super::silent;
-use super::tasks::Commands;
+use super::subagents::{self, Delegation, Step, Subagents, Told};
+use super::tasks::{self, Commands};
 use super::turn::Turn;
 use super::wire::{
     Capability, Complete, Guard, Info, ModelOptions, Notice, PendingInput, Profile, ProviderModels,
@@ -61,6 +62,9 @@ pub(crate) struct Listing {
     pub asked: HashMap<String, Vec<Asked>>,
     /// The conversations that are listed as starting only because their queue is held.
     pub held: HashSet<String>,
+    /// Bot → the sessions that subagents run for, and when that was asked. One whose reading
+    /// failed is missing: the gateway may have no such list.
+    pub at_work: Vec<(String, Instant, HashSet<String>)>,
     /// The newest rows of the bot chats that changed, by conversation id.
     pub pages: Vec<(String, Transcript)>,
     /// When the reading began.
@@ -212,6 +216,8 @@ struct Thread {
     rows: BTreeMap<i64, Row>,
     /// The long commands that the rows and the tool events told of.
     commands: Commands,
+    /// The subagents that its bot started, and how each is.
+    subagents: Subagents,
     /// The turns that the rows do not stand for yet, oldest first.
     turns: Vec<Turn>,
     /// What this device saw of the finished turns and the rows do not say.
@@ -560,16 +566,32 @@ impl Thread {
     fn items(&self, bots: &[Bot]) -> Vec<Item> {
         let (mut items, asked) = map::items(&self.rows, self.live_from(), &self.kept, bots);
         items.extend(self.turns.iter().flat_map(|turn| {
-            let own = self.message_row(turn).filter(|_| turn.needs_rows());
-            let saved = own.map_or_else(Vec::new, |own| map::said_after(&self.rows, own));
-            turn.items(&asked, bots, &saved)
+            let own = self.message_row(turn).filter(|_| turn.missed());
+            let stored = own.map_or_else(Vec::new, |own| map::stored_after(&self.rows, own));
+            turn.items(&asked, bots, &stored)
         }));
         for item in &mut items {
             if let ItemBody::User { voice_seconds, .. } = &mut item.body {
                 *voice_seconds = self.voices.get(&item.id).copied();
             }
+            self.subagents.tell(&mut item.body);
         }
         items
+    }
+
+    /// Finds out which call each subagent came of, from the rows and the live turns.
+    fn follow_subagents(&mut self) {
+        let rows = self.rows.values().flat_map(|row| {
+            let before = row.called_before.iter().map(Step::Called);
+            let reported = std::iter::once(Step::Reported(&row.reports));
+            let after = row.called.iter().map(Step::Called);
+            before.chain(reported).chain(after)
+        });
+        let turns = self.turns.iter().flat_map(|turn| {
+            let reported = std::iter::once(Step::Reported(&turn.reports));
+            reported.chain(turn.calls().map(Step::Called))
+        });
+        self.subagents.follow(rows.chain(turns));
     }
 
     fn running(&self) -> Option<&Turn> {
@@ -668,6 +690,9 @@ impl Thread {
                 self.retire_the_over();
                 let mut turn = Turn::new(bubble, id.clone());
                 turn.unsaid = !notes::is_his(input);
+                if turn.unsaid {
+                    turn.reports = subagents::reports(&text);
+                }
                 self.turns.push(turn);
                 self.turns.len() - 1
             }
@@ -682,6 +707,14 @@ impl Thread {
             .position(|t| t.receives() && !t.started);
         if let Some(first) = waiting {
             self.turns[first..=at].rotate_right(1);
+        }
+    }
+
+    /// The bot starts subagents where the reply is now.
+    fn start_subagents(&mut self, mut call: Delegation, now_ms: i64) {
+        call.at_ms = now_ms;
+        if let Some(turn) = self.receiving() {
+            turn.call(call);
         }
     }
 
@@ -704,6 +737,8 @@ pub(crate) struct Sessions {
     start_ms: Option<i64>,
     /// Project id → its folder.
     folders: HashMap<String, String>,
+    /// Bot → when it was last asked which of its sessions subagents run for.
+    at_work: HashMap<String, Instant>,
     pub pictures: Pictures,
     /// Profile → its default endpoint, where the gateway has named ones too. It then takes a
     /// request for the default one by its name to the first of those.
@@ -823,10 +858,11 @@ impl Sessions {
     }
 
     /// Takes the items of the stored rows and the live turns into the conversation.
-    fn compose(&self, world: &mut World, id: &str) {
-        let Some(thread) = self.threads.get(id) else {
+    fn compose(&mut self, world: &mut World, id: &str) {
+        let Some(thread) = self.threads.get_mut(id) else {
             return;
         };
+        thread.follow_subagents();
         let items = thread.items(&world.bots);
         let Some(conv) = world.conv_mut(id) else {
             return;
@@ -1174,6 +1210,73 @@ impl Sessions {
     pub fn connected(&mut self) {
         for thread in self.threads.values_mut() {
             thread.fell = None;
+            thread.subagents.connected();
+        }
+    }
+
+    /// The subagents that run for a conversation, as they were asked for at `asked`. `None`: the
+    /// list could not be read. True while one is not known to have ended.
+    pub fn list_subagents(
+        &mut self,
+        world: &mut World,
+        id: &str,
+        list: Option<&tasks::Subagents>,
+        asked: Instant,
+    ) -> bool {
+        let Some(thread) = self.threads.get_mut(id) else {
+            return false;
+        };
+        thread.subagents.list(list, asked);
+        let run = thread.subagents.run();
+        self.compose(world, id);
+        run
+    }
+
+    /// The subagents of a conversation whose own words are to be read, with the bot that it is
+    /// of. See [`Subagents::unclear`].
+    pub fn unclear_subagents(
+        &mut self,
+        id: &str,
+        patience: Duration,
+    ) -> Option<(String, Vec<String>)> {
+        let thread = self.threads.get_mut(id)?;
+        let unclear = thread.subagents.unclear(patience);
+        (!unclear.is_empty()).then(|| (thread.profile.clone(), unclear))
+    }
+
+    /// What the own conversation of a subagent says. `None`: it could not be read.
+    pub fn subagent_told(
+        &mut self,
+        world: &mut World,
+        id: &str,
+        subagent_id: &str,
+        told: Option<Told>,
+    ) {
+        if let Some(thread) = self.threads.get_mut(id) {
+            thread.subagents.told(subagent_id, told);
+            self.compose(world, id);
+        }
+    }
+
+    /// The sessions of a bot that subagents run for, as they were asked for at `asked`. An
+    /// answer that was asked for before the last one says nothing.
+    pub fn apply_at_work(
+        &mut self,
+        world: &mut World,
+        profile: &str,
+        asked: Instant,
+        sessions: &HashSet<String>,
+    ) {
+        let last = self.at_work.get(profile);
+        if last.is_some_and(|last| *last > asked) {
+            return;
+        }
+        self.at_work.insert(profile.to_string(), asked);
+        for conv in world.convs.iter_mut().filter(|c| c.bot_id == profile) {
+            let thread = self.threads.get(&conv.id);
+            let resolved = thread.and_then(|thread| thread.resolved_id.as_ref());
+            conv.subagents_run =
+                sessions.contains(&conv.id) || resolved.is_some_and(|id| sessions.contains(id));
         }
     }
 
@@ -1551,17 +1654,36 @@ impl Sessions {
                     turn.whole(place, now_ms);
                 }
             }
-            Signal::ToolStarted { name, call } => {
+            Signal::ToolStarted {
+                name,
+                call,
+                delegation,
+            } => {
                 conv.set_status(now_ms, map::status_phrase(&name));
                 call.into_iter()
                     .for_each(|call| thread.commands.learn(call));
+                if let Some(call) = delegation {
+                    thread.subagents.called(&call);
+                    thread.start_subagents(call, now_ms);
+                }
                 // The row of the message that runs it is saved by now.
                 read = thread.receiving().is_some_and(|turn| turn.needs_rows());
             }
-            Signal::ToolEnded(call) => {
+            Signal::ToolEnded { call, delegation } => {
                 conv.set_status(now_ms, WORKING);
                 call.into_iter()
                     .for_each(|call| thread.commands.learn(call));
+                if let Some((call, said)) = delegation {
+                    thread.subagents.dispatched(&call, *said);
+                    // Its start may not have been heard.
+                    thread.start_subagents(call, now_ms);
+                }
+            }
+            Signal::Subagent(news) => {
+                thread.subagents.hear(*news, at, now_ms);
+                // What was asked for before it does not know of it.
+                self.at_work.insert(conv.bot_id.clone(), at);
+                conv.subagents_run = thread.subagents.run();
             }
             Signal::Asked(asked) => {
                 // The card that is there stays: he may be typing into it. The listing that this
@@ -1592,6 +1714,7 @@ impl Sessions {
             }) => {
                 thread.busy = false;
                 thread.ended = thread.ended.max(Some(at));
+                thread.subagents.turn_ended();
                 // The turn of a bot says what it used, or what it saved. Neither: no turn ran.
                 let alone = status.as_deref() == Some(COMPLETED)
                     && usage.is_none()
@@ -1646,6 +1769,7 @@ impl Sessions {
                     }
                 }
                 if running == Some(false) {
+                    thread.subagents.turn_ended();
                     let next = thread.queue.next_comes();
                     match thread.receiving() {
                         Some(turn) if turn.started || turn.stopped => {
@@ -2140,6 +2264,7 @@ impl Sessions {
                 held_queued: Vec::new(),
                 stored_preview: String::new(),
                 tasks: Vec::new(),
+                subagents_run: false,
             });
             // The tree leaves the archived sessions out: theirs is the project they were in.
             if wanted.project_id.is_some() || !wanted.archived {
@@ -2259,6 +2384,9 @@ impl Sessions {
             } else {
                 self.threads.remove(&id);
             }
+        }
+        for (profile, asked, sessions) in &listing.at_work {
+            self.apply_at_work(world, profile, *asked, sessions);
         }
         for (id, page) in listing.pages {
             self.apply_page(world, &id, page, true, listing.started, is_open);

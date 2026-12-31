@@ -29,6 +29,7 @@ mod roster;
 mod short_list;
 mod silent;
 mod slash;
+mod subagents;
 mod support;
 mod unread;
 mod voice;

@@ -11,7 +11,8 @@ use crate::handle::{NOT_BUILT, refused};
 use crate::slash::Scope;
 use crate::state::{Conv, World};
 use crate::view::{
-    Approval, ApprovalDecision, Attachment, Effort, FileRef, PlaceRef, Task, VoiceNote,
+    Approval, ApprovalDecision, Attachment, Effort, FileRef, PlaceRef, SubagentState, Task,
+    VoiceNote,
 };
 
 /// What he typed into a masked field. It goes to the gateway and nowhere else: it has no text form
@@ -205,6 +206,10 @@ pub(crate) enum Event {
         conversation_id: String,
         text: String,
     },
+    /// The bot begins a turn that he did not ask for.
+    TurnStarted {
+        conversation_id: String,
+    },
     TurnEnded {
         conversation_id: String,
     },
@@ -213,6 +218,13 @@ pub(crate) enum Event {
         conversation_id: String,
         item_id: String,
         answer: String,
+    },
+    /// A subagent of the conversation runs no more.
+    SubagentEnded {
+        conversation_id: String,
+        subagent_id: String,
+        state: SubagentState,
+        found: Option<String>,
     },
     /// The queue runs again and nothing else will start it: the core sends the next one.
     QueueResumed {
