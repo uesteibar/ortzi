@@ -8,7 +8,6 @@ import {
   ListPlus,
   Mic,
   Paperclip,
-  Shield,
   ShieldOff,
   Square,
 } from 'lucide-react';
@@ -38,13 +37,11 @@ import { usePrefs } from '../prefs';
 import { textSize } from '../textSize';
 import { useAnswer } from '../useAnswer';
 import { useEscape } from '../useEscape';
-import { ApprovalPicker } from './ApprovalPicker';
 import { attached, pasted, useAttached, useAttachNote } from './attached';
 import { ComposerFiles } from './ComposerFiles';
+import { ControlsPicker, focusSection, type Section } from './ControlsPicker';
 import { drafts } from './drafts';
 import { EFFORT_LABEL } from './effort';
-import { EffortPicker } from './EffortPicker';
-import { ModelPicker } from './ModelPicker';
 import { Recording } from './Recording';
 import { sentList, useSent } from './sent';
 import { filesRoute, startSession, voiceRoute } from './sentNotes';
@@ -53,9 +50,6 @@ import { useValueFocus } from './useValueFocus';
 import { useTake, voiceNotes } from './voice';
 
 const MAX_PX = 180;
-
-/** The choices under the field, each with a chip and a popover. */
-type Chip = 'model' | 'effort' | 'approvals';
 
 interface Props {
   /** `null` in the draft of a new session: the first message creates it. */
@@ -93,9 +87,9 @@ export function Composer({ conversationId, editing, onEdited }: Props) {
   // A draft makes one session: while its first message or note is on its way, what comes after it
   // waits.
   const held = making || (!conversationId && sent.some((note) => note.reason === null));
-  /** The popover that is open, and the chip that it grows from. */
-  const [picker, setPicker] = useState<{ kind: Chip; anchor: HTMLElement } | null>(null);
-  /** Why the core did not take the last model or level, until he opens the popover again. */
+  /** The open drop-down: the chip that it grows from and the part that it opened on. */
+  const [picker, setPicker] = useState<{ anchor: HTMLElement; section: Section } | null>(null);
+  /** Why the core did not take the last choice, until he opens the drop-down or chooses again. */
   const [refusal, setRefusal] = useState<{ key: string; reason: string } | null>(null);
   /** What the core says of a choice that was not taken. It clears it. */
   const notTaken = useCore((s) => (s.draft ?? s.conversation)?.composer.refused);
@@ -116,9 +110,6 @@ export function Composer({ conversationId, editing, onEdited }: Props) {
   const levels =
     offered.result?.groups.flatMap((group) => group.models).find((m) => m.id === modelId)
       ?.efforts ?? [];
-  // A model without levels takes the effort popover with it.
-  if (picker?.kind === 'effort' && !levels.length) setPicker(null);
-  if (picker?.kind === 'approvals' && !approvals) setPicker(null);
 
   const tell = async (call: Call) => {
     const answer = await store.attempt(call);
@@ -129,6 +120,7 @@ export function Composer({ conversationId, editing, onEdited }: Props) {
 
   // A draft keeps a choice for its first message. A session takes it at once.
   const takeModel = ({ id, name, startEffort }: ModelOption) => {
+    setRefusal(null);
     const another = id !== modelId;
     if (conversationId) {
       // The core brings back the effort that the model remembers.
@@ -139,11 +131,13 @@ export function Composer({ conversationId, editing, onEdited }: Props) {
     store.pickForDraft({ modelId: id, modelName: name, ...(level && { effort: level }) });
   };
   const takeLevel = (level: Effort) => {
+    setRefusal(null);
     if (conversationId) {
       void tell({ method: 'setEffort', params: { conversationId, effort: level } });
     } else store.pickForDraft({ modelId, modelName: model!, effort: level });
   };
   const takeApproval = (choice: Approval) => {
+    setRefusal(null);
     if (conversationId) {
       void tell({ method: 'setApproval', params: { conversationId, approval: choice } });
     } else store.approveForDraft(choice);
@@ -172,11 +166,23 @@ export function Composer({ conversationId, editing, onEdited }: Props) {
     setPicker(null);
     field.current!.focus();
   };
-  /** A press on a chip, and its key: opens its popover in place of the other, or closes it. */
-  const toggle = (kind: Chip) => (event: React.MouseEvent<HTMLButtonElement>) => {
-    if (picker?.kind === kind) return closePicker();
+  /**
+   * A press on the chip, and the three keys, which name their part on it: opens the drop-down,
+   * moves to the part, or closes it.
+   */
+  const toggle = (event: React.MouseEvent<HTMLButtonElement>) => {
+    const section = event.currentTarget.dataset.section as Section | undefined;
+    if (picker) {
+      if (section && focusSection(section)) return;
+      return closePicker();
+    }
     setRefusal(null);
-    setPicker({ kind, anchor: event.currentTarget });
+    setPicker({ anchor: event.currentTarget, section: section ?? 'model' });
+  };
+
+  const confirmModel = () => {
+    setRefusal(null);
+    void tell({ method: 'confirmModel', params: { conversationId: conversationId! } });
   };
 
   const add = (chosen: File[]) => {
@@ -289,6 +295,15 @@ export function Composer({ conversationId, editing, onEdited }: Props) {
   if (question) placeholder = 'Another answer';
   else if (turn) placeholder = `Steer ${botName} while it works`;
 
+  // Everything that the chip says, also what it cuts and the shield that it shows only for Off.
+  const chipSays = [
+    model ? `Model ${model}` : 'Model',
+    levels.length > 0 && `effort ${EFFORT_LABEL[effort]}`,
+    approval && `approvals ${approval.label}`,
+  ]
+    .filter(Boolean)
+    .join(', ');
+
   if (voicing)
     return (
       <Recording
@@ -321,9 +336,8 @@ export function Composer({ conversationId, editing, onEdited }: Props) {
             type="button"
             className="qbtn"
             onClick={() => {
-              setRefusal(null);
               field.current!.focus();
-              void tell({ method: 'confirmModel', params: { conversationId: conversationId! } });
+              confirmModel();
             }}
           >
             Use it
@@ -398,131 +412,97 @@ export function Composer({ conversationId, editing, onEdited }: Props) {
         <button
           type="button"
           className="chip"
-          title="Model"
+          title="Model, effort and approvals"
+          aria-label={chipSays}
           data-act="model"
+          // The parts that the drop-down has, for their keys.
+          data-effort={levels.length ? '' : undefined}
+          data-approvals={approvals ? '' : undefined}
           aria-haspopup="dialog"
-          aria-expanded={picker?.kind === 'model'}
-          onClick={toggle('model')}
+          aria-expanded={!!picker}
+          onClick={toggle}
         >
+          {approval?.choice === 'off' && <ShieldOff size={13} />}
           {/* Until the gateway has listed its models there is none to name. */}
-          <span className="cut">{model || 'Model'}</span>
+          {/* One run of text: in a narrow row it is cut from its end, the effort first. */}
+          <span className="cut">
+            <span className="mdl">{model || 'Model'}</span>
+            {levels.length > 0 && <span className="lvl"> {EFFORT_LABEL[effort]}</span>}
+          </span>
           <ChevronDown size={13} />
         </button>
-        {levels.length > 0 && (
-          <button
-            type="button"
-            className="chip"
-            data-kind="effort"
-            title="Effort"
-            data-act="effort"
-            aria-haspopup="dialog"
-            aria-expanded={picker?.kind === 'effort'}
-            onClick={toggle('effort')}
-          >
-            <span>{EFFORT_LABEL[effort]}</span>
-            <ChevronDown size={13} />
-          </button>
-        )}
-        {approval && (
-          <button
-            type="button"
-            className="chip"
-            data-kind="approvals"
-            title="Approvals"
-            data-act="approvals"
-            aria-haspopup="dialog"
-            aria-expanded={picker?.kind === 'approvals'}
-            onClick={toggle('approvals')}
-          >
-            {approval.choice === 'off' ? <ShieldOff size={13} /> : <Shield size={13} />}
-            <span>{approval.label}</span>
-            <ChevronDown size={13} />
-          </button>
-        )}
-        {picker?.kind === 'model' && (
-          <ModelPicker
+        {picker && (
+          <ControlsPicker
             anchor={picker.anchor}
+            section={picker.section}
             conversationId={conversationId}
             botId={botId}
             modelId={modelId}
             effort={effort}
-            onUse={takeModel}
-            onClose={closePicker}
-          />
-        )}
-        {picker?.kind === 'effort' && (
-          <EffortPicker
-            anchor={picker.anchor}
-            model={model!}
             levels={levels}
-            effort={effort}
-            onUse={takeLevel}
-            onClose={closePicker}
-          />
-        )}
-        {picker?.kind === 'approvals' && approvals && (
-          <ApprovalPicker
-            anchor={picker.anchor}
             approvals={approvals}
-            onUse={takeApproval}
+            asked={asked?.text}
+            said={grey || undefined}
+            onConfirm={confirmModel}
+            onUse={takeModel}
+            onLevel={takeLevel}
+            onApproval={takeApproval}
             onClose={closePicker}
           />
         )}
-        {/* One block, so that a row with no room for it takes it to a second line whole. */}
-        <div className="cacts">
-          <span className="khint">{hint}</span>
-          {turn && !editing && !files.length && (
-            <button
-              type="button"
-              className="qbtn"
-              title="Send after this turn"
-              disabled={!has}
-              onClick={() => {
-                void give('queue');
-                field.current!.focus();
-              }}
-            >
-              <ListPlus size={15} />
-              <span>Queue</span>
-            </button>
-          )}
-          {/* Voice and files do not go in one message. */}
-          {!files.length && (
-            <button
-              type="button"
-              className="ib"
-              aria-label="Record a voice note"
-              data-act="voice"
-              title="Record a voice note"
-              disabled={!!editing}
-              onClick={() => void record()}
-            >
-              <Mic size={17} />
-            </button>
-          )}
+        <span className="grow" />
+        <span className="khint">{hint}</span>
+        {turn && !editing && !files.length && (
           <button
             type="button"
-            className={`send${stops ? ' stop' : ''}`}
-            aria-label={label}
-            title={`${label} (${stops ? 'Esc' : '↵'})`}
-            aria-busy={making || undefined}
-            disabled={!stops && (!has || held || reading)}
+            className="qbtn"
+            title="Send after this turn"
+            disabled={!has}
             onClick={() => {
-              void submit();
+              void give('queue');
               field.current!.focus();
             }}
           >
-            <span className="send-c">
-              {making ? (
-                <span className="loading" aria-hidden="true" />
-              ) : stops ? (
-                <Square size={12} strokeWidth={2} />
-              ) : (
-                <ArrowUp size={17} strokeWidth={2} />
-              )}
-            </span>
+            <ListPlus size={15} />
+            <span>Queue</span>
           </button>
-        </div>
+        )}
+        {/* Voice and files do not go in one message. */}
+        {!files.length && (
+          <button
+            type="button"
+            className="ib"
+            aria-label="Record a voice note"
+            data-act="voice"
+            title="Record a voice note"
+            disabled={!!editing}
+            onClick={() => void record()}
+          >
+            <Mic size={17} />
+          </button>
+        )}
+        <button
+          type="button"
+          className={`send${stops ? ' stop' : ''}`}
+          aria-label={label}
+          title={`${label} (${stops ? 'Esc' : '↵'})`}
+          aria-busy={making || undefined}
+          disabled={!stops && (!has || held || reading)}
+          onClick={() => {
+            void submit();
+            field.current!.focus();
+          }}
+        >
+          <span className="send-c">
+            {making ? (
+              <span className="loading" aria-hidden="true" />
+            ) : stops ? (
+              <Square size={12} strokeWidth={2} />
+            ) : (
+              <ArrowUp size={17} strokeWidth={2} />
+            )}
+          </span>
+        </button>
       </div>
     </div>
   );

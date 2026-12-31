@@ -5,8 +5,11 @@ import { botRow, expect, test } from './harness';
 import { installTauri } from './tauriFake';
 
 const field = (page: Page) => page.getByRole('textbox', { name: 'Message' });
-const chip = (page: Page) => page.getByTitle('Model', { exact: true });
-const effortChip = (page: Page) => page.getByTitle('Effort', { exact: true });
+const CONTROLS = 'Model, effort and approvals';
+const chip = (page: Page) => page.getByTitle(CONTROLS, { exact: true });
+/** What the chip says: the model, and its effort where it has one. */
+const named = (page: Page) => chip(page).locator('.mdl');
+const level = (page: Page) => chip(page).locator('.lvl');
 
 /** Opens a draft that knows no model, lets him type and pick, and then lists the models. */
 async function modelsArrive(page: Page, listModels: () => unknown) {
@@ -14,23 +17,24 @@ async function modelsArrive(page: Page, listModels: () => unknown) {
   await expect(page.getByRole('main').getByRole('heading', { level: 1 })).toHaveText('Orbit');
   await page.keyboard.press('Alt+n');
   // No model is named, so there are no levels to offer.
-  await expect(chip(page)).toHaveText('Model');
-  await expect(effortChip(page)).toHaveCount(0);
+  await expect(named(page)).toHaveText('Model');
+  await expect(level(page)).toHaveCount(0);
   await field(page).fill('half a thought');
 
   await listModels();
 
-  await expect(chip(page)).toHaveText('Opus 5.6');
-  await expect(effortChip(page)).toHaveText('High');
+  await expect(named(page)).toHaveText('Opus 5.6');
+  await expect(level(page)).toHaveText('High');
   // What he picks then stays, over what the core offers for the draft.
   await chip(page).click();
-  const picker = page.getByRole('dialog', { name: 'Model', exact: true });
+  const picker = page.getByRole('dialog', { name: CONTROLS, exact: true });
   await picker.getByRole('option').filter({ hasText: 'Fable 5.2' }).click();
-  await expect(chip(page)).toHaveText('Fable 5.2');
-  await expect(effortChip(page)).toHaveText('X-high');
+  await page.keyboard.press('Escape');
+  await expect(named(page)).toHaveText('Fable 5.2');
+  await expect(level(page)).toHaveText('X-high');
   await listModels();
-  await expect(chip(page)).toHaveText('Fable 5.2');
-  await expect(effortChip(page)).toHaveText('X-high');
+  await expect(named(page)).toHaveText('Fable 5.2');
+  await expect(level(page)).toHaveText('X-high');
   await expect(field(page)).toHaveValue('half a thought');
   await expect(page.getByRole('main').locator('.say')).toHaveText(
     'Start a session with Orbit in no project.',

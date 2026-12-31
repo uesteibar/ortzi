@@ -2,12 +2,18 @@
 
 The composer's row in a small window of the Mac.
 
+**Decided by the owner on 2026-12-31**
+
+- **One chip, one drop-down.** The model, the effort and the approvals are one chip that opens one
+  drop-down, as the phone's one name opens one sheet. It takes the place of the three chips, and of
+  a second line for the composer, which he turned down. `docs/design.md`, "Model picker", says how
+  it works.
+
 **Where `docs/design.md` leaves it open**
 
-- **A row that has no room takes a second line.** In the smallest window with the bots as names, the
-  chat is 376 px wide, and the controls of a running turn do not fit in one line at any size of the
-  model's name. Nothing is hidden: Queue, the microphone and Send or Stop go under the chips, at the
-  right, and the composer is one line taller. A chip that still has no room goes down in front of
-  them.
-- **The model's name gives way first,** down to a chip of 70 px, before the row takes a second line.
-- The phone's "never a second row" is a rule of the phone's composer only.
+- **The chip's text is cut from its end.** The effort goes before the model's name, so the name
+  stays readable in the smallest window while a turn runs. The phone keeps the effort whole.
+- **The keys inside the drop-down.** `⇧⌘E` and `⇧⌘A` move to their part when it is open, and close
+  it from there. ⇥ goes round inside the drop-down.
+- **The drop-down keeps its size,** 340 by 420 px: with nine levels the list of models is what
+  becomes shorter.

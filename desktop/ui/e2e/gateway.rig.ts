@@ -75,10 +75,11 @@ const project = (page: Page, name: string) => sessions(page).getByRole('region',
 /** The row of the conversation on screen. */
 const openRow = (within: Locator) => within.locator('.srow[aria-current="page"]');
 const said = (page: Page, text: string) => main(page).getByText(text, { exact: true });
-const chip = (page: Page) => main(page).getByTitle('Model', { exact: true });
-const effortChip = (page: Page) => main(page).getByTitle('Effort', { exact: true });
-const modelPicker = (page: Page) => page.getByRole('dialog', { name: 'Model', exact: true });
-const effortPicker = (page: Page) => page.getByRole('dialog', { name: 'Effort', exact: true });
+const CONTROLS = 'Model, effort and approvals';
+const chip = (page: Page) => main(page).getByTitle(CONTROLS, { exact: true });
+const chipModel = (page: Page) => chip(page).locator('.mdl');
+const chipEffort = (page: Page) => chip(page).locator('.lvl');
+const dropDown = (page: Page) => page.getByRole('dialog', { name: CONTROLS, exact: true });
 const stopButton = (page: Page) => main(page).getByRole('button', { name: 'Stop', exact: true });
 const needsButton = (page: Page) => page.getByRole('button', { name: /^Needs you:/ });
 /** A gateway may take a while to end a turn that has said its last word. */
@@ -446,16 +447,64 @@ test('an idle session can be archived and brought back', async ({ live: page }) 
 
 test('a change of effort is kept', async ({ live: page }) => {
   await newSession(page, 'Atlas', 'Ready to think.');
-  await expect(chip(page)).toHaveText('fake-model');
-  await expect(effortChip(page)).toHaveText('High');
-  await effortChip(page).click();
-  await effortPicker(page).getByRole('menuitemradio', { name: 'Low' }).click();
-  await expect(effortPicker(page)).toBeHidden();
-  await expect(effortChip(page)).toHaveText('Low');
+  await expect(chipModel(page)).toHaveText('fake-model');
+  await expect(chipEffort(page)).toHaveText('High');
+  await chip(page).click();
+  await dropDown(page).getByRole('radio', { name: 'Low', exact: true }).click();
+  await page.keyboard.press('Escape');
+  await expect(dropDown(page)).toBeHidden();
+  await expect(chipEffort(page)).toHaveText('Low');
 
   await page.reload();
   await expect(said(page, 'Ready to think.')).toBeVisible();
-  await expect(effortChip(page)).toHaveText('Low');
+  await expect(chipEffort(page)).toHaveText('Low');
+});
+
+test('approvals chosen in the drop-down are what the gateway holds', async ({
+  live: page,
+  site,
+}) => {
+  const mode = () => dropDown(page).getByRole('radiogroup', { name: /^Approvals/ });
+  const choice = (name: string) => mode().getByRole('radio', { name, exact: true });
+  const shield = () => chip(page).locator('.lucide-shield-off');
+  /** Takes a choice in the chat on screen, and closes the drop-down. */
+  const approve = async (name: string) => {
+    await chip(page).click();
+    await choice(name).click();
+    await expect(choice(name)).toBeChecked();
+    await page.keyboard.press('Escape');
+    await expect(dropDown(page)).toBeHidden();
+  };
+
+  await newSession(page, 'Atlas', 'Ready to be trusted.');
+  const id = await openRow(project(page, 'Atlas')).getAttribute('data-session');
+  await approve('Off'); // this chat's own switch
+  await expect(shield()).toBeVisible();
+
+  // The bot's mode, from its bot chat: another than the one that it has.
+  await botRow(page, named.alpha).click();
+  await chip(page).click();
+  const was = await mode().getByRole('radio', { checked: true }).innerText();
+  await page.keyboard.press('Escape');
+  const other = was === 'Manual' ? 'Smart' : 'Manual';
+  await approve(other);
+
+  // A core that never heard of either choice reads both from the gateway.
+  const fresh = await startCore(['--gateway', fromRecipe('ORTZI_GATEWAY')]);
+  try {
+    await page.goto(`${site}/?bridge=${encodeURIComponent(fresh.address)}`);
+    await botRow(page, named.alpha).click();
+    await chip(page).click();
+    await expect(choice(other)).toBeChecked(TURN);
+    await page.keyboard.press('Escape');
+    await approve(was); // the rig's bot is as it was, for the tests after this one
+
+    await project(page, 'Atlas').locator(`.srow[data-session="${id}"]`).click();
+    await expect(said(page, 'Ready to be trusted.')).toBeVisible(TURN);
+    await expect(shield()).toBeVisible();
+  } finally {
+    await fresh.stop();
+  }
 });
 
 /**
@@ -491,12 +540,13 @@ test.describe('with a second model on the gateway', () => {
     site,
   }) => {
     await newSession(page, 'Atlas', 'Ready to switch.');
-    await expect(chip(page)).toHaveText('fake-model');
+    await expect(chipModel(page)).toHaveText('fake-model');
     await chip(page).click();
     await page.keyboard.type('other');
-    await modelPicker(page).getByRole('option', { name: /fake-other/ }).click();
-    await expect(chip(page)).toHaveText('fake-other');
-    await expect(effortChip(page)).toHaveText('High');
+    await dropDown(page).getByRole('option', { name: /fake-other/ }).click();
+    await page.keyboard.press('Escape');
+    await expect(chipModel(page)).toHaveText('fake-other');
+    await expect(chipEffort(page)).toHaveText('High');
 
     // A core that never heard of the choice reads it from the gateway.
     const id = await openRow(project(page, 'Atlas')).getAttribute('data-session');
@@ -506,8 +556,8 @@ test.describe('with a second model on the gateway', () => {
       await botRow(page, named.alpha).click();
       await project(page, 'Atlas').locator(`.srow[data-session="${id}"]`).click();
       await expect(said(page, 'Ready to switch.')).toBeVisible(TURN);
-      await expect(chip(page)).toHaveText('fake-other');
-      await expect(effortChip(page)).toHaveText('High');
+      await expect(chipModel(page)).toHaveText('fake-other');
+      await expect(chipEffort(page)).toHaveText('High');
     } finally {
       await fresh.stop();
     }
