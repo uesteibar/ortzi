@@ -284,6 +284,19 @@ impl Inner {
                     );
                 }
             }
+            Event::Ran {
+                conversation_id,
+                item_id,
+                answer,
+            } => {
+                let conv = self.world.conv_mut(&conversation_id);
+                let items = conv.into_iter().flat_map(|conv| &mut conv.items);
+                for item in items.filter(|item| item.id == item_id) {
+                    if let ItemBody::User { text, .. } = &item.body {
+                        item.body = slash::ran(text, &answer);
+                    }
+                }
+            }
             Event::Status {
                 conversation_id,
                 text,

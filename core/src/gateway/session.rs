@@ -43,6 +43,8 @@ pub(super) const ABOUT_TO_START: &str = "starting";
 const BUSY: [&str; 2] = ["working", ABOUT_TO_START];
 /// The status of a pending input that the running turn answers.
 const STARTED: &str = "started";
+/// How a turn ends that was not stopped and did not fail.
+const COMPLETED: &str = "complete";
 
 /// Stored session id → the status that the gateway gives it.
 pub(crate) type Statuses = BTreeMap<String, String>;
@@ -583,6 +585,11 @@ impl Thread {
 
     /// Whether the rows reach the end of a turn.
     fn stored(&self, turn: &Turn) -> bool {
+        // A command that was answered by itself has no row: it waits only for what is before it.
+        if turn.ran.is_some() {
+            let first = self.turns.first();
+            return first.is_some_and(|first| first.submission_id == turn.submission_id);
+        }
         match turn.final_row {
             Some(row) => self.rows.contains_key(&row),
             None => self.message_row(turn).is_some(),
@@ -593,7 +600,15 @@ impl Thread {
     fn retire(&mut self, index: usize) {
         let turn = self.turns.remove(index);
         self.done.insert(turn.submission_id.clone());
-        self.kept.keep(&self.rows, &turn);
+        if turn.ran.is_none() {
+            self.kept.keep(&self.rows, &turn);
+            return;
+        }
+        // It stays where it came: after what is stored, and before what was sent after it.
+        let next = self.turns.get(index).and_then(|t| self.message_row(t));
+        let mut before = self.rows.range(..next.unwrap_or(i64::MAX));
+        let after = before.next_back().map_or(0, |(row, _)| *row);
+        self.kept.keep_ran(after, &turn);
     }
 
     /// The turns that will get no more make room for a new one.
@@ -1570,11 +1585,31 @@ impl Sessions {
             }
             Signal::Complete(Complete {
                 text,
+                status,
+                usage,
                 persisted_turn,
             }) => {
                 thread.busy = false;
                 thread.ended = thread.ended.max(Some(at));
+                // The turn of a bot says what it used, or what it saved. Neither: no turn ran.
+                let alone = status.as_deref() == Some(COMPLETED)
+                    && usage.is_none()
+                    && persisted_turn.is_none();
                 match thread.receiving() {
+                    Some(turn) if alone && turn.may_have_run_alone() => {
+                        turn.ran = Some(text.unwrap_or_default());
+                        turn.ended = Some(Instant::now());
+                        let id = turn.submission_id.clone();
+                        let first = thread.turns.first();
+                        if first.is_some_and(|first| first.submission_id == id) {
+                            thread.retire(0);
+                        }
+                        if !thread.queue.next_comes() && !thread.turns.iter().any(Turn::receives) {
+                            conv.status = None;
+                        }
+                        // The command may have changed the session.
+                        read = true;
+                    }
                     Some(turn) => {
                         let persisted = persisted_turn.unwrap_or_default();
                         let of = persisted.submission_id;

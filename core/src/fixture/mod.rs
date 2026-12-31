@@ -196,6 +196,19 @@ impl Backend for FixtureBackend {
                 text,
                 ..
             } => {
+                if text.split_whitespace().next() == Some(catalog::ANSWERED) {
+                    let event = Event::Ran {
+                        conversation_id: conversation_id.clone(),
+                        item_id,
+                        answer: catalog::ANSWER.to_string(),
+                    };
+                    self.at(now_ms + THINKING_MS, &conversation_id, event);
+                    let ended = Event::TurnEnded {
+                        conversation_id: conversation_id.clone(),
+                    };
+                    self.at(now_ms + THINKING_MS, &conversation_id, ended);
+                    return Vec::new();
+                }
                 let bot = world.bot_name(&conversation_id);
                 let mut asks = asks::asked_for(&text, &item_id, &bot, now_ms);
                 asks.reverse();

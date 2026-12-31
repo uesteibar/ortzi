@@ -208,6 +208,12 @@ pub(crate) enum Event {
     TurnEnded {
         conversation_id: String,
     },
+    /// The message with this id was a command that was answered with no turn of the bot.
+    Ran {
+        conversation_id: String,
+        item_id: String,
+        answer: String,
+    },
     /// The queue runs again and nothing else will start it: the core sends the next one.
     QueueResumed {
         conversation_id: String,

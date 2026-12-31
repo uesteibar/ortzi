@@ -296,6 +296,9 @@ pub(crate) struct TextPlace {
 #[serde(default)]
 pub(crate) struct Complete {
     pub text: Option<String>,
+    pub status: Option<String>,
+    /// What the turn of the bot used. Absent when no turn ran: the gateway answered by itself.
+    pub usage: Option<Value>,
     pub persisted_turn: Option<PersistedTurn>,
 }
 

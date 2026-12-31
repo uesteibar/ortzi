@@ -341,6 +341,12 @@ impl Kept {
         self.marks.sort_by_key(|m| m.after_row);
     }
 
+    /// A command that was answered by itself, which no row will ever hold.
+    pub fn keep_ran(&mut self, after_row: i64, turn: &Turn) {
+        let items = turn.items(&Asked::default(), &[], &[]);
+        self.mark(after_row, Some(turn.sent()), items);
+    }
+
     /// The transcript was read anew: what is about rows that are no longer in it goes.
     pub fn forget_the_gone(&mut self, rows: &BTreeMap<i64, Row>) {
         self.names.retain(|row, _| rows.contains_key(row));
@@ -679,6 +685,7 @@ mod tests {
                 ItemBody::Reply { markdown, .. } => format!("reply: {markdown}"),
                 ItemBody::Receipt { text } => format!("receipt: {text}"),
                 ItemBody::Peer { from, markdown } => format!("peer {from}: {markdown}"),
+                ItemBody::Ran { command, line, .. } => format!("ran {command}: {line}"),
             })
             .collect()
     }

@@ -449,6 +449,15 @@ pub enum ItemBody {
     },
     /// What is left of an answered request, such as "Allowed once".
     Receipt { text: String },
+    /// A command that the gateway answered by itself, with no turn of the bot: one quiet line,
+    /// which opens to the whole answer. The gateway stores neither, so it goes with the app.
+    Ran {
+        /// What he typed, on one line.
+        command: String,
+        /// The first line of the answer, without markdown marks.
+        line: String,
+        markdown: String,
+    },
     /// A message that another bot sent to this one.
     Peer {
         /// The display name of that bot.

@@ -21,6 +21,7 @@ mod peer;
 mod pictures;
 mod pin;
 mod quota;
+mod ran;
 mod rename;
 mod requests;
 mod returning;

@@ -201,6 +201,7 @@ pub fn lines(conversation: &Conversation) -> Vec<String> {
         }
         ItemBody::Receipt { text } => format!("receipt: {text}"),
         ItemBody::Peer { from, markdown } => format!("peer {from}: {markdown}"),
+        ItemBody::Ran { command, line, .. } => format!("ran {command}: {line}"),
     };
     conversation.items.iter().map(|i| line(&i.body)).collect()
 }

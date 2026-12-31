@@ -14,7 +14,15 @@ files: Array<FileRef>, } | { "type": "reply", markdown: string, streaming: boole
 /**
  * The display name of the bot that this reply answers. Without one, it answers him.
  */
-to: string | null, } | { "type": "receipt", text: string, } | { "type": "peer", 
+to: string | null, } | { "type": "receipt", text: string, } | { "type": "ran", 
+/**
+ * What he typed, on one line.
+ */
+command: string, 
+/**
+ * The first line of the answer, without markdown marks.
+ */
+line: string, markdown: string, } | { "type": "peer", 
 /**
  * The display name of that bot.
  */

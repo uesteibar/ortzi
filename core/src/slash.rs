@@ -5,7 +5,8 @@ use std::cmp::Reverse;
 use std::collections::HashSet;
 
 use crate::finder::{self, At, Text};
-use crate::view::{SlashList, SlashRow};
+use crate::project;
+use crate::view::{ItemBody, SlashList, SlashRow};
 
 const SLASH: char = '/';
 /// The signs that the gateway can put before the text of a skill.
@@ -48,6 +49,15 @@ fn asked(text: &str) -> Option<&str> {
 /// Whether the text can start with a skill or a command: only then is a catalog of use.
 pub(crate) fn starts_one(text: &str) -> bool {
     text.starts_with(SLASH)
+}
+
+/// The quiet line of a command that was answered by itself.
+pub(crate) fn ran(typed: &str, answer: &str) -> ItemBody {
+    ItemBody::Ran {
+        command: typed.split_whitespace().collect::<Vec<_>>().join(" "),
+        line: project::first_line(answer),
+        markdown: answer.to_string(),
+    }
 }
 
 /// Whether there is a list for the text, once its catalog is here.

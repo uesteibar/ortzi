@@ -88,6 +88,14 @@ const SKILLS: [(&str, &str, u64, bool); 14] = [
 
 const COMMANDS: [&str; 3] = ["context", "usage", "plan"];
 
+/// The one command that the fixture answers by itself, and its answer.
+pub(super) const ANSWERED: &str = "/context";
+pub(super) const ANSWER: &str = "**Context** 12 000 of 200 000 tokens used (6%)\n\n\
+    - System and tools: 8 200\n\
+    - Skills: 1 400\n\
+    - This conversation: 2 400\n\n\
+    The conversation is shortened by itself when it reaches 160 000 tokens.";
+
 pub(super) fn catalog() -> Catalog {
     let skills = SKILLS.map(|(name, about, usage, bundled)| Skill {
         name: name.to_string(),
