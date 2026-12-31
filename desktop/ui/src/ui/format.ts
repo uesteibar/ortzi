@@ -27,6 +27,14 @@ export function when(timeMs: number, now: number): string {
   return `${date.getDate()} ${MONTHS[date.getMonth()]}`;
 }
 
+/** When a limit resets: the time, with its weekday on another day, or a date that is far away. */
+export function resets(timeMs: number, now: number): string {
+  const days = daysBetween(now, timeMs);
+  const date = new Date(timeMs);
+  if (days > 6) return `${date.getDate()} ${MONTHS[date.getMonth()]}`;
+  return days === 0 ? clock(timeMs) : `${WEEKDAYS[date.getDay()]} ${clock(timeMs)}`;
+}
+
 /** How long a request has waited. */
 export function since(sinceMs: number, now: number): string {
   const age = now - sinceMs;

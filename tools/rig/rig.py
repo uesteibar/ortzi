@@ -528,6 +528,37 @@ def restart(name):
         return summary(state)
 
 
+# What the made-up providers have left at first: label, percent used, minutes to the reset, scope.
+PLANS = {
+    "made-up-aster": [["Current session", 37, 170, "account"], ["Current week", 61, 5000, "account"],
+                      ["Large week", 88, 5000, "model"]],
+    "made-up-birch": [["Session", 4, 290, "account"], ["Weekly", 100, 1500, "account"]],
+    # Its read fails.
+    "made-up-cedar": None,
+}
+
+
+def plans(name):
+    """Give `alpha` and `beta` the made-up providers: one login of Aster for both, two accounts of Birch for `alpha`."""
+    state = load(name)
+    if not alive(state):
+        raise SystemExit(f"rig: {name} is not up")
+    home = Path(state["home"])
+    (home / "made-up-plans.json").write_text(json.dumps(PLANS))
+    for bot in ("alpha", "beta"):
+        profile = home / "profiles" / bot
+        shutil.copytree(TOOLS / "made_up_plans", profile / "plugins" / "model-providers" / "made-up-plans")
+        with open(profile / ".env", "a") as env:
+            env.write("MADE_UP_ASTER_API_KEY=made-up\nMADE_UP_CEDAR_API_KEY=made-up\n")
+    accounts = [{"id": f"made-up-{label.lower()}", "label": label, "auth_type": "api_key", "priority": priority,
+                 "source": "manual", "access_token": f"made-up-{label}", "base_url": "http://127.0.0.1:9/v1"}
+                for priority, label in enumerate(("Work", "Home"))]
+    # As `hermes auth add` writes it. A rig has no other login.
+    store = {"version": 1, "providers": {}, "credential_pool": {"made-up-birch": accounts}}
+    (home / "profiles" / "alpha" / "auth.json").write_text(json.dumps(store))
+    return restart(name)
+
+
 def states():
     return [json.loads(p.read_text()) for p in sorted((RIG / "homes").glob("*/rig.json"))]
 
@@ -570,6 +601,7 @@ def main():
     up_parser.add_argument("ref", nargs="?", default="")
     up_parser.add_argument("sign_in", nargs="?", default="", choices=["", PASSWORD_AUTH])
     sub.add_parser("restart").add_argument("name")
+    sub.add_parser("plans").add_argument("name")
     sub.add_parser("down").add_argument("name")
     sub.add_parser("status")
     long_parser = sub.add_parser("long")
@@ -583,6 +615,8 @@ def main():
         print(json.dumps(up(args.name, args.ref, args.sign_in)))
     elif args.command == "restart":
         print(json.dumps(restart(args.name)))
+    elif args.command == "plans":
+        print(json.dumps(plans(args.name)))
     elif args.command == "down":
         print(json.dumps(down(args.name)))
     elif args.command == "long":

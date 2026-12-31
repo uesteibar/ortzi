@@ -12,6 +12,7 @@ import { BotRow } from './BotRow';
 import { NeedsYou } from './NeedsYou';
 import { OrtziMark } from './OrtziMark';
 import { Pinned } from './Pinned';
+import { Quota } from './Quota';
 import { RailCard } from './RailCard';
 import { useRailCard } from './useRailCard';
 import { useSlide } from './useSlide';
@@ -79,7 +80,10 @@ export function BotColumn() {
       </section>
       <div className="c1foot">
         <UpdateLine rail={rail} />
-        {leaving && <OrtziMark />}
+        <div className="footrow">
+          <Quota />
+          {leaving && <OrtziMark />}
+        </div>
       </div>
       {rail && card && <RailCard card={card} />}
     </nav>
