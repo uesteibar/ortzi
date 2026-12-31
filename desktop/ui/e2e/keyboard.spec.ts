@@ -2,6 +2,8 @@
 import type { Locator, Page } from '@playwright/test';
 import { botRow, expect, test } from './harness';
 
+const CONTROLS = 'Model, effort and approvals';
+
 const sessions = (app: Page) => app.getByRole('complementary', { name: 'Sessions' });
 const main = (app: Page) => app.getByRole('main');
 const heading = (app: Page) => main(app).getByRole('heading', { level: 1 });
@@ -175,34 +177,32 @@ test.describe('in a chat', () => {
     await expect(field(app)).toHaveValue('half a thought');
   });
 
-  test('⇧⌘M opens the models, ⇧⌘E the efforts, ⌘U the file chooser', async ({ app }) => {
+  test('⇧⌘M, ⇧⌘E and ⇧⌘A open the one drop-down, ⌘U the file chooser', async ({ app }) => {
     await openSession(app, CONTRACT);
     // Listened for from here: a chooser that opens right after the listener is added can be missed.
     const chooser = app.waitForEvent('filechooser');
-    const models = app.getByRole('dialog', { name: 'Model', exact: true });
-    const efforts = app.getByRole('dialog', { name: 'Effort', exact: true });
-    // The effort has its chip, and its key, once the list has said the model's levels.
-    await expect(app.getByTitle('Effort', { exact: true })).toBeVisible();
+    const dropDown = app.getByRole('dialog', { name: CONTROLS, exact: true });
+    const effort = dropDown.getByRole('radiogroup', { name: 'Effort' }).getByRole('radio', { checked: true });
+    // The effort has its part, and its key, once the list has said the model's levels.
+    await expect(app.getByTitle(CONTROLS, { exact: true }).locator('.lvl')).toBeVisible();
     await app.keyboard.press('Control+Shift+M');
-    await expect(models).toBeVisible();
-    // One popover at a time: each of the two keys takes the place of the other popover.
+    await expect(dropDown.getByRole('textbox')).toBeFocused();
     await app.keyboard.press('Control+Shift+E');
-    await expect(efforts).toBeVisible();
-    await expect(models).toHaveCount(0);
-    await app.keyboard.press('Control+Shift+M');
-    await expect(models).toBeVisible();
-    await expect(efforts).toHaveCount(0);
+    await expect(effort).toBeFocused();
+    await expect(dropDown).toHaveCount(1);
     await app.keyboard.press('Escape');
-    await expect(models).toHaveCount(0);
+    await expect(dropDown).toHaveCount(0);
 
     await app.keyboard.press('Control+u');
     await chooser;
   });
 
-  test('the sheet and the finder have ⇧⌘E, and Tab leaves the efforts', async ({ app }) => {
+  test('the sheet and the finder have ⇧⌘E, and no bare letter is a command in the drop-down', async ({
+    app,
+  }) => {
     await openSession(app, CONTRACT);
     // The finder offers what is on screen when it opens.
-    await expect(app.getByTitle('Effort', { exact: true })).toBeVisible();
+    await expect(app.getByTitle(CONTROLS, { exact: true }).locator('.lvl')).toBeVisible();
     await app.keyboard.press('Control+/');
     await expect(sheet(app).locator('.help-r', { hasText: 'Change the effort' })).toContainText('E');
     await app.keyboard.press('Escape');
@@ -212,13 +212,14 @@ test.describe('in a chat', () => {
     await app.keyboard.type('change the effort');
     await expect(finder.getByRole('option').first()).toContainText('Change the effort');
     await app.keyboard.press('Enter');
-    const efforts = app.getByRole('dialog', { name: 'Effort', exact: true });
-    await expect(efforts).toBeVisible();
+    const dropDown = app.getByRole('dialog', { name: CONTROLS, exact: true });
+    const effort = dropDown.getByRole('radiogroup', { name: 'Effort' }).getByRole('radio', { checked: true });
+    await expect(effort).toBeFocused();
 
-    // Nothing behind it takes the focus.
-    await app.keyboard.press('Tab');
-    await expect(efforts).toHaveCount(0);
-    await expect(field(app)).toBeFocused();
+    // R renames the session when the drop-down is not there.
+    await app.keyboard.press('r');
+    await expect(app.getByRole('textbox', { name: 'Session title' })).toHaveCount(0);
+    await expect(effort).toBeFocused();
   });
 
   test('T opens the running tasks, ⌘↓ goes to the newest message, R renames', async ({ app }) => {

@@ -223,7 +223,7 @@ A centred panel like the update panel, titled "Settings". Esc and a press outsid
   - A task that the gateway can stop has a quiet grey "Stop" on its row, "Stopping…" and off while the order is out; a refusal shows its reason on the row. In the open list ↑ ↓ move, `X` stops the focused row, Esc closes, and Tab out of it closes it.
   - A press on a row shows the whole command of a process, or the whole goal of a sub-agent, and a second press closes it; a quiet chevron after the title says so. The text stands under the row's line in a sunk block (mono for a command, normal type for a goal), wrapped with its line breaks kept, scrolling inside its own box beyond 200 px, and can be selected and copied; a press or a drag in the block leaves it open. Where only the start is known, one quiet grey line says "The gateway sent only the start". Rows open on their own and all start closed. An opened text scrolls into view, without moving what is already visible; a row taller than the list starts at its line. The list scrolls within itself, up to 420 px and half the window. Enter and Space open and close the focused row.
 - **Selecting text** (desktop): the text of every message, code block, receipt and opened "Message from" block can be selected and copied, also across messages. Controls and the times that show on hover are not selectable.
-- **Composer:** text field, attach, microphone, send. On the desktop also two quiet chips for the model and its effort such as "Opus 5.6" and "High" (see "Model picker") and a third for the approvals (see "Approvals"). The focused composer on the desktop has an ink border and no ring outside it. On the phone the microphone and send share one place (the microphone when the composer is empty, send when it has text), decided by the owner on 2026-12-29.
+- **Composer:** text field, attach, microphone, send. On the desktop also one quiet chip for the model and its effort, "Opus 5.6" and, in lighter grey, "High", which opens one drop-down for the model, the effort and the approvals (see "Model picker"; one chip decided by the owner on 2026-12-31). The focused composer on the desktop has an ink border and no ring outside it. On the phone the microphone and send share one place (the microphone when the composer is empty, send when it has text), decided by the owner on 2026-12-29.
   - On the phone one name opens everything, decided by the owner on 2026-12-31. At rest the composer is one row: paperclip, the field, the microphone, and Stop while a turn runs. It opens to two rows when the field has the focus, holds text or files, a queued message is being edited, or the sheet is open: the text above, and under it one row, never a second, at any width: paperclip, the name, the buttons. It opens and closes in 200 ms without a bounce, and at once with reduced motion.
   - The name is one quiet control, 48 dp high: "Opus 5.6" and, in lighter grey, "High", with no chevron. A model with no effort setting shows its name alone. A name that does not fit is cut with an ellipsis and the effort stays whole. While approvals are Off a crossed shield stands before the name, and at rest as a 48 dp button before the microphone; Ask, Manual and Smart show no mark. The name and the shield open the sheet. TalkBack reads "Model Opus 5.6, effort High, approvals Ask".
   - Steer is the round arrow, like Send, and TalkBack says "Send as a steer"; "Queue" stays a word beside it. While a queued message is edited: "Cancel" as a word and a round check, "Save queued message" to TalkBack.
@@ -289,29 +289,32 @@ Entry points on desktop:
 
 ## Model picker
 
-On the desktop, in place of the picker of mock round 3, the composer of a chat and of a new-session draft has two quiet chips, each with its own popover (the owner chose two, as on the phone, on 2026-12-30): the model, "Opus 5.6", and next to it the effort, "High". A popover grows from its chip in 140 ms, one at a time, and a press outside it only closes it.
+On the desktop, in place of the picker of mock round 3, the composer of a chat and of a new-session draft has **one chip that opens one drop-down** with the model, the effort and the approvals, as the phone's one name opens one sheet (decided by the owner on 2026-12-31, in place of the separate chips of 2026-12-30). It is the same at every width.
 
-**The model chip** (`⇧⌘M` or a press) opens a popover of 340 by 420 px:
+**The chip** says the model's name, then in lighter grey the level in use, "Opus 5.6 High", with a chevron. A model with no levels shows its name alone. While approvals are Off a crossed shield stands before the name; Ask, Manual and Smart show no mark. In a narrow row the chip's text is cut from its end, so the effort goes before the name, and the shield and the chevron stay. A screen reader hears "Model Opus 5.6, effort High, approvals Ask".
 
-- A search field at the top, "Search models". It has the focus.
-- The models that he keeps, in groups by provider: a check on the one in use, the name, and at the right in grey the effort that the model remembers.
-- In a new-session draft the row of the model in use shows the draft's level.
+**The drop-down** (`⇧⌘M` or a press) grows from the chip in 140 ms, 340 by 420 px, less in a low window. A press outside it only closes it. From the top:
+
+- A search field, "Search models". It has the focus.
+- The models that he keeps, in groups by provider: a check on the one in use, the name, and at the right in grey the effort that the model remembers. In a new-session draft the row of the model in use shows the draft's level. This list is what scrolls.
+- **Effort:** every level that the model really has, in the gateway's order, "X-high" for extra high, side by side and on more lines where they do not fit, the one in use marked in soft grey. A model with no levels has no effort section.
+- **Approvals:** see "Approvals".
 - A foot: "Edit list", and the keys.
-- A press on a model uses it and closes. Keys: ↑ ↓ move, ↵ uses the row, Esc closes and sends nothing.
+
+It stays open while he chooses: a press on a model uses it, and the effort under it follows; a press on a level or a choice takes it. Esc or a press outside closes, and Esc there never stops a turn.
+
 - Search reaches every model, to use one once without keeping it; a match shows its provider at the right. No match: "No model matches.".
-- "Edit list" turns the popover into all the models, each with a checkbox; search filters it; "Done" or Esc goes back.
+- "Edit list" turns the list into all the models, each with a checkbox; search filters it; "Done" or Esc goes back.
+- Keys: in the search field ↑ ↓ move and ↵ uses the row. `⇧⌘E` opens the drop-down with the level in use focused, and `⇧⌘A` with the approval choice in use focused. With it open, each of the three keys moves to its own part, and closes it from there. ← → move within a part, ↵ or Space takes the choice, ⇥ goes from part to part and to the buttons, and stays inside. No letter is a command while it is open.
 
-**The effort chip** always says the level in use for the model in use, so it changes with the model: to the level that the model remembers, else, in a chat, the chat's own or the nearest that the model has, and in a draft the one the model starts with. A model with no levels has no effort chip, and the model chip stands alone. `⇧⌘E` or a press opens a small popover from the chip:
+The level in use is that of the model in use, so it changes with the model: to the level that the model remembers, else, in a chat, the chat's own or the nearest that the model has, and in a draft the one the model starts with.
 
-- One quiet title line, "Effort · Opus 5.6", then one row for each level that the model really has, in the gateway's order, "X-high" for extra high, with a check on the one in use. No search.
-- It opens with the level in use marked. ↑ ↓ move, ↵ or a press takes the level and closes, Esc or Tab closes. No letter is a command while it is open.
+When the gateway refuses a model or a level, the chip keeps the old value and one grey line under the composer says why, with the gateway's reason, until his next choice or message in that conversation. The drop-down covers that line, so it says it at its top too.
 
-When the gateway refuses a model or a level, the chip keeps the old value and one grey line under the composer says why, with the gateway's reason, until his next choice or message in that conversation.
+**A guarded model and a fallback** (both shells, in the place of that grey line; no dialog and no colour). "The chip" here is the name on the phone:
 
-**A guarded model and a fallback** (both shells, in the place of that grey line; no dialog and no colour). "The chips" here are the name on the phone:
-
-- When the gateway asks before it takes a model (a high price, terms on the data), the chips keep the old value, and the line is the gateway's own sentence with one quiet text button, "Use it" (Enter on the focused button; on the phone a 48 dp target). A long sentence scrolls. It goes with his yes, his next choice, or a message.
-- When the last turn ran on another model than the one he chose, the chips show the model that ran and the line says so, with the gateway's reason when it is known: "GPT-6.2 Sol could not respond (authentication failed). Opus 5.6 answered." It goes when the chosen model answers again, or with a new choice.
+- When the gateway asks before it takes a model (a high price, terms on the data), the chip keeps the old value, and the line is the gateway's own sentence with one quiet text button, "Use it" (Enter on the focused button; on the phone a 48 dp target). A long sentence scrolls. It goes with his yes, his next choice, or a message.
+- When the last turn ran on another model than the one he chose, the chip shows the model that ran and the line says so, with the gateway's reason when it is known: "GPT-6.2 Sol could not respond (authentication failed). Opus 5.6 answered." It goes when the chosen model answers again, or with a new choice.
 
 On the phone these lines take the place of the ones above. One name in the composer opens one bottom sheet for the model, the effort and the approvals, decided by the owner on 2026-12-31 (see "Composer" for the name). The sheet stays open while he changes things; a drag down, Back or a tap outside closes it. A long sheet scrolls inside itself. From the top:
 
@@ -323,7 +326,7 @@ On the phone these lines take the place of the ones above. One name in the compo
 
 "All models" opens the model sheet; a pick there, or Back, returns to the sheet above.
 - It takes about 70 % of the screen. The header row is the search field, without the focus, and the quiet text button "Edit list".
-- Empty query: the models that he keeps, in groups by provider as the core gives them: a check at the left of the one in use, the name, and at the right in grey the effort that the model remembers, or nothing. In a new-session draft the row of the model in use shows the draft's level, as the effort chip does. An empty list is one line, "No model is on your list."
+- Empty query: the models that he keeps, in groups by provider as the core gives them: a check at the left of the one in use, the name, and at the right in grey the effort that the model remembers, or nothing. In a new-session draft the row of the model in use shows the draft's level, as the composer does. An empty list is one line, "No model is on your list."
 - With a query: every model, also one that he does not keep, each with its provider.
 - "Edit list": every model with a checkbox, the search field filters, "Done" goes back.
 - A tap on a model uses it and goes back to the sheet above.
@@ -331,7 +334,7 @@ On the phone these lines take the place of the ones above. One name in the compo
 
 ## Approvals
 
-Whether a chat asks before a risky action, chosen in the composer (decided by the owner on 2026-12-30). On the desktop a third chip after the effort: a shield and the choice in use, crossed for Off. On the phone a section of the composer's sheet (decided by the owner on 2026-12-31), and a crossed shield in the composer only for Off (see "Composer"). White and grey only: Off is not magenta and not red.
+Whether a chat asks before a risky action, chosen in the composer (decided by the owner on 2026-12-30). A section of the composer's drop-down on the desktop and of its sheet on the phone (decided by the owner on 2026-12-31), and a crossed shield in the composer only for Off (see "Composer" and "Model picker"). White and grey only: Off is not magenta and not red.
 
 | Where | Title | Rows |
 | --- | --- | --- |
@@ -339,8 +342,8 @@ Whether a chat asks before a risky action, chosen in the composer (decided by th
 | Session and its draft (sets this chat's switch) | "Approvals · this chat" | Ask, "As <bot> is set: Smart". Off, "Run without asking, in this chat only". |
 
 - A new session starts on Ask. When the bot is set to Off, its sessions show Off, and the Ask row is disabled and says "<bot> is set to Off. Change it in its bot chat."
-- On the desktop a press or `⇧⌘A` opens a popover with the keys of the effort one. On the phone the section is the title, a control with two or three parts, and one line under it for the part in use; when a part is disabled the line says why instead. A tap takes the choice and leaves the sheet open.
-- There is no chip or control until the value is read from the gateway: a wrong "Ask" is the worst fault. Until then the phone's sheet says "Approvals" and "Not read yet".
+- The section is the title, a control with two or three parts, and one line under it for the part in use; when a part is disabled the line says why instead. A press takes the choice and leaves the drop-down or the sheet open. On the desktop `⇧⌘A` goes to it.
+- There is no mark or control until the value is read from the gateway: a wrong "Ask" is the worst fault. Until then the desktop's drop-down has no approvals part, and the phone's sheet says "Approvals" and "Not read yet".
 - In a bot chat whose own switch is on, the choice in use is Off, and a pick of any mode turns that switch off.
 - A change that the gateway refuses leaves the old value, and the grey line of the composer says why.
 - The switch of a new session is set before its first message. If it cannot be set, the message still goes, and the line says so.
@@ -429,7 +432,7 @@ Only a release build checks for updates (at start, every six hours while open, a
 
 Desktop. Everything can be done without the mouse. The owner approved the map; it lives in one list in the code (`desktop/ui/src/ui/keymap.ts`), and the help sheet, the key caps and the finder's commands come from that list.
 
-- **Two kinds of keys.** A single letter acts on what has the focus, and never fires in a text field, a menu search or anything else that is written in. A key with ⌘ (or Ctrl) works everywhere.
+- **Two kinds of keys.** A single letter acts on what has the focus, and never fires in a text field, a menu search, anything else that is written in, or the composer's drop-down. A key with ⌘ (or Ctrl) works everywhere.
 - **Esc** does one thing per press. An open layer takes it first (the finder, the help sheet, a menu, a popover, a dialog, the running tasks, a title being renamed, a filter with text in it, the edit of a queued message). Then, if a turn of the open chat runs, Esc stops it, also from the composer, which keeps its focus and text. With no turn it leaves a field first, or leaves an empty draft. A held Esc stops nothing. During a voice recording or an input method composition it stops nothing.
 - **One thing has the focus at a time, and it always shows:** a dark 2 px ink ring. The composer shows it with an ink border.
 - **A focused row shows at most three key caps**, at its right end, in place of its time where it has one. They are the most used for that kind of row: a session ↵ E R (no E where it cannot be archived), a project header ↵ C, a bot ↵ P, the bot chat ↵ U. Every other key of the row still works and is in the help sheet. The rail has no room for caps.

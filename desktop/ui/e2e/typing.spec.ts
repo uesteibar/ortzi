@@ -142,8 +142,8 @@ for (const [door, go] of [
     await app.keyboard.press('Escape');
   }],
   ['the models close', async (app: Page) => {
-    await main(app).getByRole('button', { name: 'Opus 5.6' }).click();
-    await expect(app.getByRole('dialog', { name: 'Model' })).toBeVisible();
+    await main(app).getByRole('button', { name: /^Model Opus 5\.6/ }).click();
+    await expect(app.getByRole('dialog', { name: 'Model, effort and approvals' })).toBeVisible();
     await app.keyboard.press('Escape');
   }],
   ['he asks for the composer with its key', (app: Page) => app.keyboard.press('Control+l')],
