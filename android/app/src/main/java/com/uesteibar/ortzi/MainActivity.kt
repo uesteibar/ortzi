@@ -98,10 +98,10 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun handleShareIntent(intent: Intent?) {
-        val uris = extractSharedUris(intent)
-        if (uris.isNotEmpty()) {
-            ortziState.receiveSharedUris(uris)
-        }
+        if (intent == null) return
+        // From Recents, Android gives a task's first intent again once its activity is gone: it was used.
+        if (intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0) return
+        ortziState.receiveShare(extractSharedUris(intent), extractSharedText(intent))
     }
 
     override fun onStart() {
@@ -120,8 +120,12 @@ class MainActivity : ComponentActivity() {
         fun demoIntent(context: Context): Intent =
             Intent(context, MainActivity::class.java).putExtra(EXTRA_DEMO_MODE, true)
 
-        fun extractSharedUris(intent: Intent?): List<String> {
-            if (intent == null) return emptyList()
+        private fun extractSharedText(intent: Intent): String? {
+            if (intent.action != Intent.ACTION_SEND && intent.action != Intent.ACTION_SEND_MULTIPLE) return null
+            return intent.getCharSequenceExtra(Intent.EXTRA_TEXT)?.toString()?.trim()?.takeIf { it.isNotEmpty() }
+        }
+
+        private fun extractSharedUris(intent: Intent): List<String> {
             val result = LinkedHashSet<String>()
             when (intent.action) {
                 Intent.ACTION_SEND -> {
@@ -148,7 +152,9 @@ class MainActivity : ComponentActivity() {
 
                 else -> return emptyList()
             }
-            if (result.isEmpty()) {
+            // Beside a shared text, the clip holds only a picture for the share sheet.
+            val textShare = intent.type?.startsWith("text/") == true && extractSharedText(intent) != null
+            if (result.isEmpty() && !textShare) {
                 val clip = intent.clipData
                 if (clip != null) {
                     for (i in 0 until clip.itemCount) {
