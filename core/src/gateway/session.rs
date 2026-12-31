@@ -1502,14 +1502,12 @@ impl Sessions {
             Signal::Delta(place) => {
                 conv.set_status(now_ms, WRITING);
                 if let Some(turn) = thread.receiving().filter(|t| ours(t, &place)) {
-                    turn.arrived(now_ms);
-                    turn.place(&place);
+                    turn.place(&place, now_ms);
                 }
             }
             Signal::Interim(place) => {
                 if let Some(turn) = thread.receiving().filter(|t| ours(t, &place)) {
-                    turn.arrived(now_ms);
-                    turn.whole(place);
+                    turn.whole(place, now_ms);
                 }
             }
             Signal::ToolStarted { name, call } => {
@@ -1555,8 +1553,7 @@ impl Sessions {
                         let of = persisted.submission_id;
                         if of.is_none_or(|of| of == turn.submission_id) {
                             turn.final_row = persisted.final_assistant_row_id;
-                            turn.arrived(now_ms);
-                            turn.finish(&text.unwrap_or_default());
+                            turn.finish(&text.unwrap_or_default(), now_ms);
                             turn.ended = Some(Instant::now());
                             read = true;
                         }

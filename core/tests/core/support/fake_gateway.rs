@@ -62,7 +62,7 @@ pub struct State {
     /// While set, the network passes nothing and says nothing: what meets it, a new connection or
     /// a socket that is open, stays dead also when this is over.
     pub hole: bool,
-    /// How many connections met the hole.
+    /// How many open sockets met the hole. A REST call that meets it says nothing of them.
     pub swallowed: u32,
     /// How many connections were tried.
     pub dials: u32,
@@ -419,6 +419,14 @@ impl FakeGateway {
 
 /// Never comes back while the network passes nothing.
 async fn hole(state: &Mutex<State>) {
+    let hole = state.lock().unwrap().hole;
+    if hole {
+        std::future::pending::<()>().await;
+    }
+}
+
+/// The same for a socket that is open.
+async fn socket_hole(state: &Mutex<State>) {
     let hole = {
         let mut state = state.lock().unwrap();
         state.swallowed += u32::from(state.hole);
@@ -823,7 +831,7 @@ async fn socket(
     loop {
         tokio::select! {
             message = socket.next() => {
-                hole(&state).await;
+                socket_hole(&state).await;
                 let Some(Ok(message)) = message else { return };
                 let Message::Text(text) = message else { continue };
                 let frame: Value = serde_json::from_str(&text).unwrap();
@@ -884,7 +892,7 @@ async fn socket(
                 }
             }
             event = events.recv() => {
-                hole(&state).await;
+                socket_hole(&state).await;
                 let Ok(Some(event)) = event else { return };
                 if socket.send(Message::text(event)).await.is_err() {
                     return;

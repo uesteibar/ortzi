@@ -11,6 +11,7 @@ mod gateway;
 mod guard;
 mod intents;
 mod late;
+mod messages;
 mod models;
 mod notes;
 mod opening;

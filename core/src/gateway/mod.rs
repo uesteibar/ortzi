@@ -31,6 +31,8 @@ use serde_json::json;
 use tokio::sync::mpsc;
 use uuid::Uuid;
 
+pub(crate) use self::map::first_message;
+
 use self::auth::SignIn;
 use self::engine::{Answer, Engine, Order};
 use self::link::{Address, Credential};
