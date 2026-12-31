@@ -11,7 +11,7 @@ use super::attach;
 use super::catalog;
 use super::face::{self, face};
 use super::link::LinkError;
-use super::map::{self, Kept, WORKING, WRITING};
+use super::map::{self, Kept};
 use super::notes;
 use super::pictures::Pictures;
 use super::queue::{Replacement, Waiting};
@@ -26,6 +26,7 @@ use super::wire::{
 use super::words::words;
 use crate::backend::Attached;
 use crate::state::{Bot, Conv, Fallback, Model, Offer, Project, Question, World};
+use crate::steps::{self, WORKING, WRITING, Work};
 use crate::view::*;
 
 /// How the gateway answered a change: taken, stopped by a guard, or refused, with the reason when
@@ -214,6 +215,8 @@ struct Thread {
     /// The session that carries the bot chat on after a compression.
     resolved_id: Option<String>,
     rows: BTreeMap<i64, Row>,
+    /// What the bot did between the row before them and the first of them.
+    before: Vec<Work>,
     /// The long commands that the rows and the tool events told of.
     commands: Commands,
     /// The subagents that its bot started, and how each is.
@@ -253,6 +256,10 @@ struct Thread {
     reading_older: bool,
     /// The gateway runs a turn.
     busy: bool,
+    /// When the last one ended, by the clock of this device.
+    free_ms: i64,
+    /// What is applied now happened before, at a time that nothing says.
+    replays: bool,
     /// The newest reply he saw, or the last activity at start.
     seen_ms: Option<i64>,
     /// The gateway's read mark as it was heard last.
@@ -563,13 +570,65 @@ impl Thread {
         map::message_row(&self.rows, &turn.sent(), &self.kept)
     }
 
+    /// The turn that the status line is about: the one that runs, or waits to, else the last one
+    /// that waits for its rows.
+    fn at_work(&self) -> Option<&Turn> {
+        let mut turns = self
+            .turns
+            .iter()
+            .filter(|turn| turn.live() && !turn.stopped);
+        let receives = |turn: &&Turn| turn.receives();
+        let started = turns.clone().find(|turn| turn.receives() && turn.started);
+        started
+            .or_else(|| turns.clone().find(receives))
+            .or_else(|| turns.next_back())
+    }
+
+    /// Whether a turn began before the held rows: it was taken up in its middle, and they do not
+    /// have its message.
+    fn cut_off(&self, turn: &Turn) -> bool {
+        turn.began_ms.is_none() && self.message_row(turn).is_none()
+    }
+
+    /// What the rows say that the bot did in a turn.
+    fn stored_steps(&self, turn: &Turn) -> Vec<Work> {
+        let own = self.message_row(turn);
+        if own.is_none() && !self.cut_off(turn) {
+            return Vec::new();
+        }
+        map::stored_steps(&self.rows, own, &self.before, &self.kept)
+    }
+
+    /// When the turn of the status line began, and its steps.
+    fn doing(&self) -> Option<(i64, Vec<Work>)> {
+        let turn = self.at_work()?;
+        let own = self.message_row(turn).and_then(|own| self.rows.get(&own));
+        let stored_ms = || own?.timestamp.map(map::millis);
+        let began_ms = turn.began_ms.or_else(stored_ms);
+        let steps = turn.did(self.stored_steps(turn));
+        Some((began_ms.unwrap_or(turn.bubble.time_ms), steps))
+    }
+
     fn items(&self, bots: &[Bot]) -> Vec<Item> {
-        let (mut items, asked) = map::items(&self.rows, self.live_from(), &self.kept, bots);
-        items.extend(self.turns.iter().flat_map(|turn| {
+        let at_work = self.at_work();
+        let before = map::Before {
+            steps: &self.before,
+            more: self.older.is_some(),
+            runs: at_work.is_some_and(|turn| self.cut_off(turn)),
+        };
+        let (mut items, asked) =
+            map::items(&self.rows, &before, self.live_from(), &self.kept, bots);
+        for turn in &self.turns {
             let own = self.message_row(turn).filter(|_| turn.missed());
             let stored = own.map_or_else(Vec::new, |own| map::stored_after(&self.rows, own));
-            turn.items(&asked, bots, &stored)
-        }));
+            let from = items.len();
+            items.extend(turn.items(&asked, bots, &stored));
+            let waits = at_work.is_some_and(|at_work| std::ptr::eq(at_work, turn));
+            if turn.over || turn.stopped || turn.ended.is_some() && !waits {
+                let worked = turn.worked(self.stored_steps(turn), !self.cut_off(turn));
+                worked.put(&mut items, from);
+            }
+        }
         for item in &mut items {
             if let ItemBody::User { voice_seconds, .. } = &mut item.body {
                 *voice_seconds = self.voices.get(&item.id).copied();
@@ -690,6 +749,9 @@ impl Thread {
                 self.retire_the_over();
                 let mut turn = Turn::new(bubble, id.clone());
                 turn.unsaid = !notes::is_his(input);
+                if self.replays {
+                    turn.began_ms = None;
+                }
                 if turn.unsaid {
                     turn.reports = subagents::reports(&text);
                 }
@@ -700,7 +762,7 @@ impl Thread {
         if self.turns[at].started {
             return;
         }
-        self.turns[at].started = true;
+        self.turns[at].start(self.free_ms);
         self.turns[at].turn_id = self.turn_id.clone();
         let waiting = self.turns[..at]
             .iter()
@@ -796,6 +858,12 @@ fn one_line(text: &str) -> String {
         .to_string()
 }
 
+/// When something was last said. What a turn did is no news of its own.
+fn last_ms(items: &[Item]) -> Option<i64> {
+    let said = |item: &&Item| !matches!(item.body, ItemBody::Worked { .. });
+    items.iter().rfind(said).map(|item| item.time_ms)
+}
+
 /// The first line of a preview or a name of the gateway, which it may have cut from a note.
 fn listed_line(text: Option<&str>) -> String {
     let line = one_line(&words(attach::listed(text.unwrap_or_default())));
@@ -868,13 +936,18 @@ impl Sessions {
             return;
         };
         conv.items = items;
+        if let Some(status) = &mut conv.status {
+            let (began_ms, steps) = thread
+                .doing()
+                .unwrap_or_else(|| (status.started_at_ms, Vec::new()));
+            status.started_at_ms = began_ms;
+            status.steps = steps;
+        }
         thread.commands.complete(&mut conv.tasks);
         // The gateway gives a cursor as long as there is a row before the ones it has given.
         conv.has_older = thread.older.is_some();
         conv.queue = thread.queue.view();
-        if let Some(last) = conv.items.last() {
-            conv.updated_ms = conv.updated_ms.max(last.time_ms);
-        }
+        conv.updated_ms = conv.updated_ms.max(last_ms(&conv.items).unwrap_or(0));
     }
 
     /// Says, or stops saying, that the last turn of a conversation ran on another model than the
@@ -1301,6 +1374,23 @@ impl Sessions {
         events: Vec<(Instant, Signal)>,
         now_ms: i64,
     ) -> bool {
+        self.threads.entry(id.to_string()).or_default().replays = true;
+        let read = self.replay(world, id, answer, events, now_ms);
+        if let Some(thread) = self.threads.get_mut(id) {
+            thread.replays = false;
+        }
+        self.say_fallback(world, id);
+        read
+    }
+
+    fn replay(
+        &mut self,
+        world: &mut World,
+        id: &str,
+        answer: Option<Reported>,
+        events: Vec<(Instant, Signal)>,
+        now_ms: i64,
+    ) -> bool {
         let mut read = false;
         // First what the replayed events build on: the inputs, and that a turn runs. That none
         // runs is for after them, or the turn would end before its last words.
@@ -1325,8 +1415,15 @@ impl Sessions {
         if let Some(answer) = answer.filter(|_| !told) {
             read |= self.apply_answer(world, id, answer, now_ms);
         }
-        self.say_fallback(world, id);
         read
+    }
+
+    /// The line has said a step that is over for long enough.
+    pub fn step_rests(&self, world: &mut World, id: &str, step_id: &str) {
+        let conv = world.conv_mut(id);
+        if let Some(status) = conv.and_then(|conv| conv.status.as_mut()) {
+            status.rest(step_id);
+        }
     }
 
     /// What the gateway answered about a session. What it says of anything that changed since
@@ -1358,7 +1455,15 @@ impl Sessions {
                 };
             }
         }
-        self.apply_at(world, id, Signal::Info(state), asked, now_ms)
+        // A turn that it names began some time before.
+        let replays = |sessions: &mut Self, replays: bool| {
+            let thread = sessions.threads.get_mut(id);
+            thread.is_some_and(|thread| std::mem::replace(&mut thread.replays, replays))
+        };
+        let before = replays(self, true);
+        let read = self.apply_at(world, id, Signal::Info(state), asked, now_ms);
+        replays(self, before);
+        read
     }
 
     /// The submissions whose turns have started and not ended.
@@ -1459,8 +1564,14 @@ impl Sessions {
         thread.older = page.next_cursor.clone();
         page.calls().for_each(|call| thread.commands.learn(call));
         let first = thread.rows.keys().next().copied();
-        let rows = page.into_rows().into_iter();
-        let rows = rows.filter(|(row, _)| first.is_none_or(|first| *row < first));
+        let (steps, mut rows) = page.into_rows();
+        rows.retain(|(row, _)| first.is_none_or(|first| *row < first));
+        let mut before = steps;
+        // What the bot did after the last of these rows was held as what came before the first.
+        let last = rows.last_mut().map(|(_, row)| &mut row.steps);
+        let held = std::mem::take(&mut thread.before);
+        steps::join(last.unwrap_or(&mut before), held);
+        thread.before = before;
         thread.rows.extend(rows);
         self.compose(world, id);
     }
@@ -1495,9 +1606,14 @@ impl Sessions {
             }
             if thread.rows.is_empty() {
                 thread.older = page.next_cursor.clone();
+                thread.before.clear();
             }
             let reset = page.reset;
-            thread.rows.extend(page.into_rows());
+            let (steps, rows) = page.into_rows();
+            let last_held = thread.rows.values_mut().next_back();
+            let held = last_held.map_or(&mut thread.before, |row| &mut row.steps);
+            steps::join(held, steps);
+            thread.rows.extend(rows);
             if reset {
                 thread.kept.forget_the_gone(&thread.rows, last);
             }
@@ -1598,6 +1714,7 @@ impl Sessions {
         let ours = |turn: &Turn, place: &TextPlace| {
             turn.turn_id.is_none() || turn.turn_id == place.turn_id
         };
+        let free_ms = thread.free_ms;
         let mut read = false;
         let mut guard = None;
         match signal {
@@ -1624,7 +1741,7 @@ impl Sessions {
                     }
                     None => match thread.receiving() {
                         Some(turn) if !turn.started => {
-                            turn.started = true;
+                            turn.start(free_ms);
                             turn.turn_id = turn_id;
                         }
                         Some(_) => {}
@@ -1650,16 +1767,28 @@ impl Sessions {
                 }
             }
             Signal::Interim(place) => {
+                // It has said that. What comes next is not known yet.
+                if conv.status.is_some() {
+                    conv.set_status(now_ms, WORKING);
+                }
                 if let Some(turn) = thread.receiving().filter(|t| ours(t, &place)) {
                     turn.whole(place, now_ms);
                 }
             }
+            Signal::ToolComing => {
+                conv.set_status(now_ms, WORKING);
+                read = thread.receiving().is_some_and(|turn| turn.needs_rows());
+            }
             Signal::ToolStarted {
-                name,
+                step,
                 call,
                 delegation,
             } => {
-                conv.set_status(now_ms, map::status_phrase(&name));
+                conv.set_status(now_ms, WORKING);
+                let live = !thread.replays;
+                if let (Some(step), Some(turn)) = (step, thread.receiving()) {
+                    turn.step(*step, live, now_ms);
+                }
                 call.into_iter()
                     .for_each(|call| thread.commands.learn(call));
                 if let Some(call) = delegation {
@@ -1669,8 +1798,23 @@ impl Sessions {
                 // The row of the message that runs it is saved by now.
                 read = thread.receiving().is_some_and(|turn| turn.needs_rows());
             }
-            Signal::ToolEnded { call, delegation } => {
+            Signal::ToolEnded {
+                step,
+                took_ms,
+                failed,
+                call,
+                delegation,
+            } => {
                 conv.set_status(now_ms, WORKING);
+                if let Some(step) = step {
+                    let live = conv.status.as_mut().filter(|_| !thread.replays);
+                    if let Some(status) = live {
+                        status.ended(step.id());
+                    }
+                    if let Some(turn) = thread.receiving() {
+                        turn.end_step(*step, took_ms, failed, now_ms);
+                    }
+                }
                 call.into_iter()
                     .for_each(|call| thread.commands.learn(call));
                 if let Some((call, said)) = delegation {
@@ -1713,6 +1857,7 @@ impl Sessions {
                 persisted_turn,
             }) => {
                 thread.busy = false;
+                thread.free_ms = now_ms;
                 thread.ended = thread.ended.max(Some(at));
                 thread.subagents.turn_ended();
                 // The turn of a bot says what it used, or what it saved. Neither: no turn ran.
@@ -1758,6 +1903,7 @@ impl Sessions {
                     thread.began = thread.began.max(Some(at));
                 }
                 if running == Some(false) && thread.busy {
+                    thread.free_ms = now_ms;
                     thread.ended = thread.ended.max(Some(at));
                 }
                 thread.told = thread.told.max(Some(at));
@@ -1881,10 +2027,11 @@ impl Sessions {
     }
 
     /// He stops the turn: what was said stays, and what waits is held. Returns the run to stop.
-    pub fn stop(&mut self, world: &mut World, id: &str) -> Option<u64> {
+    pub fn stop(&mut self, world: &mut World, id: &str, now_ms: i64) -> Option<u64> {
         let thread = self.threads.get_mut(id)?;
         if let Some(turn) = thread.receiving() {
             turn.stopped = true;
+            turn.heard_ms = now_ms;
         }
         thread.queue.hold();
         let generation = thread.generation;
@@ -2287,9 +2434,7 @@ impl Sessions {
             }
             conv.stored_preview = wanted.preview;
             conv.updated_ms = wanted.last_ms;
-            if let Some(last) = conv.items.last() {
-                conv.updated_ms = conv.updated_ms.max(last.time_ms);
-            }
+            conv.updated_ms = conv.updated_ms.max(last_ms(&conv.items).unwrap_or(0));
             if thread
                 .answered
                 .is_none_or(|answered| answered <= listing.started)

@@ -326,7 +326,7 @@ fn a_steer_splits_the_reply_at_once_and_the_stored_rows_keep_the_split() {
         let at = recording.at("session.steer", 0);
         emit(&gateway, recording.events(0..at));
         wait_for("the tool", || {
-            status(&harness, &session).as_deref() == Some("Running a command")
+            status(&harness, &session).as_deref() == Some("sleep 4 && echo rig-tool-finished")
         });
         harness
             .core
@@ -346,15 +346,22 @@ fn a_steer_splits_the_reply_at_once_and_the_stored_rows_keep_the_split() {
         let during = [at_once[0], at_once[1], at_once[2], replying.as_str()];
         wait_for_lines(&harness, &session, &during);
         assert!(status(&harness, &session).is_some(), "{version}");
-        let ids_during = ids(&harness, &session);
+        let ids_during = said_ids(&harness, &session);
 
         store(&gateway, &session, recording.renamed(&recording.rows));
         emit(&gateway, recording.events(complete..recording.end()));
         let reply = format!("reply: {STEER_REPLY}");
-        let after = [at_once[0], at_once[1], at_once[2], reply.as_str()];
+        let after = [
+            at_once[0],
+            at_once[1],
+            at_once[2],
+            "worked: 1",
+            reply.as_str(),
+        ];
         wait_for_lines(&harness, &session, &after);
         wait_for("the end", || status(&harness, &session).is_none());
-        assert_eq!(ids(&harness, &session), ids_during, "{version}: no jumps");
+        let ids_after = said_ids(&harness, &session);
+        assert_eq!(ids_after, ids_during, "{version}: no jumps");
 
         let fresh = opened(&gateway, &session);
         assert_eq!(
@@ -612,13 +619,16 @@ fn a_steer_is_read_at_once_and_the_order_is_that_of_the_stored_rows() {
         lines.push(format!("steer: {}", steers[1]));
         lines.push("replying: The end.".into());
         shown(&lines);
-        let ids_during = ids(&harness, &session);
+        let ids_during = said_ids(&harness, &session);
 
         store(&gateway, &session, recording.renamed(&recording.rows));
         emit(&gateway, recording.events(complete..recording.end()));
-        lines[5] = "reply: The end.".into();
+        // One line for the turn, whatever he said in it.
+        lines[5] = "worked: 1".into();
+        lines.push("reply: The end.".into());
         shown(&lines);
-        assert_eq!(ids(&harness, &session), ids_during, "{version}: no jumps");
+        let ids_after = said_ids(&harness, &session);
+        assert_eq!(ids_after, ids_during, "{version}: no jumps");
         read_again(&gateway, &harness, &session);
     }
 }
@@ -786,7 +796,12 @@ fn a_queued_message_waits_out_of_the_transcript_and_then_gets_a_turn_of_its_own(
         let started = recording.event_at("message.start", 1) + 1;
         emit(&gateway, recording.events(complete..started));
         let bubble = format!("user: {next}");
-        let first = [user.as_str(), "reply: Working.", "reply: First done."];
+        let first = [
+            user.as_str(),
+            "reply: Working.",
+            "worked: 1",
+            "reply: First done.",
+        ];
         wait_for_lines(&harness, &session, &[&first[..], &[&bubble]].concat());
         assert_eq!(queued(&harness, &session), [""; 0], "{version}");
         assert!(status(&harness, &session).is_some(), "{version}");
@@ -836,8 +851,9 @@ fn a_stop_keeps_what_was_said_and_holds_the_queue_until_he_resumes_it() {
         let next = text(&second, "text").to_string();
         let queue_at = recording.at("prompt.submit", 1);
         emit(&gateway, recording.events(0..queue_at));
+        let command = "sleep 30 && echo rig-tool-finished";
         wait_for("the tool", || {
-            status(&harness, &session).as_deref() == Some("Running a command")
+            status(&harness, &session).as_deref() == Some(command)
         });
         harness.core.queue(session.clone(), next.clone()).unwrap();
         let second_sent = gateway.called("prompt.submit");
@@ -850,7 +866,7 @@ fn a_stop_keeps_what_was_said_and_holds_the_queue_until_he_resumes_it() {
         harness.core.stop(session.clone()).unwrap();
 
         let said = "reply: Working for a long time.";
-        let stopped = [user.as_str(), said];
+        let stopped = [user.as_str(), said, "worked: 1"];
         assert_eq!(transcript(&harness.conversation(&session)), stopped);
         assert_eq!(status(&harness, &session), None, "{version}");
         assert!(harness.conversation(&session).queue.held, "{version}");
@@ -867,7 +883,11 @@ fn a_stop_keeps_what_was_said_and_holds_the_queue_until_he_resumes_it() {
         wait_for_lines(
             &harness,
             &session,
-            &[user.as_str(), "reply: Working for a long time. More."],
+            &[
+                user.as_str(),
+                "reply: Working for a long time. More.",
+                "worked: 1",
+            ],
         );
         assert_eq!(status(&harness, &session), None, "{version}");
         assert!(harness.conversation(&session).queue.held, "{version}");
@@ -876,6 +896,10 @@ fn a_stop_keeps_what_was_said_and_holds_the_queue_until_he_resumes_it() {
         assert_eq!(call["execution_generation"], 1, "{version}");
         let ids_stopped = ids(&harness, &session);
 
+        let started = recording.events(0..queue_at).into_iter();
+        let mut started = started.filter(|e| e["params"]["type"] == "tool.start");
+        let call = started.next().expect("the command");
+        let call_id = text(&call["params"]["payload"], "tool_call_id").to_string();
         // The gateway ends the turn. It notes in a row of its own that the turn did not end well.
         let mut note = row(3, "assistant", "This turn did not complete.");
         note["display_kind"] = json!("failed_turn");
@@ -883,13 +907,14 @@ fn a_stop_keeps_what_was_said_and_holds_the_queue_until_he_resumes_it() {
             his_row(1, &first_sent),
             // Not quite what streamed, so that the test sees that the rows are in.
             row(2, "assistant", "Working for a long time. Stored."),
+            ran(&call_id, "terminal", &json!({ "command": command })),
             note,
         ];
         store(&gateway, &session, json!(rows));
         let resume_at = recording.at("prompt.resume_queue", 0);
         emit(&gateway, recording.events(stop_at..resume_at));
         let said = "reply: Working for a long time. Stored.";
-        let stopped = [user.as_str(), said];
+        let stopped = [user.as_str(), said, "worked: 1"];
         wait_for_lines(&harness, &session, &stopped);
         assert_eq!(status(&harness, &session), None, "{version}");
         assert_eq!(queued(&harness, &session), [next.as_str()], "{version}");
@@ -908,7 +933,13 @@ fn a_stop_keeps_what_was_said_and_holds_the_queue_until_he_resumes_it() {
         store(&gateway, &session, json!(rows));
         emit(&gateway, recording.events(resume_at..recording.end()));
         let bubble = format!("user: {next}");
-        let after = [user.as_str(), said, &bubble, "reply: Second done."];
+        let after = [
+            user.as_str(),
+            said,
+            "worked: 1",
+            &bubble,
+            "reply: Second done.",
+        ];
         wait_for_lines(&harness, &session, &after);
         wait_for("the end", || status(&harness, &session).is_none());
         assert_eq!(queued(&harness, &session), [""; 0], "{version}");
@@ -1038,7 +1069,13 @@ fn a_second_viewer_reads_one_reply_and_gets_the_split_when_the_turn_ends() {
         wait_for_lines(
             &viewer,
             &session,
-            &[&asked, "reply: Running the tool first.", &steer, &reply],
+            &[
+                &asked,
+                "reply: Running the tool first.",
+                &steer,
+                "worked: 1",
+                &reply,
+            ],
         );
     }
 }

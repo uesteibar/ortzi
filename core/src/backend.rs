@@ -10,6 +10,7 @@ use crate::OrtziError;
 use crate::handle::{NOT_BUILT, refused};
 use crate::slash::Scope;
 use crate::state::{Conv, World};
+use crate::steps::Work;
 use crate::view::{
     Approval, ApprovalDecision, Attachment, Effort, FileRef, PlaceRef, SubagentState, Task,
     VoiceNote,
@@ -196,10 +197,25 @@ pub(crate) enum Event {
         text: String,
         voice_seconds: Option<u32>,
     },
-    /// What the running turn does now.
+    /// What the running turn does now, besides its steps.
     Status {
         conversation_id: String,
         text: String,
+    },
+    /// The running turn does something: a step of it begins.
+    StepBegan {
+        conversation_id: String,
+        step: Work,
+    },
+    StepEnded {
+        conversation_id: String,
+        step_id: String,
+        failed: bool,
+    },
+    /// The status line has said the step that ended last for long enough.
+    StepRests {
+        conversation_id: String,
+        step_id: String,
     },
     /// More reply text. It opens a new reply when none is open.
     ReplyDelta {

@@ -258,6 +258,11 @@ enum Note {
         /// Some of what the gateway was asked to replay is gone.
         lost: bool,
     },
+    /// The status line has said the step that ended last for long enough.
+    StepRests {
+        conversation_id: String,
+        step_id: String,
+    },
     Listed(Result<Box<Listing>, LinkError>),
     Polled(Option<Statuses>),
     /// The read mark of a bot chat, and the number of the ask that it answers.
@@ -1587,6 +1592,20 @@ impl Engine {
         self.mark(&conversation_id, &event);
         let ended = matches!(signal, Signal::Complete(_));
         let subagent = matches!(signal, Signal::Subagent(_));
+        if let Signal::ToolEnded {
+            step: Some(step), ..
+        } = &signal
+        {
+            let rests = Note::StepRests {
+                conversation_id: conversation_id.clone(),
+                step_id: step.id().to_string(),
+            };
+            let (gateway, stays) = (gateway.clone(), self.timing.step_stays);
+            tokio::spawn(async move {
+                tokio::time::sleep(stays).await;
+                gateway.note(rests);
+            });
+        }
         if ended || subagent || matches!(signal, Signal::ToolEnded { .. } | Signal::TasksStirred) {
             self.tasks.stirred(&conversation_id);
         }
@@ -2271,6 +2290,13 @@ impl Engine {
                     None => self.read(gateway, conversation_id),
                 }
             }
+            Note::StepRests {
+                conversation_id,
+                step_id,
+            } => core.update(|world, _, _| {
+                self.sessions()
+                    .step_rests(world, &conversation_id, &step_id);
+            }),
             Note::Link(_, Incoming::Event(event)) => {
                 // It names no session.
                 if event.kind == SKILLS_CHANGED {

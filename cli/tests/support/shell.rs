@@ -207,6 +207,7 @@ pub fn lines(conversation: &Conversation) -> Vec<String> {
             let all: Vec<String> = subagents.iter().map(one).collect();
             format!("subagents: {}", all.join(", "))
         }
+        ItemBody::Worked { steps, .. } => format!("worked: {}", steps.len()),
     };
     conversation.items.iter().map(|i| line(&i.body)).collect()
 }

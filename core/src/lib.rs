@@ -19,6 +19,7 @@ mod project;
 mod quota;
 mod slash;
 mod state;
+mod steps;
 mod view;
 
 pub use clock::{Clock, ManualClock, SystemClock};
