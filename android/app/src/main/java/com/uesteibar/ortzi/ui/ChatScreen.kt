@@ -20,10 +20,6 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
-import kotlin.math.roundToInt
-import androidx.compose.ui.layout.layout
-import androidx.compose.foundation.relocation.bringIntoViewRequester
-import androidx.compose.foundation.relocation.BringIntoViewRequester
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -85,6 +81,7 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
@@ -96,8 +93,8 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.max
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.util.lerp
 import androidx.compose.ui.zIndex
 import com.uesteibar.ortzi.AttachmentPolicy
 import com.uesteibar.ortzi.ComposerActionMode
@@ -127,6 +124,8 @@ import com.uesteibar.ortzi.theme.OrtziWeights
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlin.math.abs
+import uniffi.ortzi_core.Approval
+import uniffi.ortzi_core.Approvals
 import uniffi.ortzi_core.Composer
 import uniffi.ortzi_core.Connection
 import uniffi.ortzi_core.Conversation
@@ -142,8 +141,6 @@ import uniffi.ortzi_core.PlaceRef
 import uniffi.ortzi_core.Queue
 import uniffi.ortzi_core.Request
 import uniffi.ortzi_core.StatusLine
-import uniffi.ortzi_core.Task
-import uniffi.ortzi_core.TaskKind
 
 @Composable
 fun ChatScreen(
@@ -151,7 +148,6 @@ fun ChatScreen(
     state: OrtziState,
     onBack: () -> Unit,
     onNewSessionHere: (PlaceRef) -> Unit,
-    onOpenModelSheet: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     var openPeerIds by remember(conversation.id) { mutableStateOf(emptySet<String>()) }
@@ -478,6 +474,15 @@ fun ChatScreen(
                     PlaceRef(botId = conversation.botId, projectId = conversation.projectId),
                 )
             },
+            tasks = {
+                TasksControl(
+                    conversationId = conversation.id,
+                    tasks = conversation.tasks,
+                    isStopping = { taskId -> state.isTaskStopping(conversation.id, taskId) },
+                    stopError = { taskId -> state.taskStopError(conversation.id, taskId) },
+                    onStopTask = { taskId -> state.stopTask(conversation.id, taskId) },
+                )
+            },
         )
         ConnectionBanner(connection = state.roster?.connection)
 
@@ -666,22 +671,6 @@ fun ChatScreen(
                     }
                     Spacer(modifier = Modifier.height(10.dp))
                 }
-
-                if (conversation.tasks.isNotEmpty()) {
-                    TasksTray(
-                        conversationId = conversation.id,
-                        tasks = conversation.tasks,
-                        dockedToComposer = !hasQueue && !archived,
-                        isStopping = { taskId -> state.isTaskStopping(conversation.id, taskId) },
-                        stopError = { taskId -> state.taskStopError(conversation.id, taskId) },
-                        onStopTask = { taskId -> state.stopTask(conversation.id, taskId) },
-                        modifier = if (hasQueue || archived) {
-                            Modifier.padding(bottom = 6.dp)
-                        } else {
-                            Modifier.offset(y = 1.dp)
-                        },
-                    )
-                }
             }
 
             if (hasQueue) {
@@ -723,8 +712,8 @@ fun ChatScreen(
                     onSubmit = { state.submitComposer(conversation.id) },
                     onQueue = { state.queueComposer(conversation.id) },
                     onCancelEdit = { state.cancelEditQueued(conversation.id) },
-                    onOpenModelSheet = onOpenModelSheet,
-                    onOpenEffortSheet = { state.openEffortSheet() },
+                    onOpenControls = { state.openControls() },
+                    controlsOpen = state.showControlsSheet || state.showModelSheet,
                     voiceRecording = chatVoiceRecording,
                     onMicClick = startVoiceRecording,
                     onVoiceDiscard = { state.discardVoiceRecording() },
@@ -795,6 +784,8 @@ private fun ChatTopBar(
     connection: Connection?,
     onBack: () -> Unit,
     onNewSessionHere: () -> Unit,
+    /** Stands before "+". */
+    tasks: @Composable () -> Unit,
 ) {
     val isBotChat = conversation.kind == ConversationKind.BOT_CHAT
     val title = if (isBotChat) conversation.botName else conversation.title
@@ -851,6 +842,7 @@ private fun ChatTopBar(
                 }
                 ReturnSign(connection, Modifier.align(Alignment.BottomEnd))
             }
+            tasks()
             OrtziIconButton(
                 resId = R.drawable.ic_plus,
                 contentDescription = "New session in ${conversation.path}",
@@ -1266,310 +1258,6 @@ private fun StatusLineRow(
             color = OrtziColors.Ink3,
             maxLines = 1,
         )
-    }
-}
-
-@Composable
-internal fun TasksTray(
-    conversationId: String,
-    tasks: List<Task>,
-    dockedToComposer: Boolean,
-    isStopping: (String) -> Boolean,
-    stopError: (String) -> String?,
-    onStopTask: (String) -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    var expanded by remember(conversationId) { mutableStateOf(false) }
-    var nowMs by remember { mutableLongStateOf(System.currentTimeMillis()) }
-    LaunchedEffect(tasks.isNotEmpty()) {
-        while (true) {
-            delay(1_000L)
-            nowMs = System.currentTimeMillis()
-        }
-    }
-    val chevronRotation by animateFloatAsState(
-        targetValue = if (expanded) 180f else 0f,
-        animationSpec = tween(durationMillis = 180, easing = FastOutSlowInEasing),
-        label = "tasks_chevron_$conversationId",
-    )
-    val shape = if (dockedToComposer) {
-        RoundedCornerShape(topStart = 12.dp, topEnd = 12.dp)
-    } else {
-        RoundedCornerShape(12.dp)
-    }
-
-    Surface(
-        modifier = modifier
-            .fillMaxWidth()
-            .padding(horizontal = 14.dp)
-            .then(if (expanded) Modifier.leaveRoomAbove() else Modifier)
-            .testTag("tasks_tray"),
-        shape = shape,
-        color = OrtziColors.Sunk,
-        border = BorderStroke(1.dp, OrtziColors.Line),
-    ) {
-        Column(modifier = Modifier.fillMaxWidth()) {
-            if (expanded) {
-                Column(
-                    modifier = Modifier
-                        .weight(1f, fill = false)
-                        .fillMaxWidth()
-                        .heightIn(max = 360.dp)
-                        .verticalScroll(rememberScrollState())
-                        .padding(vertical = 4.dp)
-                        .testTag("tasks_list"),
-                ) {
-                    tasks.forEachIndexed { index, task ->
-                        // By task, so that a row stays open when one above it ends.
-                        key(task.id) {
-                            var open by remember { mutableStateOf(false) }
-                            val inView = remember { BringIntoViewRequester() }
-                            // Opened text comes into view. A row taller than the list starts at its line.
-                            // With animations off on the device, the scroll does not glide.
-                            LaunchedEffect(open) {
-                                if (!open) return@LaunchedEffect
-                                withFrameNanos {} // The text has its size after this frame.
-                                inView.bringIntoView()
-                            }
-                            val full = when (task.kind) {
-                                TaskKind.PROCESS -> "command"
-                                TaskKind.SUBAGENT -> "goal"
-                            }
-                            val openRotation by animateFloatAsState(
-                                targetValue = if (open) 90f else 0f,
-                                animationSpec = tween(durationMillis = 180, easing = FastOutSlowInEasing),
-                                label = "task_chevron_${task.id}",
-                            )
-                            if (index > 0) {
-                                HorizontalDivider(
-                                    thickness = 1.dp,
-                                    color = OrtziColors.Line2,
-                                    modifier = Modifier.padding(horizontal = 14.dp),
-                                )
-                            }
-                            val stopping = isStopping(task.id)
-                            val error = stopError(task.id)
-                            Column(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .bringIntoViewRequester(inView)
-                                    .testTag("task_row_${task.id}"),
-                            ) {
-                                Row(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .heightIn(min = 48.dp)
-                                        .clickable(
-                                            role = Role.Button,
-                                            onClickLabel = "${if (open) "Hide" else "Show"} full $full",
-                                        ) { open = !open }
-                                        .semantics {
-                                            stateDescription = if (open) "Expanded" else "Collapsed"
-                                        }
-                                        .testTag("task_toggle_${task.id}")
-                                        .padding(
-                                            start = 14.dp,
-                                            end = if (task.canStop && !stopping) 4.dp else 14.dp,
-                                            top = 4.dp,
-                                            bottom = if (error != null) 2.dp else 4.dp,
-                                        ),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(9.dp),
-                                ) {
-                                    val iconRes = when (task.kind) {
-                                        TaskKind.PROCESS -> R.drawable.ic_terminal
-                                        TaskKind.SUBAGENT -> R.drawable.ic_bot
-                                    }
-                                    val kindLabel = when (task.kind) {
-                                        TaskKind.PROCESS -> "Process"
-                                        TaskKind.SUBAGENT -> "Subagent"
-                                    }
-                                    OrtziIcon(
-                                        resId = iconRes,
-                                        contentDescription = kindLabel,
-                                        size = 15.dp,
-                                        tint = OrtziColors.Ink3,
-                                    )
-                                    Row(
-                                        modifier = Modifier.weight(1f),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(4.dp),
-                                    ) {
-                                        Text(
-                                            text = task.title,
-                                            fontSize = 13.5.sp,
-                                            lineHeight = 18.sp,
-                                            color = OrtziColors.Ink,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis,
-                                            modifier = Modifier.weight(1f, fill = false),
-                                        )
-                                        OrtziIcon(
-                                            resId = R.drawable.ic_chevron_right,
-                                            contentDescription = null,
-                                            size = 14.dp,
-                                            tint = OrtziColors.Ink3,
-                                            modifier = Modifier.rotate(openRotation),
-                                        )
-                                    }
-                                    Text(
-                                        text = Formatting.formatElapsed(task.startedMs, nowMs),
-                                        fontSize = 12.5.sp,
-                                        lineHeight = 18.sp,
-                                        color = OrtziColors.Ink3,
-                                        maxLines = 1,
-                                        modifier = Modifier.testTag("task_elapsed_${task.id}"),
-                                    )
-                                    if (task.canStop) {
-                                        if (stopping) {
-                                            Text(
-                                                text = "Stopping…",
-                                                fontSize = 13.sp,
-                                                lineHeight = 18.sp,
-                                                color = OrtziColors.Ink3,
-                                                maxLines = 1,
-                                                modifier = Modifier
-                                                    .padding(start = 2.dp)
-                                                    // Its own node, as the control it takes the place of.
-                                                    .semantics(mergeDescendants = true) {}
-                                                    .testTag("task_stopping_${task.id}"),
-                                            )
-                                        } else {
-                                            Box(
-                                                contentAlignment = Alignment.Center,
-                                                modifier = Modifier
-                                                    .height(48.dp)
-                                                    .clip(RoundedCornerShape(10.dp))
-                                                    .clickable(role = Role.Button) {
-                                                        onStopTask(task.id)
-                                                    }
-                                                    .padding(horizontal = 10.dp)
-                                                    .semantics {
-                                                        contentDescription = "Stop ${task.title}"
-                                                    }
-                                                    .testTag("task_stop_${task.id}"),
-                                            ) {
-                                                Text(
-                                                    text = "Stop",
-                                                    fontSize = 13.5.sp,
-                                                    lineHeight = 18.sp,
-                                                    fontWeight = OrtziWeights.MediumStrong,
-                                                    color = OrtziColors.Ink2,
-                                                    maxLines = 1,
-                                                )
-                                            }
-                                        }
-                                    }
-                                }
-                                if (error != null) {
-                                    Text(
-                                        text = error,
-                                        fontSize = 12.5.sp,
-                                        lineHeight = 17.sp,
-                                        color = OrtziColors.Ink3,
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .padding(start = 38.dp, end = 14.dp, bottom = 8.dp)
-                                            .testTag("task_error_${task.id}"),
-                                    )
-                                }
-                                if (open) {
-                                    TaskDetail(task)
-                                }
-                            }
-                        }
-                    }
-                }
-                HorizontalDivider(thickness = 1.dp, color = OrtziColors.Line2)
-            }
-
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .heightIn(min = 48.dp)
-                    .clickable(role = Role.Button, onClick = { expanded = !expanded })
-                    .padding(horizontal = 14.dp)
-                    .semantics {
-                        stateDescription = if (expanded) "Expanded" else "Collapsed"
-                    }
-                    .testTag("tasks_toggle"),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(9.dp),
-            ) {
-                WorkingSpinner(size = 11.dp)
-                Text(
-                    text = Formatting.formatRunningTasksLabel(tasks.size),
-                    fontSize = 13.5.sp,
-                    lineHeight = 18.sp,
-                    fontWeight = OrtziWeights.Medium,
-                    color = OrtziColors.Ink2,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f),
-                )
-                OrtziIcon(
-                    resId = R.drawable.ic_chevron_down,
-                    contentDescription = null,
-                    size = 15.dp,
-                    tint = OrtziColors.Ink3,
-                    modifier = Modifier.rotate(chevronRotation),
-                )
-            }
-        }
-    }
-}
-
-/**
- * At most 60 % of the room that is left between the header and what is under the tray, so that the
- * end of the transcript stays in sight. Never less than the line and one row.
- */
-private fun Modifier.leaveRoomAbove(): Modifier = layout { measurable, constraints ->
-    val max = if (constraints.hasBoundedHeight) {
-        maxOf((constraints.maxHeight * 0.6f).roundToInt(), 104.dp.roundToPx())
-            .coerceIn(constraints.minHeight, constraints.maxHeight)
-    } else {
-        constraints.maxHeight
-    }
-    val placeable = measurable.measure(constraints.copy(maxHeight = max))
-    layout(placeable.width, placeable.height) { placeable.place(0, 0) }
-}
-
-/** The whole command of a process, or the whole goal of a sub-agent. */
-@Composable
-private fun TaskDetail(task: Task) {
-    Column(modifier = Modifier.padding(start = 38.dp, end = 14.dp, bottom = 8.dp)) {
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(10.dp))
-                .background(OrtziColors.Bg)
-                .border(1.dp, OrtziColors.Line2, RoundedCornerShape(10.dp))
-                .heightIn(max = 240.dp)
-                .testTag("task_detail_${task.id}")
-                .verticalScroll(rememberScrollState())
-                .padding(horizontal = 12.dp, vertical = 8.dp),
-        ) {
-            SelectionContainer {
-                Text(
-                    text = task.detail,
-                    fontSize = if (task.kind == TaskKind.PROCESS) 12.5.sp else 13.5.sp,
-                    lineHeight = 19.sp,
-                    fontFamily = if (task.kind == TaskKind.PROCESS) FontFamily.Monospace else null,
-                    color = OrtziColors.Ink,
-                )
-            }
-        }
-        if (task.detailCut) {
-            Text(
-                text = "The gateway sent only the start",
-                fontSize = 12.5.sp,
-                lineHeight = 17.sp,
-                color = OrtziColors.Ink3,
-                modifier = Modifier
-                    .padding(top = 4.dp)
-                    .testTag("task_cut_${task.id}"),
-            )
-        }
     }
 }
 
@@ -2135,8 +1823,9 @@ internal fun ComposerBox(
     onSubmit: () -> Unit,
     onQueue: () -> Unit,
     onCancelEdit: () -> Unit,
-    onOpenModelSheet: () -> Unit = {},
-    onOpenEffortSheet: () -> Unit = {},
+    onOpenControls: () -> Unit = {},
+    /** The sheet of the name is open: the composer stays open under it. */
+    controlsOpen: Boolean = false,
     request: Request? = null,
     submitting: Boolean = false,
     focusRequester: FocusRequester? = null,
@@ -2177,18 +1866,21 @@ internal fun ComposerBox(
         submitting = submitting,
     )
 
+    // At rest it is one row. It opens for anything that he is doing with it.
+    val open = focused || draft.isNotEmpty() || hasAttachments || isEditingQueued || controlsOpen
+
     Surface(
         modifier = modifier
             .fillMaxWidth()
             .testTag("composer_box"),
-        shape = RoundedCornerShape(20.dp),
+        shape = RoundedCornerShape(26.dp),
         color = OrtziColors.Bg,
         border = BorderStroke(1.dp, if (focused) OrtziColors.Ink4 else OrtziColors.Line),
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(top = 2.dp),
+                .padding(3.dp),
         ) {
             if (hasAttachments) {
                 ComposerAttachmentStrip(
@@ -2230,157 +1922,224 @@ internal fun ComposerBox(
                 )
             }
 
-            BasicTextField(
-                value = draft,
-                onValueChange = onDraftChange,
-                textStyle = OrtziBaseTextStyle.copy(
-                    fontSize = 16.sp,
-                    lineHeight = 24.sp,
-                    color = OrtziColors.Ink,
-                ),
-                cursorBrush = SolidColor(OrtziColors.Ink),
-                decorationBox = { innerTextField ->
-                    Box(
+            val off = composer.approvals?.current == Approval.OFF
+            ComposerRows(
+                open = open,
+                lead = {
+                    OrtziIconButton(
+                        resId = R.drawable.ic_paperclip,
+                        contentDescription = "Attach a file",
+                        onClick = { if (!isEditingQueued) onAttachClick() },
+                        iconSize = 18.dp,
+                        tint = if (isEditingQueued) OrtziColors.Ink4 else OrtziColors.Ink,
+                        modifier = Modifier.testTag("composer_attach"),
+                    )
+                },
+                field = {
+                    BasicTextField(
+                        value = draft,
+                        onValueChange = onDraftChange,
+                        textStyle = OrtziBaseTextStyle.copy(
+                            fontSize = 16.sp,
+                            lineHeight = 24.sp,
+                            color = OrtziColors.Ink,
+                        ),
+                        cursorBrush = SolidColor(OrtziColors.Ink),
+                        decorationBox = { innerTextField ->
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .heightIn(min = 48.dp, max = 168.dp)
+                                    .padding(horizontal = 8.dp, vertical = 12.dp),
+                                contentAlignment = Alignment.CenterStart,
+                            ) {
+                                if (draft.isEmpty()) {
+                                    Text(
+                                        text = ui.placeholder,
+                                        fontSize = 16.sp,
+                                        lineHeight = 24.sp,
+                                        color = OrtziColors.Ink3,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                }
+                                innerTextField()
+                            }
+                        },
                         modifier = Modifier
                             .fillMaxWidth()
                             .heightIn(min = 48.dp, max = 168.dp)
-                            .padding(horizontal = 16.dp, vertical = 12.dp),
-                        contentAlignment = Alignment.CenterStart,
-                    ) {
-                        if (draft.isEmpty()) {
-                            Text(
-                                text = ui.placeholder,
-                                fontSize = 16.sp,
-                                lineHeight = 24.sp,
-                                color = OrtziColors.Ink3,
+                            .then(if (focusRequester != null) Modifier.focusRequester(focusRequester) else Modifier)
+                            .then(if (cursor != null) Modifier.takes(cursor).holds(cursor) else Modifier)
+                            .onFocusChanged { focused = it.isFocused }
+                            .testTag("composer_input"),
+                    )
+                },
+                name = {
+                    ComposerName(
+                        model = composer.modelName.ifBlank { "Model" },
+                        effort = ModelSelector.nameEffort(composer.effort, modelOption),
+                        approvals = composer.approvals,
+                        sheetOpen = controlsOpen,
+                        onClick = onOpenControls,
+                    )
+                },
+                trailing = {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        if (isEditingQueued) {
+                            QuietButton(
+                                label = "Cancel",
+                                onClick = onCancelEdit,
+                                horizontalPadding = 10.dp,
+                            )
+                        } else if (ui.showQueueButton) {
+                            QuietButton(
+                                label = "Queue",
+                                onClick = onQueue,
+                                horizontalPadding = 10.dp,
+                                modifier = Modifier.testTag("queue_button"),
                             )
                         }
-                        innerTextField()
+                        // Open, the shield stands before the name instead.
+                        if (off && !open) {
+                            OrtziIconButton(
+                                resId = R.drawable.ic_shield_off,
+                                contentDescription = "Approvals: Off",
+                                onClick = onOpenControls,
+                                iconSize = 17.dp,
+                                tint = OrtziColors.Ink2,
+                                modifier = Modifier.testTag("composer_off"),
+                            )
+                        }
+                        if (ui.showMicButton) {
+                            OrtziIconButton(
+                                resId = R.drawable.ic_mic,
+                                contentDescription = "Record a voice note",
+                                onClick = onMicClick,
+                                iconSize = 18.dp,
+                                tint = OrtziColors.Ink,
+                                modifier = Modifier.testTag("composer_mic"),
+                            )
+                        }
+                        if (ui.showActionButton) {
+                            ComposerActionButton(
+                                mode = ui.mode,
+                                enabled = ui.actionEnabled,
+                                submitting = submitting,
+                                onClick = onSubmit,
+                            )
+                        }
                     }
                 },
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .heightIn(min = 48.dp, max = 168.dp)
-                    .then(if (focusRequester != null) Modifier.focusRequester(focusRequester) else Modifier)
-                    .then(if (cursor != null) Modifier.takes(cursor).holds(cursor) else Modifier)
-                    .onFocusChanged { focused = it.isFocused }
-                    .testTag("composer_input"),
             )
-
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(start = 2.dp, end = 4.dp, bottom = 2.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                OrtziIconButton(
-                    resId = R.drawable.ic_paperclip,
-                    contentDescription = "Attach a file",
-                    onClick = { if (!isEditingQueued) onAttachClick() },
-                    iconSize = 18.dp,
-                    tint = if (isEditingQueued) OrtziColors.Ink4 else OrtziColors.Ink,
-                    modifier = Modifier.testTag("composer_attach"),
-                )
-
-                BoxWithConstraints(
-                    modifier = Modifier.weight(1f),
-                    contentAlignment = Alignment.CenterStart,
-                ) {
-                    // A long model name gives way to the effort chip, but never loses its own target.
-                    val effortRoom = max(48.dp, maxWidth - 48.dp)
-                    Row {
-                        ComposerChip(
-                            label = composer.modelName.ifBlank { "Model" },
-                            name = "Model",
-                            testTag = "model_chip",
-                            onClick = onOpenModelSheet,
-                            modifier = Modifier.weight(1f, fill = false),
-                        )
-                        ModelSelector.effortChipLabel(composer.effort, modelOption)?.let { effort ->
-                            ComposerChip(
-                                label = effort,
-                                name = "Effort",
-                                testTag = "effort_chip",
-                                onClick = onOpenEffortSheet,
-                                modifier = Modifier.widthIn(max = effortRoom),
-                            )
-                        }
-                    }
-                }
-
-                if (isEditingQueued) {
-                    QuietButton(
-                        label = "Cancel",
-                        onClick = onCancelEdit,
-                        horizontalPadding = 12.dp,
-                    )
-                } else if (ui.showQueueButton) {
-                    QuietButton(
-                        label = "Queue",
-                        onClick = onQueue,
-                        horizontalPadding = 12.dp,
-                        modifier = Modifier.testTag("queue_button"),
-                    )
-                } else if (ui.showMicButton) {
-                    OrtziIconButton(
-                        resId = R.drawable.ic_mic,
-                        contentDescription = "Record a voice note",
-                        onClick = onMicClick,
-                        iconSize = 18.dp,
-                        tint = OrtziColors.Ink,
-                        modifier = Modifier.testTag("composer_mic"),
-                    )
-                }
-
-                if (ui.showActionButton) {
-                    ComposerActionButton(
-                        mode = ui.mode,
-                        enabled = ui.actionEnabled,
-                        submitting = submitting,
-                        onClick = onSubmit,
-                    )
-                }
-            }
         }
     }
 }
 
-/** One of the composer's two quiet chips. [name] is what TalkBack says before the label. */
+private const val COMPOSER_OPEN_MILLIS = 200
+
+/**
+ * The field and the buttons in one row, or, when [open], the field above one row of buttons. Every
+ * part keeps its place in the composition, so the field keeps its focus, its text and its caret.
+ * The system's animator scale applies: with reduced motion there is no movement.
+ */
 @Composable
-private fun ComposerChip(
-    label: String,
-    name: String,
-    testTag: String,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier,
+private fun ComposerRows(
+    open: Boolean,
+    lead: @Composable () -> Unit,
+    field: @Composable () -> Unit,
+    name: @Composable () -> Unit,
+    trailing: @Composable () -> Unit,
 ) {
+    val openness by animateFloatAsState(
+        targetValue = if (open) 1f else 0f,
+        animationSpec = tween(COMPOSER_OPEN_MILLIS, easing = FastOutSlowInEasing),
+        label = "composer_open",
+    )
+    val named = open || openness > 0f
+    Layout(
+        contents = listOf(lead, field, { if (named) name() }, trailing),
+        modifier = Modifier.fillMaxWidth(),
+    ) { (leads, fields, names, trails), constraints ->
+        val loose = constraints.copy(minWidth = 0, minHeight = 0)
+        val width = constraints.maxWidth
+        val side = 6.dp.roundToPx()
+        val before = leads.single().measure(loose)
+        val after = trails.single().measure(loose)
+        val between = (width - before.width - after.width).coerceAtLeast(0)
+        val fieldWidth = lerp(between, width - 2 * side, openness)
+        val text = fields.single().measure(loose.copy(minWidth = fieldWidth, maxWidth = fieldWidth))
+        val control = names.singleOrNull()?.measure(loose.copy(maxWidth = between))
+        val buttons = maxOf(before.height, after.height, control?.height ?: 0)
+        val height = lerp(maxOf(text.height, before.height, after.height), text.height + buttons, openness)
+        layout(width, height) {
+            text.place(lerp(before.width, side, openness), 0)
+            before.place(0, height - before.height)
+            after.place(width - after.width, height - after.height)
+            control?.placeWithLayer(before.width, height - control.height) { alpha = openness }
+        }
+    }
+}
+
+/**
+ * The one quiet control of the model, the effort and, when nothing asks, the crossed shield. It
+ * opens the sheet. TalkBack hears the approvals too, and nothing about them until they are read.
+ */
+@Composable
+private fun ComposerName(
+    model: String,
+    effort: String?,
+    approvals: Approvals?,
+    sheetOpen: Boolean,
+    onClick: () -> Unit,
+) {
+    val spoken = listOfNotNull(
+        "Model $model",
+        effort?.let { "effort $it" },
+        approvals?.rows?.firstOrNull { it.choice == approvals.current }?.let { "approvals ${it.label}" },
+    ).joinToString(", ")
     Row(
-        modifier = modifier
-            .height(48.dp)
-            .widthIn(min = 48.dp)
-            .clip(RoundedCornerShape(8.dp))
-            .clickable(role = Role.Button, onClick = onClick)
-            .padding(horizontal = 6.dp)
-            .semantics { contentDescription = "$name: $label" }
-            .testTag(testTag),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(5.dp),
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        modifier = Modifier
+            .heightIn(min = 48.dp)
+            .widthIn(min = 48.dp)
+            .clip(RoundedCornerShape(24.dp))
+            .background(if (sheetOpen) OrtziColors.Sunk2 else Color.Transparent)
+            .clickable(role = Role.Button, onClick = onClick)
+            .semantics { contentDescription = spoken }
+            .testTag("composer_name")
+            .padding(horizontal = 10.dp),
     ) {
+        if (approvals?.current == Approval.OFF) {
+            OrtziIcon(
+                resId = R.drawable.ic_shield_off,
+                contentDescription = null,
+                size = 15.dp,
+                tint = OrtziColors.Ink2,
+                modifier = Modifier.testTag("composer_name_off"),
+            )
+        }
+        // A long name is cut; the effort beside it stays whole.
         Text(
-            text = label,
+            text = model,
             fontSize = 14.sp,
             fontWeight = OrtziWeights.Medium,
             color = OrtziColors.Ink2,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.weight(1f, fill = false),
+            modifier = Modifier.weight(1f, fill = false).testTag("composer_name_model"),
         )
-        OrtziIcon(
-            resId = R.drawable.ic_chevron_down,
-            contentDescription = null,
-            size = 14.dp,
-            tint = OrtziColors.Ink3,
-        )
+        if (effort != null) {
+            Text(
+                text = effort,
+                fontSize = 14.sp,
+                color = OrtziColors.Ink3,
+                maxLines = 1,
+                softWrap = false,
+                modifier = Modifier.testTag("composer_name_effort"),
+            )
+        }
     }
 }
 
@@ -2669,39 +2428,16 @@ private fun ComposerActionButton(
         ComposerActionMode.SAVE -> "Save queued message"
         ComposerActionMode.SEND -> "Send"
     }
-    val sizeModifier = when (mode) {
-        ComposerActionMode.SEND, ComposerActionMode.STOP -> Modifier.size(48.dp)
-        ComposerActionMode.STEER, ComposerActionMode.SAVE -> Modifier
-            .height(48.dp)
-            .widthIn(min = 48.dp)
-    }
     Box(
         contentAlignment = Alignment.Center,
-        modifier = sizeModifier
-            .clip(RoundedCornerShape(24.dp))
+        modifier = Modifier
+            .size(48.dp)
+            .clip(CircleShape)
             .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
             .semantics { contentDescription = label }
             .testTag("composer_action"),
     ) {
         when (mode) {
-            ComposerActionMode.STEER, ComposerActionMode.SAVE -> {
-                Box(
-                    contentAlignment = Alignment.Center,
-                    modifier = Modifier
-                        .height(40.dp)
-                        .clip(RoundedCornerShape(20.dp))
-                        .background(OrtziColors.Ink)
-                        .padding(horizontal = 16.dp),
-                ) {
-                    Text(
-                        text = if (mode == ComposerActionMode.STEER) "Steer" else "Save",
-                        fontSize = 15.sp,
-                        fontWeight = OrtziWeights.MediumStrong,
-                        color = OrtziColors.Bg,
-                    )
-                }
-            }
-
             ComposerActionMode.STOP -> {
                 Box(
                     contentAlignment = Alignment.Center,
@@ -2719,7 +2455,8 @@ private fun ComposerActionButton(
                 }
             }
 
-            ComposerActionMode.SEND -> {
+            // A steer goes like a message: one round button, with its own words for TalkBack.
+            ComposerActionMode.SEND, ComposerActionMode.STEER, ComposerActionMode.SAVE -> {
                 Box(
                     contentAlignment = Alignment.Center,
                     modifier = Modifier
@@ -2736,7 +2473,7 @@ private fun ComposerActionButton(
                         )
                     } else {
                         OrtziIcon(
-                            resId = R.drawable.ic_arrow_up,
+                            resId = if (mode == ComposerActionMode.SAVE) R.drawable.ic_check else R.drawable.ic_arrow_up,
                             contentDescription = null,
                             size = 16.dp,
                             tint = if (enabled) OrtziColors.Bg else OrtziColors.Ink4,

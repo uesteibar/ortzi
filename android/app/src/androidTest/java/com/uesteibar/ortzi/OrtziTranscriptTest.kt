@@ -425,11 +425,10 @@ class OrtziTranscriptTest {
         val sendNode = rule.onNodeWithTag("composer_action").fetchSemanticsNode()
         assertTrue("Expected Send width >= 48dp, got ${sendNode.layoutInfo.width / density}", sendNode.layoutInfo.width / density >= 47.9f)
         assertTrue("Expected Send height >= 48dp, got ${sendNode.layoutInfo.height / density}", sendNode.layoutInfo.height / density >= 47.9f)
-        val chipNode = rule.onNodeWithTag("model_chip").assertIsDisplayed().fetchSemanticsNode()
-        assertTrue("Expected model chip tappable width >= 48dp", chipNode.layoutInfo.width / density >= 47.9f)
-        assertTrue("Expected model chip single-line height <= 52dp", chipNode.layoutInfo.height / density <= 52.1f)
-        val effortNode = rule.onNodeWithTag("effort_chip").assertIsDisplayed().fetchSemanticsNode()
-        assertTrue("Expected effort chip tappable width >= 48dp", effortNode.layoutInfo.width / density >= 47.9f)
+        val nameNode = rule.onNodeWithTag("composer_name").assertIsDisplayed().fetchSemanticsNode()
+        assertTrue("Expected the name tappable width >= 48dp", nameNode.layoutInfo.width / density >= 47.9f)
+        assertTrue("Expected the name on one line, height <= 52dp", nameNode.layoutInfo.height / density <= 52.1f)
+        rule.onNodeWithTag("composer_name_effort", useUnmergedTree = true).assertIsDisplayed()
         rule.onNodeWithContentDescription("Attach a file").assertIsDisplayed()
 
         // State 3 & 4: running turn on s_mer378

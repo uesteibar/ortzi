@@ -12,7 +12,9 @@ import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import uniffi.ortzi_core.Approval
 import uniffi.ortzi_core.ApprovalDecision
+import uniffi.ortzi_core.Approvals
 import uniffi.ortzi_core.Attachment
 import uniffi.ortzi_core.Change
 import uniffi.ortzi_core.ConnectionState
@@ -49,7 +51,15 @@ data class ActiveDraft(
     val modelPicked: Boolean = false,
     val effortPicked: Boolean = false,
     val returnToConversationId: String? = null,
-)
+    /** Off, or null: a new session asks unless he says otherwise. */
+    val approval: Approval? = null,
+) {
+    /** The selector as the core offers it, with his choice marked. */
+    val approvals: Approvals?
+        get() = draft.composer.approvals?.let { if (approval == null) it else it.copy(current = approval) }
+
+    fun approve(choice: Approval): ActiveDraft = copy(approval = choice.takeIf { it == Approval.OFF })
+}
 
 object DraftRefreshPolicy {
     fun merge(current: ActiveDraft, fetched: Draft): ActiveDraft {
@@ -75,6 +85,8 @@ object DraftRefreshPolicy {
             modelId = nextModelId,
             modelName = nextModelName,
             effort = nextEffort,
+            // Chosen for the one bot, not for the next.
+            approval = current.approval.takeIf { fetched.place.botId == current.draft.place.botId },
         )
     }
 
@@ -172,7 +184,7 @@ class OrtziState(
     var showModelSheet: Boolean by mutableStateOf(false)
         private set
 
-    var showEffortSheet: Boolean by mutableStateOf(false)
+    var showControlsSheet: Boolean by mutableStateOf(false)
         private set
 
     var snackbar: SnackbarNotice? by mutableStateOf(null)
@@ -545,7 +557,7 @@ class OrtziState(
         trail = emptyList()
         unlisted.clear()
         showModelSheet = false
-        showEffortSheet = false
+        showControlsSheet = false
         snackbar = null
         drafts = emptyMap()
         attachedFiles = emptyMap()
@@ -835,13 +847,24 @@ class OrtziState(
         showModelSheet = false
     }
 
-    fun openEffortSheet() {
+    /** The one sheet of the composer's name: model, effort and approvals. */
+    fun openControls() {
         turnedDown = null
-        showEffortSheet = true
+        showControlsSheet = true
     }
 
-    fun closeEffortSheet() {
-        showEffortSheet = false
+    fun closeControls() {
+        showControlsSheet = false
+    }
+
+    fun selectApproval(approval: Approval) {
+        turnedDown = null
+        val convId = openConversationId
+        if (convId != null) {
+            enqueueIntent(onRefused = { turnedDown = it }) { it.setApproval(convId, approval) }
+        } else {
+            activeDraft = activeDraft?.approve(approval)
+        }
     }
 
     fun models(
@@ -866,7 +889,6 @@ class OrtziState(
     }
 
     fun selectEffort(effort: Effort) {
-        showEffortSheet = false
         turnedDown = null
         val convId = openConversationId
         if (convId != null) {
@@ -1141,6 +1163,7 @@ class OrtziState(
         val placeRef = PlaceRef(botId = place.botId, projectId = place.projectId)
         val modelId = current.modelId.takeIf { it.isNotBlank() }
         val effort = current.effort
+        val approval = current.approval
 
         if (files.isNotEmpty()) {
             drafts = drafts - placeKey
@@ -1154,6 +1177,7 @@ class OrtziState(
                 draftPlace = placeRef,
                 draftModelId = modelId,
                 draftEffort = effort,
+                draftApproval = approval,
             )
             pendingSends = pendingSends + pending
             dispatchPendingSend(active, pending)
@@ -1172,6 +1196,7 @@ class OrtziState(
                     text = text,
                     modelId = modelId,
                     effort = effort,
+                    approval = approval,
                 )
             } catch (e: OrtziException.Refused) {
                 refusedReason = e.reason
@@ -1437,7 +1462,7 @@ class OrtziState(
         searchOpen = false
         closeAllSessions()
         showModelSheet = false
-        showEffortSheet = false
+        showControlsSheet = false
         sharedIncomingError = null
 
         val reader = attachmentReader
@@ -1836,6 +1861,7 @@ class OrtziState(
                     draftPlace = placeRef,
                     draftModelId = current.modelId.takeIf { it.isNotBlank() },
                     draftEffort = current.effort,
+                    draftApproval = current.approval,
                 )
                 pendingSends = pendingSends + item
                 dispatchPendingSend(active, item)
@@ -2000,6 +2026,7 @@ class OrtziState(
                             effort = item.draftEffort,
                             voice = voiceNote,
                             attachments = attachments,
+                            approval = item.draftApproval,
                         )
                     } catch (e: OrtziException) {
                         refusedReason = exceptionMessage(e)

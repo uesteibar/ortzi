@@ -51,7 +51,7 @@ import com.uesteibar.ortzi.ui.ChatScreen
 import com.uesteibar.ortzi.ui.ConnectScreen
 import com.uesteibar.ortzi.ui.ConnectionBanner
 import com.uesteibar.ortzi.ui.DraftScreen
-import com.uesteibar.ortzi.ui.EffortSheet
+import com.uesteibar.ortzi.ui.ControlsSheet
 import com.uesteibar.ortzi.ui.HomeScreen
 import com.uesteibar.ortzi.ui.ModelSheet
 import com.uesteibar.ortzi.ui.OrtziIconButton
@@ -59,7 +59,6 @@ import com.uesteibar.ortzi.ui.ReturnSign
 import com.uesteibar.ortzi.ui.SearchScreen
 import com.uesteibar.ortzi.ui.UpdateSheet
 import com.uesteibar.ortzi.ui.WhatsNewSheet
-import com.uesteibar.ortzi.ui.rememberModelOption
 import kotlinx.coroutines.delay
 import uniffi.ortzi_core.PlaceRef
 
@@ -247,7 +246,6 @@ fun OrtziRoot(state: OrtziState) {
                             onNewSessionHere = { place ->
                                 state.openDraft(place, returnToConversationId = conv.id)
                             },
-                            onOpenModelSheet = { state.openModelSheet() },
                         )
                     } else {
                         ChatLoadingScaffold(
@@ -265,7 +263,6 @@ fun OrtziRoot(state: OrtziState) {
                             state = state,
                             onBack = { state.closeDraft() },
                             onChangePlace = { ref -> state.changeDraftPlace(ref) },
-                            onOpenModelSheet = { state.openModelSheet() },
                         )
                     } else {
                         Box(
@@ -329,13 +326,18 @@ fun OrtziRoot(state: OrtziState) {
         }
     }
 
-    if (state.showModelSheet || state.showEffortSheet) {
+    if (state.showModelSheet || state.showControlsSheet) {
         val openConv = state.conversation
         val activeDraft = state.activeDraft
         val currentModelId = openConv?.composer?.modelId ?: activeDraft?.modelId
+        val currentEffort = openConv?.composer?.effort ?: activeDraft?.effort
         val scopeConversationId = openConv?.id
         val scopeBotId = if (scopeConversationId == null) activeDraft?.draft?.place?.botId else null
-        if (state.showModelSheet && currentModelId != null) {
+        if (currentModelId == null || currentEffort == null) {
+            // Nothing is offered any more: the sheet does not come back by itself.
+            LaunchedEffect(Unit) { state.closeControls() }
+        } else if (state.showModelSheet) {
+            // "All models" stands for the sheet: a pick or Back there returns to it.
             ModelSheet(
                 state = state,
                 currentModelId = currentModelId,
@@ -346,15 +348,23 @@ fun OrtziRoot(state: OrtziState) {
                 onSelectModel = { model -> state.selectModel(model) },
                 onKeepModel = { modelId, kept -> state.keepModel(modelId, kept) },
             )
-        }
-        val currentEffort = openConv?.composer?.effort ?: activeDraft?.effort
-        if (state.showEffortSheet && currentModelId != null && currentEffort != null) {
-            EffortSheet(
-                modelName = openConv?.composer?.modelName ?: activeDraft?.modelName.orEmpty(),
-                model = rememberModelOption(state, currentModelId, scopeBotId, scopeConversationId),
-                current = currentEffort,
-                onDismiss = { state.closeEffortSheet() },
-                onSelect = { effort -> state.selectEffort(effort) },
+        } else {
+            ControlsSheet(
+                state = state,
+                modelId = currentModelId,
+                effort = currentEffort,
+                // A conversation's own value, never the draft's: unknown is not Ask.
+                approvals = if (openConv != null) openConv.composer.approvals else activeDraft?.approvals,
+                confirm = openConv?.composer?.confirm,
+                refusal = state.modelRefusal,
+                botId = scopeBotId,
+                conversationId = scopeConversationId,
+                onDismiss = { state.closeControls() },
+                onSelectModel = { model -> state.selectModel(model) },
+                onAllModels = { state.openModelSheet() },
+                onSelectEffort = { effort -> state.selectEffort(effort) },
+                onSelectApproval = { choice -> state.selectApproval(choice) },
+                onUseModel = { state.confirmModel() },
             )
         }
     }

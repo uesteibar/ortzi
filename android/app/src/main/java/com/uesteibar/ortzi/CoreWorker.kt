@@ -1,5 +1,6 @@
 package com.uesteibar.ortzi
 
+import uniffi.ortzi_core.Approval
 import uniffi.ortzi_core.ApprovalDecision
 import uniffi.ortzi_core.Attachment
 import uniffi.ortzi_core.Conversation
@@ -86,6 +87,7 @@ internal interface CoreClient {
     fun setModel(conversationId: String, modelId: String)
     fun setEffort(conversationId: String, effort: Effort)
     fun confirmModel(conversationId: String)
+    fun setApproval(conversationId: String, approval: Approval)
     fun archive(conversationId: String)
     fun restore(conversationId: String)
     fun renameSession(conversationId: String, title: String)
@@ -101,6 +103,7 @@ internal interface CoreClient {
         effort: Effort?,
         voice: VoiceNote? = null,
         attachments: List<Attachment> = emptyList(),
+        approval: Approval? = null,
     ): String
 
     fun close()
@@ -169,6 +172,8 @@ internal class RealCoreClient(
     override fun setModel(conversationId: String, modelId: String) = raw.setModel(conversationId, modelId)
     override fun setEffort(conversationId: String, effort: Effort) = raw.setEffort(conversationId, effort)
     override fun confirmModel(conversationId: String) = raw.confirmModel(conversationId)
+    override fun setApproval(conversationId: String, approval: Approval) =
+        raw.setApproval(conversationId, approval)
     override fun archive(conversationId: String) = raw.archive(conversationId)
     override fun restore(conversationId: String) = raw.restore(conversationId)
     override fun renameSession(conversationId: String, title: String) =
@@ -187,7 +192,8 @@ internal class RealCoreClient(
         effort: Effort?,
         voice: VoiceNote?,
         attachments: List<Attachment>,
-    ): String = raw.createSession(place, text, modelId, effort, voice, attachments)
+        approval: Approval?,
+    ): String = raw.createSession(place, text, modelId, effort, voice, attachments, approval)
 
     override fun close() = raw.close()
 }

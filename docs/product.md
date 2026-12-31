@@ -44,6 +44,7 @@ He builds it even if the official apps fix their bugs. His navigation, noise lev
 - Bots, bot chats, and sessions by project, with a working state per session.
 - Chat with correct order, the status line, stop, steer and queue.
 - Model and effort switch, with a searchable model picker.
+- Approval selector: the bot's mode in its bot chat, and Off for one session. (Decided by the owner on 2026-12-30.)
 - Approvals and questions in the app.
 - A new session in one step, in a bot or in a project.
 - Archive a session. Mark a conversation unread or read.

@@ -5,6 +5,7 @@ import { applyPatch } from './patch';
 import { share } from './share';
 import type { CoreTransport } from './transport';
 import type {
+  Approval,
   Call,
   Composer,
   Conversation,
@@ -41,6 +42,8 @@ export type CoreStore = ReturnType<typeof createCoreStore>;
 
 /** What he can choose for a session before it exists. */
 type Choice = Partial<Pick<Composer, 'modelId' | 'modelName' | 'effort'>>;
+/** A new session asks unless `approval` says otherwise. */
+type Picks = Choice & { approval?: 'off' };
 
 export { draftKey };
 
@@ -69,8 +72,8 @@ export function createCoreStore(
   let rosters = 0;
   /** The conversation that the draft took the place of. */
   let from: string | null = null;
-  /** Model and effort of the drafts, by `draftKey`. They last as long as the visit. */
-  const choices = new Map<string, Choice>();
+  /** What was picked in the drafts, by `draftKey`. It lasts as long as the visit. */
+  const choices = new Map<string, Picks>();
   const listeners = new Set<() => void>();
   const refusals = new Set<(reason: string) => void>();
   /** Opened from outside the lists, as an archived session is from the finder: still places. */
@@ -172,10 +175,15 @@ export function createCoreStore(
   }
 
   /** A draft's composer as the core offers it, with what he picked for that place. */
-  const picked = ({ place, composer }: Draft): Composer => ({
-    ...composer,
-    ...choices.get(draftKey(place)),
-  });
+  const picked = ({ place, composer }: Draft): Composer => {
+    const { approval, ...choice } = choices.get(draftKey(place)) ?? {};
+    const { approvals } = composer;
+    return {
+      ...composer,
+      ...choice,
+      approvals: approvals && approval ? { ...approvals, current: approval } : approvals,
+    };
+  };
 
   /**
    * A `Draft` is not pushed, and the models may be listed after it was made. So the draft on screen
@@ -319,6 +327,16 @@ export function createCoreStore(
       set({ draft: { ...draft, composer: { ...draft.composer, ...choice } } });
     },
 
+    approveForDraft(choice: Approval) {
+      const { draft } = state;
+      const approvals = draft?.composer.approvals;
+      if (!draft || !approvals) return;
+      const key = draftKey(draft.place);
+      choices.set(key, { ...choices.get(key), approval: choice === 'off' ? 'off' : undefined });
+      const composer = { ...draft.composer, approvals: { ...approvals, current: choice } };
+      set({ draft: { ...draft, composer } });
+    },
+
     /**
      * The first message makes the draft a session. With a `voice` note the transcript is the
      * message and `text` is not read. A refused text is announced; why a note or files were refused
@@ -345,6 +363,7 @@ export function createCoreStore(
           effort,
           voice,
           attachments,
+          approval: choices.get(key)?.approval,
         },
       });
       set({ making: new Set([...state.making].filter((other) => other !== key)) });

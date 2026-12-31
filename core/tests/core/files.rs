@@ -123,7 +123,7 @@ fn a_new_session_takes_its_files_before_the_first_message() {
 
     let id = harness
         .core
-        .create_session_with_files(place, String::new(), None, None, None, vec![notes()])
+        .create_session_with_files(place, String::new(), None, None, None, vec![notes()], None)
         .unwrap();
 
     assert_eq!(id, NEW_SESSION);

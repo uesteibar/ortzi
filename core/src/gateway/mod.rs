@@ -165,6 +165,8 @@ fn world(connection: Connection) -> World {
         other_results: Vec::new(),
         next_id: 0,
         models_listed: 0,
+        approval_modes: Default::default(),
+        unasked: Default::default(),
     }
 }
 
@@ -217,6 +219,7 @@ impl Backend for GatewayBackend {
                 text,
                 voice_seconds,
                 attached,
+                unasked,
                 ..
             } => {
                 let bubble = world
@@ -230,6 +233,15 @@ impl Backend for GatewayBackend {
                     sessions.voiced(&conversation_id, &bubble.id, voice_seconds);
                     sessions.files_sent(&conversation_id, &attached);
                     sessions.begin(&conversation_id, &submission_id, bubble);
+                    // Ahead of the message, which waits for it.
+                    if unasked {
+                        sessions.approving(&conversation_id, false, true);
+                        let _ = self.orders.send(Order::Approve {
+                            conversation_id: conversation_id.clone(),
+                            mode: None,
+                            switch: Some(true),
+                        });
+                    }
                     let _ = self.orders.send(Order::Submit {
                         conversation_id,
                         submission_id,
@@ -287,6 +299,21 @@ impl Backend for GatewayBackend {
                 conversation_id,
                 archived,
             } => self.change(conversation_id, session::Change::archived(archived)),
+            Command::SetApproval {
+                conversation_id,
+                mode,
+                switch,
+            } => {
+                lock(&self.sessions).approving(&conversation_id, mode.is_some(), switch.is_some());
+                let _ = self.orders.send(Order::Approve {
+                    conversation_id,
+                    mode,
+                    switch,
+                });
+            }
+            Command::ReadApprovalMode { bot_id } => {
+                let _ = self.orders.send(Order::ReadApprovalMode { bot_id });
+            }
             Command::SetUnread {
                 conversation_id,
                 unread,

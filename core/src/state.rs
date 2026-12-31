@@ -223,8 +223,13 @@ pub(crate) struct World {
     pub recent_places: Vec<PlaceRef>,
     pub other_results: Vec<OtherResult>,
     pub next_id: u64,
-    /// Grows each time the models and the defaults are listed anew.
+    /// Grows each time something that a draft shows and the roster does not is read anew: the
+    /// models and the defaults, and the approval mode of a bot.
     pub models_listed: u64,
+    /// Bot id → its approval mode, once read. Never `Ask`.
+    pub approval_modes: HashMap<String, Approval>,
+    /// Conversation id → whether its own switch is on, so that it runs without asking, once read.
+    pub unasked: HashMap<String, bool>,
 }
 
 /// A conversation whose last turn ran on another model than the one its session holds.
@@ -267,6 +272,11 @@ impl World {
     pub fn mint(&mut self, prefix: &str) -> String {
         self.next_id += 1;
         format!("{prefix}{}", self.next_id)
+    }
+
+    /// None of the bot's chats asks before a risky action.
+    pub fn bot_is_off(&self, bot_id: &str) -> bool {
+        self.approval_modes.get(bot_id) == Some(&Approval::Off)
     }
 
     pub fn conv(&self, id: &str) -> Option<&Conv> {

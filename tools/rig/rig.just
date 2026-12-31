@@ -5,6 +5,10 @@
 rig-up name ref="" sign_in="":
     @/usr/bin/python3 "{{ source_directory() }}/rig.py" up {{ name }} "{{ ref }}" "{{ sign_in }}"
 
+# Stop a rig's processes and start them again on the same home. `rig-up` would wipe it.
+rig-restart name:
+    @/usr/bin/python3 "{{ source_directory() }}/rig.py" restart {{ name }}
+
 # Stop what rig-up started.
 rig-down name:
     @/usr/bin/python3 "{{ source_directory() }}/rig.py" down {{ name }}

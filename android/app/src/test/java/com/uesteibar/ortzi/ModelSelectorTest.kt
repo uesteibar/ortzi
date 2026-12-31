@@ -37,14 +37,14 @@ class ModelSelectorTest {
     )
 
     @Test
-    fun thereIsAnEffortChipOnlyForAModelThatHasLevels() {
+    fun anEffortStandsOnlyBesideAModelThatHasLevels() {
         val large = option("maker/large", listOf(Effort.XHIGH), Effort.XHIGH)
         val plain = option("maker/plain", emptyList(), null)
 
-        assertEquals("X-high", ModelSelector.effortChipLabel(Effort.XHIGH, large))
-        assertNull(ModelSelector.effortChipLabel(Effort.HIGH, plain))
+        assertEquals("X-high", ModelSelector.nameEffort(Effort.XHIGH, large))
+        assertNull(ModelSelector.nameEffort(Effort.HIGH, plain))
         // Before the models are listed nothing says that it has none.
-        assertEquals("High", ModelSelector.effortChipLabel(Effort.HIGH, null))
+        assertEquals("High", ModelSelector.nameEffort(Effort.HIGH, null))
     }
 
     @Test

@@ -42,11 +42,13 @@ pub(crate) enum Method {
     StopProcess,
     StopSubagent,
     FileAttach,
+    ConfigGet,
+    ConfigSet,
 }
 
 impl Method {
     #[cfg(test)]
-    pub const ALL: [Method; 25] = [
+    pub const ALL: [Method; 27] = [
         Method::Hello,
         Method::Capabilities,
         Method::Profiles,
@@ -72,6 +74,8 @@ impl Method {
         Method::StopProcess,
         Method::StopSubagent,
         Method::FileAttach,
+        Method::ConfigGet,
+        Method::ConfigSet,
     ];
 
     pub fn name(self) -> &'static str {
@@ -101,6 +105,8 @@ impl Method {
             Method::StopProcess => "process.kill",
             Method::StopSubagent => "subagent.interrupt",
             Method::FileAttach => "file.attach",
+            Method::ConfigGet => "config.get",
+            Method::ConfigSet => "config.set",
         }
     }
 }

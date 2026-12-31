@@ -115,7 +115,7 @@ test('a card that is too tall scrolls inside itself, to its last choice', async 
   await expect(receipt(app)).toContainText('Answered: Step 9.');
 });
 
-test('a tall card gives way to the queue and an opened task, and the composer stays', async ({ app }) => {
+test('a tall card gives way to the queue, and the composer stays', async ({ app }) => {
   // The smallest window of the app.
   await app.setViewportSize({ width: 900, height: 600 });
   await botRow(app, 'Orbit').click();
@@ -127,9 +127,6 @@ test('a tall card gives way to the queue and an opened task, and the composer st
   await composer(app).fill('ask tall');
   await composer(app).press('Enter');
   await expect(card(app)).toBeVisible();
-  await main(app).getByRole('button', { name: /tasks? running$/ }).click();
-  const task = main(app).getByRole('list', { name: 'Running tasks' }).getByRole('listitem').last();
-  await task.getByRole('button', { name: /^Show/ }).click();
 
   await expect(composer(app)).toBeInViewport({ ratio: 1 });
   await expect(main(app).getByRole('button', { name: 'Resume' })).toBeInViewport({ ratio: 1 });

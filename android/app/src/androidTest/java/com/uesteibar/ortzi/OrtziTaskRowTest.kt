@@ -1,24 +1,29 @@
 package com.uesteibar.ortzi
 
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertWidthIsAtLeast
 import androidx.compose.ui.test.getBoundsInRoot
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
+import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.height
-import com.uesteibar.ortzi.ui.TasksTray
+import androidx.test.espresso.Espresso
+import com.uesteibar.ortzi.ui.TaskList
+import com.uesteibar.ortzi.ui.TasksControl
 import kotlin.math.abs
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -38,22 +43,22 @@ class OrtziTaskRowTest {
         Task("look", TaskKind.SUBAGENT, "Check the filters", "Check the filters\nReport each one.", true, 0L, true),
     )
     private val stopped = mutableListOf<String>()
+    private var running by mutableStateOf(tasks)
 
-    private fun show(tasks: List<Task> = this.tasks) {
+    private fun showControl() {
         rule.setContent {
-            Column(Modifier.height(420.dp)) {
-                TasksTray(
-                    conversationId = "c",
-                    tasks = tasks,
-                    dockedToComposer = true,
-                    isStopping = { false },
-                    stopError = { null },
-                    onStopTask = { stopped += it },
-                    modifier = Modifier.weight(1f, fill = false),
-                )
-                Box(Modifier.fillMaxWidth().height(96.dp).testTag("below"))
-            }
+            TasksControl(
+                conversationId = "c",
+                tasks = running,
+                isStopping = { false },
+                stopError = { null },
+                onStopTask = { stopped += it },
+            )
         }
+    }
+
+    private fun openSheet() {
+        showControl()
         rule.onNodeWithTag("tasks_toggle").performClick()
     }
 
@@ -61,12 +66,36 @@ class OrtziTaskRowTest {
         rule.onNodeWithTag("task_toggle_$id").fetchSemanticsNode().config[SemanticsActions.OnClick].label
 
     private fun shown(tag: String): Boolean =
-        rule.onAllNodes(androidx.compose.ui.test.hasTestTag(tag), useUnmergedTree = true)
-            .fetchSemanticsNodes().isNotEmpty()
+        rule.onAllNodes(hasTestTag(tag), useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
+
+    @Test
+    fun theControlSaysHowManyRunAndItsSheetGoesWithTheLastTask() {
+        showControl()
+        rule.onNodeWithContentDescription("2 tasks running")
+            .assertIsDisplayed()
+            .assertHeightIsAtLeast(48.dp)
+            .assertWidthIsAtLeast(48.dp)
+        assertTrue(!shown("tasks_sheet"))
+
+        rule.onNodeWithTag("tasks_toggle").performClick()
+        rule.onNodeWithTag("tasks_title").assertIsDisplayed()
+        rule.onNodeWithText("2 tasks running").assertIsDisplayed()
+
+        running = tasks.drop(1)
+        rule.onNodeWithText("1 task running").assertIsDisplayed()
+
+        running = emptyList()
+        rule.waitForIdle()
+        assertTrue(!shown("tasks_sheet") && !shown("tasks_toggle"))
+        // The next task starts with the sheet closed.
+        running = tasks
+        rule.waitForIdle()
+        assertTrue(shown("tasks_toggle") && !shown("tasks_sheet"))
+    }
 
     @Test
     fun aTapOnARowShowsTheWholeTextAndASecondOneHidesIt() {
-        show()
+        openSheet()
         rule.onNodeWithTag("task_toggle_run").assertHeightIsAtLeast(48.dp)
         assertEquals("Show full command", tapSays("run"))
         assertEquals("Show full goal", tapSays("look"))
@@ -78,8 +107,6 @@ class OrtziTaskRowTest {
         rule.onNodeWithTag("task_toggle_look").performScrollTo().assertIsDisplayed()
         assertTrue(rule.onNodeWithTag("task_detail_run").getBoundsInRoot().height <= 240.dp)
         assertTrue(!shown("task_cut_run") && !shown("task_detail_look"))
-        // The tall list leaves what is under it on the screen, whole.
-        rule.onNodeWithTag("below").assertIsDisplayed().assertHeightIsAtLeast(96.dp)
 
         rule.onNodeWithTag("task_toggle_run").performScrollTo().performClick()
         assertTrue(!shown("task_detail_run"))
@@ -87,7 +114,7 @@ class OrtziTaskRowTest {
 
     @Test
     fun stopDoesNotOpenTheRowAndACutGoalSaysSo() {
-        show()
+        openSheet()
         rule.onNodeWithTag("task_stop_look").performClick()
         assertEquals(listOf("look"), stopped)
         assertTrue(!shown("task_detail_look"))
@@ -95,10 +122,11 @@ class OrtziTaskRowTest {
         rule.onNodeWithTag("task_toggle_look").performClick()
         rule.onNodeWithText("The gateway sent only the start").assertIsDisplayed()
 
-        // Closed and opened again, the list starts with every row closed.
+        // Closed and opened again, the sheet starts with every row closed.
+        Espresso.pressBack()
+        rule.waitUntil(5_000) { !shown("tasks_sheet") }
         rule.onNodeWithTag("tasks_toggle").performClick()
-        rule.onNodeWithTag("tasks_toggle").performClick()
-        assertTrue(!shown("task_detail_look"))
+        assertTrue(shown("task_toggle_look") && !shown("task_detail_look"))
     }
 
     private fun top(tag: String) = rule.onNodeWithTag(tag, useUnmergedTree = true).getUnclippedBoundsInRoot().top
@@ -107,7 +135,7 @@ class OrtziTaskRowTest {
 
     @Test
     fun openingARowBringsItsTextIntoView() {
-        show()
+        openSheet()
         rule.onNodeWithTag("task_toggle_run").performClick()
         // Below the tall text of the first row: in view is only its line, at the bottom edge.
         rule.onNodeWithTag("task_toggle_look").performScrollTo().performClick()
@@ -117,12 +145,15 @@ class OrtziTaskRowTest {
     }
 
     @Test
-    fun aTextTallerThanTheListStartsAtItsRowAndTheListLeavesRoomAbove() {
-        show(tasks.reversed())
+    fun aTextTallerThanTheListStartsAtItsRow() {
+        // As in a short window: the list has less room than the row and its text need.
+        rule.setContent {
+            Box(Modifier.height(200.dp)) {
+                TaskList(tasks.reversed(), isStopping = { false }, stopError = { null }, onStopTask = {})
+            }
+        }
         rule.onNodeWithTag("task_toggle_run").performClick()
         rule.waitForIdle()
         assertTrue(abs((top("task_row_run") - top("tasks_list")).value) <= 5f)
-        // 420 dp of chat and 96 dp of composer: the tray takes at most 60 % of the rest.
-        assertTrue(rule.onNodeWithTag("tasks_tray").getBoundsInRoot().height <= (324 * 0.6f + 1f).dp)
     }
 }

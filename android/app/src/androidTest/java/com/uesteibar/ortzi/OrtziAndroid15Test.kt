@@ -200,11 +200,11 @@ class OrtziAndroid15Test {
             rule.onAllNodes(hasTestTag("tasks_toggle")).fetchSemanticsNodes().isNotEmpty()
         }
 
-        // Closed by default with "2 tasks running"
-        rule.onNodeWithText("2 tasks running").assertIsDisplayed()
+        // Closed by default, with the count in the header
+        rule.onNodeWithContentDescription("2 tasks running").assertIsDisplayed()
         rule.onAllNodes(hasTestTag("tasks_list")).assertCountEquals(0)
 
-        // First press opens the task list in place above the composer without covering the transcript
+        // A press opens the list in a sheet
         rule.onNodeWithTag("tasks_toggle").performClick()
         rule.waitUntil(5_000) {
             rule.onAllNodes(hasTestTag("tasks_list")).fetchSemanticsNodes().isNotEmpty()
@@ -214,13 +214,6 @@ class OrtziAndroid15Test {
         rule.onNodeWithText("cargo test --workspace").assertIsDisplayed()
         rule.onNodeWithText("Check the migration against the old filters").assertIsDisplayed()
 
-        // The transcript stays strictly above the tray
-        val listBottom = rule.onNodeWithTag("transcript_list").fetchSemanticsNode().boundsInRoot.bottom
-        val trayTop = rule.onNodeWithTag("tasks_tray").fetchSemanticsNode().boundsInRoot.top
-        assertTrue(
-            "Expected transcript bottom ($listBottom) <= tasks tray top ($trayTop)",
-            listBottom <= trayTop + 1f,
-        )
         captureShot("ortzi-i3-15-running-tasks.png")
 
         // Fixture ends task_tests after ~4 seconds -> updates live to "1 task running"
@@ -231,13 +224,13 @@ class OrtziAndroid15Test {
         rule.onNodeWithText("1 task running").assertIsDisplayed()
         rule.onNodeWithTag("task_row_task_review").assertIsDisplayed()
 
-        // Second press closes the list
-        rule.onNodeWithTag("tasks_toggle").performClick()
+        // Back closes the sheet
+        Espresso.pressBack()
         rule.waitUntil(5_000) {
             rule.onAllNodes(hasTestTag("tasks_list")).fetchSemanticsNodes().isEmpty()
         }
 
-        // Clearing tasks removes the tray completely
+        // Clearing tasks removes the control completely
         InstrumentationRegistry.getInstrumentation().runOnMainSync {
             val st = appState()
             val conv = checkNotNull(st.conversation)
@@ -250,7 +243,7 @@ class OrtziAndroid15Test {
             )
         }
         rule.waitUntil(5_000) {
-            rule.onAllNodes(hasTestTag("tasks_tray")).fetchSemanticsNodes().isEmpty()
+            rule.onAllNodes(hasTestTag("tasks_toggle")).fetchSemanticsNodes().isEmpty()
         }
     }
 

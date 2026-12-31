@@ -2,7 +2,16 @@
 // nothing typed the send button is Stop. Under a card that waits for him, Enter only sends: the
 // core then queues the text, or takes it as the answer to a question. Files are never a steer:
 // during a turn the core queues them.
-import { ArrowUp, ChevronDown, ListPlus, Mic, Paperclip, Square } from 'lucide-react';
+import {
+  ArrowUp,
+  ChevronDown,
+  ListPlus,
+  Mic,
+  Paperclip,
+  Shield,
+  ShieldOff,
+  Square,
+} from 'lucide-react';
 import {
   useEffect,
   useLayoutEffect,
@@ -13,7 +22,14 @@ import {
 } from 'react';
 import { createPortal } from 'react-dom';
 import { draftKey } from '../../core/store';
-import type { Call, Effort, ModelList, ModelOption, QueuedMessage } from '../../core/types';
+import type {
+  Approval,
+  Call,
+  Effort,
+  ModelList,
+  ModelOption,
+  QueuedMessage,
+} from '../../core/types';
 import { showToast } from '../archive';
 import { useCore, useCoreStore } from '../core';
 import { press } from '../keymap';
@@ -22,6 +38,7 @@ import { usePrefs } from '../prefs';
 import { textSize } from '../textSize';
 import { useAnswer } from '../useAnswer';
 import { useEscape } from '../useEscape';
+import { ApprovalPicker } from './ApprovalPicker';
 import { attached, pasted, useAttached, useAttachNote } from './attached';
 import { ComposerFiles } from './ComposerFiles';
 import { drafts } from './drafts';
@@ -37,8 +54,8 @@ import { useTake, voiceNotes } from './voice';
 
 const MAX_PX = 180;
 
-/** The two choices under the field, each with a chip and a popover. */
-type Chip = 'model' | 'effort';
+/** The choices under the field, each with a chip and a popover. */
+type Chip = 'model' | 'effort' | 'approvals';
 
 interface Props {
   /** `null` in the draft of a new session: the first message creates it. */
@@ -59,6 +76,9 @@ export function Composer({ conversationId, editing, onEdited }: Props) {
   );
   const model = useCore((s) => (s.draft ?? s.conversation)?.composer.modelName);
   const effort = useCore((s) => (s.draft ?? s.conversation)?.composer.effort ?? 'high');
+  // Until the core has read the settings there is nothing to show.
+  const approvals = useCore((s) => (s.draft ?? s.conversation)?.composer.approvals);
+  const approval = approvals?.rows.find((row) => row.choice === approvals.current);
   const modelId = useCore((s) => (s.draft ?? s.conversation)?.composer.modelId ?? '');
   const question = useCore((s) => s.conversation?.request?.type === 'question');
   /** The card that asks for a value. */
@@ -98,6 +118,7 @@ export function Composer({ conversationId, editing, onEdited }: Props) {
       ?.efforts ?? [];
   // A model without levels takes the effort popover with it.
   if (picker?.kind === 'effort' && !levels.length) setPicker(null);
+  if (picker?.kind === 'approvals' && !approvals) setPicker(null);
 
   const tell = async (call: Call) => {
     const answer = await store.attempt(call);
@@ -121,6 +142,11 @@ export function Composer({ conversationId, editing, onEdited }: Props) {
     if (conversationId) {
       void tell({ method: 'setEffort', params: { conversationId, effort: level } });
     } else store.pickForDraft({ modelId, modelName: model!, effort: level });
+  };
+  const takeApproval = (choice: Approval) => {
+    if (conversationId) {
+      void tell({ method: 'setApproval', params: { conversationId, approval: choice } });
+    } else store.approveForDraft(choice);
   };
 
   const draft = useSyncExternalStore(drafts.subscribe, () => drafts.get(textKey) ?? '');
@@ -411,6 +437,22 @@ export function Composer({ conversationId, editing, onEdited }: Props) {
             <ChevronDown size={13} />
           </button>
         )}
+        {approval && (
+          <button
+            type="button"
+            className="chip"
+            data-kind="approvals"
+            title="Approvals"
+            data-act="approvals"
+            aria-haspopup="dialog"
+            aria-expanded={picker?.kind === 'approvals'}
+            onClick={toggle('approvals')}
+          >
+            {approval.choice === 'off' ? <ShieldOff size={13} /> : <Shield size={13} />}
+            <span>{approval.label}</span>
+            <ChevronDown size={13} />
+          </button>
+        )}
         {picker?.kind === 'model' && (
           <ModelPicker
             anchor={picker.anchor}
@@ -429,6 +471,14 @@ export function Composer({ conversationId, editing, onEdited }: Props) {
             levels={levels}
             effort={effort}
             onUse={takeLevel}
+            onClose={closePicker}
+          />
+        )}
+        {picker?.kind === 'approvals' && approvals && (
+          <ApprovalPicker
+            anchor={picker.anchor}
+            approvals={approvals}
+            onUse={takeApproval}
             onClose={closePicker}
           />
         )}

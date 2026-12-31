@@ -641,6 +641,42 @@ pub struct Composer {
     /// One sentence while the last turn ran on another model than the one the session holds.
     #[uniffi(default = None)]
     pub fallback: Option<String>,
+    /// The approval selector. `None` until the gateway said how it is set: a shell then shows no
+    /// value.
+    #[uniffi(default = None)]
+    pub approvals: Option<Approvals>,
+}
+
+/// How risky actions are approved: a mode of a bot, or what one of its chats does.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS, uniffi::Enum)]
+#[serde(rename_all = "camelCase")]
+pub enum Approval {
+    Manual,
+    Smart,
+    /// Run without asking.
+    Off,
+    /// As the bot is set.
+    Ask,
+}
+
+/// The approval selector of a bot chat (the bot's mode) or of a session (its own switch).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS, uniffi::Record)]
+#[serde(rename_all = "camelCase")]
+pub struct Approvals {
+    pub title: String,
+    /// The row in use.
+    pub current: Approval,
+    pub rows: Vec<ApprovalRow>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS, uniffi::Record)]
+#[serde(rename_all = "camelCase")]
+pub struct ApprovalRow {
+    pub choice: Approval,
+    pub label: String,
+    /// What the row does, or why it cannot be picked.
+    pub detail: String,
+    pub disabled: bool,
 }
 
 // ---- patches

@@ -1,3 +1,4 @@
+mod approvals;
 mod begun;
 mod behaviour;
 mod bindings;

@@ -1234,9 +1234,73 @@ impl OrtziCore {
         })
     }
 
+    /// How approvals are set in one chat: by the row of its selector that he picked. In a bot
+    /// chat that is the mode of the bot.
+    pub fn set_approval(
+        &self,
+        conversation_id: String,
+        approval: Approval,
+    ) -> Result<(), OrtziError> {
+        self.run(|inner, now_ms| {
+            inner.reachable(&conversation_id)?;
+            let world = &inner.world;
+            let conv = world
+                .conv(&conversation_id)
+                .ok_or_else(|| not_found(&conversation_id))?;
+            let (kind, bot_id) = (conv.kind, conv.bot_id.clone());
+            let offered = project::composer(world, conv)
+                .approvals
+                .is_some_and(|shown| {
+                    shown
+                        .rows
+                        .iter()
+                        .any(|row| row.choice == approval && !row.disabled)
+                });
+            if !offered {
+                return Err(refused("That approval setting cannot be picked here"));
+            }
+            let unasked = world.unasked.get(&conversation_id) == Some(&true);
+            let (mode, switch) = match kind {
+                // Under a bot that is off the only row that can be picked is in use already.
+                ConversationKind::Session if world.bot_is_off(&bot_id) => (None, None),
+                ConversationKind::Session => {
+                    let on = approval == Approval::Off;
+                    (None, (on != unasked).then_some(on))
+                }
+                // A switch of its own that is on would keep the pick from showing.
+                ConversationKind::BotChat => (
+                    (world.approval_modes.get(&bot_id) != Some(&approval)).then_some(approval),
+                    unasked.then_some(false),
+                ),
+            };
+            if mode.is_none() && switch.is_none() {
+                return Ok(());
+            }
+            inner.world.moved_on(&conversation_id);
+            if let Some(mode) = mode {
+                inner.world.approval_modes.insert(bot_id, mode);
+                inner.world.models_listed += 1;
+            }
+            if let Some(on) = switch {
+                inner.world.unasked.insert(conversation_id.clone(), on);
+            }
+            inner.publish(now_ms);
+            let command = Command::SetApproval {
+                conversation_id,
+                mode,
+                switch,
+            };
+            inner.command(command, now_ms);
+            Ok(())
+        })
+    }
+
     /// The empty screen of a new session in a place.
     pub fn draft(&self, place: PlaceRef) -> Result<Draft, OrtziError> {
-        self.run(|inner, _| {
+        self.run(|inner, now_ms| {
+            // Another device may have changed the bot's mode: a roster tells of a new one.
+            let bot_id = place.bot_id.clone();
+            inner.command(Command::ReadApprovalMode { bot_id }, now_ms);
             let world = &inner.world;
             let found = project::place(world, &place).ok_or_else(|| not_found(&place.bot_id))?;
             let model_id = world.default_model(&place.bot_id);
@@ -1254,6 +1318,13 @@ impl OrtziCore {
                     refused: None,
                     confirm: None,
                     fallback: None,
+                    // A new session starts with its own switch off, as its bot is set.
+                    approvals: project::approvals(
+                        world,
+                        &place.bot_id,
+                        ConversationKind::Session,
+                        false,
+                    ),
                 },
             })
         })
@@ -1747,7 +1818,11 @@ impl OrtziCore {
     ///
     /// It waits for the gateway to make the session, at most about 30 seconds, and a note adds up
     /// to 25: call it off the thread that draws. `refused` means that nothing was sent.
-    #[uniffi::method(name = "create_session", default(voice = None, attachments = []))]
+    ///
+    /// `approval` is the choice of the draft: with `Off` the new session is switched to run without
+    /// asking before its first message goes out.
+    #[uniffi::method(name = "create_session", default(voice = None, attachments = [], approval = None))]
+    #[allow(clippy::too_many_arguments)]
     pub fn create_session_with_files(
         &self,
         place: PlaceRef,
@@ -1756,8 +1831,9 @@ impl OrtziCore {
         effort: Option<Effort>,
         voice: Option<VoiceNote>,
         attachments: Vec<Attachment>,
+        approval: Option<Approval>,
     ) -> Result<String, OrtziError> {
-        self.begin_session(place, text, model_id, effort, voice, attachments)?(self)
+        self.begin_session(place, text, model_id, effort, voice, attachments, approval)?(self)
     }
 }
 
@@ -1784,7 +1860,7 @@ impl OrtziCore {
         effort: Option<Effort>,
         voice: Option<VoiceNote>,
     ) -> Result<String, OrtziError> {
-        self.create_session_with_files(place, text, model_id, effort, voice, Vec::new())
+        self.create_session_with_files(place, text, model_id, effort, voice, Vec::new(), None)
     }
 }
 
@@ -1836,6 +1912,7 @@ impl OrtziCore {
         }))
     }
 
+    #[allow(clippy::too_many_arguments)]
     pub(crate) fn begin_session(
         &self,
         place: PlaceRef,
@@ -1844,7 +1921,9 @@ impl OrtziCore {
         effort: Option<Effort>,
         voice: Option<VoiceNote>,
         attachments: Vec<Attachment>,
+        approval: Option<Approval>,
     ) -> Result<Rest<String>, OrtziError> {
+        let unasked = approval == Some(Approval::Off);
         // A draft made before the models were listed names none.
         let model_id = model_id.filter(|id| !id.is_empty());
         let draft = Line::Draft(place.clone());
@@ -1890,7 +1969,7 @@ impl OrtziCore {
                 core.run(|inner, now_ms| inner.send(&id, said, now_ms))?;
                 return Ok(id);
             }
-            core.make_session(place, said, stage, model_id, effort)
+            core.make_session(place, said, stage, model_id, effort, unasked)
         }))
     }
 
@@ -1983,6 +2062,7 @@ impl OrtziCore {
         stage: Option<Stager>,
         model_id: Option<String>,
         effort: Option<Effort>,
+        unasked: bool,
     ) -> Result<String, OrtziError> {
         let (effort, choice, maker) = self.run(|inner, _| {
             said.text = if stage.is_none() {
@@ -2066,6 +2146,9 @@ impl OrtziCore {
             if let Some(effort) = choice {
                 inner.world.prefs.efforts.insert(model_id.clone(), effort);
             }
+            // What the gateway is told before the first message.
+            let unasked = unasked && !inner.world.bot_is_off(&place.bot_id);
+            inner.world.unasked.insert(id.clone(), unasked);
             inner.begin_turn(&id, Some(&said), None, now_ms);
             inner.open(&id)?;
             inner.drafted(place.clone(), &id);
@@ -2078,6 +2161,7 @@ impl OrtziCore {
                     effort,
                     voice_seconds: said.voice_seconds,
                     attached: said.attached,
+                    unasked,
                 },
                 now_ms,
             );

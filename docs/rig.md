@@ -18,6 +18,7 @@ just -f tools/rig/rig.just rig-up <name> [ref] password   # start with a usernam
 just -f tools/rig/rig.just rig-smoke <name> [a b …] # run the scenarios, all by default
 just -f tools/rig/rig.just rig-long <name> [turns] [title] # a long conversation; prints its id
 just -f tools/rig/rig.just rig-status               # one line per rig
+just -f tools/rig/rig.just rig-restart <name>       # the processes again, on the same home
 just -f tools/rig/rig.just rig-down <name>          # stop what rig-up started
 just -f tools/rig/rig.just rig-prove                # two rigs share nothing
 ```

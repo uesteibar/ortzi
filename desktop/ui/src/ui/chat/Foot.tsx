@@ -1,10 +1,9 @@
-// Below the transcript: the request card, the queue tray, the running tasks and the composer.
+// Below the transcript: the request card, the queue tray and the composer.
 import { ListPlus, Pause, Pencil, Trash2 } from 'lucide-react';
 import { useState } from 'react';
 import { useCore, useCoreStore } from '../core';
 import { Composer } from './Composer';
 import { RequestCard } from './RequestCard';
-import { Tasks } from './Tasks';
 
 function Tray({ conversationId, onEdit }: { conversationId: string; onEdit(id: string): void }) {
   const store = useCoreStore();
@@ -93,7 +92,6 @@ export function Foot({ conversationId }: { conversationId: string }) {
     return (
       <div className="foot">
         <div className="foot-in">
-          <Tasks />
           <Archived conversationId={conversationId} />
         </div>
       </div>
@@ -104,7 +102,6 @@ export function Foot({ conversationId }: { conversationId: string }) {
       <div className="foot-in">
         <RequestCard conversationId={conversationId} />
         <Tray conversationId={conversationId} onEdit={setEditingId} />
-        <Tasks />
         <Composer
           conversationId={conversationId}
           editing={editing}

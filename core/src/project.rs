@@ -288,6 +288,73 @@ pub(crate) fn composer(world: &World, conv: &Conv) -> Composer {
             effort: question.effort,
         }),
         fallback: world.fallbacks.get(&conv.id).map(|it| it.line.clone()),
+        approvals: world
+            .unasked
+            .get(&conv.id)
+            .and_then(|&unasked| approvals(world, &conv.bot_id, conv.kind, unasked)),
+    }
+}
+
+/// The approval selector of a chat of a bot, whose own switch is on when `unasked`. `None` until
+/// the bot's mode is read.
+pub(crate) fn approvals(
+    world: &World,
+    bot_id: &str,
+    kind: ConversationKind,
+    unasked: bool,
+) -> Option<Approvals> {
+    let mode = *world.approval_modes.get(bot_id)?;
+    let name = &world.bots.iter().find(|bot| bot.id == bot_id)?.name;
+    let off = unasked || mode == Approval::Off;
+    let row = |choice, detail: &str| ApprovalRow {
+        choice,
+        label: approval_label(choice).to_string(),
+        detail: detail.to_string(),
+        disabled: false,
+    };
+    Some(match kind {
+        ConversationKind::BotChat => Approvals {
+            title: format!("Approvals · every chat of {name}"),
+            current: if off { Approval::Off } else { mode },
+            rows: vec![
+                row(Approval::Manual, "Ask before every risky action"),
+                row(Approval::Smart, "Judge each action, ask when in doubt"),
+                row(Approval::Off, "Run without asking"),
+            ],
+        },
+        ConversationKind::Session => {
+            let ask = match mode {
+                // The gateway cannot make one chat ask then.
+                Approval::Off => ApprovalRow {
+                    disabled: true,
+                    ..row(
+                        Approval::Ask,
+                        &format!("{name} is set to Off. Change it in its bot chat."),
+                    )
+                },
+                _ => row(
+                    Approval::Ask,
+                    &format!("As {name} is set: {}", approval_label(mode)),
+                ),
+            };
+            Approvals {
+                title: "Approvals · this chat".to_string(),
+                current: if off { Approval::Off } else { Approval::Ask },
+                rows: vec![
+                    ask,
+                    row(Approval::Off, "Run without asking, in this chat only"),
+                ],
+            }
+        }
+    })
+}
+
+fn approval_label(choice: Approval) -> &'static str {
+    match choice {
+        Approval::Manual => "Manual",
+        Approval::Smart => "Smart",
+        Approval::Off => "Off",
+        Approval::Ask => "Ask",
     }
 }
 

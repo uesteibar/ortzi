@@ -108,6 +108,26 @@ test('on the Mac the top strip of each column drags the window', async ({
   expect(await strips(page)).toEqual(['winbar', 'c2head', 'chead']);
 });
 
+test('on the Mac the running tasks take presses in the strip, and their list drags nothing', async ({
+  page,
+  site,
+  core,
+  problems,
+}) => {
+  void problems;
+  await open(page, site, core, 'MacIntel');
+  await demo(page);
+  await page.getByRole('complementary', { name: 'Sessions' }).locator('.srow', { hasText: 'MER-378' }).click();
+
+  // A button in a "deep" strip keeps its press.
+  const header = page.locator('header.chead[data-tauri-drag-region]');
+  await header.getByRole('button', { name: /tasks? running$/ }).click();
+  const list = page.getByRole('list', { name: 'Running tasks' });
+  await expect(list).toBeVisible();
+  // Its rows are not buttons to Tauri: in the strip, a press on one would drag the window.
+  expect(await list.evaluate((el) => el.closest('[data-tauri-drag-region]'))).toBeNull();
+});
+
 test('the other systems keep their title bar and their layout', async ({
   page,
   site,
