@@ -25,6 +25,7 @@ use super::wire::{
 };
 use super::words::words;
 use crate::backend::Attached;
+use crate::project;
 use crate::state::{Bot, Conv, Fallback, Model, Offer, Project, Question, World};
 use crate::view::*;
 
@@ -299,6 +300,10 @@ struct Thread {
     /// Bubble id → the seconds of the voice note that it was. The gateway stores the words only,
     /// so this core alone knows.
     voices: HashMap<String, u32>,
+    /// When its rows were let go, and how new the listing knew the chat to be then. What was read
+    /// before that does not bring them back, and the roster keeps the line that they gave until
+    /// the chat changes: the gateway's line can differ from it.
+    released: Option<(Instant, i64)>,
 }
 
 impl Thread {
@@ -1283,6 +1288,66 @@ impl Sessions {
         }
     }
 
+    /// Drops what is held of a conversation that is not followed any more: its rows, its turns
+    /// and what waits in it. What only this device or the listing knows stays.
+    pub fn release(&mut self, world: &mut World, id: &str, now_ms: i64) {
+        let Some(thread) = self.threads.get_mut(id) else {
+            return;
+        };
+        let held = std::mem::take(thread);
+        *thread = Thread {
+            released: Some((Instant::now(), held.listed_ms)),
+            profile: held.profile,
+            resolved_id: held.resolved_id,
+            kept: held.kept,
+            voices: held.voices,
+            done: held.done,
+            settled: held.settled,
+            open: held.open,
+            asked: held.asked,
+            began: held.began,
+            ended: held.ended,
+            renamed: held.renamed,
+            seen_ms: held.seen_ms,
+            mark: held.mark,
+            read_at_start: held.read_at_start,
+            listed_ms: held.listed_ms,
+            heard_model: held.heard_model,
+            heard_provider: held.heard_provider,
+            heard_effort: held.heard_effort,
+            holds: held.holds,
+            row: held.row,
+            fell: held.fell,
+            heard_archived: held.heard_archived,
+            heard_pinned: held.heard_pinned,
+            pinning: held.pinning,
+            pin_answered: held.pin_answered,
+            changing: held.changing,
+            answered: held.answered,
+            refused: held.refused,
+            read_back: held.read_back,
+            chose: held.chose,
+            ..Thread::default()
+        };
+        let Some(conv) = world.conv_mut(id) else {
+            return;
+        };
+        if conv.loaded {
+            conv.stored_preview = project::last_said(conv);
+        }
+        conv.items = Vec::new();
+        conv.loaded = false;
+        conv.partial = false;
+        conv.has_older = false;
+        conv.first_new_item_id = None;
+        conv.queue = Queue::default();
+        conv.tasks = Vec::new();
+        // Whether it still works is the listing's to say from here on.
+        if conv.status.is_some() {
+            conv.set_status(now_ms, WORKING);
+        }
+    }
+
     /// Whether this device has something under way in a conversation: a turn that he started or
     /// steered here and that is not over, a message that he queued here, or a choice that is
     /// still to be sent.
@@ -1493,6 +1558,9 @@ impl Sessions {
         let started = Instant::now();
         let brought = page.rows.len();
         let thread = self.threads.entry(id.to_string()).or_default();
+        if thread.released.is_some_and(|(at, _)| asked < at) {
+            return;
+        }
         page.calls().for_each(|call| thread.commands.learn(call));
         // An older page does not take away what a newer one brought.
         if thread.paged.is_none_or(|newest| newest <= asked) {
@@ -2299,7 +2367,12 @@ impl Sessions {
             if thread.renamed.is_none_or(|at| at < listing.started) {
                 conv.title = wanted.title;
             }
-            conv.stored_preview = wanted.preview;
+            if thread
+                .released
+                .is_none_or(|(_, then)| wanted.last_ms > then)
+            {
+                conv.stored_preview = wanted.preview;
+            }
             conv.updated_ms = wanted.last_ms;
             if let Some(last) = conv.items.last() {
                 conv.updated_ms = conv.updated_ms.max(last.time_ms);

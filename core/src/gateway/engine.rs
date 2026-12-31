@@ -84,7 +84,7 @@ const TRANSCRIBE_PATH: &str = "api/audio/transcribe";
 
 mod approvals;
 mod catalogs;
-mod follow;
+pub(super) mod follow;
 pub(super) mod quota;
 pub(super) use approvals::Changing;
 
@@ -1246,6 +1246,8 @@ pub(crate) struct Engine {
     /// a message behind one.
     in_line: HashMap<String, JoinHandle<()>>,
     marks: HashMap<String, Mark>,
+    /// Which followed conversations are on their way to be let go.
+    idle: follow::Idle,
     /// When what runs for the conversations is read.
     tasks: tasks::Reads,
     /// When it is read, by bot, which sessions subagents run for.
@@ -1293,6 +1295,7 @@ impl Engine {
             unnamed: Vec::new(),
             in_line: HashMap::new(),
             marks: HashMap::new(),
+            idle: follow::Idle::default(),
             tasks: tasks::Reads::default(),
             at_work: tasks::Reads::default(),
             mark_asks: HashMap::new(),
@@ -1379,6 +1382,7 @@ impl Engine {
                         Some(gateway) => {
                             self.read_tasks(&core, gateway);
                             self.read_at_work(gateway);
+                            self.let_go_idle(&core);
                             self.tick(gateway);
                         }
                         None if self.gap.as_ref().is_some_and(|gap| gap.until <= Instant::now()) => {
@@ -1538,7 +1542,7 @@ impl Engine {
         if self.listed {
             self.connection(core, ConnectionState::Online, None);
         }
-        for id in self.in_use(core) {
+        for id in self.take_stock(core) {
             self.catch_up(gateway, id);
         }
         for order in self.gap.take().into_iter().flat_map(|gap| gap.held) {

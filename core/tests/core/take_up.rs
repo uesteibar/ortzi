@@ -6,6 +6,7 @@ use std::time::Duration;
 use crate::support::Harness;
 use crate::support::fake_gateway::FakeGateway;
 use crate::support::scene::*;
+use ortzi_core::Mark;
 use serde_json::json;
 
 /// Long enough for a call that is on its way to arrive.
@@ -50,6 +51,23 @@ fn another_starts(gateway: &FakeGateway, harness: &Harness, id: &str) {
         json!({"running": true, "pending": pending}),
     );
     wait_for_lines(harness, id, &["user: Theirs."]);
+}
+
+#[test]
+fn a_turn_that_ended_while_its_conversation_was_left_aside_shows_no_more() {
+    let gateway = FakeGateway::start(state("atlas-2"));
+    let harness = opened(&gateway, "atlas-1");
+    another_starts(&gateway, &harness, "atlas-1");
+    open(&harness, CHAT);
+    close(&harness, "atlas-1");
+    let mark = || harness.session("alpha", "atlas-1").expect("its row").mark;
+    assert_eq!(mark(), Mark::Working);
+
+    // The gateway says that nothing runs there.
+    resumed_after_a_drop(&gateway, 1);
+    wait_for_listing(&gateway);
+
+    assert_eq!(mark(), Mark::None);
 }
 
 #[test]

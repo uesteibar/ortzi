@@ -635,6 +635,8 @@ pub struct GatewayTiming {
     pub quota_last: Duration,
     /// The least time between two readings of the quota.
     pub quota_gap: Duration,
+    /// How long a closed conversation with nothing of his under way is kept.
+    pub let_go: Duration,
 }
 
 impl Default for GatewayTiming {
@@ -655,6 +657,7 @@ impl Default for GatewayTiming {
             quota_again: engine::quota::AGAIN,
             quota_last: engine::quota::LAST,
             quota_gap: engine::quota::GAP,
+            let_go: engine::follow::LET_GO,
         }
     }
 }
