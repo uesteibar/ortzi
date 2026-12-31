@@ -188,6 +188,29 @@ def steer(run):
             f"events naming the steer: {carried or 'none'}")
 
 
+def redirect(run):
+    gateway = run.connect()
+    sid = new_session(gateway)
+    index, generation = start_turn(gateway, sid, "Talk. [[stream 40 0.2]]")
+    gateway.wait(lambda: True if sum(e["type"] == "message.delta" for e in gateway.events[index:]) >= 4 else None,
+                 20, "four deltas")
+    started = time.monotonic()
+    # The scripted model takes the text of a steer that ends a reply for its next prompt.
+    first = call(gateway, "session.redirect", sid, execution_generation=generation,
+                 text="REDIRECT the reply. [[tool 30 | Now a tool.]] [[say The end.]]")
+    gateway.event("tool.start", sid, index)
+    second = call(gateway, "session.redirect", sid, execution_generation=generation, text="REDIRECT the command.")
+    assert [first["status"], second["status"]] == ["redirected"] * 2, f"answers: {first}, {second}"
+    result = tool_result(gateway, sid, index)
+    complete(gateway, sid, index)
+    took = time.monotonic() - started
+    assert took < 20, f"the turn waited {took:.0f}s for the command"
+    assert "yielded_to_background" in json.dumps(result), f"the command: {result}"
+    order = [brief(r) for r in rows(gateway, sid)]
+    assert order == ["user", "assistant", "user", "assistant", "tool", "user/steer", "assistant"], order
+    return f"a reply ended and a command of 30s went to the background, over after {took:.1f}s; rows {order}"
+
+
 def queue(run):
     gateway = run.connect()
     sid = new_session(gateway)
@@ -448,7 +471,7 @@ SCENARIOS = [("a", "sign-in", sign_in), ("b", "plain-turn", plain_turn), ("c", "
              ("d", "queue", queue), ("e", "held-queue", held_queue), ("f", "approval", approval),
              ("g", "question", question), ("h", "two-viewers", two_viewers),
              ("i", "working-state", working_state), ("j", "reconnect", reconnect),
-             ("k", "requests", requests)]
+             ("k", "requests", requests), ("l", "redirect", redirect)]
 
 
 # --- runner ---------------------------------------------------------------------------------

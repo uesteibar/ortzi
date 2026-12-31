@@ -265,11 +265,7 @@ impl Turn {
 
     /// Splits the reply where it is now.
     pub fn cut(&mut self, item: Item) {
-        let (segment, at) = self
-            .segments
-            .iter()
-            .next_back()
-            .map_or((0, 0), |(number, segment)| (*number, segment.text.len()));
+        let (segment, at) = self.end();
         self.cuts.push(Cut {
             item,
             failed: false,
@@ -281,10 +277,38 @@ impl Turn {
     }
 
     /// The gateway said under which submission id it stores a steer.
-    pub fn name_cut(&mut self, item_id: &str, stored_as: &str) {
+    pub fn name_cut(&mut self, item_id: &str, stored_as: Option<&str>) {
         if let Some(cut) = self.cuts.iter_mut().find(|c| c.item.id == item_id) {
-            cut.stored_as = Some(stored_as.to_string());
+            cut.stored_as = stored_as.map(str::to_string);
         }
+    }
+
+    /// The bot stopped writing to read this steer: what arrived while the steer was on its way
+    /// is the end of the text above it, as the gateway stores it. What the bot says next can be
+    /// here already. It starts with an empty line, in the same segment or in a new one.
+    pub fn end_above(&mut self, item_id: &str) {
+        let (last, _) = self.end();
+        // With no text above it, there was none to end.
+        let of_steer = |c: &&mut Cut| c.item.id == item_id && c.at > 0;
+        let Some(cut) = self.cuts.last_mut().filter(of_steer) else {
+            return;
+        };
+        let segment = self.segments.get(&cut.segment);
+        let since = segment.and_then(|s| s.text.get(cut.at..));
+        let Some(since) = since else {
+            return;
+        };
+        let next = since.find("\n\n");
+        cut.at += next.unwrap_or(since.len());
+        if next.is_none() && last == cut.segment {
+            cut.below_ms = None;
+        }
+    }
+
+    /// The last segment that has text, and how far its text has come.
+    fn end(&self) -> (u32, usize) {
+        let last = self.segments.iter().next_back();
+        last.map_or((0, 0), |(number, segment)| (*number, segment.text.len()))
     }
 
     /// Takes a cut away again: the text around it is one reply.
@@ -331,9 +355,27 @@ impl Turn {
         if place.text.is_empty() {
             return;
         }
-        let segment = self.hear(place.segment, now_ms);
-        segment.text = place.text;
+        self.fill(place.segment, &place.text, now_ms);
+    }
+
+    /// Gives a segment its full text. After a steer that ended a reply the bot goes on in the
+    /// same segment, and the full text is then only that of the new part: what stands above the
+    /// steer stays.
+    fn fill(&mut self, number: u32, text: &str, now_ms: i64) {
+        let of_segment = self.cuts.iter().rev().find(|c| c.segment == number);
+        let above = of_segment.map_or(0, |c| c.at);
+        let segment = self.hear(number, now_ms);
         segment.whole = true;
+        // It has streamed.
+        if segment.text.trim_end().ends_with(text.trim()) {
+            return;
+        }
+        let kept = segment.text.get(..above).unwrap_or_default();
+        segment.text = if text.trim_start().starts_with(kept.trim()) {
+            text.to_string()
+        } else {
+            format!("{kept}{text}")
+        };
     }
 
     /// The final text is that of the last segment, which may not have streamed.
@@ -341,7 +383,7 @@ impl Turn {
         let last = self.segments.iter().next_back();
         let number = match last {
             Some((number, segment)) if segment.whole => {
-                if segment.text.trim() == text.trim() {
+                if segment.text.trim_end().ends_with(text.trim()) {
                     return;
                 }
                 number + 1
@@ -350,9 +392,7 @@ impl Turn {
             None => 0,
         };
         if !text.is_empty() {
-            let segment = self.hear(number, now_ms);
-            segment.text = text.to_string();
-            segment.whole = true;
+            self.fill(number, text, now_ms);
         }
     }
 }

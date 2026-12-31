@@ -137,13 +137,13 @@ test('the UI reads a rig gateway and talks to it', async ({ live: page }) => {
   await turnOver(page);
   expect(await statuses()).not.toEqual([]);
 
-  // A steer during a tool call shows at once, and the turn ends with the reply below it.
-  await type(page, '[[tool 8 | Running the tool first.]] [[say Done with the tool.]]');
+  // A steer during a tool call shows at once, and the turn ends with the reply below it. The bot
+  // does not wait for the command, which would run for a minute.
+  await type(page, '[[tool 60 | Running the tool first.]] [[say Done with the tool.]]');
   await expect(statusLine(page)).toContainText('Running a command', TURN);
   await type(page, 'Name the file atlas.md.');
   const steer = main(page).locator('.row.me.steer').filter({ hasText: 'Name the file atlas.md.' });
   await expect(steer).toBeVisible();
-  await expect(statusLine(page)).toContainText('Running a command');
   await expect(field(page)).toHaveValue('');
   const reply = said(page, 'Done with the tool.');
   await expect(reply).toBeVisible(TURN);

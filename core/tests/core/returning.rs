@@ -90,7 +90,7 @@ fn sent(gateway: &FakeGateway) -> Vec<String> {
     let arrived = gateway.arrived().into_iter();
     let his = arrived.filter_map(|(method, params)| {
         let words = match method.as_str() {
-            "prompt.submit" | "session.steer" => &params["text"],
+            "prompt.submit" | "session.redirect" => &params["text"],
             "approval.respond" => &params["choice"],
             _ => return None,
         };
@@ -374,7 +374,7 @@ fn what_he_does_in_the_gap_goes_out_once_and_in_his_order() {
     arrived.extend(sent(&gateway));
     let his = [
         "approval.respond: once",
-        "session.steer: Steer.",
+        "session.redirect: Steer.",
         "prompt.submit: Then.",
         "prompt.submit: Hello again.",
     ];

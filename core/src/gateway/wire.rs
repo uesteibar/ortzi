@@ -25,6 +25,7 @@ pub(crate) enum Method {
     Resume,
     Transcript,
     Submit,
+    Redirect,
     Steer,
     ReplaceQueued,
     Cancel,
@@ -48,7 +49,7 @@ pub(crate) enum Method {
 
 impl Method {
     #[cfg(test)]
-    pub const ALL: [Method; 27] = [
+    pub const ALL: [Method; 28] = [
         Method::Hello,
         Method::Capabilities,
         Method::Profiles,
@@ -57,6 +58,7 @@ impl Method {
         Method::Resume,
         Method::Transcript,
         Method::Submit,
+        Method::Redirect,
         Method::Steer,
         Method::ReplaceQueued,
         Method::Cancel,
@@ -88,6 +90,7 @@ impl Method {
             Method::Resume => "session.resume",
             Method::Transcript => "session.transcript",
             Method::Submit => "prompt.submit",
+            Method::Redirect => "session.redirect",
             Method::Steer => "session.steer",
             Method::ReplaceQueued => "prompt.replace_queued",
             Method::Cancel => "prompt.cancel",
@@ -890,6 +893,7 @@ mod tests {
                                 Some(Method::Transcript) => parses::<Transcript>(&result, &what),
                                 Some(
                                     Method::Submit
+                                    | Method::Redirect
                                     | Method::Steer
                                     | Method::ReplaceQueued
                                     | Method::Cancel

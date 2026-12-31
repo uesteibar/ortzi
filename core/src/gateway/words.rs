@@ -17,6 +17,8 @@ const EXPANSIONS: [&str; 2] = ["--- Context Warnings ---", "--- Attached Context
 /// Where the gateway says that an image of his is.
 const IMAGE_HINT: &str = "[Image attached at: ";
 const SCREENSHOT: &str = "[screenshot]";
+/// What the gateway puts between two steers that ended the same reply.
+const NEXT_STEER: &str = "\n\n[Additional user correction]\n";
 /// What ends a preview that the gateway cut.
 const CUT: &str = "...";
 /// The least of a cut mark that is taken for one.
@@ -45,7 +47,7 @@ pub(super) fn words(text: &str) -> String {
     if notes::note(None, text) == Some(Note::StartsTurn) {
         return text.to_string();
     }
-    let kept = without_added(text);
+    let kept = without_added(&text.replace(NEXT_STEER, "\n"));
     let mut changed = String::new();
     let mut from = 0;
     let reading = read(&kept);
