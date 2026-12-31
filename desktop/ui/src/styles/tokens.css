@@ -7,7 +7,7 @@
   /* Surfaces: white and neutral greys. No warm tint anywhere. */
   --bg: #ffffff;
   --side: #f7f7f7;      /* the bots column, the only tinted column */
-  --sunk: #f5f5f5;      /* fields, code, his bubble */
+  --sunk: #f5f5f5;      /* fields, code */
   --tray: #f3f3f3;      /* a request */
   --sunk2: #ececec;     /* pressed, a number */
   --line: #e8e8e8;      /* hairline */

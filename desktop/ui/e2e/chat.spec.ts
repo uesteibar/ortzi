@@ -85,6 +85,26 @@ test('a message starts a turn and the reply arrives', async ({ app }) => {
   await expect(main(app).locator('.status')).toBeHidden({ timeout: 15_000 });
 });
 
+test('a fenced block in his message is a block of code, without its fence', async ({ app }) => {
+  await botRow(app, 'Civic').click();
+  await expect(field(app)).toHaveAttribute('placeholder', 'Message Civic');
+  const code = `harbor publish ${'--site harbor-web '.repeat(8)}\necho \`date\``;
+  await field(app).fill(`Run \`this\`:\n\n\`\`\`sh\n${code}\n\`\`\`\nThen tell me.`);
+  await field(app).press('Enter');
+
+  const bubble = main(app).locator('.row.me .bubble').last();
+  await expect(bubble.locator('pre')).toHaveText(code, { useInnerText: true });
+  await expect(bubble.locator('code').first()).toHaveText('this');
+  await expect(bubble).not.toContainText('```');
+  // A long line scrolls in the block. The bubble does not grow with it.
+  const widths = await bubble.evaluate((node) => {
+    const block = node.querySelector('pre')!;
+    return { block: block.scrollWidth - block.clientWidth, bubble: node.scrollWidth - node.clientWidth };
+  });
+  expect(widths.block).toBeGreaterThan(0);
+  expect(widths.bubble).toBe(0);
+});
+
 test('a turn with nothing to say is a quiet receipt and marks nothing', async ({ app }) => {
   await botRow(app, 'Orbit').click();
   const row = app

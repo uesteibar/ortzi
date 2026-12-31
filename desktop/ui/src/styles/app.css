@@ -192,12 +192,12 @@ button:disabled.gplus { cursor: default; }
 .tog { width: auto; min-width: 30px; padding: 0 6px; border-radius: 15px; display: inline-flex; align-items: center; gap: 6px; }
 .hface { flex: none; margin: 0 4px 0 4px; }
 .hface.lone { margin-left: 10px; }
-.newbtn { height: 30px; padding: 0 12px 0 9px; gap: 6px; color: var(--ink); }
+.newbtn { padding: 0 13px 0 10px; }
 .ctitle { position: relative; flex: 1 1 auto; min-width: 0; min-height: 26px; display: flex; align-items: center; gap: 6px; }
 .crumbs { flex: none; display: inline-flex; align-items: center; gap: 2px; color: var(--ink4); }
 .crumb { height: 26px; padding: 0 6px; border-radius: var(--r1); color: var(--ink3); font-size: 13.5px; transition: background-color var(--t1), color var(--t1); }
 @media (hover: hover) { .crumb:hover { background: var(--hov); color: var(--ink); } }
-.ct { font-size: 14.5px; font-weight: 650; }
+.ct { font-size: 14.5px; font-weight: 600; }
 .csub { flex: none; color: var(--ink3); font-size: 13px; }
 
 /* ------------------------------------------------------------ the transcript */
@@ -214,10 +214,13 @@ button:disabled.gplus { cursor: default; }
 @media (hover: hover) { .down button:hover { background: var(--sunk); color: var(--ink); } }
 .slot, .dayslot { position: absolute; top: 0; left: 0; width: 100%; display: flex; flex-direction: column; gap: 18px; }
 /* The day above its first message: quiet words with no line, unlike "New". */
-.day { margin: 0; padding-top: 6px; text-align: center; color: var(--ink3); font-size: calc(var(--chat-text) * .833); font-weight: 560; }
+.day { margin: 0; padding-top: 6px; text-align: center; color: var(--ink3); font-size: calc(var(--chat-text) * .833); font-weight: 480; }
 .row { position: relative; display: flex; min-width: 0; }
 .row.me { justify-content: flex-end; align-items: center; gap: 10px; }
-.bubble { max-width: min(78%, 560px); padding: 9px 14px; border-radius: 18px; background: var(--sunk); font-size: var(--chat-text); line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; }
+/* White on ink, and so is what stands in it: code, links, a selection and the focus ring. */
+.bubble { --on-ink: rgba(255, 255, 255, .14); max-width: min(78%, 560px); padding: 8px 15px; border-radius: 19px; background: var(--ink); color: #fff; font-size: var(--chat-text); line-height: 1.55; white-space: pre-wrap; overflow-wrap: anywhere; }
+.bubble::selection, .bubble ::selection { background: rgba(255, 255, 255, .32); }
+.bubble :focus-visible { outline-color: #fff; }
 .row.bot { align-items: flex-start; gap: 14px; }
 .body { flex: 0 1 680px; min-width: 0; font-size: var(--chat-text); line-height: 1.62; overflow-wrap: anywhere; }
 /* What is read at length is rounder: his bubbles, and the replies and opened messages. */
@@ -226,7 +229,7 @@ button:disabled.gplus { cursor: default; }
 .body ul, .body ol { padding-left: 20px; }
 .body li + li { margin-top: 4px; }
 .body li::marker { color: var(--ink4); }
-.body h1, .body h2, .body h3 { font-weight: 650; }
+.body h1, .body h2, .body h3 { font-weight: 600; }
 .body a, .bubble a { text-decoration: underline; text-underline-offset: 2px; }
 .body img { max-width: 100%; }
 .body blockquote { padding-left: 12px; border-left: 2px solid var(--line); color: var(--ink2); }
@@ -246,8 +249,9 @@ button:disabled.gplus { cursor: default; }
 .body td > .wide { min-width: 9em; }
 .body td > .wider { min-width: 13em; }
 .body code, .bubble code { padding: 1px 5px; border-radius: 5px; background: var(--sunk); font-family: var(--mono); font-size: .87em; }
-.bubble code { background: var(--sunk2); }
-.body pre { padding: 12px 14px; border-radius: var(--r2); background: var(--sunk); overflow-x: auto; font-size: calc(var(--chat-text) * .833); line-height: 1.6; }
+.bubble code { background: var(--on-ink); }
+.body pre, .bubble pre { padding: 11px 14px; border-radius: 12px; background: var(--sunk); overflow-x: auto; font-size: calc(var(--chat-text) * .833); line-height: 1.6; }
+.bubble pre { margin: 6px -7px; background: var(--on-ink); white-space: pre; scrollbar-width: thin; scrollbar-color: rgba(255, 255, 255, .4) transparent; }
 /* The copy of a code block: at its top right, on hover and on keyboard focus. The room beside the
    code lets the end of a long line be scrolled clear of it. */
 .body .code { position: relative; --code-bg: var(--sunk); --code-press: var(--sunk2); }
@@ -259,46 +263,48 @@ button:disabled.gplus { cursor: default; }
 @media (hover: hover) { .codecopy:hover { background: var(--code-press); color: var(--ink); } }
 .codecopy .done-icon, .codecopy.done .copy-icon { display: none; }
 .codecopy.done .done-icon { display: block; }
-.body pre code { padding: 0; background: none; font-size: inherit; }
+.body pre code, .bubble pre code { padding: 0; background: none; font-size: inherit; }
 .at { flex: none; padding-top: 4px; color: var(--ink3); font-size: 11.5px; white-space: nowrap; opacity: 0; transition: opacity var(--t1); }
 .row.me .at { padding-top: 0; }
 .row:hover .at { opacity: 1; }
-.smark { flex: none; display: inline-flex; align-items: center; gap: 4px; color: var(--ink3); font-size: 11.5px; font-weight: 560; }
-.newline { display: flex; align-items: center; gap: 12px; color: var(--ink3); font-size: calc(var(--chat-text) * .767); font-weight: 560; }
+.smark { flex: none; display: inline-flex; align-items: center; gap: 4px; color: var(--ink3); font-size: 11.5px; font-weight: 480; }
+.newline { display: flex; align-items: center; gap: 12px; color: var(--ink3); font-size: calc(var(--chat-text) * .8); font-weight: 480; }
 .newline::before, .newline::after { content: ""; flex: 1; height: 1px; background: var(--line); }
-.row.receipt { align-items: center; gap: 8px; color: var(--ink3); font-size: 13px; }
+.row.receipt { justify-content: center; color: var(--ink3); font-size: 12.5px; text-align: center; }
 /* A message from another bot: one line, which a press opens. And the reply that answers one. */
 .peer { display: flex; flex-direction: column; align-items: center; gap: 8px; }
-.peer-line { display: inline-flex; align-items: center; gap: 4px; min-height: 24px; padding: 0 8px; border-radius: var(--r1); color: var(--ink3); font-size: 13px; transition: background-color var(--t1), color var(--t1); }
+.peer-line { display: inline-flex; align-items: center; gap: 4px; min-height: 24px; padding: 0 10px; border-radius: 12px; color: var(--ink3); font-size: 12.5px; transition: background-color var(--t1), color var(--t1); }
 .peer-line .lucide { transition: transform 180ms var(--out); }
 .peer-line[aria-expanded="true"] .lucide { transform: rotate(90deg); }
 @media (hover: hover) { .peer-line:hover { background: var(--hov); color: var(--ink); } }
-.peer-body { align-self: stretch; padding: 10px 14px; border-radius: var(--r2); background: var(--sunk); }
+.peer-body { align-self: stretch; padding: 11px 14px; border-radius: 12px; background: var(--sunk); }
 .peer-body .body code, .peer-body .body pre { background: var(--sunk2); }
 .peer-body .body pre code { background: none; }
 .answer { display: flex; flex-direction: column; gap: 4px; }
-.replied { margin: 0; color: var(--ink3); font-size: 13px; }
-.vnote { display: flex; align-items: center; gap: 10px; color: var(--ink2); }
+.replied { margin: 0; color: var(--ink3); font-size: 12.5px; }
+.vnote { display: flex; align-items: center; gap: 10px; }
 .vbars { display: inline-flex; align-items: center; gap: 2px; height: 20px; }
-.vbars i { width: 2px; border-radius: 1px; background: var(--ink2); }
-.vsec { color: var(--ink2); font-size: 13px; }
+.vbars i { width: 2px; border-radius: 1px; background: rgba(255, 255, 255, .7); }
+.vsec { font-size: 13px; }
 /* A message of his with files: they stand above its text. */
 .said { min-width: 0; max-width: min(78%, 560px); display: flex; flex-direction: column; align-items: flex-end; gap: 4px; }
 .said .bubble { max-width: 100%; }
-.fpic { display: block; max-width: min(320px, 100%); height: auto; border-radius: 18px; }
-.fchip { max-width: 100%; display: flex; align-items: center; gap: 8px; padding: 8px 12px; border-radius: var(--r3); background: var(--sunk); font-size: 13.5px; }
+.fpic { display: block; max-width: min(320px, 100%); height: auto; border-radius: 19px; }
+.fchip { max-width: 100%; display: flex; align-items: center; gap: 8px; min-height: 38px; padding: 0 15px 0 13px; border-radius: 19px; background: var(--ink); color: #fff; font-size: 13.5px; }
 .fchip svg, .cfile svg { flex: none; color: var(--ink3); }
 .fsize { flex: none; color: var(--ink3); font-size: 12px; }
+.fchip :is(svg, .fsize) { color: rgba(255, 255, 255, .8); }
 /* What he sent that is not a message yet. */
 .row.me.sent { flex-direction: column; align-items: flex-end; gap: 4px; }
-.sent.pending :is(.bubble, .fpic, .fchip) { opacity: .55; }
+/* No lighter: white must be readable on what is left of the ink. */
+.sent.pending :is(.bubble, .fpic, .fchip) { opacity: .65; }
 .sent-why { margin: 0; max-width: min(78%, 560px); color: var(--ink3); font-size: 12.5px; text-align: right; }
 .sent-acts { display: flex; gap: 2px; }
 .waits { display: flex; flex-direction: column; gap: 18px; }
 
 /* The one status line of a running turn. */
-.status { align-self: flex-start; display: inline-flex; align-items: center; gap: 9px; min-height: 30px; margin-top: -4px; color: var(--ink2); font-size: 13.5px; }
-.status .el { color: var(--ink3); }
+.status { align-self: flex-start; display: inline-flex; align-items: center; gap: 9px; min-height: 30px; margin-top: -4px; color: var(--ink2); font-size: 14px; }
+.status .el { color: var(--ink3); font-size: 12px; }
 
 .scrim { position: fixed; inset: 0; z-index: 30; }
 .pop { position: fixed; z-index: 55; min-width: 264px; max-width: 360px; padding: 6px; border-radius: var(--r3); background: var(--bg); box-shadow: var(--sh-pop); animation: pop-in 150ms var(--out); }
@@ -440,7 +446,7 @@ body:has(.toast) .jump { display: none; }
 .menu button:focus-visible { background: var(--sel); }
 @media (hover: hover) { .menu button:hover { background: var(--hov); } }
 .rename { flex: 1 1 auto; min-width: 0; height: 24px; margin: 0 -5px; padding: 0 5px; border: 0; border-radius: var(--r1); background: var(--bg); box-shadow: inset 0 0 0 2px var(--ink); outline: 0; }
-.ctitle .rename { height: 28px; margin: 0 -7px; padding: 0 7px; font-size: 14.5px; font-weight: 650; }
+.ctitle .rename { height: 28px; margin: 0 -7px; padding: 0 7px; font-size: 14.5px; font-weight: 600; }
 
 /* ------------------------------------------------------------ the model picker */
 .chip[aria-expanded="true"] { background: var(--sel); color: var(--ink); }
