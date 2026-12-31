@@ -557,7 +557,11 @@ impl Thread {
 
     fn items(&self, bots: &[Bot]) -> Vec<Item> {
         let (mut items, asked) = map::items(&self.rows, self.live_from(), &self.kept, bots);
-        items.extend(self.turns.iter().flat_map(|turn| turn.items(&asked, bots)));
+        items.extend(self.turns.iter().flat_map(|turn| {
+            let own = self.message_row(turn).filter(|_| turn.needs_rows());
+            let saved = own.map_or_else(Vec::new, |own| map::said_after(&self.rows, own));
+            turn.items(&asked, bots, &saved)
+        }));
         for item in &mut items {
             if let ItemBody::User { voice_seconds, .. } = &mut item.body {
                 *voice_seconds = self.voices.get(&item.id).copied();
@@ -1516,6 +1520,16 @@ impl Sessions {
                     turn.place(&place, now_ms);
                 }
             }
+            Signal::MessageEnd => {
+                if let Some(turn) = thread.receiving() {
+                    turn.end_message();
+                }
+            }
+            Signal::Lost => {
+                if let Some(turn) = thread.receiving() {
+                    turn.lose();
+                }
+            }
             Signal::Interim(place) => {
                 if let Some(turn) = thread.receiving().filter(|t| ours(t, &place)) {
                     turn.whole(place, now_ms);
@@ -1525,6 +1539,8 @@ impl Sessions {
                 conv.set_status(now_ms, map::status_phrase(&name));
                 call.into_iter()
                     .for_each(|call| thread.commands.learn(call));
+                // The row of the message that runs it is saved by now.
+                read = thread.receiving().is_some_and(|turn| turn.needs_rows());
             }
             Signal::ToolEnded(call) => {
                 conv.set_status(now_ms, WORKING);
