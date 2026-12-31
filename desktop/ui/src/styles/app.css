@@ -347,9 +347,33 @@ button:disabled.gplus { cursor: default; }
 .sent-acts { display: flex; gap: 2px; }
 .waits { display: flex; flex-direction: column; gap: 18px; }
 
-/* The one status line of a running turn. */
-.status { align-self: flex-start; display: inline-flex; align-items: center; gap: 9px; min-height: 30px; margin-top: -4px; color: var(--ink2); font-size: 14px; }
-.status .el { color: var(--ink3); font-size: 12px; }
+/* What a turn does and did: the one status line, or the small line that stays, and the steps that
+   open over it. The words of the line start where the text of a reply does. */
+.steps { display: flex; flex-direction: column; margin: -4px 0 0 -10px; }
+.status, .steps-h { align-self: flex-start; max-width: 100%; display: inline-flex; align-items: center; padding: 0 10px; transition: background-color var(--t1), color var(--t1); }
+.status { gap: 9px; min-height: 30px; border-radius: 15px; color: var(--ink2); font-size: 14px; }
+.status .el { flex: none; color: var(--ink3); font-size: 12px; }
+.status > .lucide { margin-left: -3px; }
+.status-s { flex: none; display: inline-grid; }
+.steps-h { gap: 4px; min-height: 26px; border-radius: 13px; color: var(--ink3); font-size: calc(var(--chat-text) * .833); }
+.steps .lucide { flex: none; color: var(--ink3); }
+:is(.status, .steps-h) > .lucide { transition: transform 180ms var(--out); }
+:is(.status, .steps-h)[aria-expanded="true"] > .lucide { transform: rotate(-90deg); }
+.step-w { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.step-w.cmd { font-family: var(--mono); font-size: .9em; }
+.status > .step-w { animation: step-in 200ms var(--out); }
+@keyframes step-in { from { opacity: 0; } }
+.steps-l { display: grid; grid-template-rows: 0fr; opacity: 0; transition: grid-template-rows var(--t3) var(--out), opacity var(--t2) var(--out); }
+.steps-l[data-open="true"] { grid-template-rows: 1fr; opacity: 1; }
+.steps-l > div { min-height: 0; overflow: hidden; }
+/* Never higher than what the view has over the line, but three steps show. */
+.steps-in { max-height: min(340px, 42dvh, max(var(--room, 340px), 88px)); overflow-y: auto; scrollbar-width: thin; scrollbar-color: var(--ink4) transparent; padding-bottom: 4px; }
+.step { width: 100%; display: flex; align-items: center; gap: 9px; min-height: 28px; padding: 0 10px; border-radius: 8px; outline-offset: -2px; text-align: left; color: var(--ink2); font-size: calc(var(--chat-text) * .9); }
+.step > i { flex: none; width: 21px; height: 14px; display: inline-grid; place-items: center; }
+.step-t { flex: none; margin-left: auto; color: var(--ink3); font-size: calc(var(--chat-text) * .8); }
+.step-f { max-height: 200px; overflow-y: auto; margin: 2px 10px 6px 40px; padding: 8px 12px; border-radius: 10px; outline-offset: -2px; background: var(--sunk); color: var(--ink); font-family: var(--mono); font-size: 12.5px; line-height: 1.55; white-space: pre-wrap; overflow-wrap: anywhere; }
+.step-note { margin: 0 10px 8px 52px; color: var(--ink3); font-size: 12px; }
+@media (hover: hover) { :is(.step, button.status, .steps-h):hover { background: var(--hov); } }
 
 .scrim { position: fixed; inset: 0; z-index: 30; }
 .pop { position: fixed; z-index: 55; min-width: 264px; max-width: 360px; padding: 5px; border-radius: var(--r3); background: var(--bg); box-shadow: var(--sh-pop); animation: pop-in 150ms var(--out); }

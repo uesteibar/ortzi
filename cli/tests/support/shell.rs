@@ -7,7 +7,9 @@ use std::process::{Child, Command, Stdio};
 use std::time::Duration;
 
 use futures_util::{SinkExt, StreamExt};
-use ortzi_core::{BotRow, ConnectionState, Conversation, ItemBody, Mark, Push, Roster, Subagent};
+use ortzi_core::{
+    BotRow, ConnectionState, Conversation, Item, ItemBody, Mark, Push, Roster, Subagent,
+};
 use serde_json::{Value, json};
 use tokio::net::TcpStream;
 use tokio::time::{Instant, timeout_at};
@@ -23,6 +25,8 @@ pub struct Shell {
     socket: WebSocketStream<MaybeTlsStream<TcpStream>>,
     roster: Option<Roster>,
     conversations: HashMap<String, Conversation>,
+    /// Every text of the status line of a conversation, in order, without repeats.
+    said: HashMap<String, Vec<String>>,
     asked: u64,
     answers: HashMap<u64, Value>,
     /// Set by a test that works in bot chats, where product rule 1 does not hold the roster still.
@@ -49,6 +53,7 @@ impl Shell {
             socket,
             roster: None,
             conversations: HashMap::new(),
+            said: HashMap::new(),
             asked: 0,
             answers: HashMap::new(),
             bot_chats_work: false,
@@ -104,15 +109,33 @@ impl Shell {
                 self.roster = Some(roster);
             }
             Push::Conversation(snapshot) => {
-                self.conversations.insert(snapshot.id.clone(), snapshot);
+                let id = snapshot.id.clone();
+                self.conversations.insert(id.clone(), snapshot);
+                self.hear(&id);
             }
             Push::Patch(patch) => {
                 let conversation = self.conversations.get_mut(&patch.conversation_id);
                 let conversation = conversation.expect("a snapshot comes first");
                 assert!(conversation.apply(&patch), "a patch does not fit");
+                self.hear(&patch.conversation_id);
             }
             Push::ModelPrefsChanged(_) => {}
         }
+    }
+
+    fn hear(&mut self, id: &str) {
+        let Some(status) = &self.conversation(id).status else {
+            return;
+        };
+        let text = status.text.clone();
+        let said = self.said.entry(id.to_string()).or_default();
+        if said.last() != Some(&text) {
+            said.push(text);
+        }
+    }
+
+    pub fn said(&self, id: &str) -> &[String] {
+        self.said.get(id).map(Vec::as_slice).unwrap_or_default()
     }
 
     /// Takes what the bridge says for this long.
@@ -210,6 +233,19 @@ pub fn lines(conversation: &Conversation) -> Vec<String> {
         ItemBody::Worked { steps, .. } => format!("worked: {}", steps.len()),
     };
     conversation.items.iter().map(|i| line(&i.body)).collect()
+}
+
+/// The items as a history tells them: its rows do not say when a step began, nor that it failed.
+pub fn as_history(conversation: &Conversation) -> Vec<Item> {
+    let mut items = conversation.items.clone();
+    for item in &mut items {
+        if let ItemBody::Worked { steps, .. } = &mut item.body {
+            for step in steps {
+                (step.started_ms, step.ended_ms, step.failed) = (None, None, false);
+            }
+        }
+    }
+    items
 }
 
 /// The turn is told to its end: no status, no request, and nothing streams.
