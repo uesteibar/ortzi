@@ -62,7 +62,7 @@ Details and evidence are in the research notes.
 - **Projects:** `projects.*` and REST `/api/profiles/projects/tree`. Upstream has made no decision to keep them. Put them behind an adapter that degrades to "No project" (W1, section 3d).
 - **Working state:** `session.active_list` plus live events. Never use the REST field `is_active`: it is a 300-second guess (W2).
 - **Order:** every session event has a `seq`. Reply frames have `turn_id`, `segment` and `offset` (UTF-16 units). Stored rows have a `row_id`, and `message.complete` binds live bubbles to rows (W3).
-- **Controls:** `session.interrupt`, `session.steer`, `prompt.submit` with its queue methods, and `session.mutate` for the model, the effort and the archive (W4).
+- **Controls:** `session.interrupt`, `session.redirect` for a steer (`session.steer` when there is nothing to redirect), `prompt.submit` with its queue methods, and `session.mutate` for the model, the effort and the archive (W4).
 - **Requests:** approvals and questions arrive as events (`approval.request`, `clarify.request`, `<kind>.settled`), and are answered with `approval.respond` and `clarify.respond`. What needs a value of his (`secret`, `sudo`, `vault.unlock_prompt`, `vault.save_login`, `vault.code`) and a set of questions (`clarify`) arrive as JSON-RPC requests with an id `srq-…`. A response frame answers them, `clarify.lock` answers one question of a set, `request.cancel` withdraws them, and `open_requests` of `session.resume` lists those that are open. A request that Ortzi does not know is shown and not answered. Call `client.capabilities {server_requests: true}`, or the gateway withdraws the approvals (W5).
 - **New session:** `session.create` with `source: "gui"` and `client: {name: "ortzi", …}`. `gui` adds the `desktop_ui` toolset: answer its requests with `-32601` (W14).
 - **Stopping a task:** `process.kill` for a background process, `subagent.interrupt` for a sub-agent. The second answers `found: false` for one that this connection may not stop.
@@ -76,7 +76,7 @@ From the research notes, where each rule has its evidence.
 1. One ordered source per region. Settled rows come from the stored transcript in `row_id` order. The running turn is a separate tail, replaced by stored rows at `message.complete`. Never merge by text.
 2. Keep `(replay_epoch, seq)` per session. On reconnect, hold live frames until the replay is applied, and apply only a higher `seq`.
 3. On `truncated`, `snapshot_required`, an epoch change or a replay gap, drop the tail and take a new snapshot. Assume this on the phone after any long time in the background: the ring holds 512 events.
-4. Apply deltas idempotently by `(turn_id, segment, offset)`. `message.interim` and `message.complete` carry the full text and overwrite.
+4. Apply deltas idempotently by `(turn_id, segment, offset)`. `message.interim` and `message.complete` carry the full text and overwrite. After a steer that ended a reply, the bot goes on in the same segment, and that full text is only the part below the steer.
 5. **An accepted steer is a bubble boundary.** Close the current reply, place the steer, and open a new reply for the next delta. Never key a bubble by `turn_id` alone: that is the bug of the official apps.
 6. The gateway sends no event when a steer is accepted. The sender splits on its own steer result. A second device finds the steer as a stored row with `display_kind: "steer"`, and splits there.
 7. Queued prompts live in the queue tray. A queued prompt becomes a bubble when its turn starts.

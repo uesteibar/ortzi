@@ -335,7 +335,7 @@ fn a_steer_splits_the_reply_at_once_and_the_stored_rows_keep_the_split() {
 
         let at_once = [user.as_str(), "reply: Running the tool first.", &steered];
         assert_eq!(transcript(&harness.conversation(&session)), at_once);
-        let sent = gateway.called("session.steer");
+        let sent = gateway.called("session.redirect");
         assert_eq!(sent["text"], steer.as_str(), "{version}");
         assert_eq!(sent["execution_generation"], 1, "{version}");
 
@@ -494,8 +494,8 @@ fn a_steer_with_no_tool_call_after_it_keeps_the_reply_above_it() {
 fn a_steer_that_the_gateway_names_is_known_in_its_row_by_that_name() {
     let mut state = state("slow");
     state.answers.insert(
-        "session.steer".into(),
-        json!({"status": "queued", "submission_id": "named-by-the-gateway"}),
+        "session.redirect".into(),
+        json!({"status": "redirected", "submission_id": "named-by-the-gateway"}),
     );
     let gateway = FakeGateway::start(state);
     let harness = mid_turn(&gateway, "slow");
@@ -541,13 +541,141 @@ fn a_steer_that_the_gateway_names_is_known_in_its_row_by_that_name() {
     assert_eq!(ids(&harness, "slow"), ids_during);
 }
 
+/// A gateway that has nothing to redirect at the moment keeps the text for the next step.
+#[test]
+fn a_steer_between_two_steps_of_the_turn_waits_for_the_next_one() {
+    let mut state = state("slow");
+    let refused = json!({"status": "rejected"});
+    state.answers.insert("session.redirect".into(), refused);
+    let gateway = FakeGateway::start(state);
+    let harness = mid_turn(&gateway, "slow");
+
+    harness
+        .core
+        .send("slow".into(), "Also this.".into(), None)
+        .unwrap();
+
+    let sent = gateway.called("session.steer");
+    assert_eq!(sent["text"], "Also this.");
+    assert_eq!(sent["execution_generation"], 1);
+    assert_eq!(gateway.calls("prompt.submit"), 0);
+    let lines = ["user: Go.", "reply: First.", "steer: Also this."];
+    wait_for_lines(&harness, "slow", &lines);
+}
+
+/// He steers a reply that is being written, and then the command that the bot runs for it.
+#[test]
+fn a_steer_is_read_at_once_and_the_order_is_that_of_the_stored_rows() {
+    for version in VERSIONS {
+        let mut recording = Recording::of(version, "l-redirect");
+        let session = recording.session.clone();
+        let mut state = state(&session);
+        let answer = recording.answers("session.redirect")[0].clone();
+        state.answers.insert("session.redirect".into(), answer);
+        let gateway = FakeGateway::start(state);
+        let harness = opened(&gateway, &session);
+        let sent = send_first(&gateway, &harness, &mut recording);
+        let user = format!("user: {}", text(&sent, "text"));
+        let said = |nth: usize| text(recording.calls("session.redirect")[nth], "text").to_string();
+        let steers = [said(0), said(1)];
+        let send = |words: &String| {
+            let sent = harness.core.send(session.clone(), words.clone(), None);
+            sent.unwrap();
+        };
+
+        let first = recording.at("session.redirect", 0);
+        emit(&gateway, recording.events(0..first));
+        wait_for("the reply", || {
+            reply_of(&harness, &session).ends_with("part4")
+        });
+        send(&steers[0]);
+        gateway.called("session.redirect");
+        // The bot runs a command for it.
+        let second = recording.at("session.redirect", 1);
+        emit(&gateway, recording.events(first..second));
+        let above = format!("steer: {}", steers[0]);
+        let mut lines = vec![user, "reply: part1 part2 part3 part4".into(), above];
+        lines.push("reply: Now a tool.".into());
+        let shown = |lines: &[String]| {
+            let lines: Vec<&str> = lines.iter().map(String::as_str).collect();
+            wait_for_lines(&harness, &session, &lines);
+        };
+        shown(&lines);
+        let answer = recording.answers("session.redirect")[1].clone();
+        let mut now = gateway.state.lock().unwrap();
+        now.answers.insert("session.redirect".into(), answer);
+        drop(now);
+        send(&steers[1]);
+
+        let complete = recording.event_at("message.complete", 0);
+        emit(&gateway, recording.events(second..complete));
+        lines.push(format!("steer: {}", steers[1]));
+        lines.push("replying: The end.".into());
+        shown(&lines);
+        let ids_during = ids(&harness, &session);
+
+        store(&gateway, &session, recording.renamed(&recording.rows));
+        emit(&gateway, recording.events(complete..recording.end()));
+        lines[5] = "reply: The end.".into();
+        shown(&lines);
+        assert_eq!(ids(&harness, &session), ids_during, "{version}: no jumps");
+        read_again(&gateway, &harness, &session);
+    }
+}
+
+/// The gateway stores what the bot read together as one message.
+#[test]
+fn two_steers_that_the_bot_read_together_are_not_called_unsent() {
+    // What the gateway puts between them: after a command, and after a reply that they ended.
+    for between in ["\n", "\n\n[Additional user correction]\n"] {
+        let gateway = FakeGateway::start(state("slow"));
+        let harness = mid_turn(&gateway, "slow");
+        for words in ["Also this.", "And that."] {
+            let sent = harness.core.send("slow".into(), words.into(), None);
+            sent.unwrap();
+        }
+        let say = |kind, payload| gateway.event(Some("slow"), kind, payload);
+        let delta = json!({"text": "Second.", "turn_id": "t1", "segment": 1, "offset": 0});
+        say("message.delta", delta);
+        let mut lines = vec![
+            "user: Go.",
+            "reply: First.",
+            "steer: Also this.",
+            "steer: And that.",
+            "replying: Second.",
+        ];
+        wait_for_lines(&harness, "slow", &lines);
+        let ids_during = ids(&harness, "slow");
+
+        let mut rows = json!([
+            row(1, "user", "Go."),
+            row(2, "assistant", "First."),
+            row(3, "user", &format!("Also this.{between}And that.")),
+            row(4, "assistant", "Second."),
+        ]);
+        let sent = ids_during[0].trim_start_matches("u:");
+        rows[0]["display_metadata"] = json!({"submission_id": sent});
+        store(&gateway, "slow", rows);
+        say(
+            "message.complete",
+            json!({"text": "Second.", "status": "complete",
+                "persisted_turn": {"final_assistant_row_id": 4}}),
+        );
+
+        lines.splice(2.., ["steer: Also this.\nAnd that.", "reply: Second."]);
+        wait_for_lines(&harness, "slow", &lines);
+        // The reply below them stays the same item.
+        assert_eq!(ids(&harness, "slow").last(), ids_during.last());
+    }
+}
+
 #[test]
 fn a_steer_that_the_gateway_hands_back_is_sent_as_a_message_of_its_own() {
     let mut state = state("slow");
-    state.answers.insert(
-        "session.steer".into(),
-        json!({"status": "rejected", "delivered": false}),
-    );
+    let refused = json!({"status": "rejected", "delivered": false});
+    for method in ["session.redirect", "session.steer"] {
+        state.answers.insert(method.into(), refused.clone());
+    }
     let gateway = FakeGateway::start(state);
     let harness = mid_turn(&gateway, "slow");
 
@@ -566,7 +694,7 @@ fn a_steer_that_is_too_late_is_sent_as_a_message_of_its_own() {
     let mut state = state("slow");
     state
         .refusals
-        .insert("session.steer".into(), "stale_generation".into());
+        .insert("session.redirect".into(), "stale_generation".into());
     let gateway = FakeGateway::start(state);
     let harness = mid_turn(&gateway, "slow");
 
@@ -585,7 +713,7 @@ fn a_steer_that_the_gateway_refuses_keeps_its_bubble_and_says_so() {
     let mut state = state("slow");
     state
         .refusals
-        .insert("session.steer".into(), "nothing_to_steer".into());
+        .insert("session.redirect".into(), "nothing_to_steer".into());
     let gateway = FakeGateway::start(state);
     let harness = mid_turn(&gateway, "slow");
 

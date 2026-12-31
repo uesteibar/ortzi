@@ -192,7 +192,8 @@ fn item_ids(conversation: &Conversation) -> Vec<String> {
 
 async fn steer(one: &mut Shell, rig: &Rig, place: &Value) {
     let id = a_session(one, place).await;
-    let work = "Work. [[tool 6 | Checking.]] [[stream 20 0.2]]";
+    // The command would run for a minute. The bot must not wait for it.
+    let work = "Work. [[tool 60 | Checking.]] [[stream 20 0.2]]";
     send(one, &id, work).await;
     command_runs(one, &id).await;
     let mut two = Shell::start(&rig.url, &rig.token).await;
@@ -203,6 +204,7 @@ async fn steer(one: &mut Shell, rig: &Rig, place: &Value) {
     .await;
 
     let steer = "Use the other file.";
+    let sent = Instant::now();
     send(one, &id, steer).await;
     let said = [
         format!("user: {work}"),
@@ -220,6 +222,9 @@ async fn steer(one: &mut Shell, rig: &Rig, place: &Value) {
         ends_with(s, &id, "replying: part1")
     })
     .await;
+    let took = sent.elapsed();
+    assert!(took < Duration::from_secs(30), "read after {took:?}");
+    println!("steer, read after {took:?}");
     assert_eq!(one.lines(&id)[2..5], said);
     assert!(one.conversation(&id).status.is_some(), "the status line");
     println!("steer, while it streams: {:?}", &one.lines(&id)[2..]);
@@ -254,8 +259,8 @@ async fn steer(one: &mut Shell, rig: &Rig, place: &Value) {
     println!("other core, at the end: {:?}", &two.lines(&id)[2..]);
 }
 
-/// A steer when no tool call follows: the gateway gives it a turn of its own.
-async fn steer_without_a_tool(shell: &mut Shell, rig: &Rig, place: &Value) {
+/// A steer while the bot writes: the reply ends there, and the bot answers the steer.
+async fn steer_a_reply(shell: &mut Shell, rig: &Rig, place: &Value) {
     let id = a_session(shell, place).await;
     send(shell, &id, "[[stream 20 0.2]]").await;
     shell
@@ -271,19 +276,14 @@ async fn steer_without_a_tool(shell: &mut Shell, rig: &Rig, place: &Value) {
         .await;
     ends(shell, &id, "reply: rig: done.").await;
     let fresh = reads_like_a_fresh_read(shell, rig, &id).await;
-    let end = [
-        "user: [[stream 20 0.2]]".to_string(),
-        format!("reply: {}", parts(1, 20)),
-        "steer: Shorter.".into(),
-        "reply: rig: done.".into(),
-    ];
-    assert_eq!(shell.lines(&id)[2..], end);
+    let end = shell.lines(&id)[2..].to_vec();
+    assert_eq!(end.len(), 4, "{end:?}");
+    assert!(end[1].starts_with("reply: part1"), "{end:?}");
+    assert!(!end[1].contains("part20"), "the reply ended: {end:?}");
+    assert_eq!(end[2..], ["steer: Shorter.", "reply: rig: done."]);
     assert_eq!(as_stored(&lines(&fresh))[2..], as_stored(&end));
-    println!("steer without a tool call: {:?}", &shell.lines(&id)[2..]);
-    println!(
-        "steer without a tool call, fresh: {:?}",
-        &lines(&fresh)[2..]
-    );
+    println!("steer a reply: {:?}", &shell.lines(&id)[2..]);
+    println!("steer a reply, fresh: {:?}", &lines(&fresh)[2..]);
 }
 
 async fn queue(shell: &mut Shell, rig: &Rig, place: &Value) {
@@ -641,7 +641,7 @@ pub async fn every_intent(rig: &Rig) {
     let mut shell = Shell::start(&rig.url, &rig.token).await;
     let place = new_session(&mut shell, rig).await;
     steer(&mut shell, rig, &place).await;
-    steer_without_a_tool(&mut shell, rig, &place).await;
+    steer_a_reply(&mut shell, rig, &place).await;
     queue(&mut shell, rig, &place).await;
     stop(&mut shell, rig, &place).await;
     approval(&mut shell, rig, &place, "allowOnce", "Allowed once").await;

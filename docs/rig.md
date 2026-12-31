@@ -210,12 +210,21 @@ named. Everything here was seen on 1.0.5 and again on 1.1.2 unless it says other
 - No live marker for a steer, and `session.steer` answers `queued` (`c-steer.jsonl:26`).
 - The steer is stored as `role:user, display_kind:"steer"` after the tool row, and
   `persisted_turn.user_row_ids` lists the prompt, then the steer (`c-steer.jsonl:98`, `:104`).
+- `session.steer` waits for the end of the command that runs. `session.redirect` does not: the
+  command goes on in the background (`status:"yielded_to_background"` in its result) and the bot
+  reads the text at once. The row is the same `user/steer`. `l-redirect.jsonl`.
+- `session.redirect` while the bot writes ends the reply there. The bot goes on in the same `segment`,
+  its next text starting with an empty line, and `message.interim` and `message.complete` carry only
+  the new part. The text is stored as a plain `user` row between two `assistant` rows.
+  `l-redirect.jsonl`.
+- Steers that the bot reads together are stored as one row, a line each. 1.1.2 names them all in
+  `display_metadata.submission_ids`. Seen with a probe, not in a fixture.
 - Stop with `hold_queue` ends the turn as `outcome:"cancelled"`, `status:"interrupted"`; the queued
   prompt waits for `prompt.resume_queue` (`e-held-queue.jsonl:33`, `:37`).
 
 ## 1.0.5 against 1.1.2
 
-All eleven scenarios pass on both. Differences seen in the recorded traffic:
+All twelve scenarios pass on both. Differences seen in the recorded traffic:
 
 | What | 1.1.2 | Evidence in `fixtures/1.1.2/` |
 | --- | --- | --- |
