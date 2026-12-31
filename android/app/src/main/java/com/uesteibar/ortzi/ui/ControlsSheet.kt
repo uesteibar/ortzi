@@ -64,6 +64,10 @@ import kotlin.math.roundToInt
 /** How many of the models that he keeps stand in the sheet; the others are behind "All models". */
 private const val SHEET_MODELS = 3
 
+/** The room at the left of a model's name, where the check of the one in use stands. */
+private val CHECK_SIZE = 18.dp
+private val CHECK_GAP = 12.dp
+
 /** The one sheet behind the composer's name: model, effort and approvals. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -172,6 +176,11 @@ private fun ModelRow(model: ModelOption, selected: Boolean, onClick: () -> Unit)
             .padding(horizontal = 14.dp, vertical = 6.dp)
             .testTag("controls_model_${model.id}"),
     ) {
+        Box(modifier = Modifier.padding(end = CHECK_GAP).size(CHECK_SIZE)) {
+            if (selected) {
+                OrtziIcon(resId = R.drawable.ic_check, contentDescription = null, size = CHECK_SIZE)
+            }
+        }
         Text(
             text = model.name,
             fontSize = 16.sp,
@@ -182,11 +191,6 @@ private fun ModelRow(model: ModelOption, selected: Boolean, onClick: () -> Unit)
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier.weight(1f),
         )
-        Box(modifier = Modifier.padding(start = 12.dp).size(18.dp)) {
-            if (selected) {
-                OrtziIcon(resId = R.drawable.ic_check, contentDescription = null, size = 18.dp)
-            }
-        }
     }
 }
 
@@ -207,7 +211,7 @@ private fun AllModelsRow(onClick: () -> Unit) {
             fontSize = 16.sp,
             lineHeight = 22.sp,
             color = OrtziColors.Ink2,
-            modifier = Modifier.weight(1f),
+            modifier = Modifier.padding(start = CHECK_SIZE + CHECK_GAP).weight(1f),
         )
         OrtziIcon(
             resId = R.drawable.ic_chevron_right,
