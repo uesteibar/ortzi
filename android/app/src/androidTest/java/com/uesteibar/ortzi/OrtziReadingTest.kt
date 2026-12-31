@@ -79,9 +79,32 @@ class OrtziReadingTest {
     private fun left(words: String): Float =
         rule.onNodeWithText(words, substring = true).fetchSemanticsNode().positionInRoot.x
 
+    /**
+     * The fixture dates its messages back from now, so shortly after midnight the last exchange is
+     * split between two days. Dated now, the note from the other bot and all after it are today.
+     */
+    private fun moveLastExchangeToNow() {
+        InstrumentationRegistry.getInstrumentation().runOnMainSync {
+            val st = appState()
+            val conv = checkNotNull(st.conversation)
+            val now = System.currentTimeMillis()
+            st.applyTestPatches(
+                conv.items.takeLast(3).mapIndexed { index, item ->
+                    ConversationPatch(
+                        conversationId = conv.id,
+                        revision = conv.revision + (index + 1).toULong(),
+                        change = Change.ItemReplaced(item.copy(timeMs = now)),
+                    )
+                },
+            )
+        }
+        rule.waitForIdle()
+    }
+
     @Test
     fun aDragMovesOnlyTheMessageUnderTheFinger_alsoWhileAnotherSlidesBack() {
         openReadingSession()
+        moveLastExchangeToNow()
         val (asked, answered) = items().takeLast(2)
         val question = "Publish it, and give me"
         val answer = "Published. To run it again:"
