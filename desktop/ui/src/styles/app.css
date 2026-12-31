@@ -444,7 +444,9 @@ button:disabled.gplus { cursor: default; }
 @media (hover: hover) { .chip:enabled:hover { background: var(--hov); } }
 .khint { padding: 0 8px; color: var(--ink3); font-size: 11.5px; white-space: nowrap; }
 /* In a narrow window the keys give way to the chips and the buttons. */
-@container (max-width: 640px) { .crow .khint { display: none; } }
+@container (max-width: 640px) { .crow .khint:not(.says) { display: none; } }
+/* Not a key but what will happen to the message: it stays, cut short if it must be. */
+.khint.says { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .qbtn { flex: none; height: 30px; padding: 0 10px; border-radius: 15px; display: inline-flex; align-items: center; gap: 6px; color: var(--ink2); font-size: 12.5px; font-weight: 540; transition: background-color var(--t1), color var(--t1); }
 .qbtn[disabled] { color: var(--ink4); cursor: default; }
 @media (hover: hover) { .qbtn:not([disabled]):hover { background: var(--hov); color: var(--ink); } }

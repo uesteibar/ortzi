@@ -310,7 +310,7 @@ export function Composer({ conversationId, editing, onEdited }: Props) {
   let hint = '';
   if (editing) hint = 'Editing the queued message · ↵ saves it';
   else if (turn && files.length) hint = 'Files wait for the turn to end';
-  else if (waits) hint = 'A skill or command waits for the turn to end';
+  else if (waits) hint = 'Waits for the turn to end';
   else if (turn && has) hint = `↵ steer · ${chord('↵')} queue`;
 
   let placeholder = `Message ${botName}`;
@@ -482,7 +482,7 @@ export function Composer({ conversationId, editing, onEdited }: Props) {
           />
         )}
         <span className="grow" />
-        <span className="khint">{hint}</span>
+        <span className={waits ? 'khint says' : 'khint'}>{hint}</span>
         {turn && !editing && !queues && (
           <button
             type="button"

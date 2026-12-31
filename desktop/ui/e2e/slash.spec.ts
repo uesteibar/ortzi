@@ -223,11 +223,22 @@ test('a skill during a turn goes to the queue, and the composer says so', async 
   await field(app).fill(`/${SECOND} of today`);
 
   await expect(app.getByRole('button', { name: 'Queue', exact: true })).toHaveClass('send');
-  await expect(app.locator('.khint')).toHaveText('A skill or command waits for the turn to end');
+  await expect(app.locator('.khint')).toHaveText('Waits for the turn to end');
   await app.keyboard.press('Enter');
 
   const queued = main(app).getByRole('group', { name: 'Queued messages' });
   await expect(queued).toContainText(`/${SECOND} of today`);
+});
+
+test('in the smallest window the composer still says that a skill waits', async ({ app }) => {
+  await app.setViewportSize({ width: 900, height: 600 });
+  await openRunning(app);
+  await field(app).fill(`/${SECOND} of today`);
+
+  const says = app.getByText('Waits for the turn to end', { exact: true });
+  await expect(says).toBeVisible();
+  // Whole, not cut short.
+  expect(await says.evaluate((node) => node.scrollWidth - node.clientWidth)).toBeLessThanOrEqual(0);
 });
 
 test('the keys of an input method are its own', async ({ app }) => {
