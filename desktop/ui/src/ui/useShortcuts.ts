@@ -64,8 +64,8 @@ function command(store: CoreStore, event: KeyboardEvent, first: boolean) {
   if (event.isComposing || document.querySelector('dialog[open]')) return false;
   const found = commandFor(event, first);
   if (!found) return false;
-  // A key that is held down does its thing once.
-  if (!event.repeat && found.run!(store, event) === false) return false;
+  // A key that is held down does its thing once, unless it is one that goes on.
+  if ((!event.repeat || found.repeats) && found.run!(store, event) === false) return false;
   event.preventDefault();
   return true;
 }

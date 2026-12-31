@@ -281,6 +281,8 @@ export function Transcript() {
   return (
     <div
       className="scroll"
+      // PageUp, PageDown and ⌘↑ find the chat by this.
+      data-transcript=""
       ref={scroller}
       onScroll={() => {
         look();

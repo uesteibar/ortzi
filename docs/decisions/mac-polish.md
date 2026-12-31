@@ -11,3 +11,12 @@
   system places the window.
 - Known limit, seen on X11: after a restart, a maximized window that is unmaximized keeps the
   maximized size. The plugin takes the resize before the window says that it is maximized.
+
+## PageUp, PageDown and ⌘↑
+
+- A page is seven eighths of the view, without motion, as a browser scrolls. A held key goes on.
+- The help sheet names them "Page up", "Page down" and "Oldest loaded message", above "Newest
+  message". The finder does not offer them.
+- They scroll the chat from the composer, from a row of the bots or sessions, and with nothing
+  focused. A dialog, the finder, a menu, a list or a popover that is open keeps them, and so does
+  another text field.
