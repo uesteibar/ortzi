@@ -58,7 +58,7 @@ class PatchApplierTest {
         items = items,
         hasOlder = false,
         firstNewItemId = null,
-        status = StatusLine("Running tests", 1000L, listOf(Step(1000L, "Running tests"))),
+        status = StatusLine("make test", true, "Running a command", 1000L, listOf(step("1", "make test"))),
         queue = Queue(held = false, messages = emptyList()),
         request = null,
         composer = Composer("anthropic/opus-5.6", "Opus 5.6", Effort.HIGH, turnRunning = true),
@@ -66,6 +66,29 @@ class PatchApplierTest {
         pin = Pin(pinned = false, allowed = true),
         tasks = emptyList(),
     )
+
+    private fun step(id: String, line: String, endedMs: Long? = null) =
+        Step(id, command = true, line, text = null, textCut = false, startedMs = 1000L, endedMs, failed = false)
+
+    @Test
+    fun changesTheWordsOfTheStatusLineAndSingleSteps() {
+        val conv = sampleConversation(revision = 5UL)
+        val over = step("1", "make test", endedMs = 3000L)
+        val next = step("2", "make docs")
+
+        val applied = PatchApplier.applyBatch(
+            conv,
+            listOf(
+                ConversationPatch(conv.id, 6UL, Change.StepsChanged(listOf(over, next))),
+                ConversationPatch(conv.id, 7UL, Change.StatusSaid("Writing the reply", false, "Writing the reply")),
+            ),
+        ) as PatchResult.Applied
+
+        assertEquals(
+            StatusLine("Writing the reply", false, "Writing the reply", 1000L, listOf(over, next)),
+            applied.conversation.status,
+        )
+    }
 
     @Test
     fun appliesPinChanged() {
