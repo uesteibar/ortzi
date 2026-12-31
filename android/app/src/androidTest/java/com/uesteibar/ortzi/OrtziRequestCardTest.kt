@@ -264,7 +264,8 @@ class OrtziRequestCardTest {
     fun severalQuestions_comeOneAfterAnother() {
         ask("three")
         rule.onNodeWithText("1 of 3", substring = true).assertIsDisplayed()
-        rule.onNodeWithText("Tuesday").performClick()
+        // A day line of the chat can read "Tuesday" too: only the choice takes a click.
+        rule.onNode(hasText("Tuesday") and hasClickAction()).performClick()
         rule.waitUntil(5_000) {
             rule.onAllNodes(hasText("2 of 3", substring = true)).fetchSemanticsNodes().isNotEmpty()
         }

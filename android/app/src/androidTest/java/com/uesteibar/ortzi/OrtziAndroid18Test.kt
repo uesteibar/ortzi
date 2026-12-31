@@ -5,6 +5,7 @@ import android.os.ParcelFileDescriptor
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.longClick
@@ -288,7 +289,15 @@ class OrtziAndroid18Test {
             rule.onAllNodes(hasTestTag("whats_new_sheet")).fetchSemanticsNodes().isNotEmpty()
         }
         rule.onNodeWithText("What's new").assertIsDisplayed()
-        rule.onNodeWithText("Voice notes and files").assertIsDisplayed()
+        // The newest release of the changelog in the APK is the one at the top of the sheet.
+        val changelog = InstrumentationRegistry.getInstrumentation().targetContext.assets
+            .open("changelog.json").bufferedReader().use { it.readText() }
+        val newest = UpdatePolicy.parseChangelog(changelog).first()
+        rule.onNode(
+            hasText(newest.changes.first().title) and
+                hasAnyAncestor(hasTestTag("changelog_release_${newest.version}")),
+            useUnmergedTree = true,
+        ).assertIsDisplayed()
         rule.onNodeWithTag("whats_new_done").performClick()
         rule.waitUntil(5_000) {
             rule.onAllNodes(hasTestTag("whats_new_sheet")).fetchSemanticsNodes().isEmpty()
