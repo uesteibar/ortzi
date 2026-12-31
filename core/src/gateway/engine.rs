@@ -35,6 +35,7 @@ use super::wire::{
 };
 use crate::OrtziCore;
 use crate::backend::{Attached, Carried, Secret};
+use crate::said::Hit;
 use crate::slash::{Catalog, Scope};
 use crate::view::{Approval, Connection, ConnectionState, FileKind, TaskKind, VoiceNote};
 
@@ -85,6 +86,7 @@ const TRANSCRIBE_PATH: &str = "api/audio/transcribe";
 mod approvals;
 mod catalogs;
 pub(super) mod quota;
+pub(super) mod said;
 pub(super) use approvals::Changing;
 
 /// What the core asks for.
@@ -93,6 +95,10 @@ pub(crate) enum Order {
     Wake,
     /// Read the quota anew.
     RefreshQuota,
+    SearchMessages {
+        number: u64,
+        query: String,
+    },
     Load {
         conversation_id: String,
     },
@@ -266,6 +272,10 @@ enum Note {
     Read(String, bool, Instant, Result<Transcript, LinkError>),
     /// The rows before the held ones, and the cursor that they were read from.
     Older(String, String, Result<Transcript, LinkError>),
+    /// What the search of the messages gave.
+    Said(said::Found),
+    /// What the messages say of the chats that were read for the search of this number.
+    SaidRead(u64, Vec<Hit>),
     Attached {
         conversation_id: String,
         live_id: String,
@@ -1262,6 +1272,7 @@ pub(crate) struct Engine {
     /// The models of the bots are asked for.
     models_read: bool,
     quota: quota::Reads,
+    searches: said::Searches,
     refreshed: Instant,
     polled: Instant,
 }
@@ -1303,6 +1314,7 @@ impl Engine {
             polling: false,
             models_read: false,
             quota: quota::Reads::default(),
+            searches: said::Searches::default(),
             catalogs: catalogs::Catalogs::default(),
             refreshed: now.checked_sub(timing.refresh_gap).unwrap_or(now),
             polled: now,
@@ -1756,6 +1768,9 @@ impl Engine {
             // Handled by the loop.
             Order::Wake => {}
             Order::RefreshQuota => self.wish_quota(core),
+            Order::SearchMessages { number, query } => {
+                self.search_messages(core, gateway, number, query);
+            }
             Order::Approve {
                 conversation_id,
                 mode,
@@ -1781,9 +1796,14 @@ impl Engine {
             // With no gateway there is nothing to read from: he asks again when he scrolls.
             Order::LoadOlder { conversation_id } => {
                 let (Some(gateway), Some(profile)) = self.reach(gateway, &conversation_id) else {
-                    return;
+                    return core.older_read(&conversation_id, false);
                 };
-                let Some(cursor) = self.sessions().read_older(&conversation_id) else {
+                let cursor = self.sessions().read_older(&conversation_id);
+                let Some(cursor) = cursor else {
+                    // Without a page on its way, there is none to wait for.
+                    if !self.sessions().reads_older(&conversation_id) {
+                        core.older_read(&conversation_id, false);
+                    }
                     return;
                 };
                 tokio::spawn(async move {
@@ -2390,12 +2410,18 @@ impl Engine {
                 });
                 fetch_pictures(gateway, id, wanted);
             }
+            Note::Said(found) => self.found_messages(core, gateway, found),
+            Note::SaidRead(number, hits) => {
+                core.update(|world, _, _| world.said.add(number, hits, true));
+            }
             Note::Older(id, cursor, page) => {
+                let came = page.is_ok();
                 let wanted = core.update(|world, _, _| {
                     let mut sessions = self.sessions();
                     sessions.apply_older(world, &id, &cursor, page.ok());
                     sessions.wanted_pictures(&id)
                 });
+                core.older_read(&id, came);
                 fetch_pictures(gateway, id, wanted);
             }
             Note::FileRead(id, path, file) => core.update(|world, _, _| {

@@ -1407,6 +1407,23 @@ impl Sessions {
         Some(cursor)
     }
 
+    /// Whether the rows before the held ones are on their way.
+    pub fn reads_older(&self, id: &str) -> bool {
+        self.threads.get(id).is_some_and(|t| t.reading_older)
+    }
+
+    /// The conversation of a bot that this session carries, or carries on.
+    pub fn chat_of(&self, profile: &str, session: &str) -> Option<String> {
+        let own = |thread: &Thread| thread.profile == profile;
+        if self.threads.get(session).is_some_and(own) {
+            return Some(session.to_string());
+        }
+        let resolved = |thread: &Thread| thread.resolved_id.as_deref() == Some(session);
+        let mut threads = self.threads.iter();
+        let found = threads.find(|(_, thread)| own(thread) && resolved(thread));
+        found.map(|(id, _)| id.clone())
+    }
+
     /// The pictures of his messages to ask the gateway for, with the bot whose they are.
     pub fn wanted_pictures(&mut self, id: &str) -> Option<(String, Vec<String>)> {
         let thread = self.threads.get_mut(id)?;

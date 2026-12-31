@@ -7,7 +7,9 @@ use std::process::{Child, Command, Stdio};
 use std::time::Duration;
 
 use futures_util::{SinkExt, StreamExt};
-use ortzi_core::{BotRow, ConnectionState, Conversation, ItemBody, Mark, Push, Roster, Subagent};
+use ortzi_core::{
+    BotRow, ConnectionState, Conversation, FoundMessages, ItemBody, Mark, Push, Roster, Subagent,
+};
 use serde_json::{Value, json};
 use tokio::net::TcpStream;
 use tokio::time::{Instant, timeout_at};
@@ -23,6 +25,8 @@ pub struct Shell {
     socket: WebSocketStream<MaybeTlsStream<TcpStream>>,
     roster: Option<Roster>,
     conversations: HashMap<String, Conversation>,
+    /// The last answer to a search of the messages.
+    pub found: Option<FoundMessages>,
     asked: u64,
     answers: HashMap<u64, Value>,
     /// Set by a test that works in bot chats, where product rule 1 does not hold the roster still.
@@ -49,6 +53,7 @@ impl Shell {
             socket,
             roster: None,
             conversations: HashMap::new(),
+            found: None,
             asked: 0,
             answers: HashMap::new(),
             bot_chats_work: false,
@@ -112,6 +117,7 @@ impl Shell {
                 assert!(conversation.apply(&patch), "a patch does not fit");
             }
             Push::ModelPrefsChanged(_) => {}
+            Push::MessagesFound(found) => self.found = Some(found),
         }
     }
 

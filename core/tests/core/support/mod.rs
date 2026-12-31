@@ -34,6 +34,9 @@ impl CoreListener for Recorder {
         let mut pushes = self.pushes.lock().unwrap();
         pushes.push(Push::ModelPrefsChanged(prefs));
     }
+    fn messages_found(&self, found: FoundMessages) {
+        self.pushes.lock().unwrap().push(Push::MessagesFound(found));
+    }
 }
 
 pub struct Harness {
@@ -143,6 +146,16 @@ impl Harness {
             Push::ModelPrefsChanged(prefs) => Some(prefs.clone()),
             _ => None,
         })
+    }
+
+    /// Everything that was pushed of what was said, oldest first.
+    pub fn said(&self) -> Vec<FoundMessages> {
+        let pushes = self.recorder.pushes.lock().unwrap();
+        let found = pushes.iter().filter_map(|p| match p {
+            Push::MessagesFound(found) => Some(found.clone()),
+            _ => None,
+        });
+        found.collect()
     }
 
     pub fn roster_pushes(&self) -> usize {

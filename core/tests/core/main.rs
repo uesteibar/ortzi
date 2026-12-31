@@ -26,6 +26,7 @@ mod rename;
 mod requests;
 mod returning;
 mod roster;
+mod said;
 mod short_list;
 mod silent;
 mod slash;

@@ -37,6 +37,7 @@ pub const FAST: GatewayTiming = GatewayTiming {
     quota_again: Duration::from_secs(600),
     quota_last: Duration::from_secs(600),
     quota_gap: Duration::from_secs(600),
+    typed: Duration::from_millis(50),
 };
 
 pub fn wait_for(what: &str, mut done: impl FnMut() -> bool) {

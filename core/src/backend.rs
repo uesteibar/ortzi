@@ -8,6 +8,7 @@ use ts_rs::TS;
 
 use crate::OrtziError;
 use crate::handle::{NOT_BUILT, refused};
+use crate::said::Hit;
 use crate::slash::Scope;
 use crate::state::{Conv, World};
 use crate::view::{
@@ -98,6 +99,12 @@ pub(crate) enum Command {
     /// Have the skills and commands of a session or a bot: somebody looks for them.
     ReadCatalog {
         scope: Scope,
+    },
+    /// Have the chats in which these words were said, for `World::said`, where the number is that
+    /// of the ask.
+    SearchMessages {
+        number: u64,
+        query: String,
     },
     /// Somebody looks at this conversation: have its items.
     Load {
@@ -229,6 +236,11 @@ pub(crate) enum Event {
     /// The queue runs again and nothing else will start it: the core sends the next one.
     QueueResumed {
         conversation_id: String,
+    },
+    /// All the chats in which the words of the ask of that number were said.
+    Said {
+        number: u64,
+        hits: Vec<Hit>,
     },
     /// A background task of the conversation runs no more.
     TaskEnded {

@@ -10,7 +10,8 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use futures_util::{SinkExt, StreamExt};
 use ortzi_core::bridge::Call;
 use ortzi_core::{
-    Conversation, ConversationPatch, CoreListener, ModelPrefs, OrtziCore, OrtziError, Push, Roster,
+    Conversation, ConversationPatch, CoreListener, FoundMessages, ModelPrefs, OrtziCore,
+    OrtziError, Push, Roster,
 };
 use serde_json::{Value, json};
 use tokio::net::{TcpListener, TcpStream};
@@ -122,6 +123,13 @@ impl CoreListener for Hub {
         }
     }
 
+    fn messages_found(&self, found: FoundMessages) {
+        let message = text(&Push::MessagesFound(found));
+        for client in self.clients().values() {
+            let _ = client.outbox.send(message.clone());
+        }
+    }
+
     fn conversation_changed(&self, patch: ConversationPatch) {
         let id = patch.conversation_id.clone();
         let message = text(&Push::Patch(patch));
@@ -168,10 +176,9 @@ fn run(
 }
 
 /// The response to one request, with the request's `id`.
-fn respond(core: &Arc<OrtziCore>, hub: &Hub, client: u64, message: &str) -> String {
-    let request: Value = serde_json::from_str(message).unwrap_or(Value::Null);
+fn respond(request: &Value, answer: Result<Value, OrtziError>) -> String {
     let id = &request["id"];
-    let response = match run(core, hub, client, &request) {
+    let response = match answer {
         Ok(result) => json!({"id": id, "result": result}),
         Err(error) => json!({"id": id, "error": error}),
     };
@@ -231,9 +238,18 @@ async fn client(stream: TcpStream, core: Arc<OrtziCore>, hub: Arc<Hub>) {
 
     while let Some(Ok(message)) = stream.next().await {
         if let Message::Text(message) = message {
+            let request: Value = serde_json::from_str(&message).unwrap_or(Value::Null);
+            // The next call can end this one: it must not wait for it.
+            if let Ok(call @ Call::FindOlder { .. }) = Call::parse(&request) {
+                let (begun, outbox) = (call.begin(&core), outbox.clone());
+                tokio::task::spawn_blocking(move || {
+                    let _ = outbox.send(respond(&request, begun.finish()));
+                });
+                continue;
+            }
             // An intent may wait for the gateway, a voice note for up to 30 seconds.
-            let response = tokio::task::block_in_place(|| respond(&core, &hub, id, &message));
-            let _ = outbox.send(response);
+            let answer = tokio::task::block_in_place(|| run(&core, &hub, id, &request));
+            let _ = outbox.send(respond(&request, answer));
         }
     }
 
