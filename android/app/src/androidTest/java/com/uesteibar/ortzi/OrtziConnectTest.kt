@@ -88,11 +88,23 @@ class OrtziConnectTest {
         rule.onNodeWithText("not-a-gateway").assertIsDisplayed()
         rule.onNodeWithText("owner").assertIsDisplayed()
 
+        // Swap to session token: the address stays
         rule.onNodeWithTag("connect_swap_method").performClick()
+        rule.onNodeWithText("Session token").assertIsDisplayed()
         rule.onNodeWithTag("connect_token_input").assertIsDisplayed()
+        rule.onNodeWithText("Use a password instead").assertIsDisplayed()
         rule.onAllNodes(hasTestTag("connect_username_input")).assertCountEquals(0)
         rule.onAllNodes(hasTestTag("connect_password_input")).assertCountEquals(0)
+        rule.onNodeWithText("not-a-gateway").assertIsDisplayed()
         assertAllTargets48Dp("token")
+
+        // Swap back to password: the address stays
+        rule.onNodeWithTag("connect_swap_method").performClick()
+        rule.onNodeWithTag("connect_username_input").assertIsDisplayed()
+        rule.onNodeWithTag("connect_password_input").assertIsDisplayed()
+        rule.onNodeWithText("Use a session token instead").assertIsDisplayed()
+        rule.onAllNodes(hasTestTag("connect_token_input")).assertCountEquals(0)
+        rule.onNodeWithText("not-a-gateway").assertIsDisplayed()
     }
 
     @Test

@@ -32,16 +32,18 @@ kotlin:
     echo "Kotlin bindings: $(wc -l < "$out/uniffi/ortzi_core/ortzi_core.kt") lines"
 
 # The live proof: the CLI against a rig of its own, stopped at the end. Not part of verify.
-core-rig-test ref="": desktop-deps
+core-rig-test ref="":
     #!/usr/bin/env bash
     set -euo pipefail
     name="core-test-$$"
     trap 'just rig-down "$name"; just rig-down "$name-password"; just rig-down "$name-models"; just rig-down "$name-approvals"' EXIT
     # A login to save and a one-time code need a browser on the rig: the one of the desktop tests.
-    ORTZI_RIG_BROWSER="${ORTZI_RIG_BROWSER:-$(cd desktop/ui && node -p 'require("@playwright/test").chromium.executablePath()')}"
-    export ORTZI_RIG_BROWSER
-    # The weekly drift job installs no browser: there the two cases say that they are not proven.
-    if [ -n "${CI:-}" ] && [ ! -x "$ORTZI_RIG_BROWSER" ]; then unset ORTZI_RIG_BROWSER; fi
+    # CI installs none: there, without a value of its own, those two cases say that they are not proven.
+    if [ -z "${ORTZI_RIG_BROWSER:-}" ] && [ -z "${CI:-}" ]; then
+        just desktop-deps
+        ORTZI_RIG_BROWSER="$(cd desktop/ui && node -p 'require("@playwright/test").chromium.executablePath()')"
+        export ORTZI_RIG_BROWSER
+    fi
     ORTZI_RIG="$name" ORTZI_RIG_REF="{{ref}}" cargo test -p ortzi-cli --locked --test rig -- --ignored --nocapture --test-threads=1
 
 # Does Ortzi still work with a Hermes release (default: the newest)? See docs/upgrade.md.

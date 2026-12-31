@@ -9,5 +9,6 @@
 - **Tests that walk the same way are one test.** Each part starts from the state that it needs, and
   keeps its asserts.
 - **Each test still has its own app process.**
-- **The weekly drift job has no browser.** There `core-rig-test` says that a login and a code are not
-  proven. Everywhere else it needs the Chromium of the desktop tests, and fails without it.
+- **CI installs no browser.** When `CI` is set and `ORTZI_RIG_BROWSER` is not, `core-rig-test` calls
+  no npm and says that a login and a code are not proven. Without `CI` it installs the desktop
+  packages and uses their Chromium.
