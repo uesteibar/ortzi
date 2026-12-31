@@ -1,15 +1,24 @@
 import { botRow, expect, test } from './harness';
+import { changeRoster } from './marks';
 import type { Page } from '@playwright/test';
 
 const column = (page: Page) => page.getByRole('complementary', { name: 'Sessions' });
 const columnWidth = async (page: Page) => (await page.locator('.col2').boundingBox())?.width ?? 0;
 
-test('a bot without sessions has no column and the chat starts at 72 px', async ({ app }) => {
+/** The width of the open column. */
+const COLUMN_PX = 252;
+
+test('the chat starts after the columns, and a bot without sessions has none', async ({ app }) => {
+  const chatStart = async () => (await app.getByRole('main').boundingBox())!.x;
   await botRow(app, 'Orbit').click();
-  await expect.poll(() => columnWidth(app)).toBe(280);
+  await expect.poll(() => columnWidth(app)).toBe(COLUMN_PX);
+  await expect.poll(chatStart).toBe(332);
+  await app.keyboard.press('Meta+b');
+  await expect.poll(chatStart).toBe(524);
+  await app.keyboard.press('Meta+b');
 
   await botRow(app, 'Civic').click();
-  await expect.poll(async () => (await app.getByRole('main').boundingBox())!.x).toBe(72);
+  await expect.poll(chatStart).toBe(80);
   await expect(app.getByRole('button', { name: 'New session', exact: true })).toBeVisible();
 });
 
@@ -42,19 +51,19 @@ test('collapsing the projects does not shift the column sideways', async ({ app 
 
 test('⌘. closes the column for one bot only, and the header carries the way back', async ({ app }) => {
   await botRow(app, 'Orbit').click();
-  await expect.poll(() => columnWidth(app)).toBe(280);
+  await expect.poll(() => columnWidth(app)).toBe(COLUMN_PX);
   await app.keyboard.press('Meta+.');
   await expect.poll(() => columnWidth(app)).toBe(0);
   const crumbs = app.getByRole('navigation', { name: 'Breadcrumb' });
   await expect(crumbs).toContainText('Orbit');
 
   await botRow(app, 'Juno').click();
-  await expect.poll(() => columnWidth(app)).toBe(280);
+  await expect.poll(() => columnWidth(app)).toBe(COLUMN_PX);
 
   await botRow(app, 'Orbit').click();
   await expect.poll(() => columnWidth(app)).toBe(0);
   await crumbs.getByRole('button', { name: 'Orbit' }).click();
-  await expect.poll(() => columnWidth(app)).toBe(280);
+  await expect.poll(() => columnWidth(app)).toBe(COLUMN_PX);
 });
 
 test('an empty project shows its header, and its "+" starts a session there', async ({ app }) => {
@@ -109,6 +118,30 @@ test('the filter narrows the sessions and Esc clears it', async ({ app }) => {
   await app.keyboard.press('Escape');
   await expect(filter).toHaveValue('');
   await expect(mer377).toBeVisible();
+});
+
+test('a sign takes the place of the time, and the title stays where it is', async ({
+  page,
+  app,
+  core,
+}) => {
+  const roster = await changeRoster(page, core);
+  await app.reload();
+  await botRow(app, 'Orbit').click();
+  const row = column(app).locator('.srow', { hasText: 'MER-366' });
+  const time = row.locator('.sat');
+  const title = async () => (await row.locator('.st').boundingBox())!;
+  await expect(time).toHaveCSS('opacity', '1');
+  const before = await title();
+
+  roster.send((next) => {
+    const orbit = next.bots.find((bot) => bot.id === 'orbit')!;
+    const sessions = orbit.projects.flatMap((project) => project.sessions);
+    sessions.find((session) => session.title.includes('MER-366'))!.mark = 'working';
+  });
+  await expect(row.getByRole('img', { name: 'Working' })).toBeVisible();
+  await expect(time).toHaveCSS('opacity', '0');
+  expect(await title()).toEqual(before);
 });
 
 test('quiet rows do not hide activity below the fold', async ({ app }) => {

@@ -1,14 +1,14 @@
-// What waits for an answer. A count on the rail that opens a panel; rows in list mode.
+// What waits for an answer: one button with the sign and the count, which opens a panel.
 import { memo } from 'react';
 import type { NeedsYouRow } from '../../core/types';
-import { useCore, useCoreStore } from '../core';
 import { Avatar } from '../Avatar';
+import { useCore, useCoreStore } from '../core';
 import { since } from '../format';
 import { Mark } from '../Mark';
 import { useNow } from '../useNow';
 import { RailPanel } from './RailPanel';
 
-const NeedRow = memo(function NeedRow({ row, onOpen }: { row: NeedsYouRow; onOpen?: () => void }) {
+const NeedRow = memo(function NeedRow({ row, onOpen }: { row: NeedsYouRow; onOpen: () => void }) {
   const store = useCoreStore();
   const waiting = useNow((now) => since(row.sinceMs, now));
   return (
@@ -17,18 +17,17 @@ const NeedRow = memo(function NeedRow({ row, onOpen }: { row: NeedsYouRow; onOpe
       className="navrow nrow"
       data-row=""
       onClick={() => {
-        onOpen?.();
+        onOpen();
         store.open(row.conversationId);
       }}
     >
-      <Avatar face={row.face} size={22} />
+      <Avatar face={row.face} size={30} mark="needsYou" />
       <span className="nx">
         <span className="nt">{row.asked}</span>
         <span className="nm cut">
           {row.place} · {waiting}
         </span>
       </span>
-      <Mark mark="needsYou" />
     </button>
   );
 });
@@ -36,21 +35,16 @@ const NeedRow = memo(function NeedRow({ row, onOpen }: { row: NeedsYouRow; onOpe
 export function NeedsYou({ rail }: { rail: boolean }) {
   const rows = useCore((s) => s.roster?.needsYou);
   if (!rows?.length) return null;
-  if (rail) {
-    return (
-      <RailPanel title="Needs you" label={`Needs you: ${rows.length}`} icon={<span>{rows.length}</span>}>
-        {(close) =>
-          rows.map((row) => <NeedRow key={row.conversationId} row={row} onOpen={close} />)
-        }
-      </RailPanel>
-    );
-  }
+  const icon = (
+    <>
+      {!rail && <span className="grow">Needs you</span>}
+      <Mark mark="needsYou" />
+      <b>{rows.length}</b>
+    </>
+  );
   return (
-    <section className="sec" aria-label="Needs you">
-      <h2 className="sec-h">Needs you</h2>
-      {rows.map((row) => (
-        <NeedRow key={row.conversationId} row={row} />
-      ))}
-    </section>
+    <RailPanel title="Needs you" label={`Needs you: ${rows.length}`} icon={icon}>
+      {(close) => rows.map((row) => <NeedRow key={row.conversationId} row={row} onOpen={close} />)}
+    </RailPanel>
   );
 }

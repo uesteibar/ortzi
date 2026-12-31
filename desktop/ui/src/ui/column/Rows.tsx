@@ -1,6 +1,6 @@
 import { Archive, Pencil } from 'lucide-react';
 import { memo, useCallback, useLayoutEffect, useRef, useState } from 'react';
-import type { BotChatRow, Face as FaceValue, SessionRow } from '../../core/types';
+import type { BotChatRow, Face as FaceValue, Mark as MarkValue, SessionRow } from '../../core/types';
 import { archiveSession, arrive } from '../archive';
 import { Avatar } from '../Avatar';
 import { useCore, useCoreStore } from '../core';
@@ -42,7 +42,17 @@ function useRow(conversationId: string, kind: RowKind) {
   };
 }
 
-/** The pinned bot chat: two lines, because the rail shows no preview. */
+/** The end of a row: the sign, or the time when there is none. The two share one place. */
+function End({ mark, time }: { mark: MarkValue; time?: string }) {
+  return (
+    <span className="end">
+      {time !== undefined && <span className="sat">{time}</span>}
+      <Mark mark={mark} />
+    </span>
+  );
+}
+
+/** The bot chat, over the sessions. */
 export const BotChatEntry = memo(function BotChatEntry({ chat }: { chat: BotChatRow }) {
   const store = useCoreStore();
   const { selected, props } = useRow(chat.conversationId, 'botChat');
@@ -55,15 +65,9 @@ export const BotChatEntry = memo(function BotChatEntry({ chat }: { chat: BotChat
       data-conversation={chat.conversationId}
       onClick={() => store.open(chat.conversationId)}
     >
-      <Mark mark={chat.mark} />
-      <span className="bc-t">
-        <span className="b1">
-          <span className="st cut">Bot chat</span>
-          <span className="sat">{time}</span>
-          <RowKeys kind="botChat" />
-        </span>
-        <span className="bc-p cut">{chat.preview}</span>
-      </span>
+      <span className="st cut">Bot chat</span>
+      <RowKeys kind="botChat" />
+      <End mark={chat.mark} time={time} />
     </button>
   );
 });
@@ -94,8 +98,6 @@ export const SessionEntry = memo(function SessionEntry({ row, face, onOpen }: Se
   }, [renaming, element]);
   const allowed = row.archive.allowed && !renaming;
   const className = `navrow srow${selected ? ' on' : ''}`;
-  /** Among the pinned sessions the mark stands at the end, as in "Needs you". */
-  const endMark = face && row.mark !== 'none' && <Mark mark={row.mark} />;
   return (
     <div
       className={`srw${allowed ? ' can' : ''}`}
@@ -109,7 +111,7 @@ export const SessionEntry = memo(function SessionEntry({ row, face, onOpen }: Se
     >
       {renaming ? (
         <div className={face ? `${className} srow-pinned` : className} data-mark={MARK_CLASS[row.mark]}>
-          {face ? <Avatar face={face} size={22} /> : <Mark mark={row.mark} />}
+          {face && <Avatar face={face} size={22} />}
           <RenameField
             conversationId={row.conversationId}
             title={row.title}
@@ -131,13 +133,13 @@ export const SessionEntry = memo(function SessionEntry({ row, face, onOpen }: Se
             store.open(row.conversationId);
           }}
         >
-          {face ? <Avatar face={face} size={22} /> : <Mark mark={row.mark} />}
+          {face && <Avatar face={face} size={22} />}
           <span className="st cut">{row.title}</span>
           {!face && row.pin.pinned && <PinGlyph />}
-          {onOpen && endMark}
-          {(!face || onOpen) && <span className="sat">{time}</span>}
+          {onOpen && <Mark mark={row.mark} />}
+          {onOpen && <span className="sat">{time}</span>}
           <RowKeys kind="session" archivable={row.archive.allowed} />
-          {!onOpen && endMark}
+          {!onOpen && <End mark={row.mark} time={face ? undefined : time} />}
         </button>
       )}
       {menu && (

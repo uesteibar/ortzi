@@ -2,12 +2,6 @@
 
 [hidden] { display: none !important; }
 
-/* The bots column. */
-:root {
-  --bot-h: 64px;        /* height of a bot row */
-  --rail-w: 72px;       /* the column as a rail of faces */
-}
-
 /* The text of a chat. ⌘+ and ⌘− set another size over it. */
 :root { --chat-text: 15px; }
 
@@ -34,20 +28,20 @@ kbd { font: 500 11px/1 var(--font); color: var(--ink3); letter-spacing: .02em; }
 /* Its forms and its movement are in `ui/capsule.ts`. Here are its colours, and the room it takes. */
 .face, .mk { position: relative; flex: none; display: block; }
 .face svg, .mk svg { display: block; overflow: visible; pointer-events: none; }
-.cap-part { position: absolute; top: 0; left: 0; }
-.cap { fill: var(--ink); }
-.cap[data-tone="work"] { fill: var(--work); }
-.cap[data-tone="needs"] { fill: var(--att); }
-.cap-part { fill: var(--work-ink); }
-.cap-part[data-tone="needs"] { fill: #fff; }
-:is(.on, .f-row.sel) .cap[data-tone="work"] { fill: #fff; }
+.capsule-part { position: absolute; top: 0; left: 0; }
+.capsule { fill: var(--ink); }
+.capsule[data-tone="work"] { fill: var(--work); }
+.capsule[data-tone="needs"] { fill: var(--att); }
+.capsule-part { fill: var(--work-ink); }
+.capsule-part[data-tone="needs"] { fill: #fff; }
+:is(.on, .f-row.sel) .capsule[data-tone="work"] { fill: #fff; }
 /* Alone, it is drawn 21 px wide and keeps the right edge of its place, which is as wide as the
    form. In a row the place never changes, so that the title stays still while the capsule moves. */
 .mk { width: 21px; height: 13px; }
 .mk[data-st="needs"] { width: 13px; }
 .mk[data-st="unread"] { width: 9px; }
 .mk[data-st="none"] { width: 0; }
-:is(.srow, .gh, .f-row) .mk { width: 21px; }
+:is(.end, .gh, .f-row) .mk { width: 21px; }
 .mk > svg { position: absolute; top: 0; left: calc(100% - 21px); }
 
 /* A plain ring for what loads. It is not a bot at work. */
@@ -77,72 +71,68 @@ kbd { font: 500 11px/1 var(--font); color: var(--ink3); letter-spacing: .02em; }
 button:disabled.ib, button:disabled.searchbtn, button:disabled.newbtn, button:disabled.chip { cursor: default; }
 
 /* ------------------------------------------------------------ column 1: a rail of faces, or a list of tall bot rows */
-.col1 { width: var(--rail-w); min-width: 0; display: flex; flex-direction: column; padding: 10px 8px 16px; background: var(--sunk); border-right: 1px solid var(--line); overflow-x: hidden; overflow-y: auto; transition: width 180ms var(--out); }
-.bots-list .col1 { width: 248px; }
-/* 8 + 56 + 7 + the line is the whole rail: a bot row is 56 wide. */
-.bots-rail .col1 { padding-right: 7px; }
+/* 10 + 60 + 9 + the line is the whole rail: a tile is 60 wide. */
+.col1 { width: 80px; min-width: 0; display: flex; flex-direction: column; padding: 10px 9px 16px 10px; background: var(--side); border-right: 1px solid var(--line); overflow-x: hidden; overflow-y: auto; transition: width 180ms var(--out); }
+.bots-list .col1 { width: 272px; }
 /* The Mac app has no title bar (`ui/frame.tsx`). Its window buttons sit over the top of this column,
    and the strip under them stays while the bots scroll. In full screen the buttons are hidden. */
-.winbar { position: sticky; top: 0; z-index: 2; flex: none; height: 38px; margin: 0 -8px; background: var(--sunk); }
+.winbar { position: sticky; top: 0; z-index: 2; flex: none; height: 38px; margin: 0 -9px 0 -10px; background: var(--side); }
 :root:not([data-fullscreen]) .col1:has(.winbar) { padding-top: 0; }
 :root[data-fullscreen] .winbar { display: none; }
 .winstrip { position: fixed; inset: 0 0 auto; z-index: 1; height: 38px; }
 .c1top { flex: none; display: flex; align-items: center; gap: 4px; }
-.searchbtn { flex: 1 1 auto; min-width: 0; display: flex; align-items: center; gap: 8px; height: 32px; padding: 0 10px; border-radius: var(--r2); background: #fff; box-shadow: inset 0 0 0 1px var(--line); color: var(--ink3); font-size: 13px; white-space: nowrap; }
+.searchbtn { flex: 1 1 auto; min-width: 0; display: flex; align-items: center; gap: 8px; height: 32px; padding: 0 10px; border-radius: var(--r2); background: rgba(15, 15, 15, .045); color: var(--ink3); font-size: 13px; white-space: nowrap; transition: background-color var(--t1); }
 .searchbtn kbd { margin-left: auto; }
-.bots-rail .c1top { flex-direction: column; gap: 2px; }
-.bots-rail .c1top .ib, .bots-rail .searchbtn { flex: none; width: 40px; height: 36px; border-radius: 10px; }
-.bots-rail .searchbtn { justify-content: center; padding: 0; background: none; box-shadow: none; color: var(--ink2); transition: background-color var(--t1); }
+.bots-rail .c1top { flex-direction: column; }
+.bots-rail .searchbtn { flex: none; width: 30px; height: 30px; justify-content: center; padding: 0; border-radius: 50%; background: none; color: var(--ink2); }
 .bots-rail .searchbtn span, .bots-rail .searchbtn kbd { display: none; }
-@media (hover: hover) { .bots-rail .searchbtn:hover { background: var(--hov); color: var(--ink); } }
+@media (hover: hover) { .searchbtn:hover { background: var(--sel); } .bots-rail .searchbtn:hover { background: var(--hov); color: var(--ink); } }
 
-.sec { margin-top: 14px; }
+.sec { margin-top: 10px; }
 .bots-rail .sec { margin-top: 6px; }
-.sec-h { display: flex; align-items: center; height: 26px; padding: 0 8px; color: var(--ink3); font-size: 11.5px; font-weight: 560; }
+.sec-h { display: flex; align-items: center; height: 26px; padding: 0 10px; color: var(--ink3); font-size: 12px; font-weight: 480; }
 
-/* The bot row. In the rail only its face shows; the face keeps its place when the column opens. */
-.brow { height: var(--bot-h); min-height: 0; padding: 0 12px 0 0; gap: 6px; border-radius: 12px; }
-.bf { position: relative; flex: none; width: 56px; height: 56px; display: grid; place-items: center; }
-.bt { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
-.b1, .b2 { display: flex; align-items: center; gap: 8px; min-width: 0; }
-.bn { flex: 0 1 auto; color: var(--ink); font-size: 14px; font-weight: 500; }
+/* The bot row, and the tile of the rail. The sign on the avatar is the bot chat; the number is its
+   sessions, and it never stands in the corner of the sign. */
+.brow { position: relative; --ground: var(--side); height: 58px; min-height: 0; padding: 0 10px; gap: 11px; border-radius: 12px; }
+.brow + .brow { margin-top: 2px; }
+.brow.on { --ground: #e8e8e8; }
+@media (hover: hover) { .brow:hover:not(.on) { --ground: #efefef; } }
+.bt { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; }
+.b1 { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.bn { flex: 0 1 auto; color: var(--ink); font-size: 14px; font-weight: 480; line-height: 20px; transition: font-weight 240ms; }
+.brow:is([data-mark="unread"], [data-mark="needs"]) .bn { font-weight: 640; }
 .pin { flex: none; display: inline-grid; place-items: center; color: var(--ink3); }
 .b1 .pin { margin-left: -4px; }
 .bat { flex: none; margin-left: auto; color: var(--ink3); font-size: 12px; }
-.bp { flex: 1 1 auto; color: var(--ink3); font-size: 13px; }
-.brow[data-mark="unread"] .bp, .brow[data-mark="needs"] .bp { color: var(--ink); }
-.bots-rail .brow { width: 56px; height: 56px; margin-top: 2px; padding: 0; border-radius: 16px; }
-.bots-rail .bt { display: none; }
+.bp { color: var(--ink3); font-size: 13px; line-height: 18px; transition: color 240ms; }
+.brow:is([data-mark="unread"], [data-mark="needs"]) .bp { color: var(--ink); }
+.bots-rail .brow { width: 60px; height: 56px; justify-content: center; padding: 0; border-radius: 14px; }
 
-/* Marks on a face. Top right: the bot chat. Bottom right, smaller and quieter: its sessions. They never merge. */
-.rm { position: absolute; border-radius: 50%; box-shadow: 0 0 0 2px #fff; }
-.rm-top { top: 7px; right: 7px; width: 10px; height: 10px; }
-.rm-top[data-k="unread"] { background: var(--ink); }
-.rm-top[data-k="needs"] { background: var(--att); }
-.rm-top[data-k="work"] { top: 5px; right: 5px; width: 13px; height: 13px; display: grid; place-items: center; background: #fff; }
-.rm-top[data-k="work"]::before { content: ""; width: 13px; height: 13px; border-radius: 50%; border: 3px solid var(--ink4); border-top-color: var(--ink); border-right-color: var(--ink); animation: turn 1.8s linear infinite; }
-.bots-list .rm-top { display: none; }
-.rm-bot { right: 8px; bottom: 8px; width: 7px; height: 7px; background: var(--ink3); }
-.rm-bot.att { background: var(--att); }
+.num { flex: none; min-width: 16px; height: 16px; padding: 0 4px; display: inline-flex; align-items: center; justify-content: center; gap: 2px; border-radius: 8px; background: var(--sunk2); color: var(--ink2); font-size: 10.5px; font-weight: 600; line-height: 1; }
+.num i { width: 2.5px; height: 2.5px; border-radius: 50%; background: var(--ink3); }
+.on .num { background: #fff; }
+.bots-rail .num { position: absolute; top: 3px; right: 5px; box-shadow: 0 0 0 2px var(--ground); }
+.brow .num[data-k="needs"] { background: #fff; color: var(--att); box-shadow: inset 0 0 0 1.5px var(--att); }
 
-/* Needs you, and the other buttons of the rail that open a panel */
-.railbtn { flex: none; align-self: center; width: 56px; height: 40px; margin-top: 10px; display: grid; place-items: center; border-radius: 14px; color: var(--ink2); transition: background-color var(--t1); }
+/* Needs you, in both forms of the column, and the pins of the rail: each opens a panel. */
+.railbtn { flex: none; height: 36px; margin-top: 8px; padding: 0 10px; display: flex; align-items: center; justify-content: center; gap: 5px; border-radius: var(--r3); color: var(--ink2); font-size: 13.5px; font-weight: 480; transition: background-color var(--t1); }
 .railbtn ~ .railbtn { margin-top: 2px; }
-.railbtn span { min-width: 24px; height: 24px; padding: 0 7px; display: grid; place-items: center; border-radius: 12px; background: var(--att); color: #fff; font-size: 12.5px; font-weight: 650; line-height: 1; }
+.railbtn .grow { color: var(--ink); }
+.railbtn b { color: var(--att); font-size: 13px; font-weight: 640; }
+.bots-list .railbtn { border-radius: var(--r2); }
 .railbtn[aria-expanded="true"] { background: var(--sel); }
-@media (hover: hover) { .railbtn:hover { background: var(--hov); } }
-.nrow { align-items: flex-start; gap: 10px; padding: 8px 10px 9px 8px; border-radius: 12px; }
-.nrow .face { margin-top: 1px; }
-.nrow .mk { margin: 5px 0 0 2px; }
+@media (hover: hover) { .railbtn:hover:not([aria-expanded="true"]) { background: var(--hov); } }
+.nrow { align-items: flex-start; gap: 12px; padding: 8px 10px; border-radius: 9px; }
 .nx { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
-.nt { font-weight: 560; line-height: 1.35; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
+.nt { font-weight: 540; line-height: 1.35; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
 .nm { color: var(--ink3); font-size: 12px; }
-.npanel { position: fixed; z-index: 46; width: 304px; max-height: calc(100vh - 16px); overflow-y: auto; padding: 6px; border-radius: var(--r3); background: var(--bg); box-shadow: var(--sh-pop); animation: from-left 120ms var(--out); }
-.npanel .sec-h { padding: 0 8px; }
+.npanel { position: fixed; z-index: 46; width: 304px; max-height: calc(100vh - 16px); overflow-y: auto; padding: 5px; border-radius: var(--r3); background: var(--bg); box-shadow: var(--sh-pop); animation: from-left 120ms var(--out); }
 
-.rcard { position: fixed; z-index: 45; width: 304px; padding: 10px 12px 11px; border-radius: 12px; background: var(--bg); box-shadow: var(--sh-pop); pointer-events: none; animation: from-left 120ms var(--out); }
+.rcard { position: fixed; z-index: 45; width: 312px; padding: 11px 14px 12px; border-radius: var(--r3); background: var(--bg); box-shadow: var(--sh-pop); pointer-events: none; animation: from-left 120ms var(--out); }
 .rc-1 { display: flex; align-items: center; gap: 8px; }
-.rc-1 b { font-size: 14px; font-weight: 560; }
+.rc-1 b { font-size: 14px; font-weight: 600; }
+.rc-1 .mk[data-st="none"] { margin-left: -8px; }
 .rc-at { margin-left: auto; color: var(--ink3); font-size: 12px; }
 .rc-p { margin-top: 2px; color: var(--ink3); font-size: 13px; line-height: 1.4; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
 .rc-p.strong { color: var(--ink); }
@@ -150,29 +140,29 @@ button:disabled.ib, button:disabled.searchbtn, button:disabled.newbtn, button:di
 @keyframes from-left { from { opacity: 0; transform: translateX(-4px); } }
 
 /* ------------------------------------------------------------ column 2: the sessions of the selected bot */
-/* `clip`, not `hidden`: the 280px inside is 1px wider than the box, and focus must not scroll to it.
+/* `clip`, not `hidden`: the 252px inside is 1px wider than the box, and focus must not scroll to it.
    `clip` needs `min-height: 0` for the list to scroll. */
-.col2 { width: 280px; min-width: 0; min-height: 0; overflow: clip; border-right: 1px solid var(--line); background: var(--bg); transition: width 220ms var(--out); }
+.col2 { width: 252px; min-width: 0; min-height: 0; overflow: clip; border-right: 1px solid var(--line); background: var(--bg); transition: width 220ms var(--out); }
 .col2-off .col2 { width: 0; border-right-width: 0; }
-.c2in { position: relative; width: 280px; height: 100%; display: flex; flex-direction: column; }
-.c2head { flex: none; height: 52px; display: flex; align-items: center; gap: 10px; padding: 0 12px 0 14px; }
-.c2head h2 { flex: 1 1 auto; font-size: 15px; font-weight: 650; }
+.c2in { position: relative; width: 252px; height: 100%; display: flex; flex-direction: column; }
+.c2head { flex: none; height: 52px; display: flex; align-items: center; gap: 8px; padding: 0 9px 0 18px; }
+.c2head h2 { flex: 1 1 auto; font-size: 15px; font-weight: 600; }
 .c2pin { flex: none; padding: 0 8px 6px; }
-.srow .st { flex: 1 1 auto; color: var(--ink2); }
+.srow { padding: 0 10px; border-radius: 9px; }
+.srow .st { flex: 1 1 auto; color: var(--ink2); font-weight: 420; transition: color 240ms, font-weight 240ms; }
 .srow:not([data-mark="none"]) .st, .srow.on .st { color: var(--ink); }
-.srow[data-mark="unread"] .st, .srow[data-mark="needs"] .st { font-weight: 560; }
+.srow[data-mark="unread"] .st, .srow[data-mark="needs"] .st { font-weight: 600; }
 .srow .sat { flex: none; color: var(--ink3); font-size: 12px; }
+/* Seen, it is the sign or the time. Read aloud, it is both. */
+.end { flex: none; display: grid; align-items: center; justify-items: end; }
+.end > * { grid-area: 1 / 1; }
+.end .sat { transition: opacity 200ms; }
+.end:has(> .mk:not([data-st="none"])) .sat { opacity: 0; }
 /* The pin of a pinned session stands after its title, as a bot's does after its name. */
 .srow .st:has(+ .pin) { flex-grow: 0; }
 .srow .pin { margin-left: -4px; }
-.srow .pin + .sat { margin-left: auto; }
-.srw > :is(.srow[data-pinned], .srow-pinned) { padding-left: 8px; gap: 10px; }
-.bcrow .st { color: var(--ink); font-weight: 560; }
-.bcrow { align-items: flex-start; padding-top: 7px; padding-bottom: 8px; }
-.bcrow > .mk { margin-top: 6px; }
-.bc-t { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; }
-.bc-p { color: var(--ink3); font-size: 12.5px; line-height: 1.4; }
-.bcrow[data-mark="unread"] .bc-p, .bcrow[data-mark="needs"] .bc-p { color: var(--ink2); }
+.srow .pin ~ .end { margin-left: auto; }
+.srw > :is(.srow[data-pinned], .srow-pinned) { gap: 10px; }
 
 .filter { position: relative; display: block; margin-top: 6px; color: var(--ink3); }
 .filter .lucide { position: absolute; left: 9px; top: 50%; margin-top: -7px; pointer-events: none; }
@@ -182,13 +172,13 @@ button:disabled.ib, button:disabled.searchbtn, button:disabled.newbtn, button:di
 .c2list { position: relative; flex: 1 1 auto; min-height: 0; overflow-y: auto; scrollbar-gutter: stable; padding: 0 8px 40px; }
 .ghw { position: sticky; top: 0; z-index: 1; display: flex; align-items: center; gap: 2px; height: 30px; margin-top: 8px; background: var(--bg); }
 .grp:first-child .ghw { margin-top: 2px; }
-.gh { flex: 1 1 auto; min-width: 0; display: flex; align-items: center; gap: 6px; height: 26px; padding: 0 6px 0 7px; border-radius: 7px; color: var(--ink3); font-size: 11.5px; font-weight: 560; outline-offset: -2px; transition: color var(--t1); }
+.gh { flex: 1 1 auto; min-width: 0; display: flex; align-items: center; gap: 6px; height: 28px; padding: 0 10px 0 8px; border-radius: 9px; color: var(--ink3); font-size: 12px; font-weight: 480; outline-offset: -2px; transition: color var(--t1); }
 .gh .lucide { flex: none; color: var(--ink4); transition: transform 180ms var(--out); }
 .gh[aria-expanded="true"] .lucide { transform: rotate(90deg); }
 .gname { flex: 0 1 auto; }
 .gcount { flex: none; color: var(--ink4); font-weight: 400; }
 .gh .mk { margin-left: auto; }
-.gplus { flex: none; width: 26px; height: 26px; margin-right: -3px; display: grid; place-items: center; border-radius: 7px; color: var(--ink2); opacity: 0; transition: opacity var(--t1), background-color var(--t1); }
+.gplus { flex: none; width: 26px; height: 26px; margin-right: 2px; display: grid; place-items: center; border-radius: 50%; color: var(--ink2); opacity: 0; transition: opacity var(--t1), background-color var(--t1); }
 button:disabled.gplus { cursor: default; }
 .ghw:hover .gplus, .ghw:focus-within .gplus { opacity: 1; }
 @media (hover: hover) { .gh:hover { color: var(--ink); } .gplus:hover { background: var(--sel); color: var(--ink); } }
@@ -426,10 +416,10 @@ button:disabled.gplus { cursor: default; }
 
 /* ------------------------------------------------------------ archive: the button on a row, and the toast */
 .srw { position: relative; }
-.arch { position: absolute; right: 4px; top: 50%; width: 26px; height: 26px; margin-top: -13px; display: none; place-items: center; border-radius: 7px; color: var(--ink2); transition: background-color var(--t1); }
+.arch { position: absolute; right: 4px; top: 50%; width: 26px; height: 26px; margin-top: -13px; display: none; place-items: center; border-radius: 50%; color: var(--ink2); transition: background-color var(--t1); }
 @media (hover: hover) {
   .srw.can:hover .arch { display: grid; }
-  .srw.can:hover :is(.sat, .rkeys, .srow[data-pinned] .mk) { visibility: hidden; }
+  .srw.can:hover :is(.sat, .rkeys, .mk) { visibility: hidden; }
   .arch:hover { background: var(--sel); color: var(--ink); }
 }
 .toast { position: fixed; bottom: 14px; z-index: 44; width: 236px; display: flex; align-items: center; gap: 8px; min-height: 44px; padding: 0 6px 0 16px; border-radius: 22px; background: var(--ink); color: #fff; font-size: 13px; animation: rise 200ms var(--out); }
@@ -523,7 +513,7 @@ body:has(.toast) .jump { display: none; }
 /* The foot of the column of bots: the line of an update, and the gateway. */
 .c1foot { flex: none; margin-top: auto; display: flex; flex-direction: column; gap: 4px; }
 /* While there is an update the foot stays in sight over a long list, down to the column's edge. */
-.c1foot:has(.updateline) { position: sticky; bottom: -16px; margin-bottom: -16px; padding: 6px 0 16px; background: var(--sunk); }
+.c1foot:has(.updateline) { position: sticky; bottom: -16px; z-index: 1; margin-bottom: -16px; padding: 6px 0 16px; background: var(--side); }
 .updateline { flex: none; align-self: center; }
 button.updateline:not(.ib) { height: 26px; padding: 0 8px; border-radius: var(--r1); color: var(--ink2); font-size: 12px; white-space: nowrap; }
 .bots-list .updateline { align-self: flex-start; }
@@ -544,7 +534,7 @@ button.updateline:not(.ib) { height: 26px; padding: 0 8px; border-radius: var(--
 .sheet-f .btn:disabled { opacity: .5; cursor: default; }
 .ortzimark { position: relative; flex: none; align-self: center; margin-top: auto; }
 .bots-list .ortzimark { align-self: flex-start; }
-.ortzibtn { display: block; height: 26px; padding: 0 8px; border-radius: var(--r1); color: var(--ink3); font-size: 11.5px; font-weight: 560; }
+.ortzibtn { display: block; height: 26px; padding: 0 8px; border-radius: var(--r1); color: var(--ink2); font-size: 13px; font-weight: 640; font-variation-settings: "ROND" 100; }
 /* The sign of a connection that was lost moments ago. It takes no room anywhere. */
 .retsign { position: absolute; top: 0; bottom: 0; display: flex; align-items: center; gap: 7px; color: var(--ink3); font-size: 12.5px; white-space: nowrap; pointer-events: none; visibility: hidden; opacity: 0; transition: opacity 180ms var(--out), visibility 180ms; }
 .retsign.on { visibility: visible; opacity: 1; }
@@ -606,7 +596,7 @@ button.updateline:not(.ib) { height: 26px; padding: 0 8px; border-radius: var(--
 .rkeys { display: none; flex: none; gap: 3px; margin-left: auto; text-transform: none; }
 .rkeys kbd { display: inline-grid; place-items: center; min-width: 17px; height: 17px; padding: 0 3px; border: 1px solid var(--line); border-bottom-width: 2px; border-radius: 5px; background: var(--bg); color: var(--ink2); }
 [data-row]:focus-visible .rkeys { display: inline-flex; }
-[data-row]:focus-visible :is(.sat, .bat) { display: none; }
+[data-row]:focus-visible :is(.sat, .bat, .end:has(> .mk[data-st="none"])) { display: none; }
 .bots-rail .brow .rkeys { display: none; }
 .help { position: fixed; inset: 0; z-index: 60; }
 .help-bg { position: absolute; inset: 0; background: rgba(15, 15, 15, .14); }

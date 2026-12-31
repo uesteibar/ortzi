@@ -93,7 +93,7 @@ export function Sign({ st, form, width, height, centre, children }: Props) {
           </g>,
         )}
         <g transform={at}>
-          <rect ref={cap} className="cap" data-tone={tone} {...capsule(st, form)} />
+          <rect ref={cap} className="capsule" data-tone={tone} {...capsule(st, form)} />
         </g>
       </svg>
       {PARTS.map((name) => {
@@ -103,7 +103,7 @@ export function Sign({ st, form, width, height, centre, children }: Props) {
           <svg
             key={name}
             ref={(element) => void (parts.current[name] = element)}
-            className="cap-part"
+            className="capsule-part"
             data-tone={tone}
             style={place(name, st)}
             width={side}

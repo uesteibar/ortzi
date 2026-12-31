@@ -125,13 +125,13 @@ test.describe('lists', () => {
   });
 
   test('P pins the focused bot, and unpins it', async ({ app }) => {
-    const names = () => app.locator('.brow .bn').allTextContents();
+    const first = app.getByRole('region', { name: 'Bots' }).getByRole('button').first();
     await botRow(app, 'Civic').focus();
     await app.keyboard.press('p');
-    await expect.poll(async () => (await names())[0]).toBe('Civic');
+    await expect(first).toHaveAccessibleName(/^Civic\./);
     await expect(botRow(app, 'Civic')).toBeFocused();
     await app.keyboard.press('p');
-    await expect.poll(async () => (await names())[0]).toBe('Orbit');
+    await expect(first).toHaveAccessibleName(/^Orbit\./);
     await expect(botRow(app, 'Civic')).toBeFocused();
   });
 
