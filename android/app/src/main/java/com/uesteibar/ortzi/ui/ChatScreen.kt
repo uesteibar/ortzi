@@ -41,6 +41,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.shape.CircleShape
@@ -592,7 +593,7 @@ fun ChatScreen(
                         },
                     ) { idx ->
                         val item = pendingSends[pendingSends.lastIndex - idx]
-                        Column(modifier = Modifier.fillMaxWidth()) {
+                        Column(modifier = Modifier.inColumn(TRANSCRIPT_MARGIN)) {
                             // What is being sent has no time of its own: it is today's.
                             if (idx == pendingSends.lastIndex && pendingStartsDay) {
                                 DaySeparator("Today", Modifier.testTag("day_${item.id}"))
@@ -615,7 +616,7 @@ fun ChatScreen(
                         item(key = "status_line", contentType = "status_line") {
                             Box(
                                 modifier = Modifier
-                                    .fillMaxWidth()
+                                    .inColumn(TRANSCRIPT_MARGIN)
                                     .padding(horizontal = TRANSCRIPT_MARGIN),
                             ) {
                                 StatusLineRow(status = status)
@@ -678,35 +679,42 @@ fun ChatScreen(
 
             key(conversation.id) { SubagentNews(conversation.items) }
 
-            GoToBottomButton(
-                visible = initialPositioned && showGoToBottom,
-                hasNewBelow = hasNewBelow,
-                onClick = {
-                    pinnedToBottom = true
-                    hasNewBelow = false
-                    coroutineScope.launch {
-                        if (contentItemCount > 0) {
-                            programmaticScroll = true
-                            try {
-                                listState.animateScrollToItem(0, 0)
-                            } finally {
-                                programmaticScroll = false
-                                pinnedToBottom = true
-                                hasNewBelow = false
+            // At the column's edge. The box takes no touches: the list under it does.
+            Box(
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .inColumn(TRANSCRIPT_MARGIN),
+            ) {
+                GoToBottomButton(
+                    visible = initialPositioned && showGoToBottom,
+                    hasNewBelow = hasNewBelow,
+                    onClick = {
+                        pinnedToBottom = true
+                        hasNewBelow = false
+                        coroutineScope.launch {
+                            if (contentItemCount > 0) {
+                                programmaticScroll = true
+                                try {
+                                    listState.animateScrollToItem(0, 0)
+                                } finally {
+                                    programmaticScroll = false
+                                    pinnedToBottom = true
+                                    hasNewBelow = false
+                                }
                             }
                         }
-                    }
-                },
-                modifier = Modifier
-                    .align(Alignment.BottomEnd)
-                    .padding(end = 8.dp, bottom = 4.dp),
-            )
+                    },
+                    modifier = Modifier
+                        .align(Alignment.BottomEnd)
+                        .padding(end = 8.dp, bottom = 4.dp),
+                )
+            }
         }
 
         Column(
             modifier = Modifier
-                .fillMaxWidth()
-                .padding(start = 12.dp, end = 12.dp, bottom = 6.dp),
+                .inColumn(FOOT_MARGIN)
+                .padding(start = FOOT_MARGIN, end = FOOT_MARGIN, bottom = 6.dp),
         ) {
             // An archived session takes no input until it is restored.
             val archived = conversation.archive.archived
@@ -937,18 +945,16 @@ private fun TranscriptRow(
             open = (body.subagents.map { it.id } + item.id).filterTo(mutableSetOf()) { it in openSubagents },
             onToggle = { id -> onToggleSubagents(item, id) },
             onResize = { begins -> onResizeSubagents(item.id, begins) },
-            modifier = Modifier.padding(
-                start = TRANSCRIPT_MARGIN - SUBAGENT_PADDING,
-                end = TRANSCRIPT_MARGIN,
-                top = 20.dp,
-            ),
+            modifier = Modifier
+                .inColumn(TRANSCRIPT_MARGIN)
+                .padding(start = TRANSCRIPT_MARGIN - SUBAGENT_PADDING, end = TRANSCRIPT_MARGIN, top = 20.dp),
         )
 
         is ItemBody.Receipt -> {
             val isNotSent = body.text.equals("Not sent", ignoreCase = true)
             Box(
                 modifier = Modifier
-                    .fillMaxWidth()
+                    .inColumn(TRANSCRIPT_MARGIN)
                     .padding(horizontal = TRANSCRIPT_MARGIN),
             ) {
                 if (isNotSent) {
@@ -992,6 +998,8 @@ private fun TranscriptRow(
                     .fillMaxWidth()
                     .padding(top = 20.dp)
                     .then(drag.modifier)
+                    // Inside the drag, so that it starts beside the column too.
+                    .inColumn(TRANSCRIPT_MARGIN)
                     .heightIn(min = 48.dp)
                     .semantics { stateDescription = clockText }
                     .testTag("msg_${item.id}"),
@@ -1091,6 +1099,7 @@ private fun TranscriptRow(
                     // No minimum height: under a one-line message it would widen the gap.
                     // The drag takes the gap above, so a short message is still easy to catch.
                     .then(drag.modifier)
+                    .inColumn(TRANSCRIPT_MARGIN)
                     .padding(top = 20.dp)
                     .semantics { stateDescription = clockText }
                     .testTag("msg_${item.id}"),
@@ -1137,7 +1146,7 @@ private fun TranscriptRow(
             )
             Column(
                 modifier = Modifier
-                    .fillMaxWidth()
+                    .inColumn(TRANSCRIPT_MARGIN)
                     .padding(start = TRANSCRIPT_MARGIN, end = TRANSCRIPT_MARGIN, top = 18.dp)
                     .testTag("peer_${item.id}"),
                 horizontalAlignment = Alignment.CenterHorizontally,
@@ -1188,6 +1197,21 @@ private fun TranscriptRow(
 
 /** At both sides of the messages. */
 internal val TRANSCRIPT_MARGIN = 18.dp
+
+/** At both sides of the composer and of what stands with it. */
+internal val FOOT_MARGIN = 12.dp
+
+/** What is read and typed in a chat keeps to this on a wide screen, as on the Mac. */
+private val COLUMN_WIDTH = 760.dp
+
+/**
+ * In the middle of the room it gets, and no wider than the column with [margin] at each side.
+ * In a narrower room it changes nothing. What comes before it in the chain keeps the whole width.
+ */
+internal fun Modifier.inColumn(margin: Dp = 0.dp): Modifier = fillMaxWidth()
+    .wrapContentWidth(Alignment.CenterHorizontally)
+    .widthIn(max = COLUMN_WIDTH + margin * 2)
+    .fillMaxWidth()
 
 /** How much of the width a message of his takes at most. */
 private const val BUBBLE_SHARE = 0.8f
