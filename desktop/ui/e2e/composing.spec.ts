@@ -73,6 +73,20 @@ for (const way of WAYS) {
       await expect(sent).toHaveCount(1);
     });
 
+    test('takes no skill of the list of "/"', async ({ app }) => {
+      await botRow(app, 'Civic').click();
+      await composer(app).click();
+      await app.keyboard.type('/meet');
+      await expect(app.getByRole('listbox', { name: 'Skills' })).toBeVisible();
+      await imeEnter(app, way);
+      await expect(composer(app)).toHaveValue(/^\/meet\n?$/);
+
+      await composer(app).fill('/meet');
+      await expect(app.getByRole('option', { selected: true })).toContainText('/meeting-notes');
+      await app.keyboard.press('Enter');
+      await expect(composer(app)).toHaveValue('/meeting-notes ');
+    });
+
     test('takes no row of the finder', async ({ app }) => {
       const finder = app.getByRole('dialog', { name: 'Search' });
       await app.keyboard.press('Control+k');

@@ -33,10 +33,11 @@
   go as he scrolls and a reply grows while it streams, so a live list would not stop talking.
 - A new reply is said once, when it no longer grows, as "<bot>: <its words>", by a hidden polite
   region outside the chat. The words leave that region after 7 seconds.
-- A message from another bot, a receipt and the status line are not said. Subagents say their ends as
-  before.
-- Each message names who says it, hidden: the bot's name, or "You". A message from another bot says
-  it on its own line already. Receipts, subagent lines, days and the status line have no speaker.
+- A message from another bot, the quiet line of a command, a receipt and the status line are not
+  said. Subagents say their ends as before.
+- Each message names who says it, hidden: the bot's name, or "You". A message from another bot and
+  the line of a command say on their own line what they are. Receipts, subagent lines, days and the
+  status line have no speaker.
 - A request card that comes while its chat is open is an alert with the title only. The card keeps
   its group, and the time it has waited is not said. A card that waits when the chat opens is not
   said.

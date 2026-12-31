@@ -157,6 +157,13 @@ const ELSEWHERE: [string, (app: Page) => Promise<unknown>][] = [
   ['the settings', (app) => app.keyboard.press('Meta+,')],
   ['the drop-down of the composer', (app) => app.keyboard.press('Shift+Meta+m')],
   ['a menu', (app) => main(app).locator('.chead .ct').click({ button: 'right' })],
+  [
+    'the list of "/"',
+    async (app) => {
+      await field(app).fill('/');
+      await expect(app.getByRole('listbox', { name: 'Skills' })).toBeVisible();
+    },
+  ],
   ['another text field', (app) => sessions(app).getByRole('textbox').focus()],
 ];
 
