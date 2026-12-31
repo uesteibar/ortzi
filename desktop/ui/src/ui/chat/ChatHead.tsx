@@ -1,4 +1,4 @@
-import { ChevronRight, PanelLeft, Plus } from 'lucide-react';
+import { ChevronRight, PanelLeft, Pencil, Plus } from 'lucide-react';
 import { memo, useCallback, useState } from 'react';
 import type { Face as FaceValue, Pin } from '../../core/types';
 import { scrollToProject } from '../column/Jump';
@@ -7,7 +7,7 @@ import { useCore, useCoreStore } from '../core';
 import { Face } from '../Face';
 import { dragStrip } from '../frame';
 import { chord } from '../keys';
-import { type At, Menu } from '../Menu';
+import { type At, Menu, MENU_ICON_PX } from '../Menu';
 import { newSessionTip } from '../newSession';
 import { pinItems } from '../pins';
 import { usePrefs } from '../prefs';
@@ -80,7 +80,11 @@ function Title({ conversationId, title, renamable, pin }: TitleProps) {
           onClose={closeMenu}
           items={[
             ...(pin ? pinItems(store, conversationId, pin) : []),
-            { label: 'Rename', run: () => renamingChat.set(conversationId) },
+            {
+              label: 'Rename',
+              lead: <Pencil size={MENU_ICON_PX} />,
+              run: () => renamingChat.set(conversationId),
+            },
           ]}
         />
       )}

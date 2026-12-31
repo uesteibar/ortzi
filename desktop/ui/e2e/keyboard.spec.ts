@@ -40,7 +40,7 @@ test.describe('lists', () => {
     await expect(caps(row)).toHaveText(['↵', 'E', 'R']);
     await expect(row.locator('.sat')).toBeHidden();
     await expect(row).toHaveCSS('outline-width', '2px');
-    await expect(row).toHaveCSS('outline-color', 'rgb(20, 20, 20)');
+    await expect(row).toHaveCSS('outline-color', 'rgb(15, 15, 15)');
 
     await app.keyboard.press('j');
     await expect(row).not.toBeFocused();

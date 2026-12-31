@@ -1,4 +1,4 @@
-import { Archive } from 'lucide-react';
+import { Archive, Pencil } from 'lucide-react';
 import { memo, useCallback, useLayoutEffect, useRef, useState } from 'react';
 import type { BotChatRow, Face as FaceValue, SessionRow } from '../../core/types';
 import { archiveSession, arrive } from '../archive';
@@ -7,7 +7,7 @@ import { Face } from '../Face';
 import { when } from '../format';
 import type { RowKind } from '../keymap';
 import { Mark, MARK_CLASS } from '../Mark';
-import { type At, Menu } from '../Menu';
+import { type At, Menu, MENU_ICON_PX } from '../Menu';
 import { PinGlyph } from '../PinGlyph';
 import { pinItems } from '../pins';
 import { RenameField } from '../RenameField';
@@ -146,9 +146,17 @@ export const SessionEntry = memo(function SessionEntry({ row, face, onOpen }: Se
           onClose={closeMenu}
           items={[
             ...pinItems(store, row.conversationId, row.pin),
-            { label: 'Rename', run: () => names.set(row.conversationId) },
+            {
+              label: 'Rename',
+              lead: <Pencil size={MENU_ICON_PX} />,
+              run: () => names.set(row.conversationId),
+            },
             // Offered always: where it is not allowed, it says why, as `E` does.
-            { label: 'Archive', run: () => void archiveSession(store, row.conversationId) },
+            {
+              label: 'Archive',
+              lead: <Archive size={MENU_ICON_PX} />,
+              run: () => void archiveSession(store, row.conversationId),
+            },
           ]}
         />
       )}
