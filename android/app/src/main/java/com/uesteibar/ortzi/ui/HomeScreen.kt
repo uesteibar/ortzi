@@ -108,11 +108,14 @@ fun HomeScreen(
                 onTitleLongPress = { showGatewaySheet = true },
             )
             ConnectionBanner(connection = roster?.connection)
-            if (state.sharedIncomingFiles.isNotEmpty() || state.sharedIncomingError != null) {
+            val sharedCount = state.sharedIncomingFiles.size
+            val sharedText = state.sharedIncomingText
+            if (sharedCount > 0 || sharedText != null || state.sharedIncomingError != null) {
                 SharedFilesBanner(
-                    count = state.sharedIncomingFiles.size,
+                    count = sharedCount,
+                    text = sharedText,
                     error = state.sharedIncomingError,
-                    onDiscard = { state.discardSharedFiles() },
+                    onDiscard = { state.discardShare() },
                 )
             }
 
@@ -430,6 +433,7 @@ private fun HomeTopBar(
 @Composable
 private fun SharedFilesBanner(
     count: Int,
+    text: String?,
     error: String?,
     onDiscard: () -> Unit,
 ) {
@@ -453,9 +457,9 @@ private fun SharedFilesBanner(
                     .padding(vertical = 10.dp),
                 verticalArrangement = Arrangement.spacedBy(2.dp),
             ) {
-                if (count > 0) {
+                if (count > 0 || text != null) {
                     Text(
-                        text = AttachmentPolicy.shareBannerLabel(count),
+                        text = AttachmentPolicy.shareBannerLabel(count, text),
                         fontSize = 14.sp,
                         lineHeight = 19.sp,
                         fontWeight = OrtziWeights.Medium,
