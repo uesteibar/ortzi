@@ -1,7 +1,6 @@
 package com.uesteibar.ortzi.ui
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -13,22 +12,16 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.uesteibar.ortzi.AttachmentPolicy
@@ -38,7 +31,6 @@ import com.uesteibar.ortzi.UpdateDownloadState
 import com.uesteibar.ortzi.theme.OrtziColors
 import com.uesteibar.ortzi.theme.OrtziWeights
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun UpdateSheet(
     update: AvailableUpdate,
@@ -48,18 +40,10 @@ fun UpdateSheet(
     onLaterClick: () -> Unit,
     onDismiss: () -> Unit,
 ) {
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val isDownloading = downloadState is UpdateDownloadState.Downloading
     val isReadyToInstall = downloadState is UpdateDownloadState.ReadyToInstall
 
-    ModalBottomSheet(
-        onDismissRequest = onDismiss,
-        sheetState = sheetState,
-        containerColor = OrtziColors.Bg,
-        scrimColor = Color(0x4D141414),
-        shape = RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp),
-        dragHandle = { SheetDragHandle() },
-    ) {
+    OrtziSheet(onDismiss) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -197,69 +181,33 @@ fun UpdateSheet(
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Box(
-                    contentAlignment = Alignment.Center,
-                    modifier = Modifier
-                        .height(48.dp)
-                        .widthIn(min = 72.dp)
-                        .clip(RoundedCornerShape(12.dp))
-                        .clickable(enabled = !isDownloading, role = Role.Button, onClick = onLaterClick)
-                        .padding(horizontal = 16.dp)
-                        .testTag("update_later"),
-                ) {
-                    Text(
-                        text = "Later",
-                        fontSize = 15.sp,
-                        fontWeight = OrtziWeights.MediumStrong,
-                        color = if (isDownloading) OrtziColors.Ink4 else OrtziColors.Ink2,
-                        maxLines = 1,
-                    )
-                }
-                val primaryLabel = when {
-                    isDownloading -> "Downloading…"
-                    isReadyToInstall -> "Install"
-                    else -> "Update"
-                }
-                Box(
-                    contentAlignment = Alignment.Center,
-                    modifier = Modifier
-                        .weight(1f)
-                        .height(48.dp)
-                        .clip(RoundedCornerShape(12.dp))
-                        .background(if (isDownloading) OrtziColors.Sunk2 else OrtziColors.Ink)
-                        .clickable(enabled = !isDownloading, role = Role.Button, onClick = onUpdateClick)
-                        .padding(horizontal = 16.dp)
-                        .testTag("update_install"),
-                ) {
-                    Text(
-                        text = primaryLabel,
-                        fontSize = 15.sp,
-                        fontWeight = OrtziWeights.MediumStrong,
-                        color = if (isDownloading) OrtziColors.Ink3 else OrtziColors.Bg,
-                        maxLines = 1,
-                    )
-                }
+                QuietButton(
+                    label = "Later",
+                    onClick = onLaterClick,
+                    enabled = !isDownloading,
+                    modifier = Modifier.testTag("update_later"),
+                )
+                PrimaryButton(
+                    label = when {
+                        isDownloading -> "Downloading…"
+                        isReadyToInstall -> "Install"
+                        else -> "Update"
+                    },
+                    onClick = onUpdateClick,
+                    enabled = !isDownloading,
+                    modifier = Modifier.weight(1f).testTag("update_install"),
+                )
             }
         }
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun WhatsNewSheet(
     releases: List<ChangelogRelease>,
     onDismiss: () -> Unit,
 ) {
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-
-    ModalBottomSheet(
-        onDismissRequest = onDismiss,
-        sheetState = sheetState,
-        containerColor = OrtziColors.Bg,
-        scrimColor = Color(0x4D141414),
-        shape = RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp),
-        dragHandle = { SheetDragHandle() },
-    ) {
+    OrtziSheet(onDismiss) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -301,25 +249,14 @@ fun WhatsNewSheet(
             }
 
             HorizontalDivider(thickness = 1.dp, color = OrtziColors.Line2)
-            Box(
-                contentAlignment = Alignment.Center,
+            PrimaryButton(
+                label = "Done",
+                onClick = onDismiss,
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(start = 16.dp, end = 16.dp, top = 12.dp)
-                    .height(48.dp)
-                    .clip(RoundedCornerShape(12.dp))
-                    .background(OrtziColors.Ink)
-                    .clickable(role = Role.Button, onClick = onDismiss)
                     .testTag("whats_new_done"),
-            ) {
-                Text(
-                    text = "Done",
-                    fontSize = 15.sp,
-                    fontWeight = OrtziWeights.MediumStrong,
-                    color = OrtziColors.Bg,
-                    maxLines = 1,
-                )
-            }
+            )
         }
     }
 }

@@ -30,7 +30,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -426,7 +425,6 @@ private fun ChatLoadingScaffold(
             Spacer(modifier = Modifier.weight(1f))
             ReturnSign(state.roster?.connection, Modifier.padding(end = 12.dp))
         }
-        HorizontalDivider(thickness = 1.dp, color = OrtziColors.Line2)
         ConnectionBanner(connection = state.roster?.connection)
         Box(
             modifier = Modifier
@@ -455,14 +453,13 @@ private fun OrtziSnackbar(
             .fillMaxWidth()
             .heightIn(min = 48.dp)
             .testTag("home_snackbar"),
-        shape = RoundedCornerShape(12.dp),
+        shape = RoundedCornerShape(24.dp),
         color = OrtziColors.Ink,
-        shadowElevation = 8.dp,
     ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(start = 16.dp, end = if (notice.undoConversationId != null) 4.dp else 16.dp),
+                .padding(start = 20.dp, end = if (notice.undoConversationId != null) 4.dp else 20.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
@@ -487,7 +484,7 @@ private fun OrtziSnackbar(
                         text = notice.title,
                         fontSize = 14.5.sp,
                         lineHeight = 20.sp,
-                        color = OrtziColors.Bg.copy(alpha = 0.68f),
+                        color = OrtziColors.OnInk2,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
@@ -499,7 +496,7 @@ private fun OrtziSnackbar(
                     modifier = Modifier
                         .height(48.dp)
                         .widthIn(min = 64.dp)
-                        .clip(RoundedCornerShape(8.dp))
+                        .clip(RoundedCornerShape(24.dp))
                         .clickable(role = Role.Button, onClick = onUndo)
                         .padding(horizontal = 14.dp)
                         .testTag("snackbar_undo"),

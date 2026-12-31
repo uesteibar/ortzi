@@ -68,10 +68,8 @@ private val parsedMarkdownCache = object : LinkedHashMap<String, List<MdBlock>>(
         size > MARKDOWN_CACHE_LIMIT
 }
 
-private data class InlineCacheKey(val text: String, val bgValue: ULong)
-
-private val inlineMarkdownCache = object : LinkedHashMap<InlineCacheKey, AnnotatedString>(64, 0.75f, true) {
-    override fun removeEldestEntry(eldest: MutableMap.MutableEntry<InlineCacheKey, AnnotatedString>): Boolean =
+private val inlineMarkdownCache = object : LinkedHashMap<String, AnnotatedString>(64, 0.75f, true) {
+    override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, AnnotatedString>): Boolean =
         size > INLINE_CACHE_LIMIT
 }
 
@@ -88,18 +86,14 @@ private fun cachedReplyBlocks(markdown: String): List<MdBlock> {
 }
 
 /** His own words in a bubble; replies go through [cachedReplyBlocks]. */
-internal fun cachedInlineMarkdown(
-    text: String,
-    inlineCodeBg: Color = OrtziColors.Sunk,
-): AnnotatedString {
+internal fun cachedInlineMarkdown(text: String): AnnotatedString {
     if (text.isEmpty()) return AnnotatedString("")
-    val key = InlineCacheKey(text, inlineCodeBg.value)
     synchronized(inlineMarkdownCache) {
-        inlineMarkdownCache[key]?.let { return it }
+        inlineMarkdownCache[text]?.let { return it }
     }
-    val formatted = formatInlineMarkdown(text, inlineCodeBg)
+    val formatted = formatInlineMarkdown(text)
     synchronized(inlineMarkdownCache) {
-        inlineMarkdownCache[key] = formatted
+        inlineMarkdownCache[text] = formatted
     }
     return formatted
 }
@@ -188,7 +182,7 @@ private fun ListItems(list: MdBlock.Items, surface: Color, color: Color) {
                     ) {
                         BodyText(AnnotatedString(" "), color, Modifier.width(0.dp))
                         Canvas(modifier = Modifier.size(4.dp)) {
-                            drawCircle(color = OrtziColors.Ink3)
+                            drawCircle(color = OrtziColors.Ink4)
                         }
                     }
                 } else {
@@ -247,7 +241,7 @@ internal fun CodeBlockView(
     Box(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(10.dp))
+            .clip(RoundedCornerShape(12.dp))
             .background(background),
     ) {
         val scroll = rememberScrollState()

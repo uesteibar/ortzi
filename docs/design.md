@@ -120,11 +120,11 @@ Three signs say the state of a conversation. They are one capsule that changes i
 | Sign | The same three forms without an avatar |
 | Session number | 16 px high, a pill (20 px on the phone) |
 | Bot row, rail tile, session row | Rounded fill for hover and selection: 12, 14 and 9 px. A session row is 32 px high on the desktop |
-| Button | 32 px high (44 on the phone), radius 10: primary (ink), secondary (grey), quiet (no fill). A press makes it 2 % smaller |
+| Button | 32 px high (44 on the phone), radius 10 (13 on the phone): primary (ink), secondary (grey), quiet (no fill). A press makes it 2 % smaller |
 | Icon button | A circle of 30 px, 48 px on the phone |
 | Chip | 30 px high, a pill, grey text, with a small chevron when it opens a menu |
 | Request | A grey tray, radius 22, 12 px inside. The title and the sign on top, a white sheet with the command or the choices, then the buttons |
-| Composer | White, radius 24, one faint line and the softest shadow. One round ink button for send or stop |
+| Composer | White, radius 24 (28 on the phone), one faint line and the softest shadow. One round ink button for send or stop. On the phone the paperclip stands in a sunk circle, and beside Stop the microphone has no fill |
 | His message | An ink bubble with white text at the right, radius 19 |
 | Status line | The sign, what the bot does in plain grey words, the time |
 | Menu | White, radius 14, rows of 32 px |
@@ -191,7 +191,8 @@ Three signs say the state of a conversation. They are one capsule that changes i
 ## Chat
 
 - His messages: an ink bubble with white text at the right. The bot's replies: plain text on white at the left, in a column of about 760 px at most.
-- A steer looks like his message with a small steer mark.
+- A steer looks like his message with a small steer mark, on the phone above the bubble at the right.
+- On the phone the avatar in the header is 30 dp and has no sign, and no line stands under the header.
 - Times are hidden until hover (desktop) or a drag to the left (phone). On the phone, a drag to the left moves only the message under the finger (capped at 64 dp with resistance), uncovers its own time at the right edge and slides back in 200 ms on release; tapping a message shows no time, and TalkBack exposes each message's time without dragging.
 - Each message that the bot says is its own message with its own time, also when several make one reply: they stand with the gap between messages, not between paragraphs. "Replied to <bot>" stands over the first of them only.
 - **Days:** above the first message of each day stands the day, centred in quiet grey, with no pill and no lines: "Today", "Yesterday", the weekday (2 to 6 days ago), else "14 December", with the year when it is not this year. Days are calendar days in the local time zone, and the words change as midnight passes. The first loaded message always has its day; when older messages of that day arrive, it moves up to them and what he reads stays where it is. Where the "New" separator falls on the same message, the day comes first. There is no floating date.
@@ -202,7 +203,7 @@ Three signs say the state of a conversation. They are one capsule that changes i
 - **Messages between bots:** what another bot says to this one is one quiet grey line, centred, "Message from <bot>" with a small chevron, closed until a press opens the message as markdown in a sunk block under it; it is never a bubble of his. A reply to another bot has a quiet grey line above it, "Replied to <bot>", and shows whole.
 - **The status line** sits at the tail while a turn runs: the working sign, what the bot does now in plain grey words, and the elapsed time. It replaces itself and never stacks. The line is plain: it is not a button and it opens nothing (decided by the owner on 2026-12-29).
 - **Steer:** a message sent while the turn runs closes the current reply where it is and shows after it. All later text goes into a new reply below.
-- **Queue:** a queued message sits in a tray directly above the composer, with edit and remove. It enters the transcript when its turn starts.
+- **Queue:** a queued message sits in a tray directly above the composer, with edit and remove. On the phone the tray is grey, without an edge, a little narrower than the composer, and goes under it. It enters the transcript when its turn starts.
 - **Running tasks** (desktop): while processes or subagents run behind a conversation, one quiet grey control stands at the right end of the chat header: the working sign, "1 task running" or "N tasks running", and a chevron (it moved there from the composer's top edge, decided by the owner on 2026-12-30). A press opens a popover under it, at the right, with one row per task (a terminal or agent glyph, the title on one line, the time since it started); a second press, or a press outside, closes it. It is closed by default and goes with the last task, an open list with it. A long title gives way to the control, also in a narrow window, and the control takes its press although the header drags the window.
   - A task that the gateway can stop has a quiet grey "Stop" on its row, "Stopping…" and off while the order is out; a refusal shows its reason on the row. In the open list ↑ ↓ move, `X` stops the focused row, Esc closes, and Tab out of it closes it.
   - A press on a row shows the whole command of a process, or the whole goal of a sub-agent, and a second press closes it; a quiet chevron after the title says so. The text stands under the row's line in a sunk block (mono for a command, normal type for a goal), wrapped with its line breaks kept, scrolling inside its own box beyond 200 px, and can be selected and copied; a press or a drag in the block leaves it open. Where only the start is known, one quiet grey line says "The gateway sent only the start". Rows open on their own and all start closed. An opened text scrolls into view, without moving what is already visible; a row taller than the list starts at its line. The list scrolls within itself, up to 420 px and half the window. Enter and Space open and close the focused row.
@@ -234,6 +235,7 @@ Three signs say the state of a conversation. They are one capsule that changes i
 - **A key, the sudo password, a master password, a one-time code:** what it is for in mono, one masked field with a round send button, and Skip (quiet). A key also says "Saved on the gateway. The bot does not see it."
 - **A login to save:** the site in mono, a field for the name, a masked field for the password, Save login (primary) and Skip.
 - **Anything else:** "<bot> is waiting for you" and "Ortzi cannot show this request. Answer it in the official app." It has no actions.
+- **Where the parts stand:** the white sheet holds what the bot shows: the command, the site, the choices as rows with a hairline between them. Each field that he types in is a white box of its own on the tray, under the sheet; a card with nothing to show has only the box. The buttons that answer stand on the tray under both. On the phone a box has its round send button inside, "Another answer" is such a box, and buttons that do not fit in one row wrap, so Deny can have a row of its own.
 - A tall card scrolls inside itself and leaves the composer in sight.
 - The card is a grey tray with a white sheet. Magenta marks it with the "!" beside the title and nowhere else: no edge and no fill.
 - After an answer, the card becomes a one-line receipt in the transcript, such as "Allowed once · 23:41". What he typed into a masked field is never in it: "Key sent", "Password sent", "Code sent", "Login sent" or "Skipped".

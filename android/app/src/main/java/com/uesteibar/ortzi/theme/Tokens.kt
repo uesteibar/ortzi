@@ -23,6 +23,8 @@ import com.uesteibar.ortzi.R
 object OrtziColors {
     val Bg = Color(0xFFFFFFFF)
     val Sunk = Color(0xFFF5F5F5)
+    /** A request. */
+    val Tray = Color(0xFFF3F3F3)
     val Sunk2 = Color(0xFFECECEC)
     val Line = Color(0xFFE8E8E8)
     val Line2 = Color(0xFFEFEFEF)
@@ -38,14 +40,33 @@ object OrtziColors {
 
     /** Magenta has one meaning: something needs you. */
     val Att = Color(0xFFC000B8)
-    val AttLine = Color(0x47C000B8)
     val Work = Color(0xFFE2E2E2)
     val WorkInk = Color(0xFF3A3A3A)
 
     val Bad = Color(0xFFC43A1F)
 
     val SpinnerTrack = Color(0xFFCFCFCF)
-    val BubbleInlineCodeBg = Color(0xFFE9E9E9)
+
+    /** What is behind a sheet. */
+    val Scrim = Color(0x4D141414)
+
+    /** Buttons: the fill of a secondary one, and the fills under a finger. */
+    val Second = Color(0x120F0F0F)
+    val SecondPressed = Color(0x1F0F0F0F)
+    val InkPressed = Color(0xFF2B2B2B)
+
+    /** The line around the composer, and its shadow. */
+    val FieldLine = Color(0x140F0F0F)
+    val FieldShadow = Color(0x0A000000)
+
+    /** On an ink ground: quiet words, code and selected text. */
+    val OnInk2 = Color(0xFFBDBDBD)
+    val OnInkCode = Color(0x29FFFFFF)
+    val OnInkSelection = Color(0x52FFFFFF)
+
+    /** The handles of a selection in a bubble of his stand partly on white and partly on ink. */
+    val OnInkHandle = Color(0xFF808080)
+
     val DimMore = Color(0xFFA6A6A6)
 }
 
@@ -54,6 +75,18 @@ object OrtziRadii {
     val R2 = 10.dp
     val R3 = 14.dp
     val R4 = 22.dp
+
+    /** The white sheet in a request. */
+    val Paper = 11.dp
+
+    /** A button on the phone. */
+    val Button = 13.dp
+
+    /** A message of his. */
+    val Bubble = 19.dp
+
+    /** The composer. */
+    val Composer = 28.dp
 
     /** The tray of "Needs you". */
     val Tray = 20.dp
@@ -65,7 +98,7 @@ object OrtziMotion {
     /** The signs. */
     val Soft = CubicBezierEasing(0.3f, 0.9f, 0.4f, 1f)
 
-    const val PRESS_MS = 120
+    const val PRESS_MS = 140
     const val CHANGE_MS = 200
     const val SIGN_MS = 300
     const val ROW_MS = 320

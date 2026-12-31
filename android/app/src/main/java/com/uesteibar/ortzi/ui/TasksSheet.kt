@@ -5,7 +5,6 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -23,11 +22,8 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -41,7 +37,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -57,6 +52,7 @@ import com.uesteibar.ortzi.R
 import com.uesteibar.ortzi.theme.OrtziColors
 import com.uesteibar.ortzi.theme.OrtziWeights
 import kotlinx.coroutines.delay
+import uniffi.ortzi_core.Mark
 import uniffi.ortzi_core.Task
 import uniffi.ortzi_core.TaskKind
 
@@ -87,11 +83,11 @@ internal fun TasksControl(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
     ) {
-        WorkingSpinner(size = 11.dp)
+        SignMark(mark = Mark.WORKING)
         Text(
             text = tasks.size.toString(),
             fontSize = 14.sp,
-            color = OrtziColors.Ink3,
+            color = OrtziColors.Ink2,
             maxLines = 1,
             modifier = Modifier.clearAndSetSemantics {},
         )
@@ -103,21 +99,13 @@ internal fun TasksControl(
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun TasksSheet(
     title: String,
     onDismiss: () -> Unit,
     content: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit,
 ) {
-    ModalBottomSheet(
-        onDismissRequest = onDismiss,
-        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-        containerColor = OrtziColors.Bg,
-        scrimColor = Color(0x4D141414),
-        shape = RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp),
-        dragHandle = { SheetDragHandle() },
-    ) {
+    OrtziSheet(onDismiss) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -125,15 +113,23 @@ private fun TasksSheet(
                 .padding(start = 8.dp, end = 8.dp, bottom = 12.dp)
                 .testTag("tasks_sheet"),
         ) {
-            Text(
-                text = title,
-                fontSize = 13.sp,
-                fontWeight = OrtziWeights.MediumStrong,
-                color = OrtziColors.Ink3,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.padding(start = 14.dp, end = 14.dp, bottom = 6.dp).testTag("tasks_title"),
-            )
+            Row(
+                modifier = Modifier.padding(start = 14.dp, end = 14.dp, bottom = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                // The words beside it say the same.
+                SignMark(mark = Mark.WORKING, modifier = Modifier.clearAndSetSemantics {})
+                Text(
+                    text = title,
+                    fontSize = 13.sp,
+                    fontWeight = OrtziWeights.MediumStrong,
+                    color = OrtziColors.Ink3,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.testTag("tasks_title"),
+                )
+            }
             content()
         }
     }
@@ -334,9 +330,8 @@ private fun TaskDetail(task: Task) {
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .clip(RoundedCornerShape(10.dp))
+                .clip(RoundedCornerShape(12.dp))
                 .background(OrtziColors.Sunk)
-                .border(1.dp, OrtziColors.Line2, RoundedCornerShape(10.dp))
                 .heightIn(max = 240.dp)
                 .testTag("task_detail_${task.id}")
                 .verticalScroll(rememberScrollState())

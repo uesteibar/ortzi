@@ -24,11 +24,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -119,35 +115,32 @@ fun DraftScreen(
             .imePadding()
             .testTag("draft_screen"),
     ) {
-        Column(modifier = Modifier.fillMaxWidth()) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(64.dp)
-                    .padding(start = 4.dp, end = 16.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(4.dp),
-            ) {
-                OrtziIconButton(
-                    resId = R.drawable.ic_arrow_left,
-                    contentDescription = "Back",
-                    onClick = onBack,
-                    iconSize = 24.dp,
-                    tint = OrtziColors.Ink,
-                    modifier = Modifier.testTag("draft_up"),
-                )
-                Text(
-                    text = "New session",
-                    fontSize = 17.sp,
-                    lineHeight = 22.sp,
-                    fontWeight = OrtziWeights.SemiBold,
-                    color = OrtziColors.Ink,
-                    maxLines = 1,
-                )
-                Spacer(modifier = Modifier.weight(1f))
-                ReturnSign(state.roster?.connection)
-            }
-            HorizontalDivider(thickness = 1.dp, color = OrtziColors.Line2)
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(64.dp)
+                .padding(start = 4.dp, end = 16.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            OrtziIconButton(
+                resId = R.drawable.ic_arrow_left,
+                contentDescription = "Back",
+                onClick = onBack,
+                iconSize = 24.dp,
+                tint = OrtziColors.Ink,
+                modifier = Modifier.testTag("draft_up"),
+            )
+            Text(
+                text = "New session",
+                fontSize = 16.5.sp,
+                lineHeight = 21.sp,
+                fontWeight = OrtziWeights.SemiBold,
+                color = OrtziColors.Ink,
+                maxLines = 1,
+            )
+            Spacer(modifier = Modifier.weight(1f))
+            ReturnSign(state.roster?.connection)
         }
 
         val placeKey = Formatting.draftPlaceKey(place.botId, place.projectId)
@@ -225,7 +218,7 @@ fun DraftScreen(
                     .weight(1f)
                     .fillMaxWidth()
                     .testTag("draft_transcript_list"),
-                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 24.dp),
+                contentPadding = PaddingValues(start = TRANSCRIPT_MARGIN, end = TRANSCRIPT_MARGIN, top = 4.dp, bottom = 24.dp),
             ) {
                 items(
                     count = pendingSends.size,
@@ -396,7 +389,6 @@ private fun SentenceSelectorWord(
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun DraftBotsSheet(
     bots: List<BotRow>,
@@ -404,15 +396,7 @@ private fun DraftBotsSheet(
     onDismiss: () -> Unit,
     onSelectBot: (BotRow) -> Unit,
 ) {
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-    ModalBottomSheet(
-        onDismissRequest = onDismiss,
-        sheetState = sheetState,
-        containerColor = OrtziColors.Bg,
-        scrimColor = Color(0x4D141414),
-        shape = RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp),
-        dragHandle = { SheetDragHandle() },
-    ) {
+    OrtziSheet(onDismiss) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -476,7 +460,6 @@ private fun DraftBotsSheet(
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun DraftProjectsSheet(
     botName: String,
@@ -485,15 +468,7 @@ private fun DraftProjectsSheet(
     onDismiss: () -> Unit,
     onSelectProject: (String?) -> Unit,
 ) {
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-    ModalBottomSheet(
-        onDismissRequest = onDismiss,
-        sheetState = sheetState,
-        containerColor = OrtziColors.Bg,
-        scrimColor = Color(0x4D141414),
-        shape = RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp),
-        dragHandle = { SheetDragHandle() },
-    ) {
+    OrtziSheet(onDismiss) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()

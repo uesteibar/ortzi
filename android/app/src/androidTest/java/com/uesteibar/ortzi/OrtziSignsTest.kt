@@ -4,9 +4,12 @@ import androidx.compose.ui.MotionDurationScale
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.captureToImage
+import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.AndroidComposeTestRule
 import androidx.compose.ui.test.onNodeWithTag
@@ -110,6 +113,20 @@ class OrtziSignsTest {
             .config[androidx.compose.ui.semantics.SemanticsProperties.Text].map { it.text }
         assertTrue("$texts", "Do I book the early slot?" in texts)
         assertTrue("$texts", "An older line" !in texts)
+    }
+
+    /** In the chat the sign stands where the work is said, and not a second time on the avatar. */
+    @Test
+    fun inAChat_theStatusLineSaysWorkingAndTheAvatarHasNoSign() {
+        rule.waitUntil(5_000) { rule.state().roster != null }
+        rule.runOnUiThread { rule.state().openConversation("s_mer378") }
+        rule.waitUntil(5_000) { rule.onAllNodes(hasTestTag("status_line")).fetchSemanticsNodes().isNotEmpty() }
+
+        rule.onNode(hasContentDescription("Working") and hasAnyAncestor(hasTestTag("status_line")), useUnmergedTree = true)
+            .assertIsDisplayed()
+        rule.onNodeWithTag("chat_face", useUnmergedTree = true).assertIsDisplayed()
+        rule.onAllNodes(hasContentDescription("Working") and hasAnyAncestor(hasTestTag("chat_face")), useUnmergedTree = true)
+            .assertCountEquals(0)
     }
 
     @Test
