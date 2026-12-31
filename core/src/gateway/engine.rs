@@ -1188,6 +1188,10 @@ pub(crate) struct Engine {
     /// The conversations that are being taken up, with the events that arrived meanwhile and
     /// when each did.
     joining: HashMap<String, Vec<(Instant, Event)>>,
+    /// What sessions said whose live id is not known yet, and when. A take-up learns it from an
+    /// answer that the gateway may send after the first of those events. Empty while no
+    /// conversation is taken up.
+    unnamed: Vec<(Instant, Event)>,
     /// The last ask of each conversation that the next one waits for: a change of a setting, or
     /// a message behind one.
     in_line: HashMap<String, JoinHandle<()>>,
@@ -1233,6 +1237,7 @@ impl Engine {
             attached: HashMap::new(),
             followed: HashSet::new(),
             joining: HashMap::new(),
+            unnamed: Vec::new(),
             in_line: HashMap::new(),
             marks: HashMap::new(),
             tasks: tasks::Reads::default(),
@@ -1620,10 +1625,29 @@ impl Engine {
         });
     }
 
+    /// The live id of a conversation is known. What its session said before joins what its
+    /// take-up holds; with none in flight it is let go.
+    fn name_session(&mut self, core: &OrtziCore, conversation_id: String, live_id: String) {
+        let (said, others): (Vec<_>, Vec<_>) = std::mem::take(&mut self.unnamed)
+            .into_iter()
+            .partition(|(_, event)| event.session_id.as_ref() == Some(&live_id));
+        self.unnamed = others;
+        if self.joining.contains_key(&conversation_id) {
+            for (_, event) in &said {
+                self.heard_mode(core, &conversation_id, event);
+            }
+            let held = self.joining.entry(conversation_id.clone()).or_default();
+            held.extend(said);
+        }
+        self.tasks.attached(&conversation_id, &live_id);
+        self.attached.insert(live_id, conversation_id);
+    }
+
     fn lost(&mut self, core: &OrtziCore) {
         self.online = false;
         self.attached.clear();
         self.joining.clear();
+        self.unnamed.clear();
         self.tasks.reset();
         self.refreshing = false;
         self.polling = false;
@@ -2097,10 +2121,7 @@ impl Engine {
             Note::Joining {
                 conversation_id,
                 live_id,
-            } => {
-                self.tasks.attached(&conversation_id, &live_id);
-                self.attached.insert(live_id, conversation_id);
-            }
+            } => self.name_session(core, conversation_id, live_id),
             Note::CaughtUp {
                 conversation_id,
                 answer,
@@ -2108,6 +2129,9 @@ impl Engine {
                 lost,
             } => {
                 let live = self.joining.remove(&conversation_id).unwrap_or_default();
+                if self.joining.is_empty() {
+                    self.unnamed.clear();
+                }
                 let last = replayed.iter().filter_map(|e| e.seq).max();
                 let numbered = live.iter().filter_map(|(at, e)| Some((e.seq?, *at)));
                 let first_live = numbered.min_by_key(|(seq, _)| *seq);
@@ -2160,8 +2184,13 @@ impl Engine {
                 if matches!(signal, Signal::Asked(_) | Signal::Settled(_)) {
                     self.dirty = true;
                 }
-                let attached = event.session_id.as_ref();
-                let Some(id) = attached.and_then(|s| self.attached.get(s).cloned()) else {
+                let Some(session) = event.session_id.as_ref() else {
+                    return;
+                };
+                let Some(id) = self.attached.get(session).cloned() else {
+                    if !self.joining.is_empty() {
+                        self.unnamed.push((Instant::now(), event));
+                    }
                     return;
                 };
                 self.heard_mode(core, &id, &event);
@@ -2285,9 +2314,8 @@ impl Engine {
                     }
                     self.change_again(core, gateway, &conversation_id);
                 }
-                self.tasks.attached(&conversation_id, &live_id);
                 self.tasks.stirred(&conversation_id);
-                self.attached.insert(live_id, conversation_id);
+                self.name_session(core, conversation_id, live_id);
             }
             Note::Models(options, used) => {
                 core.update(|world, _, _| self.sessions().apply_models(world, options, &used));
