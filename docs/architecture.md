@@ -73,7 +73,7 @@ Details and evidence are in the research notes.
 
 From the research notes, where each rule has its evidence.
 
-1. One ordered source per region. Settled rows come from the stored transcript in `row_id` order. The running turn is a separate tail, replaced by stored rows at `message.complete`. Never merge by text.
+1. One ordered source per region. Settled rows come from the stored transcript in `row_id` order. The running turn is a separate tail, replaced by stored rows at `message.complete`. Never merge by text, with one exception: when events were lost and no full text of the turn is to come (`Turn::needs_rows`), a stored row of the turn stands for a streamed message that reads the same, or, if that message is complete, that the row starts with, one to one and in order, because a streamed message has no row id.
 2. Keep `(replay_epoch, seq)` per session. On reconnect, hold live frames until the replay is applied, and apply only a higher `seq`.
 3. On `truncated`, `snapshot_required`, an epoch change or a replay gap, drop the tail and take a new snapshot. Assume this on the phone after any long time in the background: the ring holds 512 events.
 4. Apply deltas idempotently by `(turn_id, segment, offset)`. `message.interim` and `message.complete` carry the full text and overwrite. After a steer that ended a reply, the bot goes on in the same segment, and that full text is only the part below the steer. A one-shot turn (`finite`) sends no `message.interim`: its offsets run on over the turn, and a `message.delta` with no text ends a message.

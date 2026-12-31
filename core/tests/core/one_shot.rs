@@ -296,6 +296,8 @@ fn a_message_that_is_saved_while_it_still_streams_is_not_shown_twice() {
     let gateway = FakeGateway::start(state(ID));
     let (harness, submission) = sent(&gateway);
     say(&gateway, &[started(), delta(0, FIRST), ends()]);
+    // Heard before the connection goes: a close can take what is still on the way with it.
+    reads(&harness, &["user: Go.", "reply: First."]);
     save(&gateway, &submission, &["First."]);
     reconnect(
         &gateway,
