@@ -217,6 +217,10 @@ named. Everything here was seen on 1.0.5 and again on 1.1.2 unless it says other
   its next text starting with an empty line, and `message.interim` and `message.complete` carry only
   the new part. The text is stored as a plain `user` row between two `assistant` rows.
   `l-redirect.jsonl`.
+- A one-shot turn (`finite: true` on `prompt.submit`) sends no `message.interim`. `segment` stays 0,
+  `offset` runs on over the turn, and a `message.delta` with `text: null` and no place ends each
+  message that a tool follows. A redirect that ends a reply in such a turn does not store that reply.
+  Seen with probes on 1.0.5, not in a fixture.
 - Steers that the bot reads together are stored as one row, a line each. 1.1.2 names them all in
   `display_metadata.submission_ids`. Seen with a probe, not in a fixture.
 - Stop with `hold_queue` ends the turn as `outcome:"cancelled"`, `status:"interrupted"`; the queued
