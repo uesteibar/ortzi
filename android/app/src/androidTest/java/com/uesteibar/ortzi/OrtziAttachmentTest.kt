@@ -1,5 +1,6 @@
 package com.uesteibar.ortzi
 
+import android.content.ClipData
 import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.Canvas
@@ -15,6 +16,7 @@ import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertRangeInfoEquals
+import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.assertWidthIsAtLeast
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasTestTag
@@ -24,8 +26,10 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.width
+import androidx.test.core.app.ActivityScenario
 import androidx.test.espresso.Espresso
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
@@ -360,6 +364,201 @@ class OrtziAttachmentTest {
             rule.onAllNodes(hasTestTag("home_list")).fetchSemanticsNodes().isNotEmpty()
         }
         rule.onAllNodes(hasTestTag("share_banner")).assertCountEquals(0)
+    }
+
+    private fun textShare(text: String, title: String? = null): Intent =
+        Intent(Intent.ACTION_SEND).apply {
+            type = "text/plain"
+            putExtra(Intent.EXTRA_TEXT, text)
+            title?.let { putExtra(Intent.EXTRA_SUBJECT, it) }
+        }
+
+    private fun deliver(intent: Intent) {
+        InstrumentationRegistry.getInstrumentation().runOnMainSync {
+            rule.activity.deliverNewIntentForTest(intent)
+        }
+    }
+
+    private fun useReader(reader: AttachmentReader) {
+        InstrumentationRegistry.getInstrumentation().runOnMainSync {
+            appState().setAttachmentReaderForTest(reader)
+        }
+    }
+
+    private fun waitForText(text: String) {
+        rule.waitUntil(5_000) {
+            rule.onAllNodes(hasText(text)).fetchSemanticsNodes().isNotEmpty()
+        }
+    }
+
+    private fun waitForHome() {
+        rule.waitUntil(5_000) {
+            rule.onAllNodes(hasTestTag("home_list")).fetchSemanticsNodes().isNotEmpty()
+        }
+    }
+
+    private fun leaveChat() {
+        rule.onNodeWithTag("chat_up").performClick()
+        waitForHome()
+    }
+
+    private fun assertNothingHeld() {
+        rule.waitForIdle()
+        rule.onAllNodes(hasTestTag("share_banner")).assertCountEquals(0)
+    }
+
+    @Test
+    fun sharedLink_waitsOnHome_andGoesIntoTheNextComposerUnsent_withoutThePreviewPicture() {
+        val link = "https://example.org/reading/list?page=2"
+        val preview = "content://ortzi.test/preview.png"
+        useReader(
+            FakeAttachmentReader(
+                mapOf(preview to FakeFileEntry("preview.png", "image/png", 3L, "png".toByteArray())),
+            ),
+        )
+        val share = textShare(link, title = "A page title").apply {
+            clipData = ClipData.newRawUri(null, Uri.parse(preview))
+        }
+
+        deliver(share)
+
+        waitForText("1 link to send: choose a chat")
+        openCivicChat()
+        rule.waitUntil(5_000) { appState().draftFor("c_civic") == link }
+        rule.onNodeWithTag("composer_input").assertTextContains(link)
+        assertEquals(emptyList<PickedAttachment>(), appState().attachedFilesFor("c_civic"))
+        assertEquals(0, appState().pendingSendsForConversation("c_civic").size)
+        leaveChat()
+        assertNothingHeld()
+    }
+
+    @Test
+    fun sharedText_takesAnOpenChatHome_andFollowsWhatWasTypedThere() {
+        openCivicChat()
+        rule.onNodeWithTag("composer_input").performTextInput("Look at this:")
+
+        deliver(textShare("see https://example.org and tell me"))
+
+        waitForHome()
+        waitForText("Text to send: choose a chat")
+        openCivicChat()
+        rule.waitUntil(5_000) {
+            appState().draftFor("c_civic") == "Look at this:\nsee https://example.org and tell me"
+        }
+    }
+
+    @Test
+    fun aNewShareReplacesTheHeldOne_andDiscardDropsIt() {
+        deliver(textShare("first thought"))
+        deliver(textShare("second thought"))
+        openCivicChat()
+        rule.waitUntil(5_000) { appState().draftFor("c_civic") == "second thought" }
+        leaveChat()
+
+        deliver(textShare("third thought"))
+        waitForText("Text to send: choose a chat")
+        rule.onNodeWithTag("share_discard").performClick()
+
+        assertNothingHeld()
+        openCivicChat()
+        assertEquals("second thought", appState().draftFor("c_civic"))
+    }
+
+    @Test
+    fun fileSharedWithACaption_putsBothInTheComposer() {
+        val uri = "content://ortzi.test/spec.pdf"
+        useReader(
+            FakeAttachmentReader(
+                mapOf(uri to FakeFileEntry("spec.pdf", "application/pdf", 3L, "pdf".toByteArray())),
+            ),
+        )
+
+        deliver(
+            Intent(Intent.ACTION_SEND).apply {
+                type = "application/pdf"
+                putExtra(Intent.EXTRA_STREAM, Uri.parse(uri))
+                putExtra(Intent.EXTRA_TEXT, "The spec for tomorrow")
+            },
+        )
+
+        waitForText("1 file to send: choose a chat")
+        openCivicChat()
+        rule.waitUntil(5_000) { appState().draftFor("c_civic") == "The spec for tomorrow" }
+        assertEquals(listOf("spec.pdf"), appState().attachedFilesFor("c_civic").map { it.name })
+    }
+
+    @Test
+    fun fileShareStillBeingRead_doesNotReplaceALaterShare() {
+        val uri = "content://ortzi.test/slow.pdf"
+        val reading = CountDownLatch(1)
+        val release = CountDownLatch(1)
+        val files = FakeAttachmentReader(
+            mapOf(uri to FakeFileEntry("slow.pdf", "application/pdf", 3L, "pdf".toByteArray())),
+        )
+        useReader(
+            object : AttachmentReader by files {
+                override fun inspect(uriString: String): AttachmentMetadata {
+                    reading.countDown()
+                    release.await(5, TimeUnit.SECONDS)
+                    return files.inspect(uriString)
+                }
+            },
+        )
+        deliver(
+            Intent(Intent.ACTION_SEND).apply {
+                type = "application/pdf"
+                putExtra(Intent.EXTRA_STREAM, Uri.parse(uri))
+            },
+        )
+        assertTrue(reading.await(5, TimeUnit.SECONDS))
+
+        deliver(textShare("the later share"))
+        release.countDown()
+
+        // A file that is picked now is read after the slow one, so its arrival shows that both are done.
+        InstrumentationRegistry.getInstrumentation().runOnMainSync {
+            appState().attachUrisForConversation("c_after", listOf(uri))
+        }
+        rule.waitUntil(5_000) { appState().attachedFilesFor("c_after").isNotEmpty() }
+        waitForText("Text to send: choose a chat")
+        rule.onAllNodes(hasText("1 file to send: choose a chat")).assertCountEquals(0)
+    }
+
+    @Test
+    fun shareThatStartsTheApp_isHeld_andARecreationDoesNotBringItBack() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val share = textShare("https://example.org").setClass(context, MainActivity::class.java)
+
+        ActivityScenario.launch<MainActivity>(share).use { started ->
+            waitForText("1 link to send: choose a chat")
+            rule.onNodeWithTag("share_discard").performClick()
+            assertNothingHeld()
+
+            started.recreate()
+
+            assertNothingHeld()
+        }
+    }
+
+    @Test
+    fun shareThatComesBackFromRecents_isNotTakenAgain() {
+        deliver(textShare("used before").addFlags(Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY))
+
+        assertNothingHeld()
+    }
+
+    @Test
+    fun disconnect_dropsTheHeldText() {
+        deliver(textShare("for the old gateway"))
+        waitForText("Text to send: choose a chat")
+
+        InstrumentationRegistry.getInstrumentation().runOnMainSync {
+            appState().disconnect()
+            appState().enterDemoMode()
+        }
+
+        waitForHome()
+        assertNothingHeld()
     }
 
     @Test
