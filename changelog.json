@@ -1,6 +1,44 @@
 {
   "releases": [
     {
+      "version": "0.4.0",
+      "date": "2026-12-31",
+      "changes": [
+        {
+          "title": "A new look",
+          "text": "Calmer lists and chat, and each bot shows its state on its picture."
+        },
+        {
+          "title": "Quota at a glance",
+          "text": "See what is left of each AI provider, and when it resets."
+        },
+        {
+          "title": "Approvals where you write",
+          "text": "Choose them next to the text field. Running tasks moved to the header."
+        },
+        {
+          "title": "Read at once",
+          "text": "A message to a working bot is read without waiting for its command."
+        },
+        {
+          "title": "Sidebar left or right",
+          "text": "Choose the side on the Mac, in the new Settings."
+        },
+        {
+          "title": "Share text to the phone",
+          "text": "It waits for the next chat you open, and goes when you send it."
+        },
+        {
+          "title": "A new app icon",
+          "text": "A white cloud with two eyes in a blue sky."
+        },
+        {
+          "title": "Fixes",
+          "text": "A turn shows as you open a chat, and each message keeps its own bubble."
+        }
+      ]
+    },
+    {
       "version": "0.3.0",
       "date": "2026-12-31",
       "changes": [
