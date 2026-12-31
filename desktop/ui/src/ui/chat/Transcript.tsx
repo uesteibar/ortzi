@@ -14,6 +14,7 @@ import { shownNotes } from './sentNotes';
 import { useSent } from './sent';
 import { SentRow } from './SentRow';
 import { Status } from './Status';
+import { SubagentNews, toggled } from './Subagents';
 
 const ROW_GAP = 18;
 const ROW_GUESS = 60;
@@ -22,6 +23,8 @@ const DAY_GUESS = 26;
 const TAIL_PX = 40;
 /** Enough rows to fill a tall window, however short each is. */
 const TAIL_ROWS = 30;
+/** How long a group of subagents takes to open: `--t3`, and a frame. */
+const UNFOLD_MS = 340;
 /** Older rows are asked for when this many views, or fewer, are above the one on screen. */
 const OLDER_SCREENS = 2;
 
@@ -69,17 +72,23 @@ export function Transcript() {
   const [, redraw] = useReducer((n: number) => n + 1, 0);
   const first = items[0]?.id;
   const loading = hasOlder && online && first !== undefined && asked.current === first;
-  /** The messages from other bots that he opened. Kept here, as rows out of sight are not. */
+  /** The messages from other bots and the subagents that he opened. Kept here, as rows out of
+      sight are not. */
   const [opened, setOpened] = useState<ReadonlySet<string>>(new Set());
-  const toggle = useCallback((itemId: string) => {
-    // He reads what he opened: the view must not run to the end past it.
-    atTail.current = false;
-    setOpened((was) => {
-      const next = new Set(was);
-      if (!next.delete(itemId)) next.add(itemId);
-      return next;
-    });
-  }, []);
+  /** The item that he pressed, until it has its new height: the press moves only what is below. */
+  const pressed = useRef<string | undefined>(undefined);
+  /** While what he opened unfolds, the end is near and is not where he reads. */
+  const unfolds = useRef(0);
+  const toggle = useCallback(
+    (id: string, within?: Item) => {
+      // He reads what he opened: the view must not run to the end past it.
+      atTail.current = false;
+      pressed.current = within?.id ?? id;
+      if (!opened.has(id)) unfolds.current = performance.now() + UNFOLD_MS;
+      setOpened(toggled(opened, id, within));
+    },
+    [opened],
+  );
 
   const virtualizer = useVirtualizer({
     count,
@@ -138,14 +147,19 @@ export function Transcript() {
       .filter((row) => row.end > from && lines[row.index]?.kind === 'item');
   };
   // At the tail only `follow` moves the view: the library would move it from where it last saw it.
-  virtualizer.shouldAdjustScrollPositionOnItemSizeChange = (row, _delta, list) =>
-    !atTail.current && row.start < (list.scrollOffset ?? 0);
+  virtualizer.shouldAdjustScrollPositionOnItemSizeChange = (row, _delta, list) => {
+    const top = list.scrollOffset ?? 0;
+    if (atTail.current || row.start >= top) return false;
+    // In what he has open, or has just pressed, he reads the part in the view, not what follows.
+    const reads = opened.has(String(row.key)) || pressed.current === row.key;
+    return row.end <= top || !reads;
+  };
 
   /** Reads where he is. Only a move up takes him off the tail: what grows below him does not. */
   const look = () => {
     const node = scroller.current!;
     const distance = node.scrollHeight - node.scrollTop - node.clientHeight;
-    if (distance < TAIL_PX) atTail.current = true;
+    if (distance < TAIL_PX && performance.now() >= unfolds.current) atTail.current = true;
     else if (node.scrollTop < lastTop.current) atTail.current = false;
     lastTop.current = node.scrollTop;
     if (atTail.current) seen.current = latest.current;
@@ -238,6 +252,7 @@ export function Transcript() {
       virtualizer.scrollOffset = lastTop.current = scroller.current!.scrollTop;
     }
     painted.current = size;
+    pressed.current = undefined;
     follow();
     if (opening.current && items.length > 0) settle();
     remember();
@@ -272,6 +287,7 @@ export function Transcript() {
             Loading earlier messages…
           </p>
         )}
+        <SubagentNews items={items} />
         <div className="sizer" ref={sizer} style={{ height: virtualizer.getTotalSize() }}>
           {virtualizer.getVirtualItems().map((row) => {
             const line = lines[row.index]!;
@@ -293,7 +309,7 @@ export function Transcript() {
                         <span>New</span>
                       </div>
                     )}
-                    <Row item={line.item} open={opened.has(line.item.id)} toggle={toggle} />
+                    <Row item={line.item} opened={opened} toggle={toggle} />
                   </>
                 ) : line.kind === 'note' ? (
                   <SentRow note={line.note} textKey={id} conversationId={id} />

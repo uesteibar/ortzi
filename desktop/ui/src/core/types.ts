@@ -27,6 +27,8 @@ export type { SessionCounts } from '@bindings/SessionCounts';
 export type { SessionRow } from '@bindings/SessionRow';
 export type { Pin } from '@bindings/Pin';
 export type { StatusLine } from '@bindings/StatusLine';
+export type { Subagent } from '@bindings/Subagent';
+export type { SubagentState } from '@bindings/SubagentState';
 export type { Task } from '@bindings/Task';
 export type { Step } from '@bindings/Step';
 export type { QueuedMessage } from '@bindings/QueuedMessage';
