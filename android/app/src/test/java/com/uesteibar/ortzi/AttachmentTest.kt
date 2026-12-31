@@ -167,8 +167,21 @@ class AttachmentTest {
         assertEquals("1.5 MB", AttachmentPolicy.formatFileSize(1_572_864))
         assertEquals("64 MB", AttachmentPolicy.formatFileSize(AttachmentPolicy.MAX_BYTES))
 
-        assertEquals("1 file to send: choose a chat", AttachmentPolicy.shareBannerLabel(1))
-        assertEquals("2 files to send: choose a chat", AttachmentPolicy.shareBannerLabel(2))
+    }
+
+    @Test
+    fun shareBannerNamesTheFiles_orALinkOnlyWhenTheTextIsOneWebAddress() {
+        val link = "1 link to send: choose a chat"
+        val text = "Text to send: choose a chat"
+
+        assertEquals("1 file to send: choose a chat", AttachmentPolicy.shareBannerLabel(1, "https://example.org"))
+        assertEquals("2 files to send: choose a chat", AttachmentPolicy.shareBannerLabel(2, null))
+        assertEquals(link, AttachmentPolicy.shareBannerLabel(0, "https://example.org/a?b=c#d"))
+        assertEquals(link, AttachmentPolicy.shareBannerLabel(0, "HTTP://example.org"))
+        assertEquals(text, AttachmentPolicy.shareBannerLabel(0, "read https://example.org"))
+        assertEquals(text, AttachmentPolicy.shareBannerLabel(0, "https://example.org\nhttps://example.com"))
+        assertEquals(text, AttachmentPolicy.shareBannerLabel(0, "ftp://example.org"))
+        assertEquals(text, AttachmentPolicy.shareBannerLabel(0, "https://"))
     }
 
     @Test

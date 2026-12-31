@@ -53,8 +53,18 @@ object AttachmentPolicy {
         }
     }
 
-    fun shareBannerLabel(count: Int): String =
-        if (count == 1) "1 file to send: choose a chat" else "$count files to send: choose a chat"
+    private val ONE_WEB_ADDRESS = Regex("https?://\\S+", RegexOption.IGNORE_CASE)
+
+    /** Files are named before the text that came with them. */
+    fun shareBannerLabel(fileCount: Int, text: String?): String {
+        val what = when {
+            fileCount == 1 -> "1 file"
+            fileCount > 1 -> "$fileCount files"
+            text != null && ONE_WEB_ADDRESS.matches(text) -> "1 link"
+            else -> "Text"
+        }
+        return "$what to send: choose a chat"
+    }
 
     fun encodeAttachment(name: String, mimeType: String, bytes: ByteArray): Attachment =
         Attachment(

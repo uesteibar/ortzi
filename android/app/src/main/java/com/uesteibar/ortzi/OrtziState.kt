@@ -228,6 +228,12 @@ class OrtziState(
     var sharedIncomingError: String? by mutableStateOf(null)
         private set
 
+    var sharedIncomingText: String? by mutableStateOf(null)
+        private set
+
+    /** Moves on when what is held is replaced or dropped: files still being read are then not taken. */
+    private var shareGeneration = 0L
+
     var scrollToBottomNonce: Long by mutableStateOf(0L)
         private set
 
@@ -504,8 +510,7 @@ class OrtziState(
         credentialsStore.clear()
         closeActiveCores()
         resetSessionUi()
-        sharedIncomingFiles = emptyList()
-        sharedIncomingError = null
+        discardShare()
         connectState = connectState.reset()
         sessionMode = SessionMode.Disconnected
     }
@@ -1038,7 +1043,7 @@ class OrtziState(
             effort = fetched.composer.effort,
             returnToConversationId = returnToConversationId,
         )
-        consumeSharedFilesInto(Formatting.draftPlaceKey(fetched.place.botId, fetched.place.projectId))
+        consumeShareInto(Formatting.draftPlaceKey(fetched.place.botId, fetched.place.projectId))
     }
 
     fun changeDraftPlace(place: PlaceRef) {
@@ -1255,7 +1260,7 @@ class OrtziState(
         editingQueuedId = null
         openConversationId = conversationId
         conversation = null
-        consumeSharedFilesInto(conversationId)
+        consumeShareInto(conversationId)
         if (snackbar?.undoConversationId == null) {
             snackbar = null
         }
@@ -1450,8 +1455,8 @@ class OrtziState(
         removeAttachedFile(Formatting.draftPlaceKey(place.botId, place.projectId), attachmentId)
     }
 
-    fun receiveSharedUris(uriStrings: List<String>) {
-        if (uriStrings.isEmpty()) return
+    fun receiveShare(uriStrings: List<String>, text: String?) {
+        if (uriStrings.isEmpty() && text == null) return
         if (openConversationId != null) {
             closeConversation()
         }
@@ -1463,8 +1468,13 @@ class OrtziState(
         closeAllSessions()
         showModelSheet = false
         showControlsSheet = false
-        sharedIncomingError = null
+        discardShare()
+        if (uriStrings.isEmpty()) {
+            sharedIncomingText = text
+            return
+        }
 
+        val generation = shareGeneration
         val reader = attachmentReader
         voiceWorker.enqueue {
             val accepted = ArrayList<PickedAttachment>(uriStrings.size)
@@ -1479,21 +1489,26 @@ class OrtziState(
                 }
             }
             postMain {
+                if (generation != shareGeneration) return@postMain
                 sharedIncomingFiles = accepted
                 sharedIncomingError = firstError
+                sharedIncomingText = text
             }
         }
     }
 
-    fun discardSharedFiles() {
+    fun discardShare() {
+        shareGeneration += 1L
         sharedIncomingFiles = emptyList()
         sharedIncomingError = null
+        sharedIncomingText = null
     }
 
-    private fun consumeSharedFilesInto(targetKey: String) {
+    private fun consumeShareInto(targetKey: String) {
         val incoming = sharedIncomingFiles
         val incomingErr = sharedIncomingError
-        if (incoming.isEmpty() && incomingErr == null) return
+        val incomingText = sharedIncomingText
+        if (incoming.isEmpty() && incomingErr == null && incomingText == null) return
         if (incoming.isNotEmpty()) {
             val current = attachedFiles[targetKey].orEmpty()
             attachedFiles = attachedFiles + (targetKey to (current + incoming))
@@ -1501,8 +1516,11 @@ class OrtziState(
         if (incomingErr != null) {
             attachmentErrors = attachmentErrors + (targetKey to incomingErr)
         }
-        sharedIncomingFiles = emptyList()
-        sharedIncomingError = null
+        if (incomingText != null) {
+            val typed = draftFor(targetKey)
+            updateDraft(targetKey, if (typed.isEmpty()) incomingText else "$typed\n$incomingText")
+        }
+        discardShare()
     }
 
     private fun addPickedUris(targetKey: String, uriStrings: List<String>) {
