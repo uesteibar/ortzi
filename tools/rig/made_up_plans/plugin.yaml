@@ -1,0 +1,5 @@
+name: made-up-plans
+kind: model-provider
+version: 1.0.0
+description: Made-up AI providers with a quota, for a rig
+author: Ortzi rig

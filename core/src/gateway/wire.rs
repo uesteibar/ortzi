@@ -568,6 +568,98 @@ pub(crate) struct ProviderModels {
     pub is_current: bool,
     /// Per model name.
     pub pricing: HashMap<String, Price>,
+    /// Whether he is signed in to it. Not every row says so.
+    pub authenticated: Option<bool>,
+    // What is left of its quota. A form that is not known here must not cost the list of models.
+    #[serde(deserialize_with = "if_known")]
+    pub usage: Option<Usage>,
+    #[serde(deserialize_with = "if_known")]
+    pub plan_usage: Option<PlanUsage>,
+    #[serde(deserialize_with = "if_known")]
+    pub limit: Option<ProviderLimit>,
+}
+
+/// How much of the limits of a provider is spent, as the gateway read it last.
+#[derive(Debug, Default, Deserialize)]
+#[serde(default)]
+pub(crate) struct Usage {
+    pub windows: Vec<UsageWindow>,
+    /// Several logins: then `windows` is empty.
+    pub accounts: Option<Vec<UsageAccount>>,
+    /// The last good reading, when a later read failed.
+    pub last_known: Option<LastKnown>,
+    /// It is only read when `picker_usage` asks for it.
+    pub on_demand: Option<bool>,
+    /// It was read, and there is nothing.
+    pub unavailable: Option<bool>,
+}
+
+#[derive(Debug, Deserialize)]
+pub(crate) struct UsageWindow {
+    pub label: String,
+    pub used_percent: f64,
+    #[serde(default)]
+    pub resets_at: Option<String>,
+    /// `account`, or `model` for a limit of some models only.
+    #[serde(default)]
+    pub scope: Option<String>,
+}
+
+#[derive(Debug, Deserialize)]
+pub(crate) struct UsageAccount {
+    pub id: String,
+    #[serde(default)]
+    pub label: String,
+    #[serde(default)]
+    pub windows: Vec<UsageWindow>,
+    pub state: String,
+    #[serde(default)]
+    pub resets_at: Option<String>,
+}
+
+#[derive(Debug, Deserialize)]
+pub(crate) struct LastKnown {
+    pub windows: Vec<UsageWindow>,
+    pub as_of: String,
+    pub expires_at: String,
+}
+
+/// The limits of a plan that the gateway shows as gauges.
+#[derive(Debug, Default, Deserialize)]
+#[serde(default)]
+pub(crate) struct PlanUsage {
+    pub gauges: Vec<Gauge>,
+}
+
+#[derive(Debug, Deserialize)]
+pub(crate) struct Gauge {
+    pub label: String,
+    pub left_fraction: f64,
+    #[serde(default)]
+    pub resets_at_ms: Option<i64>,
+    /// `all`, or the models that it is for.
+    #[serde(default)]
+    pub scope: Option<String>,
+    #[serde(default)]
+    pub title: String,
+}
+
+/// A login that the provider refuses for its rate.
+#[derive(Debug, Deserialize)]
+pub(crate) struct ProviderLimit {
+    /// `account`, or `models` when only some are refused.
+    pub scope: String,
+    #[serde(default)]
+    pub resets_at: Option<String>,
+}
+
+fn if_known<'de, D, T>(deserializer: D) -> Result<Option<T>, D::Error>
+where
+    D: Deserializer<'de>,
+    T: serde::de::DeserializeOwned,
+{
+    let value = Value::deserialize(deserializer)?;
+    Ok(serde_json::from_value(value).ok())
 }
 
 impl ProviderModels {

@@ -178,7 +178,11 @@ test.describe('in the app', () => {
     const column = await box(bots(page));
     expect(ring.x + ring.width).toBeLessThan(column.x + column.width);
 
+    // With the quota over it the mark stays in sight in a low window. Without, it scrolls away.
     await page.setViewportSize({ width: 1200, height: 420 });
+    await expect(mark(page)).toBeInViewport({ ratio: 1 });
+    await expect(sign(main(page))).toHaveCount(0);
+    link.connection(RETURNING, { quota: [] });
     await expect(sign(main(page))).toBeVisible();
   });
 

@@ -19,6 +19,7 @@ just -f tools/rig/rig.just rig-smoke <name> [a b …] # run the scenarios, all b
 just -f tools/rig/rig.just rig-long <name> [turns] [title] # a long conversation; prints its id
 just -f tools/rig/rig.just rig-status               # one line per rig
 just -f tools/rig/rig.just rig-restart <name>       # the processes again, on the same home
+just -f tools/rig/rig.just rig-plans <name>         # made-up AI providers with a quota, and a restart
 just -f tools/rig/rig.just rig-down <name>          # stop what rig-up started
 just -f tools/rig/rig.just rig-prove                # two rigs share nothing
 ```
@@ -77,6 +78,21 @@ have speech-to-text turned off. No model and no network are needed.
   tests, unless it is already set. When `CI` is set, `core-rig-test` leaves it as it is.
 - `alpha` has the skills `rig-key-1` to `rig-key-8`. Each lacks its key `RIG_EXAMPLE_API_KEY_<n>`, which
   the gateway asks for once.
+
+### Made-up providers with a quota
+
+`rig-plans` gives a running rig the plugin `tools/rig/made_up_plans`, once. It calls no service: its
+numbers come from `made-up-plans.json` in the rig's home, which a test may rewrite while the rig
+runs, and each read is a line in `made-up-plans.log` there.
+
+| Provider | Who has it | What it does |
+| --- | --- | --- |
+| Aster | `alpha` and `beta`, the same login | has a reading |
+| Birch | `alpha`, the accounts "Work" and "Home" | has a reading for each |
+| Cedar | `alpha` and `beta` | never answers |
+
+`just core-rig-test` uses it on a rig of its own. That test takes about three minutes: it waits for
+the two minutes that the core and the gateway leave between two reads.
 
 ## Sound on the emulator
 

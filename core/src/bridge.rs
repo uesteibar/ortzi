@@ -70,6 +70,7 @@ pub enum Call {
         conversation_id: String,
     },
     Wake {},
+    RefreshQuota {},
     Send {
         conversation_id: String,
         text: String,
@@ -308,6 +309,10 @@ impl Call {
             Call::LoadOlder { conversation_id } => done(core.load_older(conversation_id)),
             Call::Wake {} => {
                 core.wake();
+                Ok(Value::Null)
+            }
+            Call::RefreshQuota {} => {
+                core.refresh_quota();
                 Ok(Value::Null)
             }
             Call::Send {

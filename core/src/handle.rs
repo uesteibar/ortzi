@@ -1348,6 +1348,12 @@ impl OrtziCore {
         self.run(|inner, now_ms| inner.command(Command::Wake, now_ms));
     }
 
+    /// Asks for a fresh reading of the quota: call it when he opens the tally. It returns at once,
+    /// and what is new comes with a roster. The gateway is asked every two minutes at most.
+    pub fn refresh_quota(&self) {
+        self.run(|inner, now_ms| inner.command(Command::RefreshQuota, now_ms));
+    }
+
     /// Adds the messages before the first one that shows, if there are any: call it when he
     /// scrolls near the top. They come as a new snapshot of the conversation.
     pub fn load_older(&self, conversation_id: String) -> Result<(), OrtziError> {

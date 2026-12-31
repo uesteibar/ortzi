@@ -160,7 +160,7 @@ button:disabled.ib, button:disabled.searchbtn, button:disabled.newbtn, button:di
 :root:not([data-fullscreen]) .side-right .col1:has(.winbar) { padding-top: 10px; }
 .side-right:has(.winbar) .chead { order: -1; }
 :root:not([data-fullscreen]) .side-right:has(.winbar) .chead { padding-left: 72px; }
-.side-right :is(.npanel, .rcard) { animation-name: from-right; }
+.side-right :is(.npanel, .rcard), .npanel.side-right { animation-name: from-right; }
 @keyframes from-right { from { opacity: 0; transform: translateX(4px); } }
 .c2in { position: relative; width: 252px; height: 100%; display: flex; flex-direction: column; }
 .c2head { flex: none; height: 52px; display: flex; align-items: center; gap: 8px; padding: 0 9px 0 18px; }
@@ -553,13 +553,41 @@ body:has(.toast) .jump { display: none; }
 .connect .btn:disabled { cursor: default; }
 .connect .btn-p:disabled:not(:has(.loading)) { background: var(--sunk2); color: var(--ink3); }
 .connect .btn-p .loading { border-color: rgba(255, 255, 255, .35); border-top-color: #fff; }
-/* The foot of the column of bots: the line of an update, and the gateway. */
+/* The foot of the column of bots: the line of an update, the quota, and the gateway. */
 .c1foot { flex: none; margin-top: auto; display: flex; flex-direction: column; gap: 4px; }
-/* While there is an update the foot stays in sight over a long list, down to the column's edge. */
-.c1foot:has(.updateline) { position: sticky; bottom: -16px; z-index: 1; margin-bottom: -16px; padding: 6px 0 16px; background: var(--side); }
+/* With an update or a quota the foot stays in sight over a long list, down to the column's edge. */
+.c1foot:has(.updateline, .meter) { position: sticky; bottom: -16px; z-index: 1; margin-bottom: -16px; padding: 6px 0 16px; background: var(--side); }
 .updateline { flex: none; align-self: center; }
 button.updateline:not(.ib) { height: 26px; padding: 0 8px; border-radius: var(--r1); color: var(--ink2); font-size: 12px; white-space: nowrap; }
 .bots-list .updateline { align-self: flex-start; }
+.footrow { flex: none; display: flex; flex-direction: column; align-items: center; gap: 2px; }
+.bots-list .footrow { flex-direction: row-reverse; justify-content: space-between; }
+.footrow .railbtn { width: 44px; height: 32px; margin: 0; padding: 0; border-radius: var(--r2); }
+/* The meter: a bar for each login of a provider. */
+.meter { display: block; fill: rgba(15, 15, 15, .13); }
+.meter [data-left] { fill: var(--ink2); transition: height 320ms var(--out), y 320ms var(--out); }
+.meter [data-left="old"] { fill: var(--ink4); }
+/* The tally: a row for each limit, and its heading, which stays while the rest scrolls. */
+.npanel-foot { bottom: 8px; width: 348px; padding: 0 4px 10px; }
+.npanel:focus { outline: 0; }
+.ql { display: grid; grid-template-columns: 78px 118px 1fr 78px; align-items: center; height: 24px; padding: 0 12px; font-size: 13px; }
+.ql > span { grid-column: 1; color: var(--ink2); }
+.ql output { grid-column: 3; text-align: right; font-weight: 480; }
+.ql time { text-align: right; color: var(--ink3); white-space: nowrap; }
+.ql[data-low] output { font-weight: 640; }
+.ql[data-out] time { color: var(--ink); font-weight: 640; }
+.qh { position: sticky; top: 0; height: 34px; padding-top: 8px; background: var(--bg); }
+.qh > span { color: var(--ink); font-size: 13.5px; font-weight: 600; }
+.qh :is(output, time) { color: var(--ink3); font-size: 12px; }
+.q { padding-top: 10px; }
+.q h3 { display: flex; align-items: baseline; gap: 6px; height: 22px; padding: 0 12px; font-size: 13px; }
+.q h3 b { flex: none; font-weight: 600; }
+.q h3 span { color: var(--ink3); }
+.q h3 small { flex: none; margin-left: auto; color: var(--ink3); font-size: 12.5px; }
+.q-none { padding: 4px 12px 0; color: var(--ink3); font-size: 13px; }
+.strokes { width: 118px; height: 12px; fill: rgba(15, 15, 15, .13); }
+.strokes [data-on] { fill: var(--ink); }
+.q[data-old] .strokes [data-on] { fill: var(--ink4); }
 /* The panel of an update, and "What's new". */
 .sheet { width: min(440px, calc(100vw - 48px)); max-height: min(560px, calc(100vh - 96px)); margin: auto; padding: 0; border: 0; border-radius: var(--r4); background: var(--bg); color: var(--ink); box-shadow: var(--sh-pop); }
 .sheet[open] { display: flex; flex-direction: column; }

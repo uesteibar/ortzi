@@ -14,6 +14,7 @@ One handle, `OrtziCore`, and one listener, `CoreListener`.
 | `gateway(listener, url, token)` | the core on a Hermes gateway (`http` or `https`, session token). It returns at once |
 | `gatewayWithPassword(listener, url, username, password)` | the same, on a gateway that asks for a username and a password |
 | `wake()` | makes sure of the connection, now. Call it when he comes back to the app and when the network changes. See "On a gateway" |
+| `refreshQuota()` | asks for a fresh reading of the quota. Call it when he opens the tally. See "The quota" |
 | `roster()` | `Roster` |
 | `conversation(id)` | `Conversation`, without opening it |
 | `openConversation(id)` / `closeConversation(id)` | starts or stops the snapshot and patches |
@@ -350,6 +351,26 @@ held back. A message that names the marker inside a sentence shows as it is.
   has a project with no session. The bot `juno` has two of them, and six idle sessions of the last
   day.
 
+## The quota
+
+`Roster.quota` is what is left of the quota of each AI provider, as blocks in display order. The
+core always sends it; its type is optional as that of `connection`, and none means no block. An
+empty list draws no meter. A change of it is a new roster.
+
+- `QuotaBlock` is one login of one provider. `account` is null when the provider has one block.
+  `left` is the percent left of its tightest limit, for the meter, and null without a reading.
+- `state` is `live`, `old` with the time of the reading (`readMs`), `reading` (the first read is on
+  its way) or `none`.
+- `note` is what the gateway says of a login with no numbers, such as "Limited". When `noteUntilMs`
+  is set the shell writes the time after it: "Limited until 15:30".
+- `QuotaLimit` has its `name`, `left` in whole percent, `strokes` (how many of 20 are on), `low`,
+  `out` and `resetsMs`, null when the gateway names no reset. A shell computes none of them.
+- `refreshQuota()` returns at once and may be called often: the core asks at most every two minutes.
+  It also asks by itself on a new connection, on `wake` and when a turn ends. It has no timer that
+  asks the gateway.
+- **Each ask can make the gateway ask the real provider.** After the first round the core asks only
+  the fewest bots that cover the blocks, one at a time.
+
 ## On a gateway
 
 - `Roster.connection` is `connecting`, `online`, `returning` or `offline`, with a short message
@@ -490,6 +511,7 @@ moment it starts. Nothing is kept: a restart gives the same content again.
 - `s_mer378` has two tasks: a process with a long command of several lines, which cannot be stopped
   and ends by itself, and a sub-agent that runs until `stopTask` ends it, after a moment.
 - `s_cron` ends with a silent turn.
+- The quota has a block for every state: live, low, out, two accounts, old, limited, none, reading.
 - A message to an idle conversation starts a turn: a status line, then a reply in word chunks,
   then the turn ends. A steer closes the reply and a new one follows it.
 - Every scripted reply is the same sample text.

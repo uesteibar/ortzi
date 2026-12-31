@@ -6,7 +6,7 @@ use super::wire::ProviderModels;
 /// The most models of one provider that show without a search, when it features none.
 const SHOWN_PER_PROVIDER: usize = 50;
 /// Its models are names that he gave, so none of them is a variant of another.
-const PRESETS: &str = "moa";
+pub(super) const PRESETS: &str = "moa";
 /// The app does not add the model in use to the list of this provider.
 const CLOSED_LIST: &str = "openai-codex";
 const FAST_SUFFIX: &str = "-fast";

@@ -69,6 +69,8 @@ pub(crate) struct Carried {
 pub(crate) enum Command {
     /// He is back, or the network is: make sure of the connection.
     Wake,
+    /// He looks at the quota: have a fresh reading.
+    RefreshQuota,
     CreateSession {
         conversation_id: String,
         place: PlaceRef,

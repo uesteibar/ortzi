@@ -272,6 +272,9 @@ pub(crate) fn roster(world: &World, now_ms: i64) -> Roster {
         pinned: pinned_rows(&bots),
         bots,
         connection: Some(world.connection.clone()),
+        quota: Some(world.quotas.blocks(now_ms, |bot_id| {
+            world.bot(bot_id).map(|bot| bot.name.as_str())
+        })),
     }
 }
 

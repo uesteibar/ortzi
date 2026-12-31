@@ -36,7 +36,7 @@ core-rig-test ref="":
     #!/usr/bin/env bash
     set -euo pipefail
     name="core-test-$$"
-    trap 'just rig-down "$name"; just rig-down "$name-password"; just rig-down "$name-models"; just rig-down "$name-approvals"' EXIT
+    trap 'just rig-down "$name"; just rig-down "$name-password"; just rig-down "$name-models"; just rig-down "$name-approvals"; just rig-down "$name-plans"' EXIT
     # A login to save and a one-time code need a browser on the rig: the one of the desktop tests.
     # CI installs none: there, without a value of its own, those two cases say that they are not proven.
     if [ -z "${ORTZI_RIG_BROWSER:-}" ] && [ -z "${CI:-}" ]; then

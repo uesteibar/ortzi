@@ -752,6 +752,23 @@ async fn the_approval_selector_of_a_rig_gateway_holds_also_after_its_restart() {
     support::approvals::the_selector(&rig, &format!("{name}{APPROVALS_RIG}")).await;
 }
 
+/// The rig with the made-up AI providers.
+const PLANS_RIG: &str = "-plans";
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "needs a rig: just core-rig-test"]
+async fn the_quota_of_made_up_providers_on_a_rig_gateway_is_told() {
+    let rig = Rig::start(PLANS_RIG, "");
+    let name = std::env::var("ORTZI_RIG").expect("run this with: just core-rig-test");
+    let added = Command::new("just")
+        .args(["rig-plans", &format!("{name}{PLANS_RIG}")])
+        .current_dir(concat!(env!("CARGO_MANIFEST_DIR"), "/.."))
+        .stdout(Stdio::null())
+        .status();
+    assert!(added.expect("just runs").success(), "rig-plans failed");
+    support::quota::the_tally(&rig).await;
+}
+
 /// A rig whose bot `alpha` also offers a guarded model and one that does not answer, with the
 /// fake model to fall back on.
 fn models_rig() -> Rig {

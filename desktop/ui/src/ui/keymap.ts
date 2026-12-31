@@ -10,7 +10,9 @@ import { getPrefs, type Prefs, setPinned, setPrefs } from './prefs';
 import { toggleBots } from './rail/BotColumn';
 import { togglePinnedSession } from './pins';
 import { botOf, hasColumn, placeOf, sessionRow, shownBot } from './roster';
-import { finder, help, renamingChat, renamingPinned, renamingRow, settings } from './screen';
+import {
+  finder, help, QUOTA, railPanel, renamingChat, renamingPinned, renamingRow, settings,
+} from './screen';
 import { stepText } from './textSize';
 
 export type GroupId = 'everywhere' | 'chat' | 'lists' | 'needsYou' | 'composer';
@@ -609,6 +611,13 @@ export const COMMANDS: readonly Command[] = [
 
   sidebarTo('right'),
   sidebarTo('left'),
+  {
+    id: 'quota',
+    label: QUOTA,
+    words: 'usage limits left reset providers claude codex',
+    offered: always,
+    run: () => railPanel.set({ title: QUOTA, held: true }),
+  },
   {
     id: 'news',
     label: 'What’s new',

@@ -54,12 +54,13 @@ He builds it even if the official apps fix their bugs. His navigation, noise lev
 - Rename a session. A message from another bot shows as one quiet line that opens. (Both decided by the owner on 2026-12-29.)
 - The bot with the latest activity comes first, and he can pin bots to the top. A chat shows what runs for it: background processes and sub-agents. (Both decided by the owner on 2026-12-29.)
 - On the Mac, the sidebar on the left or the right. (Decided by the owner on 2026-12-31.)
+- Quota tally: how much is left for each AI provider and when it resets. (Decided by the owner on 2026-12-31.)
 
 **After the review of the proof of concept**
 - Push on the phone, through Ortzi's own relay: approvals and questions in any conversation, and replies in a bot chat.
 
 **Next (not in v1)**
-- Quota tally, auto-continue after a quota reset.
+- Auto-continue after a quota reset.
 
 **Not built (he opens the official app)**
 - Agent Screen, HTML UI in chat, the settings of Hermes, group chats, dark theme.

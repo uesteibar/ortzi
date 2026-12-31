@@ -29,6 +29,18 @@ export type Finder =
 
 export const finder = value<Finder | null>(null);
 
+export interface OpenPanel {
+  title: string;
+  /** A click, or the menu of a row, holds the panel open without the pointer. */
+  held: boolean;
+}
+
+/** The panel that is open beside the bots. */
+export const railPanel = value<OpenPanel | null>(null);
+
+/** The title of the panel with the tally. */
+export const QUOTA = 'Quota';
+
 /** The Settings panel is open. */
 export const settings = value(false);
 

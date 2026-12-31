@@ -71,6 +71,7 @@ import uniffi.ortzi_core.Mark
 import uniffi.ortzi_core.NeedsYouRow
 import uniffi.ortzi_core.PinnedRow
 import uniffi.ortzi_core.PlaceRef
+import uniffi.ortzi_core.QuotaBlock
 import uniffi.ortzi_core.SessionGroup
 
 /** Where the text under an open bot starts: under the name of the bot. */
@@ -92,6 +93,8 @@ fun HomeScreen(
     val roster = state.roster
     var menuTarget by remember { mutableStateOf<RowMenuTarget?>(null) }
     var showGatewaySheet by remember { mutableStateOf(false) }
+    var showQuota by remember { mutableStateOf(false) }
+    val quota = roster?.quota.orEmpty()
     val nowMs = rememberNowMs()
 
     Box(
@@ -103,6 +106,8 @@ fun HomeScreen(
         Column(modifier = Modifier.fillMaxSize()) {
             HomeTopBar(
                 connection = roster?.connection,
+                quota = quota,
+                onOpenQuota = { showQuota = true },
                 onOpenSearch = onOpenSearch,
                 onOpenNewDraft = onOpenNewDraft,
                 onTitleLongPress = { showGatewaySheet = true },
@@ -363,12 +368,15 @@ fun HomeScreen(
             onDisconnect = { state.disconnect() },
         )
     }
+    if (showQuota) QuotaSheet(quota, onOpen = state::refreshQuota, onDismiss = { showQuota = false })
 }
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun HomeTopBar(
     connection: Connection?,
+    quota: List<QuotaBlock>,
+    onOpenQuota: () -> Unit,
     onOpenSearch: () -> Unit,
     onOpenNewDraft: () -> Unit,
     onTitleLongPress: () -> Unit,
@@ -411,6 +419,7 @@ private fun HomeTopBar(
                 )
             }
         }
+        if (quota.isNotEmpty()) QuotaMeter(quota, onOpenQuota)
         OrtziIconButton(
             resId = R.drawable.ic_search,
             contentDescription = "Search",

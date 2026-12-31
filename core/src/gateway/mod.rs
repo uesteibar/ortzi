@@ -20,6 +20,7 @@ mod session;
 mod silent;
 mod tasks;
 mod turn;
+mod usage;
 mod wire;
 mod words;
 
@@ -167,6 +168,7 @@ fn world(connection: Connection) -> World {
         models_listed: 0,
         approval_modes: Default::default(),
         unasked: Default::default(),
+        quotas: Default::default(),
     }
 }
 
@@ -183,6 +185,9 @@ impl Backend for GatewayBackend {
         match command {
             Command::Wake => {
                 let _ = self.orders.send(Order::Wake);
+            }
+            Command::RefreshQuota => {
+                let _ = self.orders.send(Order::RefreshQuota);
             }
             Command::Load { conversation_id } => {
                 let _ = self.orders.send(Order::Load { conversation_id });
@@ -619,6 +624,12 @@ pub struct GatewayTiming {
     pub sleep: Duration,
     pub task_poll: Duration,
     pub task_gap: Duration,
+    /// How long after an answer the quota is asked for again, as an ask only starts the reading.
+    pub quota_again: Duration,
+    /// The same for the last time, when a provider still has no reading.
+    pub quota_last: Duration,
+    /// The least time between two readings of the quota.
+    pub quota_gap: Duration,
 }
 
 impl Default for GatewayTiming {
@@ -636,6 +647,9 @@ impl Default for GatewayTiming {
             sleep: engine::SLEEP,
             task_poll: tasks::POLL,
             task_gap: tasks::GAP,
+            quota_again: engine::quota::AGAIN,
+            quota_last: engine::quota::LAST,
+            quota_gap: engine::quota::GAP,
         }
     }
 }

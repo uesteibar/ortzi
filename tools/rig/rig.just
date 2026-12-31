@@ -9,6 +9,10 @@ rig-up name ref="" sign_in="":
 rig-restart name:
     @/usr/bin/python3 "{{ source_directory() }}/rig.py" restart {{ name }}
 
+# Give a running rig made-up AI providers with a quota, and restart it.
+rig-plans name:
+    @/usr/bin/python3 "{{ source_directory() }}/rig.py" plans {{ name }}
+
 # Stop what rig-up started.
 rig-down name:
     @/usr/bin/python3 "{{ source_directory() }}/rig.py" down {{ name }}

@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { dayName, elapsed, sameDay, since, when } from './format';
+import { dayName, elapsed, resets, sameDay, since, when } from './format';
 
 // A Tuesday at 23:38 local time.
 const now = new Date(2026, 11, 29, 23, 38).getTime();
@@ -18,6 +18,18 @@ describe('when a row last moved', () => {
     [at(11, 22), '22 Dec'],
   ])('shows %d as %s', (time, label) => {
     expect(when(time, now)).toBe(label);
+  });
+});
+
+describe('when a limit resets', () => {
+  it.each([
+    [now + 5 * min, '23:43'],
+    [now + 30 * min, 'Wed 00:08'],
+    [new Date(2027, 0, 4, 4).getTime(), 'Mon 04:00'],
+    // The weekday of today would read as today.
+    [new Date(2027, 0, 5, 9).getTime(), '5 Jan'],
+  ])('shows %d as %s', (time, label) => {
+    expect(resets(time, now)).toBe(label);
   });
 });
 

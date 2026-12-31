@@ -148,7 +148,7 @@ Three signs say the state of a conversation. They are one capsule that changes i
 
 ## Phone: the tree
 
-- Home is one list: Needs you, Pinned, then the bots.
+- Home is one list: Needs you, Pinned, then the bots. Its top bar has the quota meter, Search and "+".
 - A tap on a bot row opens its bot chat. A 48 px target at the right opens the bot in place.
 - **Inside an open bot** stands only what matters now: a grey "New session" row, then its recent sessions by project, then "See all". Their text starts under the bot's name (76 dp).
   - The sessions: every one that needs him, works or is unread, and of the others the latest five of the last 24 hours, for the whole bot. A pinned session gets no place for its pin.
@@ -177,6 +177,7 @@ Three signs say the state of a conversation. They are one capsule that changes i
   - Top right of the tile: the number of sessions. The two never merge.
   - Hover or keyboard focus on another bot shows a card: name, time, the preview, and one line such as "Sessions · 1 needs you · 2 working". The selected bot shows no card.
   - The rail also holds the Needs-you button, the Pinned button, the finder button and "+".
+  - The foot, in the rail and in list mode, holds the quota meter over the Ortzi mark, and stays in sight over a long list.
 - **List mode** (272 px): the same column as bot rows. A button and ⌘B switch the modes. The rail is the default, and the choice is remembered.
 - **The sessions column** (252 px, white): the bot's name, a "+", a pinned "Bot chat" row, one line with the sign or the time, a filter field, then every project with its sessions, active first, with sticky project headers.
 - **The Mac window has no title bar.** The window buttons sit over the top of the bots column, which starts below them (in full screen they are hidden and the space closes); every column runs to the top edge, and its top strip drags the window and zooms it on a double click, with controls still taking their presses. Other systems and the browser keep their frame.
@@ -190,7 +191,7 @@ Three signs say the state of a conversation. They are one capsule that changes i
 - **The sidebar at the left or the right.** Left is the default and the list above describes it. At the right the whole sidebar mirrors: chat, sessions, bots at the outer edge. It is chosen in Settings or in the finder, kept on the device, and applies at once, with no slide of the columns. The chat stays as it is: typed text, focus, scroll place, a recording, an open request.
   - The window buttons of the Mac stay at the top left, over the chat header, which makes room for them (not in full screen). The bots column needs none. The chat header and the sessions header still drag the window.
   - The button that hides the sessions stands at the right end of the chat header, with the mirrored icon.
-  - The hover card and the "Needs you" and "Pinned" panels open towards the chat and come in from that side. The toast stays at the foot of the sessions, or beside the bots when that column is closed.
+  - The hover card and the "Needs you", "Pinned" and "Quota" panels open towards the chat and come in from that side. The toast stays at the foot of the sessions, or beside the bots when that column is closed.
   - The offline strip comes under the chat header, on the Mac frame, so that it does not run behind the window buttons.
   - `←` and `→` between the columns follow what is on the screen.
 
@@ -367,6 +368,19 @@ Whether a chat asks before a risky action, chosen in the composer (decided by th
 - A swipe is never the only way: a long press opens a sheet with Open, Mark unread and Archive.
 - **Desktop:** on hover or keyboard focus of an idle session row, the time gives its place to an Archive button. `E` archives the focused row. A toast shows "Archived", the title and Undo for 5 seconds. ⌘Z also undoes it.
 
+## Quota
+
+How much is left for each AI provider, and when it resets. Decided by the owner on 2026-12-31, from a prototype. Greys only: a low quota is not "needs you".
+
+- **The meter** is always in sight: one thin bar for each login, as high as what is left of its tightest limit, and a dot for a login with no reading. Six at most, those with a reading first. With no provider there is no meter.
+  - Mac: over "Ortzi" at the foot of the bots column, which stays in sight over a long list. Hover or a press opens the tally beside the column, like "Pinned".
+  - Phone: in the top bar of Home, before Search. A tap opens the tally as a bottom sheet.
+- **The tally** has a block for each login: the provider, the account in grey when the provider has more than one, then a row for each limit with its name, twenty strokes, the percent left and the time of the reset. One stroke goes for each 5 % that is spent. The heading row stays while the rest scrolls.
+  - 20 % left or less: the percent is bold. 0 %: the time of the reset is bold too.
+  - The time is "17:50" today, "Mon 04:00" on another day, and "12 Jan" more than six days away.
+  - An old reading is lighter and says "read at 14:16". Without numbers a block says "Limited until 15:30", "Reading…" or "No reading". It never shows a guessed number.
+- With a large font on the phone the strokes give way first, then a name takes a line of its own over its numbers.
+
 ## The connection
 
 Decided by the owner on 2026-12-30: a small sign at once, and the strip after three seconds only if there is still no connection.
@@ -374,7 +388,7 @@ Decided by the owner on 2026-12-30: a small sign at once, and the strip after th
 - **The sign** shows from the moment of a loss, and from the moment that he comes back to an app without a connection. It is gone when the gateway answers or when the strip comes. A grey ring of 11 px that turns in 0.9 s, with a fade of 180 ms. Nothing on the screen moves for it. Read aloud it is "Connecting".
 - **It must not read as a bot at work.** So it never stands beside a bot's name or avatar: it stands beside the app's own name, and where that name is not in sight it says its word, "Connecting…", in small grey type.
   - Phone, Home: beside the title "Ortzi". A chat: at the right end of the second line of the header, over the end of a long path and never over the title. "See all": the same place, on the line "All sessions". A new session, a chat that loads and the search: at the right of the header.
-  - Mac: beside the Ortzi mark at the foot of the bots column. While that mark is scrolled out of sight, and in a browser, which has none: with the word at the right end of the title in the chat header, over the end of a long title.
+  - Mac: beside the Ortzi mark at the foot of the bots column. While that mark is scrolled out of sight (only without a quota meter), and in a browser, which has none: with the word at the right end of the title in the chat header, over the end of a long title.
 - **Meanwhile everything stays**: the status line and the tasks of a running turn, the composer, every button. What he does waits and goes out when the gateway is back.
 - **The strip** comes over the chat (on the Mac with the sidebar at the right, under its header), and on the phone over Home too, when there is no connection after three seconds: "Offline" with the reason, or "Connecting…" while the first try goes on. A refused token or password is said at once.
 - Each time that he comes back to an app that is offline, the sign has its three seconds again before the strip.
@@ -406,7 +420,7 @@ Only a release build checks for updates (at start, every six hours while open, a
 - Empty query: "Recent", the five sessions that were active last over all bots, then "Bot chats". With a query: matches, then "New session" for a matching place (at most three rows), then a dimmed "More" group with archived sessions and the reason on each row.
 - Matches: title matches at the start of a word, then mid-word ones, then those in the place or preview; within each, the latest active first.
 - Each row: sign, title, path, time. ↑ ↓ and ⌃N ⌃P move, ↵ opens, Esc closes.
-- **Commands** (desktop): what the app can do now is a group "Commands" above the other groups, each with its keys at the right; ↵ runs it where he was when he opened the finder. The core decides what matches and in what order. With an empty query the group stands at the end and holds only "Keyboard shortcuts" and "What's new". "Settings" and "Move the sidebar to the right" (or "to the left") are among the commands.
+- **Commands** (desktop): what the app can do now is a group "Commands" above the other groups, each with its keys at the right; ↵ runs it where he was when he opened the finder. The core decides what matches and in what order. With an empty query the group stands at the end and holds only "Keyboard shortcuts" and "What's new". "Settings", "Quota" and "Move the sidebar to the right" (or "to the left") are among the commands. "Quota" opens the tally, also with no meter: then it says "No reading yet."
 
 ## Push on the phone
 

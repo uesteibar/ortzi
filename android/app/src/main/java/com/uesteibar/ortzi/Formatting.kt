@@ -62,6 +62,18 @@ object Formatting {
     fun formatClock(timeMs: Long, zoneId: ZoneId = ZoneId.systemDefault()): String =
         Instant.ofEpochMilli(timeMs).atZone(zoneId).format(clockFormatter)
 
+    /** When a limit resets: the time, with its weekday on another day, or a date that is far away. */
+    fun formatReset(timeMs: Long, nowMs: Long, zoneId: ZoneId = ZoneId.systemDefault()): String {
+        val day = localDay(timeMs, zoneId)
+        val days = ChronoUnit.DAYS.between(localDay(nowMs, zoneId), day)
+        val clock = formatClock(timeMs, zoneId)
+        return when {
+            days > 6L -> day.format(dayMonthFormatter)
+            days == 0L -> clock
+            else -> "${day.format(weekdayFormatter)} $clock"
+        }
+    }
+
     fun localDay(timeMs: Long, zoneId: ZoneId): LocalDate =
         Instant.ofEpochMilli(timeMs).atZone(zoneId).toLocalDate()
 
