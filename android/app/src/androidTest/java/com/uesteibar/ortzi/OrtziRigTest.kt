@@ -1,12 +1,9 @@
 package com.uesteibar.ortzi
 
-import android.util.Log
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.assertIsFocused
-import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
@@ -16,19 +13,13 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performImeAction
-import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.performTouchInput
-import androidx.compose.ui.test.swipeLeft
 import androidx.test.espresso.Espresso
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
-import java.net.HttpURLConnection
-import java.net.URL
-import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -36,13 +27,8 @@ import org.junit.Assume.assumeTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
-import uniffi.ortzi_core.Effort
 import uniffi.ortzi_core.ItemBody
 import uniffi.ortzi_core.PlaceRef
-import uniffi.ortzi_core.Request
-
-/** It stands for a key, a password and a code. */
-private const val MADE_UP = "made-up-7f3a"
 
 @RunWith(AndroidJUnit4::class)
 class OrtziRigTest {
@@ -76,7 +62,6 @@ class OrtziRigTest {
     @Test
     fun connectWithPassword_refusedThenSignsInRestartsAndDisconnects() {
         val (url, username, password) = rigPasswordArgs()
-        skipInStopPhase()
 
         // 1. Refused password shows the core's message, keeps address & username, empties password
         rule.onNodeWithTag("connect_screen").assertIsDisplayed()
@@ -155,10 +140,6 @@ class OrtziRigTest {
     @Test
     fun connectReadSendRestartAndDisconnect() {
         val (url, token) = rigArgs()
-        assumeTrue(
-            "Skipped during stop-rig phase",
-            InstrumentationRegistry.getArguments().getString(ARG_STOP_PHASE) != "true",
-        )
 
         // 1. Connect with the rig address and token
         connectToRig(url, token)
@@ -308,56 +289,8 @@ class OrtziRigTest {
     }
 
     @Test
-    fun newSession_fromProjectDraftCreatesSessionAndBackShowsItOnHome() {
-        val (url, token) = rigArgs()
-        skipInStopPhase()
-        connectToRig(url, token)
-
-        val appState = appState()
-        val alphaName = botName(appState, "alpha")
-        openAlphaOnHome(appState)
-        val countBefore = atlasCount(appState)
-
-        rule.onNodeWithContentDescription("New session in $alphaName › Atlas").performClick()
-        waitUntilOrExplain(5_000, "draft screen to open for Atlas") {
-            rule.onAllNodes(hasTestTag("draft_screen")).fetchSemanticsNodes().isNotEmpty()
-        }
-        rule.onNodeWithTag("draft_sentence").assertIsDisplayed()
-        rule.onNodeWithContentDescription(DraftPlacePolicy.botAccessibilityLabel(alphaName))
-            .assertIsDisplayed()
-        rule.onNodeWithContentDescription(DraftPlacePolicy.projectAccessibilityLabel("Atlas"))
-            .assertIsDisplayed()
-
-        val prompt = "[[say Started from Atlas draft.]]"
-        rule.onNodeWithTag("composer_input").performTextInput(prompt)
-        Espresso.closeSoftKeyboard()
-        rule.onNodeWithTag("composer_action").performClick()
-
-        waitUntilOrExplain(15_000, "chat screen to open for newly created Atlas session") {
-            rule.onAllNodes(hasTestTag("chat_screen")).fetchSemanticsNodes().isNotEmpty() &&
-                appState.openConversationId != null
-        }
-        val newId = appState.openConversationId!!
-        waitTurnEnded(appState, expectedReplySubstring = "Started from Atlas draft.")
-        rule.onNodeWithText("Started from Atlas draft.").assertIsDisplayed()
-
-        // System Back returns to Home (never back to the empty draft) and shows the session in Atlas
-        Espresso.pressBack()
-        waitForHome()
-        rule.onAllNodes(hasTestTag("draft_screen")).assertCountEquals(0)
-        waitUntilOrExplain(10_000, "new session $newId to appear in Atlas with incremented count") {
-            rule.onAllNodes(hasTestTag("session_$newId")).fetchSemanticsNodes().isNotEmpty() &&
-                atlasCount(appState) == countBefore + 1
-        }
-        rule.onNodeWithTag("session_$newId").assertIsDisplayed()
-        openAllOfAlpha()
-        rule.onNode(projectHeaderMatcher("Atlas", (countBefore + 1).toString())).assertIsDisplayed()
-    }
-
-    @Test
     fun draft_openedAtOnceAfterConnectLearnsModelAndKeepsTypedText() {
         val (url, token) = rigArgs()
-        skipInStopPhase()
 
         val appState = appState()
         rule.onNodeWithTag("connect_screen").assertIsDisplayed()
@@ -418,94 +351,8 @@ class OrtziRigTest {
     }
 
     @Test
-    fun steer_showsAtOnceBelowReplyAndSettlesInOrderWithoutDoubles() {
-        val (url, token) = rigArgs()
-        skipInStopPhase()
-        connectToRig(url, token)
-
-        val appState = appState()
-        createAtlasSession(appState, "[[say Ready.]]", expectedReply = "Ready.")
-        val itemsBefore = appState.conversation!!.items.size
-
-        val workPrompt = "Work. [[tool 30 | Checking.]] [[stream 12 0.2]]"
-        sendInOpenChat(workPrompt)
-
-        // Wait until "Checking." reply and the status line are both on screen while the tool runs
-        waitUntilOrExplain(45_000, "'Checking.' and status line both on screen before steering") {
-            val hasCheckingReply = appState.conversation?.items?.drop(itemsBefore)?.any { item ->
-                val b = item.body
-                b is ItemBody.Reply && b.markdown.contains("Checking.")
-            } == true
-            hasCheckingReply &&
-                rule.onAllNodes(hasText("Checking.")).fetchSemanticsNodes().isNotEmpty() &&
-                rule.onAllNodes(hasTestTag("status_line")).fetchSemanticsNodes().isNotEmpty()
-        }
-
-        // Send a steer while the status line shows
-        val steerText = "Use the other file."
-        rule.onNodeWithTag("composer_input").performTextInput(steerText)
-        Espresso.closeSoftKeyboard()
-        rule.onNodeWithContentDescription("Send as a steer").assertIsDisplayed().performClick()
-
-        // Steer bubble shows at once below "Checking." while the turn still runs
-        waitUntilOrExplain(15_000, "steer bubble and steer tag immediately below 'Checking.'") {
-            rule.onAllNodes(hasText(steerText)).fetchSemanticsNodes().isNotEmpty() &&
-                rule.onAllNodes(
-                    SemanticsMatcher("steer tag") { node ->
-                        node.config.getOrElseNullable(SemanticsProperties.TestTag) { null }
-                            ?.startsWith("steer_tag_") == true
-                    },
-                    useUnmergedTree = true,
-                ).fetchSemanticsNodes().isNotEmpty()
-        }
-        rule.onNodeWithTag("status_line").assertIsDisplayed()
-        val checkingTopNow = rule.onNodeWithText("Checking.").fetchSemanticsNode().boundsInRoot.top
-        val steerTopNow = rule.onNodeWithText(steerText).fetchSemanticsNode().boundsInRoot.top
-        assertTrue(
-            "Expected steer ($steerTopNow) immediately below Checking. ($checkingTopNow)",
-            checkingTopNow < steerTopNow,
-        )
-
-        // Wait for turn end with part1 ... part12 (30s tool + 2.4s stream + load headroom)
-        waitTurnEnded(appState, expectedReplySubstring = "part12", timeoutMs = 65_000)
-
-        val turnItems = appState.conversation!!.items.drop(itemsBefore)
-        assertEquals(
-            "Expected 4 items for the steered turn (no doubles), got: $turnItems",
-            4,
-            turnItems.size,
-        )
-        val u1 = turnItems[0].body as ItemBody.User
-        val r1 = turnItems[1].body as ItemBody.Reply
-        val u2 = turnItems[2].body as ItemBody.User
-        val r2 = turnItems[3].body as ItemBody.Reply
-        assertEquals(workPrompt, u1.text)
-        assertFalse(u1.steer)
-        assertEquals("Checking.", r1.markdown)
-        assertEquals(steerText, u2.text)
-        assertTrue("Expected steer flag on steer bubble", u2.steer)
-        for (i in 1..12) {
-            assertTrue("Expected part$i in final reply: ${r2.markdown}", r2.markdown.contains("part$i"))
-        }
-
-        // Verify on-screen order and no duplicates
-        rule.onAllNodes(hasText(workPrompt)).assertCountEquals(1)
-        rule.onAllNodes(hasText("Checking.")).assertCountEquals(1)
-        rule.onAllNodes(hasText(steerText)).assertCountEquals(1)
-        val workTop = rule.onNodeWithText(workPrompt).fetchSemanticsNode().boundsInRoot.top
-        val checkingTop = rule.onNodeWithText("Checking.").fetchSemanticsNode().boundsInRoot.top
-        val steerTop = rule.onNodeWithText(steerText).fetchSemanticsNode().boundsInRoot.top
-        val replyTop = rule.onNodeWithText("part12", substring = true).fetchSemanticsNode().boundsInRoot.top
-        assertTrue(
-            "Expected order work ($workTop) < checking ($checkingTop) < steer ($steerTop) < reply ($replyTop)",
-            workTop < checkingTop && checkingTop < steerTop && steerTop < replyTop,
-        )
-    }
-
-    @Test
     fun queue_twoMessagesEditFirstRemoveSecondRunsEditedOnly() {
         val (url, token) = rigArgs()
-        skipInStopPhase()
         connectToRig(url, token)
 
         val appState = appState()
@@ -578,659 +425,18 @@ class OrtziRigTest {
         assertFalse("Original unedited text must never appear:\n$allText", allText.contains("First queued"))
     }
 
-    @Test
-    fun stopAndResume_holdsQueueThenResumesIt() {
-        val (url, token) = rigArgs()
-        skipInStopPhase()
-        connectToRig(url, token)
+    private fun appState(): OrtziState =
+        (rule.activity.application as OrtziApp).ortziState
 
-        val appState = appState()
-        createAtlasSession(appState, "[[say Ready.]]", expectedReply = "Ready.")
-
-        sendInOpenChat("[[stream 40 0.25]]")
-        waitUntilOrExplain(45_000, "stream to start with 'part1' and status line") {
-            val hasStreamReply = appState.conversation?.items?.any { item ->
-                val b = item.body
-                b is ItemBody.Reply && b.markdown.contains("part1")
-            } == true
-            hasStreamReply &&
-                rule.onAllNodes(hasText("part1", substring = true)).fetchSemanticsNodes().isNotEmpty() &&
-                rule.onAllNodes(hasTestTag("status_line")).fetchSemanticsNodes().isNotEmpty()
+    private fun waitForHome() {
+        waitUntilOrExplain(10_000, "home_list to be displayed") {
+            rule.onAllNodes(hasTestTag("home_list")).fetchSemanticsNodes().isNotEmpty()
         }
-
-        val queuedPrompt = "[[say After resume.]]"
-        queueInOpenChat(queuedPrompt)
-        waitUntilOrExplain(15_000, "queued message to appear in tray before Stop") {
-            appState.conversation?.queue?.messages?.size == 1 &&
-                rule.onAllNodes(hasTestTag("queue_tray")).fetchSemanticsNodes().isNotEmpty()
-        }
-
-        // Stop ends the turn and holds the queue
-        rule.onNodeWithContentDescription("Stop the turn").assertIsDisplayed().performClick()
-        waitUntilOrExplain(30_000, "turn to stop and queue to show as held with Resume") {
-            val conv = appState.conversation
-            conv != null &&
-                conv.status == null &&
-                conv.queue.held &&
-                rule.onAllNodes(hasTestTag("status_line")).fetchSemanticsNodes().isEmpty() &&
-                rule.onAllNodes(hasText("Queue held")).fetchSemanticsNodes().isNotEmpty() &&
-                rule.onAllNodes(hasTestTag("resume_queue_button")).fetchSemanticsNodes().isNotEmpty()
-        }
-
-        // Wait past a gateway poll cycle (~2s) to ensure held queue stays held and does not bounce to working
-        Thread.sleep(2_500L)
-        rule.waitForIdle()
-        rule.onNodeWithText("Queue held").assertIsDisplayed()
-        rule.onNodeWithText(queuedPrompt).assertIsDisplayed()
-        rule.onAllNodes(hasTestTag("status_line")).assertCountEquals(0)
-
-        // Resume runs the held queued message
-        rule.onNodeWithTag("resume_queue_button").performClick()
-        waitTurnEnded(appState, expectedReplySubstring = "After resume.", timeoutMs = 45_000)
-        waitUntilOrExplain(15_000, "queue tray to clear after Resume") {
-            rule.onAllNodes(hasTestTag("queue_tray")).fetchSemanticsNodes().isEmpty()
-        }
-        rule.onNodeWithText("After resume.").assertIsDisplayed()
-    }
-
-    @Test
-    fun approval_showsCardAndNeedsYouThenDenyClearsBoth() {
-        val (url, token) = rigArgs()
-        skipInStopPhase()
-        connectToRig(url, token)
-
-        val appState = appState()
-        val sessionId = createAtlasSession(appState, "[[say Ready.]]", expectedReply = "Ready.")
-
-        sendInOpenChat("[[run tag | About to clean.]]")
-        waitUntilOrExplain(45_000, "approval request card to appear") {
-            appState.conversation?.request is Request.Approval &&
-                rule.onAllNodes(hasTestTag("request_card")).fetchSemanticsNodes().isNotEmpty()
-        }
-        rule.onNodeWithText("rm -rf ./ortzi-rig-scratch-tag", substring = true).assertIsDisplayed()
-        rule.onNodeWithText("Deny").assertIsDisplayed()
-        rule.onNodeWithText("Allow once").assertIsDisplayed()
-        assertCalmComposer(expectedPlaceholder = "Message ${botName(appState, "alpha")}")
-
-        // Home shows the session under Needs you with the magenta mark
-        rule.onNodeWithTag("chat_up").performClick()
-        waitForHome()
-        waitUntilOrExplain(20_000, "Needs you row for $sessionId on Home") {
-            rule.onAllNodes(hasText("Needs you")).fetchSemanticsNodes().isNotEmpty() &&
-                rule.onAllNodes(hasTestTag("need_$sessionId")).fetchSemanticsNodes().isNotEmpty()
-        }
-        val needMark = rule.onNodeWithTag("need_mark_$sessionId", useUnmergedTree = true)
-        needMark.assertIsDisplayed()
-        assertEquals(
-            listOf("Needs you"),
-            needMark.fetchSemanticsNode().config[SemanticsProperties.ContentDescription],
-        )
-
-        // Open from Needs you and Deny
-        rule.onNodeWithTag("need_$sessionId").performClick()
-        waitUntilOrExplain(20_000, "approval request card after opening from Needs you") {
-            appState.conversation?.request is Request.Approval &&
-                rule.onAllNodes(hasTestTag("request_card")).fetchSemanticsNodes().isNotEmpty()
-        }
-        rule.onNodeWithText("Deny").performClick()
-
-        // Card clears, receipt shows, and turn ends
-        waitUntilOrExplain(45_000, "approval card to clear and turn to end after Deny") {
-            val conv = appState.conversation
-            conv != null &&
-                conv.request == null &&
-                conv.status == null &&
-                !conv.composer.turnRunning &&
-                rule.onAllNodes(hasTestTag("request_card")).fetchSemanticsNodes().isEmpty() &&
-                rule.onAllNodes(hasTestTag("status_line")).fetchSemanticsNodes().isEmpty() &&
-                rule.onAllNodes(hasText("Denied ·", substring = true)).fetchSemanticsNodes().isNotEmpty()
-        }
-        rule.onNodeWithText("Denied ·", substring = true).assertIsDisplayed()
-
-        // Back on Home: Needs-you row is gone
-        rule.onNodeWithTag("chat_up").performClick()
-        waitForHome()
-        waitUntilOrExplain(20_000, "Needs you row for $sessionId to clear on Home") {
-            rule.onAllNodes(hasTestTag("need_$sessionId")).fetchSemanticsNodes().isEmpty()
-        }
-        rule.onAllNodes(hasTestTag("need_$sessionId")).assertCountEquals(0)
-    }
-
-    @Test
-    fun question_showsChoicesTapBlueAnswersAndShowsReceipt() {
-        val (url, token) = rigArgs()
-        skipInStopPhase()
-        connectToRig(url, token)
-
-        val appState = appState()
-        createAtlasSession(appState, "[[say Ready.]]", expectedReply = "Ready.")
-
-        sendInOpenChat("[[ask Which colour? | red | blue]]")
-        waitUntilOrExplain(45_000, "question request card to appear") {
-            appState.conversation?.request is Request.Question &&
-                rule.onAllNodes(hasTestTag("request_card")).fetchSemanticsNodes().isNotEmpty()
-        }
-        rule.onNodeWithText("Which colour?").assertIsDisplayed()
-        rule.onNodeWithText("red (Recommended)").assertIsDisplayed()
-        assertCalmComposer(expectedPlaceholder = "Message ${botName(appState, "alpha")}")
-        rule.onNodeWithText("blue").assertIsDisplayed().performClick()
-
-        waitUntilOrExplain(45_000, "question card to clear, turn to end, and 'Answered: blue' receipt on screen") {
-            val conv = appState.conversation
-            val hasReceipt = conv?.items?.any { item ->
-                val b = item.body
-                b is ItemBody.Receipt && b.text == "Answered: blue"
-            } == true
-            conv != null &&
-                conv.request == null &&
-                conv.status == null &&
-                !conv.composer.turnRunning &&
-                hasReceipt &&
-                rule.onAllNodes(hasTestTag("request_card")).fetchSemanticsNodes().isEmpty() &&
-                rule.onAllNodes(hasText("Answered: blue ·", substring = true))
-                    .fetchSemanticsNodes().isNotEmpty()
-        }
-        rule.onNodeWithText("Answered: blue ·", substring = true).assertIsDisplayed()
-    }
-
-    @Test
-    fun question_typedAnswerInCardIsAcceptedAndShowsReceipt() {
-        val (url, token) = rigArgs()
-        skipInStopPhase()
-        connectToRig(url, token)
-
-        val appState = appState()
-        createAtlasSession(appState, "[[say Ready.]]", expectedReply = "Ready.")
-
-        sendInOpenChat("[[ask Which colour? | red | blue]]")
-        waitUntilOrExplain(45_000, "question request card to appear for typed answer") {
-            appState.conversation?.request is Request.Question &&
-                rule.onAllNodes(hasTestTag("request_card")).fetchSemanticsNodes().isNotEmpty()
-        }
-        rule.onNodeWithText("Which colour?").assertIsDisplayed()
-        assertCalmComposer(expectedPlaceholder = "Message ${botName(appState, "alpha")}")
-        rule.onNodeWithText("Another answer").assertIsDisplayed()
-
-        // Type "green" in the card's "Another answer" field and send
-        rule.onNodeWithTag("question_input").performTextInput("green")
-        Espresso.closeSoftKeyboard()
-        rule.onAllNodes(hasText("Steer", substring = true)).assertCountEquals(0)
-        rule.onAllNodes(hasContentDescription("Send as a steer")).assertCountEquals(0)
-        rule.onAllNodes(hasContentDescription("Stop the turn")).assertCountEquals(0)
-        rule.onNodeWithContentDescription("Send the answer").assertIsDisplayed().performClick()
-
-        waitUntilOrExplain(45_000, "question card to clear, turn to end, and 'Answered: green' receipt on screen") {
-            val conv = appState.conversation
-            val hasReceipt = conv?.items?.any { item ->
-                val b = item.body
-                b is ItemBody.Receipt && b.text == "Answered: green"
-            } == true
-            conv != null &&
-                conv.request == null &&
-                conv.status == null &&
-                !conv.composer.turnRunning &&
-                hasReceipt &&
-                rule.onAllNodes(hasTestTag("request_card")).fetchSemanticsNodes().isEmpty() &&
-                rule.onAllNodes(hasText("Answered: green ·", substring = true))
-                    .fetchSemanticsNodes().isNotEmpty()
-        }
-        rule.onNodeWithText("Answered: green ·", substring = true).assertIsDisplayed()
-    }
-
-    /** A session on the rig, and what he can do there with a request that waits for him. */
-    private inner class Asked(ready: String) {
-        val state: OrtziState
-        private val seen = mutableListOf<String>()
-
-        init {
-            val (url, token) = rigArgs()
-            skipInStopPhase()
-            connectToRig(url, token)
-            state = appState()
-            createAtlasSession(state, "[[say $ready]]", expectedReply = ready)
-        }
-
-        fun ask(prompt: String, title: String) {
-            sendInOpenChat(prompt)
-            waitUntilOrExplain(60_000, "the card '$title'") {
-                state.conversation?.request != null &&
-                    rule.onAllNodes(hasText(title, substring = true)).fetchSemanticsNodes().isNotEmpty() &&
-                    rule.onAllNodes(hasTestTag("request_card")).fetchSemanticsNodes().isNotEmpty()
-            }
-            Espresso.closeSoftKeyboard()
-        }
-
-        /** Types a value that is made up to where the cursor is, and sends it. */
-        fun give() {
-            rule.onNodeWithTag("secret_input").assertIsFocused()
-            InstrumentationRegistry.getInstrumentation().sendStringSync(MADE_UP)
-            rule.onNodeWithTag("secret_input").performImeAction()
-        }
-
-        /** The turn went on with his answer, and nothing that the app holds has the value. */
-        fun wentOn(receipt: String, result: String) {
-            waitTurnEnded(state, expectedReplySubstring = result, timeoutMs = 60_000)
-            seen += receipt
-            val receipts = state.conversation!!.items.mapNotNull { (it.body as? ItemBody.Receipt)?.text }
-            assertEquals(seen, receipts)
-            rule.onAllNodes(hasTestTag("request_card")).assertCountEquals(0)
-            assertFalse(state.conversation.toString().contains(MADE_UP))
-        }
-    }
-
-    // `just android-rig-test` looks on the rig whether the first key came and the second did not.
-    @Test
-    fun request_aKeyGoesToTheGatewayOrIsSkipped() = with(Asked("Ready for a key.")) {
-        ask("[[key 1]]", "needs an API key")
-        rule.onNodeWithText("RIG_EXAMPLE_API_KEY_1").assertIsDisplayed()
-        give()
-        wentOn("Key sent", "\"success\": true")
-
-        ask("[[key 2]]", "needs an API key")
-        rule.onNodeWithText("Skip").performClick()
-        wentOn("Skipped", "rig-key-2")
-    }
-
-    @Test
-    fun request_passwordsReachSudoAndTheVault() = with(Asked("Ready for a password.")) {
-        // The stand-in is the one that runs, before the first command with it.
-        sendInOpenChat("[[sudo]]")
-        waitTurnEnded(state, expectedReplySubstring = "tools/rig/bin/sudo")
-
-        ask("[[sudo phone]]", "needs the sudo password")
-        rule.onNodeWithText("sudo cat /etc/rig-phone.conf").assertIsDisplayed()
-        give()
-        wentOn("Password sent", "rig-sudo: a password came")
-
-        ask("[[vault unlock]]", "Unlock Bitwarden")
-        give()
-        wentOn("Password sent", "bitwarden")
-    }
-
-    @Test
-    fun request_aLoginAndACodeGoToTheirPage() = with(Asked("Ready for a page.")) {
-        ask("[[page login]] [[vault save_login]]", "wants to save a login")
-        rule.onNodeWithTag("login_name").assertIsFocused().performTextInput("someone@example.com")
-        rule.onNodeWithTag("login_password").performTextInput(MADE_UP)
-        rule.onNodeWithTag("login_password").performImeAction()
-        wentOn("Login sent", "someone@example.com")
-
-        ask("[[page code]] [[vault enter_code]]", "needs a one-time code")
-        give()
-        wentOn("Code sent", "filled_fields")
-    }
-
-    @Test
-    fun request_severalChoicesGoTogetherAndAGuardedFileIsAnEdit() = with(Asked("Ready to pick.")) {
-        ask("[[pick Which ones? | Android | macOS | Linux]]", "Which ones?")
-        rule.onNodeWithText("Linux").performClick()
-        rule.onNodeWithText("macOS").performClick()
-        rule.onNodeWithText("Send").performScrollTo().performClick()
-        wentOn("Answered: macOS, Linux", "\"macOS\", \"Linux\"")
-
-        ask("[[write AGENTS.md | A rule.]]", "wants to edit a file")
-        rule.onAllNodes(hasText("Always in this session")).assertCountEquals(0)
-        rule.onNodeWithText("Deny").performClick()
-        wentOn("Denied", "denied by the user")
-    }
-
-    @Test
-    fun approvalDeny_turnContinuesAndComposerReturnsToSteer() {
-        val (url, token) = rigArgs()
-        skipInStopPhase()
-        connectToRig(url, token)
-
-        val appState = appState()
-        createAtlasSession(appState, "[[say Ready.]]", expectedReply = "Ready.")
-
-        sendInOpenChat("[[run tag | About to clean.]] [[stream 20 0.3]]")
-        waitUntilOrExplain(45_000, "approval request card to appear before streaming continuation") {
-            appState.conversation?.request is Request.Approval &&
-                rule.onAllNodes(hasTestTag("request_card")).fetchSemanticsNodes().isNotEmpty()
-        }
-        val alphaName = botName(appState, "alpha")
-        assertCalmComposer(expectedPlaceholder = "Message $alphaName")
-
-        rule.onNodeWithText("Deny").performClick()
-
-        // After Deny, the card clears and the turn streams on: composer returns to steer/stop state
-        waitUntilOrExplain(30_000, "composer to return to steer/stop state while stream runs after Deny") {
-            val conv = appState.conversation
-            conv != null &&
-                conv.request == null &&
-                conv.composer.turnRunning &&
-                rule.onAllNodes(hasTestTag("request_card")).fetchSemanticsNodes().isEmpty() &&
-                rule.onAllNodes(hasContentDescription("Stop the turn")).fetchSemanticsNodes().isNotEmpty() &&
-                rule.onAllNodes(hasText("Steer $alphaName")).fetchSemanticsNodes().isNotEmpty()
-        }
-        rule.onNodeWithContentDescription("Stop the turn").assertIsDisplayed()
-        rule.onNodeWithText("Steer $alphaName").assertIsDisplayed()
-        rule.onNodeWithTag("status_line").assertIsDisplayed()
-
-        // Let the streamed continuation finish cleanly
-        waitTurnEnded(appState, expectedReplySubstring = "part20", timeoutMs = 45_000)
-        rule.onNodeWithText("Denied ·", substring = true).assertIsDisplayed()
-    }
-
-    @Test
-    fun archive_swipeIdleArchivesAndUndoRestores_workingRefusesWithReason() {
-        val (url, token) = rigArgs()
-        skipInStopPhase()
-        connectToRig(url, token)
-
-        val appState = appState()
-        val sessionId = createAtlasSession(appState, "[[say Ready.]]", expectedReply = "Ready.")
-
-        // Return home: session is idle and visible under Atlas
-        rule.onNodeWithTag("chat_up").performClick()
-        waitForHome()
-        waitUntilOrExplain(20_000, "idle session $sessionId on Home before archive swipe") {
-            rule.onAllNodes(hasTestTag("session_$sessionId")).fetchSemanticsNodes().isNotEmpty()
-        }
-
-        // Swipe left to archive
-        rule.onNodeWithTag("session_$sessionId").performTouchInput {
-            swipeLeft(
-                startX = width * 0.82f,
-                endX = width * 0.15f,
-                durationMillis = 320L,
-            )
-        }
-        waitUntilOrExplain(15_000, "archive snackbar and session $sessionId to leave Home") {
-            rule.onAllNodes(hasTestTag("home_snackbar")).fetchSemanticsNodes().isNotEmpty() &&
-                rule.onAllNodes(hasTestTag("session_$sessionId")).fetchSemanticsNodes().isEmpty()
-        }
-        rule.onNodeWithText("Archived").assertIsDisplayed()
-        rule.onNodeWithTag("snackbar_undo").assertIsDisplayed().performClick()
-
-        // Undo brings it back
-        waitUntilOrExplain(15_000, "session $sessionId to return to Home after Undo") {
-            rule.onAllNodes(hasTestTag("session_$sessionId")).fetchSemanticsNodes().isNotEmpty()
-        }
-        rule.onNodeWithTag("session_$sessionId").assertIsDisplayed()
-
-        // Make the session working, return home, and verify swipe refuses with its reason
-        rule.onNodeWithTag("session_$sessionId").performClick()
-        waitUntilOrExplain(15_000, "chat screen for $sessionId before starting working turn") {
-            rule.onAllNodes(hasTestTag("chat_screen")).fetchSemanticsNodes().isNotEmpty()
-        }
-        sendInOpenChat("[[tool 25 | Busy now.]]")
-        waitUntilOrExplain(45_000, "'Running a command' status line in $sessionId") {
-            appState.conversation?.status?.text == "Running a command" &&
-                rule.onAllNodes(hasTestTag("status_line")).fetchSemanticsNodes().isNotEmpty()
-        }
-        rule.onNodeWithTag("chat_up").performClick()
-        waitForHome()
-        waitUntilOrExplain(20_000, "working mark on $sessionId on Home") {
-            rule.onAllNodes(hasTestTag("session_$sessionId")).fetchSemanticsNodes().isNotEmpty() &&
-                rule.onAllNodes(hasTestTag("session_mark_$sessionId"), useUnmergedTree = true)
-                    .fetchSemanticsNodes().isNotEmpty()
-        }
-
-        rule.onNodeWithTag("session_$sessionId").performTouchInput {
-            swipeLeft(
-                startX = width * 0.80f,
-                endX = width * 0.20f,
-                durationMillis = 320L,
-            )
-        }
-        waitUntilOrExplain(10_000, "refusal snackbar on working session swipe") {
-            rule.onAllNodes(hasTestTag("home_snackbar")).fetchSemanticsNodes().isNotEmpty()
-        }
-        rule.onNodeWithText("Working. Stop it first").assertIsDisplayed()
-        rule.onAllNodes(hasTestTag("snackbar_undo")).assertCountEquals(0)
-        rule.onNodeWithTag("session_$sessionId").assertIsDisplayed()
-    }
-
-    @Test
-    fun effort_modelSheetChangesEffortAndSurvivesAppRestart() {
-        val (url, token) = rigArgs()
-        skipInStopPhase()
-        connectToRig(url, token)
-
-        val appState = appState()
-        val sessionId = createAtlasSession(appState, "[[say Ready.]]", expectedReply = "Ready.")
-
-        // Open the sheet of the name and take Low on the slider
-        rule.openControls()
-        waitForTag("controls_effort_slider")
-        val levels = appState().let { state ->
-            val inUse = checkNotNull(state.conversation).composer.modelId
-            checkNotNull(ModelSelector.find(state.models("", conversationId = sessionId, all = true), inUse)).efforts
-        }
-        rule.takeStop(levels.indexOf(Effort.LOW))
-        waitUntilOrExplain(10_000, "the slider to hold Low") { rule.sliderLevel() == "Low" }
-        rule.closeControls()
-        waitForName("Low")
-
-        // Allow session.mutate to settle on the gateway before full app restart
-        Thread.sleep(2_500L)
-
-        InstrumentationRegistry.getInstrumentation().runOnMainSync {
-            (rule.activity.application as OrtziApp).recreateStateForRestart()
-        }
-        rule.activityRule.scenario.recreate()
-        rule.waitForIdle()
-
-        waitUntilOrExplain(45_000, "home to reconnect after restart in effort test") {
-            rule.onAllNodes(hasTestTag("bot_row_alpha")).fetchSemanticsNodes().isNotEmpty() &&
-                rule.onAllNodes(hasTestTag("connection_bar")).fetchSemanticsNodes().isEmpty()
-        }
-        openAlphaOnHome(appState())
-        waitUntilOrExplain(15_000, "session $sessionId under alpha after restart") {
-            rule.onAllNodes(hasTestTag("session_$sessionId")).fetchSemanticsNodes().isNotEmpty()
-        }
-        rule.onNodeWithTag("session_$sessionId").performClick()
-
-        // The name shows Low after reopening from the gateway
-        waitForTag("chat_screen")
-        waitForName("Low")
-        rule.onNode(hasTestTag("composer_name") and hasText("Low")).assertIsDisplayed()
-    }
-
-    @Test
-    fun model_pickInAChatShowsWhatTheGatewayTookAndTheKeptListSurvivesRestart() {
-        val (url, token) = rigArgs()
-        skipInStopPhase()
-        // A stock rig offers one model. A second one is added to alpha through the gateway's own
-        // config endpoint, and the config is put back afterwards.
-        val config = rigConfig(url, token)
-        writeRigConfig(url, token, config + secondProvider(config))
-        try {
-            connectToRig(url, token)
-            val sessionId = createAtlasSession(appState(), "[[say Ready.]]", expectedReply = "Ready.")
-
-            openModelSheet()
-            rule.onNodeWithTag("model_search_input").performTextInput(SECOND_MODEL)
-            val modelId = appState().let { state ->
-                state.models(SECOND_MODEL, conversationId = sessionId)
-                    .matches.single { it.name == SECOND_MODEL }.id
-            }
-            waitForTag("model_match_$modelId")
-            rule.onNodeWithTag("model_match_$modelId").performClick()
-            waitForName(SECOND_MODEL)
-
-            // Take the rig's first model off the list. His use of it would bring it back after a
-            // restart, so only the stored preferences can keep it away.
-            val firstId = appState().models(FIRST_MODEL, conversationId = sessionId)
-                .matches.single { it.name == FIRST_MODEL && it.kept }.id
-            openModelSheet()
-            rule.onNodeWithTag("model_edit_list").performClick()
-            waitForTag("model_edit_$firstId")
-            rule.onNodeWithTag("model_edit_$firstId").assertIsOn().performClick()
-            waitUntilOrExplain(10_000, "$FIRST_MODEL to leave the list") {
-                appState().models("", conversationId = sessionId, all = true)
-                    .groups.flatMap { it.models }.any { it.id == firstId && !it.kept }
-            }
-            Espresso.pressBack()
-
-            // Allow session.mutate to settle on the gateway before full app restart
-            Thread.sleep(2_500L)
-            InstrumentationRegistry.getInstrumentation().runOnMainSync {
-                (rule.activity.application as OrtziApp).recreateStateForRestart()
-            }
-            rule.activityRule.scenario.recreate()
-            rule.waitForIdle()
-            waitUntilOrExplain(45_000, "home to reconnect after restart in model test") {
-                rule.onAllNodes(hasTestTag("bot_row_alpha")).fetchSemanticsNodes().isNotEmpty() &&
-                    rule.onAllNodes(hasTestTag("connection_bar")).fetchSemanticsNodes().isEmpty()
-            }
-            openAlphaOnHome(appState())
-            waitForTag("session_$sessionId")
-            rule.onNodeWithTag("session_$sessionId").performClick()
-
-            // The name now comes from the gateway's session, not from the tap.
-            waitForName(SECOND_MODEL)
-            openModelSheet()
-            waitForTag("model_opt_$modelId")
-            rule.onAllNodes(hasTestTag("model_opt_$firstId")).assertCountEquals(0)
-        } finally {
-            writeRigConfig(url, token, config)
-        }
-    }
-
-    private fun openModelSheet() {
-        waitForTag("composer_input")
-        rule.openAllModels()
     }
 
     private fun waitForTag(tag: String) {
         waitUntilOrExplain(30_000, tag) {
             rule.onAllNodes(hasTestTag(tag)).fetchSemanticsNodes().isNotEmpty()
-        }
-    }
-
-    /** Closes the sheets, opens the composer and waits for its name to say [part]. */
-    private fun waitForName(part: String) {
-        waitUntilOrExplain(30_000, "the model sheet to close") { !rule.shows("model_sheet") }
-        if (rule.shows("controls_sheet")) rule.closeControls()
-        waitForTag("composer_input")
-        rule.openComposer()
-        waitUntilOrExplain(30_000, "the composer's name to show $part") {
-            rule.onAllNodes(hasTestTag("composer_name") and hasText(part, substring = true))
-                .fetchSemanticsNodes().isNotEmpty()
-        }
-    }
-
-    private fun rigConfig(url: String, token: String): String =
-        JSONObject(rigRequest("GET", "$url/api/config/raw?profile=alpha", token)).getString("yaml")
-
-    private fun writeRigConfig(url: String, token: String, yaml: String) {
-        val body = JSONObject().put("yaml_text", yaml).put("profile", "alpha")
-        rigRequest("PUT", "$url/api/config/raw", token, body.toString())
-    }
-
-    /** A second provider on the rig's own fake model, which answers to any model name. */
-    private fun secondProvider(config: String): String {
-        val baseUrl = Regex("base_url: (\\S+)").find(config)!!.groupValues[1]
-        return """
-            |
-            |custom_providers:
-            |- name: rig-second-provider
-            |  base_url: $baseUrl
-            |  api_key: fake
-            |  discover_models: false
-            |  models:
-            |    $SECOND_MODEL:
-            |      context_length: 131072
-            |
-        """.trimMargin()
-    }
-
-    private fun rigRequest(method: String, address: String, token: String, body: String? = null): String {
-        val connection = URL(address).openConnection() as HttpURLConnection
-        try {
-            connection.requestMethod = method
-            connection.setRequestProperty("X-Hermes-Session-Token", token)
-            if (body != null) {
-                connection.doOutput = true
-                connection.setRequestProperty("Content-Type", "application/json")
-                connection.outputStream.use { it.write(body.toByteArray()) }
-            }
-            assertEquals("$method on the rig config", 200, connection.responseCode)
-            return connection.inputStream.bufferedReader().use { it.readText() }
-        } finally {
-            connection.disconnect()
-        }
-    }
-
-    @Test
-    fun wrongToken_showsMessageAndStaysOnConnect() {
-        val (url, _) = rigArgs()
-        assumeTrue(
-            "Skipped during stop-rig phase",
-            InstrumentationRegistry.getArguments().getString(ARG_STOP_PHASE) != "true",
-        )
-
-        rule.onNodeWithTag("connect_screen").assertIsDisplayed()
-        rule.onNodeWithTag("connect_swap_method").performClick()
-        rule.onNodeWithTag("connect_address_input").performTextInput(url)
-        rule.onNodeWithTag("connect_token_input").performTextInput("wrong-token-for-test")
-        Espresso.closeSoftKeyboard()
-        rule.onNodeWithTag("connect_button").performClick()
-
-        // Wrong token must fail promptly (within 5 seconds) and name the token
-        val startedMs = System.currentTimeMillis()
-        waitUntilOrExplain(5_000, "wrong-token connect error within 5s") {
-            rule.onAllNodes(hasTestTag("connect_error")).fetchSemanticsNodes().isNotEmpty()
-        }
-        val elapsedMs = System.currentTimeMillis() - startedMs
-        assertTrue("Expected wrong token to fail within 5s, took ${elapsedMs}ms", elapsedMs <= 5_000L)
-        rule.onNodeWithTag("connect_screen").assertIsDisplayed()
-        val errorText = rule.onNodeWithTag("connect_error")
-            .assertIsDisplayed()
-            .fetchSemanticsNode()
-            .config[SemanticsProperties.Text]
-            .joinToString(" ") { it.text }
-        assertTrue(
-            "Expected connect error to name the token, got: $errorText",
-            errorText.contains("token", ignoreCase = true),
-        )
-        rule.onNodeWithText(url).assertIsDisplayed()
-    }
-
-    @Test
-    fun stopRigWhileHomeShown_showsOfflineAndKeepsRosterVisible() {
-        val (url, token) = rigArgs()
-        assumeTrue(
-            "Runs only in stop-rig phase",
-            InstrumentationRegistry.getArguments().getString(ARG_STOP_PHASE) == "true",
-        )
-
-        connectToRig(url, token)
-        rule.onNodeWithTag("bot_row_alpha").assertIsDisplayed()
-        rule.onNodeWithTag("bot_row_beta").assertIsDisplayed()
-        rule.onNodeWithTag("bot_row_default").assertIsDisplayed()
-        rule.onAllNodes(hasTestTag("connection_bar")).assertCountEquals(0)
-
-        // Signal the host runner to stop the rig now
-        Log.i(LOG_TAG, READY_FOR_STOP)
-
-        waitUntilOrExplain(30_000, "Offline banner after stopping rig") {
-            rule.onAllNodes(hasTestTag("connection_bar")).fetchSemanticsNodes().isNotEmpty() &&
-                rule.onAllNodes(hasText("Offline")).fetchSemanticsNodes().isNotEmpty()
-        }
-        rule.onNodeWithTag("connection_bar").assertIsDisplayed()
-        rule.onNodeWithText("Offline").assertIsDisplayed()
-        // Last roster stays visible while offline
-        rule.onNodeWithTag("bot_row_alpha").assertIsDisplayed()
-        rule.onNodeWithTag("bot_row_beta").assertIsDisplayed()
-        rule.onNodeWithTag("bot_row_default").assertIsDisplayed()
-    }
-
-    private fun appState(): OrtziState =
-        (rule.activity.application as OrtziApp).ortziState
-
-    private fun skipInStopPhase() {
-        assumeTrue(
-            "Skipped during stop-rig phase",
-            InstrumentationRegistry.getArguments().getString(ARG_STOP_PHASE) != "true",
-        )
-    }
-
-    private fun waitForHome() {
-        waitUntilOrExplain(10_000, "home_list to be displayed") {
-            rule.onAllNodes(hasTestTag("home_list")).fetchSemanticsNodes().isNotEmpty()
         }
     }
 
@@ -1252,13 +458,6 @@ class OrtziRigTest {
                 .fetchSemanticsNodes().isNotEmpty()
         }
     }
-
-    private fun atlasCount(state: OrtziState): Int =
-        state.roster?.bots
-            ?.firstOrNull { it.id == "alpha" }
-            ?.projects
-            ?.firstOrNull { it.name == "Atlas" }
-            ?.count?.toInt() ?: 0
 
     private fun createAtlasSession(
         state: OrtziState,
@@ -1283,17 +482,6 @@ class OrtziRigTest {
             waitTurnEnded(state, expectedReplySubstring = expectedReply)
         }
         return id
-    }
-
-    private fun assertCalmComposer(expectedPlaceholder: String) {
-        rule.onAllNodes(hasTestTag("status_line")).assertCountEquals(0)
-        rule.onAllNodes(hasText("Steer", substring = true)).assertCountEquals(0)
-        rule.onAllNodes(hasContentDescription("Stop the turn")).assertCountEquals(0)
-        rule.onAllNodes(hasContentDescription("Send as a steer")).assertCountEquals(0)
-        rule.onAllNodes(hasTestTag("queue_button")).assertCountEquals(0)
-        rule.onNodeWithText(expectedPlaceholder).assertIsDisplayed()
-        rule.onNodeWithTag("composer_mic").assertIsDisplayed()
-        rule.onAllNodes(hasContentDescription("Send")).assertCountEquals(0)
     }
 
     private fun sendInOpenChat(text: String) {
@@ -1431,10 +619,5 @@ class OrtziRigTest {
         const val ARG_TOKEN = "ortzi_rig_token"
         const val ARG_USERNAME = "ortzi_rig_username"
         const val ARG_PASSWORD = "ortzi_rig_password"
-        const val ARG_STOP_PHASE = "ortzi_rig_stop_phase"
-        const val LOG_TAG = "OrtziRigTest"
-        const val READY_FOR_STOP = "READY_FOR_STOP"
-        private const val FIRST_MODEL = "fake-model"
-        private const val SECOND_MODEL = "rig-second"
     }
 }

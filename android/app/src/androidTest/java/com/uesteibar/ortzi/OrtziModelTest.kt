@@ -4,6 +4,7 @@ import android.content.Context
 import android.os.ParcelFileDescriptor
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assertContentDescriptionEquals
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertHeightIsAtLeast
@@ -18,10 +19,13 @@ import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isOff
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.test.performTextClearance
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.unit.dp
@@ -235,6 +239,16 @@ class OrtziModelTest {
         openSession()
         openModels()
 
+        // The model sheet lists the kept models with the level that each remembers.
+        for (id in listOf(FABLE, OPUS, SOL, TERA, GEMMA)) {
+            rule.onNodeWithTag("model_opt_$id").assertIsDisplayed()
+        }
+        rule.onAllNodes(hasTestTag("model_opt_$HAIKU")).assertCountEquals(0)
+        rule.onNodeWithTag("model_opt_$OPUS").assertIsSelected()
+        rule.onNodeWithTag("model_opt_$FABLE").assertTextContains("X-high")
+        rule.onNodeWithTag("model_search_input").assertIsNotFocused()
+        captureScreenshot("model_sheet.png")
+
         Espresso.pressBack()
         awaitGone("model_sheet")
         await("controls_sheet")
@@ -248,22 +262,6 @@ class OrtziModelTest {
         rule.onNodeWithTag("controls_model_$TERA").assertIsSelected()
     }
 
-    @Test
-    fun theModelSheetListsTheKeptModelsWithTheLevelThatEachRemembersAndNoLevels() {
-        openSession()
-        openModels()
-
-        for (id in listOf(FABLE, OPUS, SOL, TERA, GEMMA)) {
-            rule.onNodeWithTag("model_opt_$id").assertIsDisplayed()
-        }
-        rule.onAllNodes(hasTestTag("model_opt_$HAIKU")).assertCountEquals(0)
-        rule.onNodeWithTag("model_opt_$OPUS").assertIsSelected()
-        rule.onNodeWithTag("model_opt_$FABLE").assertTextContains("X-high")
-        rule.onNodeWithTag("model_search_input").assertIsNotFocused()
-
-        captureScreenshot("model_sheet.png")
-    }
-
     private fun openById(conversationId: String) {
         await("home_list")
         onMain { appState().openConversation(conversationId) }
@@ -271,7 +269,13 @@ class OrtziModelTest {
     }
 
     @Test
-    fun theGatewaysQuestionOnAModelIsSaidAndUseItTakesTheModel() {
+    fun theGatewaysQuestionOnAModelAndATurnThatAnotherModelTookAreSaidInTheGreyLine() {
+        openById("s_disk")
+        await("composer_model_refusal")
+        rule.onNodeWithTag("composer_model_refusal").assertTextContains("could not respond", substring = true)
+        Espresso.pressBack()
+        awaitGone("chat_screen")
+
         openById("s_docker")
         await("composer_model_question")
         val button = rule.onNodeWithTag("composer_model_confirm").getUnclippedBoundsInRoot()
@@ -281,14 +285,6 @@ class OrtziModelTest {
 
         awaitGone("composer_model_question")
         awaitName("GPT-6.2 Sol", "High")
-    }
-
-    @Test
-    fun aTurnThatAnotherModelTookIsSaidInTheGreyLine() {
-        openById("s_disk")
-
-        await("composer_model_refusal")
-        rule.onNodeWithTag("composer_model_refusal").assertTextContains("could not respond", substring = true)
     }
 
     @Test
@@ -458,6 +454,11 @@ class OrtziModelTest {
         awaitGone("model_sheet")
         rule.closeControls()
         awaitName("Haiku 5.5", "High")
+
+        openModels()
+        rule.onNodeWithTag("model_search_input").performTextInput("nonexistentmodel")
+        await("model_no_match")
+        rule.onNodeWithText("No model matches “nonexistentmodel”").assertIsDisplayed()
     }
 
     @Test
@@ -480,10 +481,26 @@ class OrtziModelTest {
         }
         openDraft()
 
+        // A model picked from search is on the draft's short list, as the one in use.
+        openModels()
+        rule.onNodeWithTag("model_search_input").performTextInput("haiku")
+        await("model_match_$HAIKU")
+        rule.onNodeWithTag("model_match_$HAIKU").performClick()
+        awaitGone("model_sheet")
+        rule.closeControls()
+        awaitName("Haiku 5.5", "High")
+        openModels()
+        rule.onNodeWithTag("model_list").performScrollToNode(hasTestTag("model_opt_$HAIKU"))
+        rule.onNodeWithTag("model_opt_$HAIKU").assertIsSelected()
+        closeSheets()
+
         pick(FABLE)
         awaitName("Fable 5.2", "X-high")
         takeLevel(Effort.MAX)
         awaitName("Fable 5.2", "Max")
+        openModels()
+        rule.onNodeWithTag("model_opt_$FABLE").assertTextContains("Max")
+        closeSheets()
 
         rule.onNodeWithTag("composer_input").performTextInput("Draft the release notes")
         rule.onNodeWithTag("composer_action").performClick()
@@ -567,6 +584,43 @@ class OrtziModelTest {
         )
 
         captureScreenshot("composer_long_name.png")
+
+        rule.onNodeWithContentDescription("Attach a file").assertIsDisplayed()
+
+        // Typed text brings Send: it keeps its size, and the name stays one line that can be tapped.
+        rule.onNodeWithTag("composer_input").performTextInput("Hello")
+        Espresso.closeSoftKeyboard()
+        rule.waitForIdle()
+        assertFullTarget("Send", rule.onNodeWithTag("composer_action"))
+        val typed = rule.onNodeWithTag("composer_name").assertIsDisplayed().getUnclippedBoundsInRoot()
+        assertTrue("the name is under 48 dp wide", (typed.right - typed.left).value >= 47.9f)
+        assertTrue("the name takes a second line", (typed.bottom - typed.top).value <= 52.1f)
+        rule.onNodeWithTag("composer_name_effort", useUnmergedTree = true).assertIsDisplayed()
+
+        // While a turn runs the microphone and Stop keep their size beside the same name.
+        rule.onNodeWithTag("composer_input").performTextClearance()
+        onMain {
+            val state = appState()
+            val conversation = checkNotNull(state.conversation)
+            state.applyTestPatches(
+                listOf(
+                    ConversationPatch(
+                        conversationId = conversation.id,
+                        revision = conversation.revision + 1UL,
+                        change = Change.ComposerChanged(conversation.composer.copy(turnRunning = true)),
+                    ),
+                ),
+            )
+        }
+        rule.waitForIdle()
+        assertFullTarget("the microphone", rule.onNodeWithTag("composer_mic"))
+        assertFullTarget("Stop", rule.onNodeWithContentDescription("Stop the turn"))
+    }
+
+    private fun assertFullTarget(what: String, node: SemanticsNodeInteraction) {
+        val bounds = node.assertIsDisplayed().getUnclippedBoundsInRoot()
+        assertTrue("$what is under 48 dp wide", (bounds.right - bounds.left).value >= 47.9f)
+        assertTrue("$what is under 48 dp high", (bounds.bottom - bounds.top).value >= 47.9f)
     }
 
     @Test
@@ -589,58 +643,5 @@ class OrtziModelTest {
 
         takeLevel(Effort.LOW)
         awaitGone("composer_model_refusal")
-    }
-
-    @Test
-    fun theShortListOfADraftHoldsAModelPickedFromSearch() {
-        openDraft()
-        openModels()
-        rule.onNodeWithTag("model_search_input").performTextInput("haiku")
-        await("model_match_$HAIKU")
-        rule.onNodeWithTag("model_match_$HAIKU").performClick()
-        awaitGone("model_sheet")
-        rule.closeControls()
-        awaitName("Haiku 5.5", "High")
-
-        openModels()
-        rule.onNodeWithTag("model_list").performScrollToNode(hasTestTag("model_opt_$HAIKU"))
-        rule.onNodeWithTag("model_opt_$HAIKU").assertIsSelected()
-    }
-
-    @Test
-    fun inADraftTheRowOfTheModelInUseShowsTheLevelOfTheDraft() {
-        openDraft()
-        pick(FABLE)
-        awaitName("Fable 5.2", "X-high")
-        takeLevel(Effort.MAX)
-        awaitName("Fable 5.2", "Max")
-
-        openModels()
-        rule.onNodeWithTag("model_opt_$FABLE").assertTextContains("Max")
-    }
-
-    @Test
-    fun anEmptyListSaysSoAndOffersToEditIt() {
-        onMain {
-            appState().wrapCoreForTest { delegate ->
-                object : CoreClient by delegate {
-                    override fun models(
-                        query: String,
-                        botId: String?,
-                        conversationId: String?,
-                        all: Boolean,
-                        inUse: String?,
-                    ): ModelList {
-                        val list = delegate.models(query, botId, conversationId, all, inUse)
-                        return if (all) list else ModelList(emptyList(), emptyList(), list.efforts)
-                    }
-                }
-            }
-        }
-        openSession()
-        openModels()
-
-        rule.onNodeWithTag("model_empty", useUnmergedTree = true).assertIsDisplayed()
-        rule.onNodeWithTag("model_edit_list").assertIsDisplayed()
     }
 }

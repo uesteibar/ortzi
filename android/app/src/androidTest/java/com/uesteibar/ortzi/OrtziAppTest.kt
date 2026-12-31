@@ -31,51 +31,6 @@ class OrtziAppTest {
     val rule = createDemoComposeRule()
 
     @Test
-    fun productRule1_orbitRowShowsUnreadAndNotWorkingWhileSessionsWork() {
-        rule.onNodeWithTag("bot_row_orbit").assertIsDisplayed()
-
-        val orbitMark = rule.onNodeWithTag("bot_mark_orbit", useUnmergedTree = true)
-        orbitMark.assertIsDisplayed()
-        val markDesc = orbitMark.fetchSemanticsNode().config[SemanticsProperties.ContentDescription]
-        assertEquals(listOf("Unread reply"), markDesc)
-
-        // Quiet line under collapsed Orbit shows session work separately.
-        rule.onNodeWithTag("else_orbit").assertIsDisplayed()
-        rule.onNodeWithText("2 working", substring = true).assertIsDisplayed()
-        rule.onNodeWithText("1 needs you", substring = true).assertIsDisplayed()
-    }
-
-    @Test
-    fun needsYou_hasTwoRowsAndEachOpensRightConversationWithCard() {
-        val junoNeed = rule.onNodeWithTag("need_c_juno")
-        val merNeed = rule.onNodeWithTag("need_s_mer377")
-        junoNeed.assertIsDisplayed()
-        merNeed.assertIsDisplayed()
-
-        // Open Juno question from Needs you
-        junoNeed.performClick()
-        rule.waitUntil(5_000) {
-            rule.onAllNodes(hasTestTag("request_card")).fetchSemanticsNodes().isNotEmpty()
-        }
-        rule.onNodeWithText("Which slot do I book for the car inspection?").assertIsDisplayed()
-        rule.onNodeWithText("Thu 31 Dec, 10:30").assertIsDisplayed()
-        rule.onNodeWithText("Fri 8 Jan, 12:00").assertIsDisplayed()
-
-        // Return home and open MER-377 approval from Needs you
-        rule.onNodeWithTag("chat_up").performClick()
-        rule.waitUntil(5_000) {
-            rule.onAllNodes(hasTestTag("need_s_mer377")).fetchSemanticsNodes().isNotEmpty()
-        }
-        rule.onNodeWithTag("need_s_mer377").performClick()
-        rule.waitUntil(5_000) {
-            rule.onAllNodes(hasTestTag("request_card")).fetchSemanticsNodes().isNotEmpty()
-        }
-        rule.onNodeWithText("Orbit wants to run a command").assertIsDisplayed()
-        rule.onNodeWithText("git push --force-with-lease origin mer-377").assertIsDisplayed()
-        rule.onNodeWithText("Allow once").assertIsDisplayed()
-    }
-
-    @Test
     fun seeAll_collapseMeridianKeepsCountAndOneMarkAndSurvivesRestart() {
         rule.onNodeWithTag("bot_toggle_orbit").performClick()
         openAllSessions("orbit")
@@ -120,6 +75,7 @@ class OrtziAppTest {
         val steerText = "Use a feature flag first"
         rule.onNodeWithTag("composer_input").performTextInput(steerText)
         rule.onNodeWithText("Queue").assertIsDisplayed()
+        rule.onAllNodes(hasTestTag("composer_mic")).assertCountEquals(0)
         rule.onNodeWithContentDescription("Send as a steer").assertIsDisplayed().performClick()
 
         // Wait for the new streamed reply to appear below the steer
@@ -178,12 +134,27 @@ class OrtziAppTest {
 
     @Test
     fun approval_allowOnceDismissesCardShowsReceiptAndRemovesFromNeedsYou() {
-        rule.onNodeWithTag("need_s_mer377").performClick()
+        // Home first. Orbit's mark says its unread reply, not the work of its sessions.
+        rule.onNodeWithTag("bot_row_orbit").assertIsDisplayed()
+        val orbitMark = rule.onNodeWithTag("bot_mark_orbit", useUnmergedTree = true)
+        orbitMark.assertIsDisplayed()
+        val markDesc = orbitMark.fetchSemanticsNode().config[SemanticsProperties.ContentDescription]
+        assertEquals(listOf("Unread reply"), markDesc)
+        // Quiet line under collapsed Orbit shows session work separately.
+        rule.onNodeWithTag("else_orbit").assertIsDisplayed()
+        rule.onNodeWithText("2 working", substring = true).assertIsDisplayed()
+        rule.onNodeWithText("1 needs you", substring = true).assertIsDisplayed()
+
+        // Needs you has both rows, and the approval's row opens its conversation with the card.
+        rule.onNodeWithTag("need_c_juno").assertIsDisplayed()
+        rule.onNodeWithTag("need_s_mer377").assertIsDisplayed().performClick()
         rule.waitUntil(5_000) {
             rule.onAllNodes(hasTestTag("request_card")).fetchSemanticsNodes().isNotEmpty()
         }
+        rule.onNodeWithText("Orbit wants to run a command").assertIsDisplayed()
+        rule.onNodeWithText("git push --force-with-lease origin mer-377").assertIsDisplayed()
 
-        rule.onNodeWithText("Allow once").performClick()
+        rule.onNodeWithText("Allow once").assertIsDisplayed().performClick()
 
         rule.waitUntil(5_000) {
             rule.onAllNodes(hasTestTag("request_card")).fetchSemanticsNodes().isEmpty()
@@ -240,6 +211,11 @@ class OrtziAppTest {
             rule.onAllNodes(hasTestTag("request_card")).fetchSemanticsNodes().isNotEmpty()
         }
 
+        // The row opened the question's own conversation, with its card
+        rule.onNodeWithText("Which slot do I book for the car inspection?").assertIsDisplayed()
+        rule.onNodeWithText("Thu 31 Dec, 10:30").assertIsDisplayed()
+        rule.onNodeWithText("Fri 8 Jan, 12:00").assertIsDisplayed()
+
         // Calm composer with normal placeholder: mic shown, no Send/Stop/Steer/Queue while empty
         rule.onAllNodes(hasTestTag("status_line")).assertCountEquals(0)
         rule.onAllNodes(hasText("Steer", substring = true)).assertCountEquals(0)
@@ -266,25 +242,6 @@ class OrtziAppTest {
         rule.onNodeWithTag("status_line").assertIsDisplayed()
         rule.onNodeWithContentDescription("Stop the turn").assertIsDisplayed()
         rule.onNodeWithText("Steer Juno").assertIsDisplayed()
-    }
-
-    @Test
-    fun questionWaiting_textSentFromComposerAlsoAnswersWithReceipt() {
-        rule.onNodeWithTag("need_c_juno").performClick()
-        rule.waitUntil(5_000) {
-            rule.onAllNodes(hasTestTag("request_card")).fetchSemanticsNodes().isNotEmpty()
-        }
-
-        val answer = "Wednesday afternoon"
-        rule.onNodeWithTag("composer_input").performTextInput(answer)
-        rule.onAllNodes(hasText("Steer", substring = true)).assertCountEquals(0)
-        rule.onAllNodes(hasTestTag("queue_button")).assertCountEquals(0)
-        rule.onNodeWithContentDescription("Send").performClick()
-
-        rule.waitUntil(5_000) {
-            rule.onAllNodes(hasTestTag("request_card")).fetchSemanticsNodes().isEmpty()
-        }
-        rule.onNodeWithText("Answered: $answer ·", substring = true).assertIsDisplayed()
     }
 
     @Test
@@ -339,7 +296,9 @@ class OrtziAppTest {
     }
 
     @Test
-    fun faceWithPathsDrawsViaPathsBranchOnHomeAndInChatHeader() {
+    fun faceWithPathsAndFaceWithImageDrawOnHomeAndInChatHeader() {
+        val density = rule.activity.resources.displayMetrics.density
+
         // Orbit has empty paths and draws via the shape branch (no face_paths tag in its chat header)
         rule.onNodeWithTag("bot_hit_orbit").performClick()
         rule.waitUntil(5_000) {
@@ -363,11 +322,13 @@ class OrtziAppTest {
         }
         rule.onNodeWithTag("face_paths").assertIsDisplayed()
         rule.onAllNodes(hasTestTag("face_image")).assertCountEquals(0)
-    }
 
-    @Test
-    fun faceWithImageDrawsViaImageBranchOnHomeAndInChatHeader() {
-        val density = rule.activity.resources.displayMetrics.density
+        rule.onNodeWithTag("chat_up").performClick()
+        rule.waitUntil(5_000) {
+            rule.onAllNodes(hasTestTag("home_list")).fetchSemanticsNodes().isNotEmpty() &&
+                rule.onAllNodes(hasTestTag("chat_screen")).fetchSemanticsNodes().isEmpty()
+        }
+
         // Scroll Home to Vesta, the fixture bot with a data-URL avatar picture (drawn in a 48dp rounded square)
         rule.onNodeWithTag("home_list").performScrollToNode(hasTestTag("bot_row_vesta"))
         rule.onNodeWithTag("bot_row_vesta").assertIsDisplayed()

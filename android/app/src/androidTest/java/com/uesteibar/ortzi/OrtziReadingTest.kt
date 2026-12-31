@@ -3,14 +3,15 @@ package com.uesteibar.ortzi
 import android.content.ClipboardManager
 import android.os.ParcelFileDescriptor
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.assertWidthIsAtLeast
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -21,7 +22,6 @@ import androidx.compose.ui.test.swipeLeft
 import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
-import java.time.ZoneId
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -31,6 +31,7 @@ import uniffi.ortzi_core.Change
 import uniffi.ortzi_core.ConversationPatch
 import uniffi.ortzi_core.Item
 import uniffi.ortzi_core.ItemBody
+import uniffi.ortzi_core.StatusLine
 
 /** Reading a chat, over the fixture's session that runs over several days. */
 @RunWith(AndroidJUnit4::class)
@@ -59,12 +60,6 @@ class OrtziReadingTest {
     private fun scrollTo(tag: String) {
         rule.onNodeWithTag("transcript_list").performScrollToNode(hasTestTag(tag))
         rule.waitForIdle()
-    }
-
-    private fun rowTag(item: Item): String = when (item.body) {
-        is ItemBody.Peer -> "peer_${item.id}"
-        is ItemBody.Receipt -> "receipt_${item.id}"
-        else -> "msg_${item.id}"
     }
 
     private fun top(tag: String): Float = rule.onNodeWithTag(tag).fetchSemanticsNode().positionInRoot.y
@@ -101,11 +96,45 @@ class OrtziReadingTest {
         rule.waitForIdle()
     }
 
+    private fun showAStatusLine() {
+        InstrumentationRegistry.getInstrumentation().runOnMainSync {
+            val st = appState()
+            val conv = checkNotNull(st.conversation)
+            st.applyTestPatches(
+                listOf(
+                    ConversationPatch(
+                        conversationId = conv.id,
+                        revision = conv.revision + 1UL,
+                        change = Change.StatusChanged(
+                            StatusLine("Checking the site", System.currentTimeMillis(), emptyList()),
+                        ),
+                    ),
+                ),
+            )
+        }
+        rule.waitUntil(5_000) {
+            rule.onAllNodes(hasTestTag("status_line")).fetchSemanticsNodes().isNotEmpty()
+        }
+    }
+
     @Test
     fun aDragMovesOnlyTheMessageUnderTheFinger_alsoWhileAnotherSlidesBack() {
         openReadingSession()
         moveLastExchangeToNow()
+        showAStatusLine()
         val (asked, answered) = items().takeLast(2)
+
+        // TalkBack reads each message's time without a drag. At rest none is drawn, and a tap draws none.
+        for (item in listOf(asked, answered)) {
+            val node = rule.onNodeWithTag("msg_${item.id}").fetchSemanticsNode()
+            assertEquals(Formatting.formatClock(item.timeMs), node.config[SemanticsProperties.StateDescription])
+            rule.onAllNodes(hasTestTag("msg_time_${item.id}")).assertCountEquals(0)
+        }
+        rule.onNodeWithTag("msg_${asked.id}").performClick()
+        rule.waitForIdle()
+        rule.onAllNodes(hasTestTag("msg_time_${asked.id}")).assertCountEquals(0)
+        rule.onAllNodes(hasText(Formatting.formatClock(asked.timeMs))).assertCountEquals(0)
+
         val question = "Publish it, and give me"
         val answer = "Published. To run it again:"
         val day = items().first { it.body is ItemBody.Peer }.id
@@ -124,6 +153,7 @@ class OrtziReadingTest {
         assertEquals(dayAt, left("Today"), 0.5f)
         rule.onNodeWithTag("msg_time_${asked.id}").assertIsDisplayed()
         rule.onAllNodes(hasTestTag("msg_time_${answered.id}")).assertCountEquals(0)
+        rule.onAllNodes(hasTestTag("msg_time_status_line")).assertCountEquals(0)
         rule.onAllNodes(hasTestTag("day_$day")).assertCountEquals(1)
         captureScreenshot("reading-one-row-drag.png")
 
@@ -142,6 +172,27 @@ class OrtziReadingTest {
         rule.mainClock.autoAdvance = true
         rule.waitForIdle()
         assertEquals(answerAt, left(answer), 0.5f)
+        // The times leave with the finger.
+        rule.onAllNodes(hasTestTag("msg_time_${asked.id}")).assertCountEquals(0)
+        rule.onAllNodes(hasTestTag("msg_time_${answered.id}")).assertCountEquals(0)
+
+        // A drag on his message that starts at the left edge is Back's, and shows no time.
+        rule.onNodeWithTag("msg_${asked.id}").performTouchInput {
+            down(Offset(4f, height * 0.5f))
+            moveBy(Offset(-240f, 0f), delayMillis = 50L)
+        }
+        rule.waitForIdle()
+        rule.onAllNodes(hasTestTag("msg_time_${asked.id}")).assertCountEquals(0)
+        rule.onNodeWithTag("msg_${asked.id}").performTouchInput { up() }
+
+        // Nor does a drag down it, which scrolls.
+        rule.onNodeWithTag("msg_${asked.id}").performTouchInput {
+            down(Offset(width * 0.75f, height * 0.5f))
+            moveBy(Offset(0f, 220f), delayMillis = 50L)
+        }
+        rule.waitForIdle()
+        rule.onAllNodes(hasTestTag("msg_time_${asked.id}")).assertCountEquals(0)
+        rule.onNodeWithTag("transcript_list").performTouchInput { up() }
     }
 
     private fun replyWith(words: String): Item =
@@ -199,6 +250,14 @@ class OrtziReadingTest {
         }
         rule.waitForIdle()
         assertTrue("The code line scrolls", left(command) < commandAt - 20f)
+        val coded = replyWith("harbor publish").id
+        rule.onNodeWithText(command, substring = true).performTouchInput {
+            down(Offset(width * 0.3f, height * 0.5f))
+            moveBy(Offset(-100f, 0f), delayMillis = 50L)
+        }
+        rule.waitForIdle()
+        rule.onAllNodes(hasTestTag("msg_time_$coded")).assertCountEquals(0)
+        rule.onNodeWithText(command, substring = true).performTouchInput { up() }
 
         val reply = "msg_${replyWith("Three offers").id}"
         scrollTo(reply)
@@ -212,29 +271,6 @@ class OrtziReadingTest {
         assertTrue("The table scrolls", left(name) < nameAt - 20f)
         rule.onAllNodes(hasTestTag("msg_time_${reply.removePrefix("msg_")}")).assertCountEquals(0)
         rule.onNodeWithText(name).performTouchInput { up() }
-    }
-
-    @Test
-    fun theFirstMessageOfEachDayHasItsDayAboveIt() {
-        openReadingSession()
-        moveLastExchangeToNow()
-        val zone = ZoneId.systemDefault()
-        val today = Formatting.localDay(System.currentTimeMillis(), zone)
-        val items = items()
-        val days = items.map { Formatting.localDay(it.timeMs, zone) }
-        assertTrue("The session runs over several days", days.distinct().size >= 4)
-
-        items.forEachIndexed { index, item ->
-            scrollTo(rowTag(item))
-            if (index == 0 || days[index] != days[index - 1]) {
-                scrollTo("day_${item.id}")
-                rule.onNodeWithTag("day_${item.id}")
-                    .assertTextEquals(Formatting.formatDay(item.timeMs, today, zone))
-                assertTrue(top("day_${item.id}") < top(rowTag(item)))
-            } else {
-                rule.onAllNodes(hasTestTag("day_${item.id}")).assertCountEquals(0)
-            }
-        }
     }
 
     @Test

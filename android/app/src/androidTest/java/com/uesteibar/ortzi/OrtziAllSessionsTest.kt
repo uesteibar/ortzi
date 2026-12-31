@@ -1,5 +1,6 @@
 package com.uesteibar.ortzi
 
+import android.os.ParcelFileDescriptor
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertCountEquals
@@ -19,6 +20,7 @@ import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeLeft
 import androidx.test.espresso.Espresso
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -50,6 +52,13 @@ class OrtziAllSessionsTest {
 
     private fun top(tag: String): Float =
         rule.onNodeWithTag(tag).fetchSemanticsNode().boundsInRoot.top
+
+    private fun captureShot(fileName: String) {
+        val pfd = InstrumentationRegistry.getInstrumentation()
+            .uiAutomation
+            .executeShellCommand("screencap -p /data/local/tmp/$fileName")
+        ParcelFileDescriptor.AutoCloseInputStream(pfd).use { it.readBytes() }
+    }
 
     private fun openBot(botId: String) {
         rule.onNodeWithTag("home_list").performScrollToNode(hasTestTag("bot_toggle_$botId"))
@@ -140,6 +149,12 @@ class OrtziAllSessionsTest {
         rule.onNodeWithTag("see_all_ledger").assertIsDisplayed()
         rule.onAllNodes(hasTestTag("see_all_ledger") and hasText("0")).assertCountEquals(0)
 
+        // A bot that goes away closes its See all.
+        seeAll("ledger")
+        deliver { bot -> bot.takeIf { it.id != "ledger" } }
+        await("home_list")
+        awaitGone("all_sessions")
+
         openBot("civic")
         assertTrue(!exists("see_all_civic"))
     }
@@ -185,8 +200,28 @@ class OrtziAllSessionsTest {
 
     @Test
     fun backFromADraftAndFromAChatStartedInAChat_goesStepByStep() {
+        val density = rule.activity.resources.displayMetrics.density
         openBot("orbit")
+        // An open Orbit leaves the empty project "Atlas" out. "See all" shows it, with its 48 dp "+".
+        rule.onNodeWithTag("home_list").performScrollToNode(hasTestTag("see_all_orbit"))
+        assertTrue(!exists("project_row_orbit:p_atlas"))
         seeAll("orbit")
+        rule.onNodeWithTag("all_list").performScrollToNode(hasTestTag("project_row_orbit:p_atlas"))
+        rule.onNodeWithTag("project_row_orbit:p_atlas").assertIsDisplayed()
+        rule.onNodeWithText("Atlas").assertIsDisplayed()
+        val plus = rule.onNodeWithTag("project_plus_orbit:p_atlas").assertIsDisplayed().fetchSemanticsNode()
+        assertTrue("Expected empty project '+' width >= 48dp", plus.layoutInfo.width / density >= 47.9f)
+        assertTrue("Expected empty project '+' height >= 48dp", plus.layoutInfo.height / density >= 47.9f)
+        captureShot("ortzi-i3-15-empty-project.png")
+
+        // Its "+" starts a draft for Orbit › Atlas.
+        rule.onNodeWithTag("project_plus_orbit:p_atlas").performClick()
+        await("draft_screen")
+        rule.onNodeWithContentDescription("Bot: Orbit. Change").assertIsDisplayed()
+        rule.onNodeWithContentDescription("Project: Atlas. Change").assertIsDisplayed()
+        rule.onNodeWithTag("draft_up").performClick()
+        await("all_list")
+
         rule.onNodeWithTag("all_plus").performClick()
         await("draft_screen")
         rule.onNodeWithTag("draft_up").performClick()
@@ -250,24 +285,21 @@ class OrtziAllSessionsTest {
     }
 
     @Test
-    fun aBotThatGoesAway_closesItsSeeAll() {
-        openBot("ledger")
-        seeAll("ledger")
-
-        deliver { bot -> bot.takeIf { it.id != "ledger" } }
-
-        await("home_list")
-        awaitGone("all_sessions")
-    }
-
-    @Test
-    fun theFirstRequest_atTheTopOfHome_showsWhereItCanBeSeen() {
+    fun theFirstRequestOrPin_atTheTopOfHome_showsWhereItCanBeSeen() {
         await("home_list")
         val start = checkNotNull(appState().roster)
         val quiet = start.copy(needsYou = emptyList(), pinned = emptyList())
         appState().deliverRosterAsCoreForTest(quiet)
         awaitGone("need_c_juno")
         rule.onNodeWithText("Bots").assertIsDisplayed()
+
+        // The first pin, which comes above the bots in the same way.
+        awaitGone("pin_s_trip")
+        appState().deliverRosterAsCoreForTest(quiet.copy(pinned = start.pinned))
+        await("pin_s_trip")
+        rule.onNodeWithText("Pinned").assertIsDisplayed()
+        appState().deliverRosterAsCoreForTest(quiet)
+        awaitGone("pin_s_trip")
 
         appState().deliverRosterAsCoreForTest(quiet.copy(needsYou = start.needsYou))
         await("need_c_juno")

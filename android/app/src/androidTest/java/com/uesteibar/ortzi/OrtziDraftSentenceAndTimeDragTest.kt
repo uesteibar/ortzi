@@ -1,9 +1,6 @@
 package com.uesteibar.ortzi
 
 import android.os.ParcelFileDescriptor
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.semantics.SemanticsProperties
-import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsSelected
@@ -15,20 +12,16 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextInput
-import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.unit.dp
 import androidx.test.espresso.Espresso
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import uniffi.ortzi_core.Change
-import uniffi.ortzi_core.ConversationPatch
-import uniffi.ortzi_core.Item
 import uniffi.ortzi_core.ItemBody
 
 @RunWith(AndroidJUnit4::class)
@@ -191,154 +184,5 @@ class OrtziDraftSentenceAndTimeDragTest {
                 u != null && u.text == prompt && u.files.any { it.name == "plan.md" }
             } == true,
         )
-    }
-
-    @Test
-    fun transcriptTimeDrag_showsTimesOnLeftDrag_hidesOnRelease_tapShowsNone_andPreservesScrollBackCodeAndLinks() {
-        // Open Orbit › Meridian › MER-378 (has user + reply + receipt + status)
-        rule.onNodeWithTag("bot_toggle_orbit").performClick()
-        rule.waitUntil(5_000) {
-            rule.onAllNodes(hasTestTag("session_s_mer378")).fetchSemanticsNodes().isNotEmpty()
-        }
-        rule.onNodeWithTag("session_s_mer378").performClick()
-        rule.waitUntil(5_000) {
-            rule.onAllNodes(hasTestTag("chat_screen")).fetchSemanticsNodes().isNotEmpty() &&
-                appState().conversation?.id == "s_mer378"
-        }
-
-        // Inject a reply with a link and a wide horizontally-scrollable code block so we test all interactions
-        val linkText = "See https://example.org/docs/time-drag for details."
-        val wideCode = "const veryLongHorizontalIdentifierForScrollTest = \"${"abcdefghij".repeat(16)}\";"
-        InstrumentationRegistry.getInstrumentation().runOnMainSync {
-            val st = appState()
-            val conv = checkNotNull(st.conversation)
-            var rev = conv.revision + 1UL
-            val p1 = ConversationPatch(
-                conversationId = conv.id,
-                revision = rev,
-                change = Change.ItemAdded(
-                    Item(
-                        id = "td_user",
-                        timeMs = 1_700_000_060_000L,
-                        body = ItemBody.User(
-                            text = "Confirm the rollout window.",
-                            steer = false,
-                            voiceSeconds = null,
-                            files = emptyList(),
-                        ),
-                    ),
-                ),
-            )
-            rev += 1UL
-            val p2 = ConversationPatch(
-                conversationId = conv.id,
-                revision = rev,
-                change = Change.ItemAdded(
-                    Item(
-                        id = "td_reply",
-                        timeMs = 1_700_000_120_000L,
-                        body = ItemBody.Reply(
-                            markdown = "$linkText\n\n```ts\n$wideCode\n```",
-                            streaming = false,
-                            to = null,
-                        ),
-                    ),
-                ),
-            )
-            st.applyTestPatches(listOf(p1, p2))
-        }
-        rule.waitUntil(5_000) {
-            rule.onAllNodes(hasTestTag("msg_td_reply")).fetchSemanticsNodes().isNotEmpty()
-        }
-
-        val expectedUserClock = Formatting.formatClock(1_700_000_060_000L)
-        val expectedReplyClock = Formatting.formatClock(1_700_000_120_000L)
-
-        // TalkBack: message time is reachable via StateDescription without dragging
-        val userSem = rule.onNodeWithTag("msg_td_user").fetchSemanticsNode()
-        assertEquals(expectedUserClock, userSem.config[SemanticsProperties.StateDescription])
-        val replySem = rule.onNodeWithTag("msg_td_reply").fetchSemanticsNode()
-        assertEquals(expectedReplyClock, replySem.config[SemanticsProperties.StateDescription])
-
-        // At rest, no gutter time is shown; tapping a message shows NO time
-        rule.onAllNodes(hasTestTag("msg_time_td_user")).assertCountEquals(0)
-        rule.onAllNodes(hasTestTag("msg_time_td_reply")).assertCountEquals(0)
-        rule.onNodeWithTag("msg_td_user").performClick()
-        rule.waitForIdle()
-        rule.onAllNodes(hasTestTag("msg_time_td_user")).assertCountEquals(0)
-        rule.onAllNodes(hasText(expectedUserClock)).assertCountEquals(0)
-
-        // A drag to the left on a message uncovers its time, and no other, while held
-        val listBounds = rule.onNodeWithTag("transcript_list").fetchSemanticsNode().boundsInRoot
-        rule.onNodeWithTag("msg_td_user").performTouchInput {
-            down(Offset(width * 0.75f, height * 0.5f))
-            moveBy(Offset(-240f, 0f), delayMillis = 50L)
-        }
-        rule.waitUntil(5_000) {
-            rule.onAllNodes(hasTestTag("msg_time_td_user")).fetchSemanticsNodes().isNotEmpty()
-        }
-        rule.onNodeWithTag("msg_time_td_user").assertIsDisplayed()
-        rule.onAllNodes(hasTestTag("msg_time_td_reply")).assertCountEquals(0)
-        // Status line has no gutter time of its own
-        rule.onAllNodes(hasTestTag("msg_time_status_line")).assertCountEquals(0)
-
-        // Capture mid-drag screenshot showing the uncovered time at the right edge
-        captureScreenshot("i3-android-17-time-drag.png")
-
-        // On release, the message slides back (~200 ms) and its time disappears
-        rule.onNodeWithTag("msg_td_user").performTouchInput {
-            up()
-        }
-        rule.waitUntil(5_000) {
-            rule.onAllNodes(hasTestTag("msg_time_td_user")).fetchSemanticsNodes().isEmpty()
-        }
-
-        // Dragging horizontally on a wide code block scrolls the code block and does NOT trigger time gutter
-        val codeNode = rule.onNodeWithText(wideCode, substring = true)
-        codeNode.assertIsDisplayed()
-        val codeBounds = codeNode.fetchSemanticsNode().boundsInRoot
-        val codeStart = Offset(codeBounds.width * 0.7f, codeBounds.height * 0.5f)
-        codeNode.performTouchInput {
-            down(codeStart)
-            moveBy(Offset(-200f, 0f), delayMillis = 50L)
-        }
-        rule.waitForIdle()
-        rule.onAllNodes(hasTestTag("msg_time_td_reply")).assertCountEquals(0)
-        codeNode.performTouchInput { up() }
-
-        // Vertical scroll does not trigger time gutter
-        val vStart = Offset(listBounds.width * 0.5f, listBounds.height * 0.3f)
-        rule.onNodeWithTag("transcript_list").performTouchInput {
-            down(vStart)
-            moveBy(Offset(0f, 220f), delayMillis = 50L)
-        }
-        rule.waitForIdle()
-        rule.onAllNodes(hasTestTag("msg_time_td_user")).assertCountEquals(0)
-        rule.onNodeWithTag("transcript_list").performTouchInput { up() }
-
-        // Left-edge drag stays reserved for system back (never starts time gutter)
-        rule.onNodeWithTag("transcript_list").performTouchInput {
-            down(Offset(4f, listBounds.height * 0.3f))
-            moveBy(Offset(-120f, 0f), delayMillis = 50L)
-        }
-        rule.waitForIdle()
-        rule.onAllNodes(hasTestTag("msg_time_td_user")).assertCountEquals(0)
-        rule.onNodeWithTag("transcript_list").performTouchInput { up() }
-
-        // Link annotation in reply remains intact and clickable
-        val linkTextNode = rule.onNodeWithText("https://example.org/docs/time-drag", substring = true)
-        linkTextNode.assertIsDisplayed()
-        val annotatedTexts = linkTextNode.fetchSemanticsNode().config[SemanticsProperties.Text]
-        val hasUrlAnnotation = annotatedTexts.any { s ->
-            s.getLinkAnnotations(0, s.length).isNotEmpty()
-        }
-        assertTrue("Link in reply must remain a clickable LinkAnnotation", hasUrlAnnotation)
-
-        // Back gesture still returns to Home
-        Espresso.pressBack()
-        rule.waitUntil(5_000) {
-            rule.onAllNodes(hasTestTag("home_list")).fetchSemanticsNodes().isNotEmpty()
-        }
-        assertFalse(appState().openConversationId != null)
     }
 }

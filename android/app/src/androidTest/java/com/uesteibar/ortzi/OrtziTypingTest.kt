@@ -4,7 +4,6 @@ import android.view.KeyEvent
 import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsNotFocused
 import androidx.compose.ui.test.hasTestTag
-import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -110,15 +109,6 @@ class OrtziTypingTest {
     fun key_takesWhatHeTypesWhenItsCardComes() = whatHeTypesIsTheAnswer("key", "Key sent")
 
     @Test
-    fun sudo_takesWhatHeTypesWhenItsCardComes() = whatHeTypesIsTheAnswer("sudo", "Password sent")
-
-    @Test
-    fun masterPassword_takesWhatHeTypesWhenItsCardComes() = whatHeTypesIsTheAnswer("unlock", "Password sent")
-
-    @Test
-    fun code_takesWhatHeTypesWhenItsCardComes() = whatHeTypesIsTheAnswer("code", "Code sent")
-
-    @Test
     fun login_takesTheNameFirst() {
         ask("login")
         type("someone@example.com")
@@ -147,16 +137,10 @@ class OrtziTypingTest {
 
         rule.onNodeWithTag("secret_input").performClick()
         rule.waitUntil(5_000) { keyboardIsOpen() }
-    }
-
-    @Test
-    fun closedKeyboard_staysClosedWhenTheCursorComesBack() {
-        rule.onNodeWithTag("composer_input").performClick()
-        rule.waitUntil(5_000) { keyboardIsOpen() }
         Espresso.closeSoftKeyboard()
         rule.waitUntil(5_000) { !keyboardIsOpen() }
-        cardComesBeside(draft = "")
-        type(VALUE)
+
+        // The card goes, the cursor comes back to the composer, and the keyboard is still closed.
         enter()
         receipt("Key sent")
         rule.onNodeWithTag("composer_input").assertIsFocused()

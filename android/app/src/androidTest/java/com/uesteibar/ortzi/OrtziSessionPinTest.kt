@@ -6,7 +6,6 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.longClick
-import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -14,7 +13,6 @@ import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeLeft
-import androidx.test.espresso.Espresso
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -61,7 +59,7 @@ class OrtziSessionPinTest {
     }
 
     @Test
-    fun pinnedSection_standsBetweenNeedsYouAndBots_andItsRowOpensTheSession() {
+    fun pinnedSection_opensArchivesUnpinsAndPins_andGoesWithTheLastPin() {
         await("pin_s_trip")
         rule.onNodeWithTag("pin_s_ortzi_shape").assertIsDisplayed()
         val needsYou = rule.onNodeWithText("Needs you").fetchSemanticsNode().boundsInRoot
@@ -72,26 +70,18 @@ class OrtziSessionPinTest {
 
         rule.onNodeWithTag("pin_s_trip").performClick()
         rule.waitUntil(5_000) { appState().conversation?.id == "s_trip" }
-    }
-
-    @Test
-    fun firstPin_atTheTopOfHome_showsWhereItCanBeSeen() {
+        await("chat_screen")
+        rule.onNodeWithTag("chat_up").performClick()
         await("pin_s_trip")
-        val start = checkNotNull(appState().roster)
-        // Nothing needs him, so the bots stand at the top of the list.
-        appState().deliverRosterAsCoreForTest(start.copy(needsYou = emptyList(), pinned = emptyList()))
+
+        rule.onNodeWithTag("pin_s_trip").performTouchInput {
+            swipeLeft(startX = width * 0.82f, endX = width * 0.15f, durationMillis = 320L)
+        }
+        await("home_snackbar")
         awaitGone("pin_s_trip")
-        rule.onNodeWithText("Bots").assertIsDisplayed()
-
-        appState().deliverRosterAsCoreForTest(start.copy(needsYou = emptyList()))
-
+        rule.onNodeWithTag("snackbar_undo").performClick()
         await("pin_s_trip")
-        rule.onNodeWithText("Pinned").assertIsDisplayed()
-    }
 
-    @Test
-    fun longPress_unpinsAndPins_andTheSectionGoesWithTheLastPin() {
-        await("pin_s_trip")
         longPress("pin_s_trip")
         rule.onNodeWithText("Unpin").performClick()
         awaitGone("pin_s_trip")
@@ -111,48 +101,6 @@ class OrtziSessionPinTest {
         assertTrue(exists("session_pin_s_mer366"))
     }
 
-    private fun askForKey() {
-        await("composer_input")
-        rule.onNodeWithTag("composer_input").performTextInput("ask key")
-        rule.onNodeWithContentDescription("Send").performClick()
-        await("request_card")
-        Espresso.closeSoftKeyboard()
-    }
-
-    @Test
-    fun pinnedSession_thatWaitsForHim_showsItsCard() {
-        await("pin_s_trip")
-        rule.onNodeWithTag("pin_s_trip").performClick()
-        askForKey()
-
-        rule.onNodeWithTag("chat_up").performClick()
-        await("pin_s_trip")
-        rule.onNodeWithTag("pin_s_trip").performClick()
-        await("request_card")
-        rule.onNodeWithTag("secret_input").assertIsDisplayed()
-    }
-
-    @Test
-    fun archivedSession_onceRestored_showsACard() {
-        openArchivedFromSearch()
-        await("chat_archived")
-        rule.onNodeWithTag("chat_restore").performClick()
-        askForKey()
-        rule.onNodeWithTag("secret_input").assertIsDisplayed()
-    }
-
-    @Test
-    fun pinnedRow_swipeArchivesAndUndoBringsItBack() {
-        await("pin_s_trip")
-        rule.onNodeWithTag("pin_s_trip").performTouchInput {
-            swipeLeft(startX = width * 0.82f, endX = width * 0.15f, durationMillis = 320L)
-        }
-        await("home_snackbar")
-        awaitGone("pin_s_trip")
-        rule.onNodeWithTag("snackbar_undo").performClick()
-        await("pin_s_trip")
-    }
-
     @Test
     fun archivedSession_opensFromSearchWithoutAnInput_andRestoreGivesItBack() {
         openArchivedFromSearch()
@@ -161,25 +109,20 @@ class OrtziSessionPinTest {
         rule.onNodeWithText("Send a push when a session waits for an answer.").assertIsDisplayed()
         rule.onAllNodes(hasTestTag("composer_box")).assertCountEquals(0)
 
+        // Back from a new session that was started here returns to this chat.
+        rule.onNodeWithTag("chat_plus").performClick()
+        await("draft_screen")
+        rule.onNodeWithTag("draft_up").performClick()
+        await("chat_archived")
+        awaitGone("draft_screen")
+        assertTrue(appState().openConversationId == "s_mer90")
+
         rule.onNodeWithTag("chat_restore").performClick()
         await("composer_box")
         rule.onAllNodes(hasTestTag("chat_archived")).assertCountEquals(0)
 
         rule.onNodeWithTag("chat_up").performClick()
         await("pin_s_mer90")
-    }
-
-    @Test
-    fun backFromANewSessionStartedInAnArchivedChat_returnsToIt() {
-        openArchivedFromSearch()
-        await("chat_archived")
-        rule.onNodeWithTag("chat_plus").performClick()
-        await("draft_screen")
-
-        rule.onNodeWithTag("draft_up").performClick()
-
-        await("chat_archived")
-        assertTrue(appState().openConversationId == "s_mer90")
     }
 
     private companion object {

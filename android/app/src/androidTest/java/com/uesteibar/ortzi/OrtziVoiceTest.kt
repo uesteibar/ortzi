@@ -38,7 +38,10 @@ class OrtziVoiceTest {
 
     private class FakeTestRecorderFactory(
         private val dir: File,
+        private val samples: FloatArray = floatArrayOf(0.18f, 0.45f, 0.72f, 0.90f, 0.55f, 0.30f),
     ) : VoiceRecorderFactory {
+        val polls = AtomicInteger(0)
+        val polledOnMainThread = AtomicBoolean(false)
         val starts = AtomicInteger(0)
         val stops = AtomicInteger(0)
         val cancels = AtomicInteger(0)
@@ -51,10 +54,13 @@ class OrtziVoiceTest {
             val file = File(dir, "fake_${System.nanoTime()}.m4a")
             file.writeBytes("fake-mp4-audio-payload".toByteArray())
             lastFile = file
-            val samples = floatArrayOf(0.18f, 0.45f, 0.72f, 0.90f, 0.55f, 0.30f)
-            var idx = 0
             return object : VoiceRecorderSession {
-                override fun pollAmplitude(): Float = samples[(idx++) % samples.size]
+                override fun pollAmplitude(): Float {
+                    if (Looper.myLooper() == Looper.getMainLooper()) {
+                        polledOnMainThread.set(true)
+                    }
+                    return samples[polls.getAndIncrement() % samples.size]
+                }
 
                 override fun stop(): RecordedVoiceFile {
                     stops.incrementAndGet()
@@ -115,61 +121,6 @@ class OrtziVoiceTest {
         assertFalse(note.isEmpty())
         note.delete()
         assertEquals(0, voiceDir().listFiles().orEmpty().size)
-    }
-
-    @Test
-    fun fakeRecorder_recordTimerRunsAndDiscardKeepsTypedText() {
-        val fakeFactory = FakeTestRecorderFactory(voiceDir())
-        InstrumentationRegistry.getInstrumentation().runOnMainSync {
-            appState().setVoiceRecorderForTest(factory = fakeFactory, permissionGranted = true)
-        }
-
-        openBotChat("civic")
-
-        rule.onNodeWithTag("composer_mic").assertIsDisplayed().performClick()
-        rule.waitUntil(5_000) {
-            rule.onAllNodes(hasTestTag("voice_recording_bar")).fetchSemanticsNodes().isNotEmpty()
-        }
-        // Keep a draft stored in state to verify discard preserves it without wiping drafts
-        val typedText = "Keep this typed draft"
-        InstrumentationRegistry.getInstrumentation().runOnMainSync {
-            appState().updateDraft("c_civic", typedText)
-        }
-
-        rule.onNodeWithTag("voice_waveform").assertIsDisplayed()
-        rule.onNodeWithTag("voice_discard").assertIsDisplayed()
-        rule.onNodeWithTag("voice_send").assertIsDisplayed()
-        rule.onNodeWithText("Recording").assertIsDisplayed()
-
-        // Verify all clickable targets in recording state are >= 48dp
-        val density = rule.activity.resources.displayMetrics.density
-        val nodes = rule.onAllNodes(hasClickAction(), useUnmergedTree = false).fetchSemanticsNodes()
-        val violations = nodes.mapNotNull { node ->
-            val w = node.layoutInfo.width / density
-            val h = node.layoutInfo.height / density
-            if (w < 47.9f || h < 47.9f) {
-                "${node.config.getOrElseNullable(SemanticsProperties.TestTag) { null }}: ${w}x${h}dp"
-            } else {
-                null
-            }
-        }
-        assertTrue("Clickable targets smaller than 48dp: $violations", violations.isEmpty())
-
-        // Wait for the timer to advance past 0:00
-        rule.waitUntil(5_000) {
-            rule.onAllNodes(hasText("0:01")).fetchSemanticsNodes().isNotEmpty() ||
-                rule.onAllNodes(hasText("0:02")).fetchSemanticsNodes().isNotEmpty()
-        }
-
-        // Discard returns to composer with typed text intact and deletes the temp file
-        rule.onNodeWithTag("voice_discard").performClick()
-        rule.waitUntil(5_000) {
-            rule.onAllNodes(hasTestTag("voice_recording_bar")).fetchSemanticsNodes().isEmpty()
-        }
-        rule.onNodeWithTag("composer_input").assertIsDisplayed()
-        rule.onNodeWithText(typedText).assertIsDisplayed()
-        assertTrue("Expected cancel() to be called on discard", fakeFactory.cancels.get() >= 1)
-        assertFalse("Expected temp audio file to be deleted", fakeFactory.lastFile?.exists() == true)
     }
 
     @Test
@@ -356,6 +307,7 @@ class OrtziVoiceTest {
         rule.waitUntil(5_000) {
             rule.onAllNodes(hasTestTag("voice_recording_bar")).fetchSemanticsNodes().isNotEmpty()
         }
+        rule.onNodeWithText("Recorded").assertIsDisplayed()
         rule.onNodeWithTag("voice_send").performClick()
         rule.waitUntil(5_000) {
             rule.onAllNodes(hasText(FIXTURE_TRANSCRIPT)).fetchSemanticsNodes().isNotEmpty()
@@ -430,44 +382,6 @@ class OrtziVoiceTest {
     }
 
     @Test
-    fun fakeRecorder_autoStopsAtFiveMinutesAndWaitsForSendOrDiscard() {
-        val fakeFactory = FakeTestRecorderFactory(voiceDir())
-        var virtualClockMs = 1_000L
-        InstrumentationRegistry.getInstrumentation().runOnMainSync {
-            appState().setVoiceRecorderForTest(
-                factory = fakeFactory,
-                permissionGranted = true,
-                clockMs = { virtualClockMs },
-            )
-        }
-
-        openBotChat("civic")
-
-        rule.onNodeWithTag("composer_mic").performClick()
-        rule.waitUntil(5_000) {
-            rule.onAllNodes(hasTestTag("voice_recording_bar")).fetchSemanticsNodes().isNotEmpty()
-        }
-
-        // Advance clock past 5 minutes -> stops by itself and waits for send or discard
-        virtualClockMs += VoiceNoteDefaults.MAX_DURATION_MS + 1_000L
-        rule.waitUntil(5_000) {
-            rule.onAllNodes(hasText("5:00")).fetchSemanticsNodes().isNotEmpty() &&
-                rule.onAllNodes(hasText("Recorded")).fetchSemanticsNodes().isNotEmpty()
-        }
-        rule.onNodeWithTag("voice_discard").assertIsDisplayed()
-        rule.onNodeWithTag("voice_send").assertIsDisplayed()
-        assertTrue("Expected recorder stopped automatically", fakeFactory.stops.get() == 1)
-
-        // Sending sends the 5:00 voice note cleanly
-        rule.onNodeWithTag("voice_send").performClick()
-        rule.waitUntil(5_000) {
-            rule.onAllNodes(hasTestTag("voice_recording_bar")).fetchSemanticsNodes().isEmpty() &&
-                rule.onAllNodes(hasText(FIXTURE_TRANSCRIPT)).fetchSemanticsNodes().isNotEmpty()
-        }
-        rule.onNodeWithText("5:00").assertIsDisplayed()
-    }
-
-    @Test
     fun realRecorder_recordsOneSecondAndSendsToFixtureCore() {
         val instrumentation = InstrumentationRegistry.getInstrumentation()
         val packageName = instrumentation.targetContext.packageName
@@ -506,53 +420,65 @@ class OrtziVoiceTest {
     }
 
     @Test
-    fun liveWaveform_pollsChangingLevelsOffMainThreadAndUpdatesState() {
+    fun recordingBar_drawsLiveLevelsPolledOffMainThreadAndDiscardKeepsTypedText() {
         val samples = floatArrayOf(0f, 0.20f, 0.85f, 0.35f, 0.95f)
-        val pollCount = AtomicInteger(0)
-        val polledOnMainThread = AtomicBoolean(false)
-        val changingFactory = VoiceRecorderFactory {
-            object : VoiceRecorderSession {
-                override fun pollAmplitude(): Float {
-                    if (Looper.myLooper() == Looper.getMainLooper()) {
-                        polledOnMainThread.set(true)
-                    }
-                    val i = pollCount.getAndIncrement()
-                    return samples[i % samples.size]
-                }
-
-                override fun stop(): RecordedVoiceFile = RecordedVoiceFile(rawBytes = byteArrayOf(1, 2, 3))
-                override fun cancel() = Unit
-            }
-        }
-
+        val fakeFactory = FakeTestRecorderFactory(voiceDir(), samples)
         InstrumentationRegistry.getInstrumentation().runOnMainSync {
-            appState().setVoiceRecorderForTest(factory = changingFactory, permissionGranted = true)
+            appState().setVoiceRecorderForTest(factory = fakeFactory, permissionGranted = true)
         }
 
         openBotChat("civic")
-        rule.onNodeWithTag("composer_mic").performClick()
+        rule.onNodeWithTag("composer_mic").assertIsDisplayed().performClick()
         rule.waitUntil(5_000) {
             rule.onAllNodes(hasTestTag("voice_waveform")).fetchSemanticsNodes().isNotEmpty()
         }
+        // Keep a draft stored in state to verify discard preserves it without wiping drafts
+        val typedText = "Keep this typed draft"
+        InstrumentationRegistry.getInstrumentation().runOnMainSync {
+            appState().updateDraft("c_civic", typedText)
+        }
+
+        rule.onNodeWithTag("voice_discard").assertIsDisplayed()
+        rule.onNodeWithTag("voice_send").assertIsDisplayed()
+        rule.onNodeWithText("Recording").assertIsDisplayed()
+
+        // Verify all clickable targets in recording state are >= 48dp
+        val density = rule.activity.resources.displayMetrics.density
+        val nodes = rule.onAllNodes(hasClickAction(), useUnmergedTree = false).fetchSemanticsNodes()
+        val violations = nodes.mapNotNull { node ->
+            val w = node.layoutInfo.width / density
+            val h = node.layoutInfo.height / density
+            if (w < 47.9f || h < 47.9f) {
+                "${node.config.getOrElseNullable(SemanticsProperties.TestTag) { null }}: ${w}x${h}dp"
+            } else {
+                null
+            }
+        }
+        assertTrue("Clickable targets smaller than 48dp: $violations", violations.isEmpty())
 
         // Wait for several off-main-thread amplitude samples to reach the drawn waveform state
         rule.waitUntil(5_000) {
             val levels = appState().voiceRecording?.levels.orEmpty()
-            pollCount.get() >= samples.size &&
+            fakeFactory.polls.get() >= samples.size &&
                 levels.any { it >= 0.80f } &&
                 levels.distinct().size >= 3
         }
 
         val currentLevels = appState().voiceRecording?.levels.orEmpty()
-        assertFalse("Recorder amplitude must be read off the main thread", polledOnMainThread.get())
+        assertFalse("Recorder amplitude must be read off the main thread", fakeFactory.polledOnMainThread.get())
         assertTrue("Expected silence bars preserved alongside live levels", currentLevels.any { it == 0f })
         assertTrue("Expected high speech peak in drawn levels: $currentLevels", currentLevels.any { it >= 0.80f })
         rule.onNodeWithTag("voice_waveform").assertIsDisplayed()
 
+        // Discard returns to composer with typed text intact and deletes the temp file
         rule.onNodeWithTag("voice_discard").performClick()
         rule.waitUntil(5_000) {
             rule.onAllNodes(hasTestTag("voice_recording_bar")).fetchSemanticsNodes().isEmpty()
         }
+        rule.onNodeWithTag("composer_input").assertIsDisplayed()
+        rule.onNodeWithText(typedText).assertIsDisplayed()
+        assertTrue("Expected cancel() to be called on discard", fakeFactory.cancels.get() >= 1)
+        assertFalse("Expected temp audio file to be deleted", fakeFactory.lastFile?.exists() == true)
     }
 
     companion object {

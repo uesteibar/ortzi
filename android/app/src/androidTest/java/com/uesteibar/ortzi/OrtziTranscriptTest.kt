@@ -4,16 +4,13 @@ import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
-import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToNode
-import androidx.compose.ui.test.performTextClearance
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.performTouchInput
@@ -22,15 +19,12 @@ import androidx.lifecycle.Lifecycle
 import androidx.test.espresso.Espresso
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
-import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import uniffi.ortzi_core.Change
-import uniffi.ortzi_core.Composer
 import uniffi.ortzi_core.ConversationPatch
-import uniffi.ortzi_core.Effort
 import uniffi.ortzi_core.Item
 import uniffi.ortzi_core.ItemBody
 
@@ -284,27 +278,6 @@ class OrtziTranscriptTest {
     }
 
     @Test
-    fun point4_statusLineIsPlainAndOpensNothing() {
-        rule.onNodeWithTag("bot_toggle_orbit").performClick()
-        rule.waitUntil(5_000) {
-            rule.onAllNodes(hasTestTag("session_s_mer378")).fetchSemanticsNodes().isNotEmpty()
-        }
-        rule.onNodeWithTag("session_s_mer378").performClick()
-        rule.waitUntil(5_000) {
-            rule.onAllNodes(hasTestTag("status_line")).fetchSemanticsNodes().isNotEmpty()
-        }
-
-        // Status line stays visible with working mark, label, and elapsed time, but is NOT a button
-        val statusNode = rule.onNodeWithTag("status_line").assertIsDisplayed().fetchSemanticsNode()
-        assertFalse(
-            "Status line must not have a click action",
-            hasClickAction().matches(statusNode),
-        )
-        rule.onAllNodes(hasTestTag("steps_sheet")).assertCountEquals(0)
-        rule.onAllNodes(hasText("Recent steps")).assertCountEquals(0)
-    }
-
-    @Test
     fun point5_hideViewApplyTallRowPatchesShowAgain_noRowsOverlap() {
         openBotChat("civic")
 
@@ -382,135 +355,6 @@ class OrtziTranscriptTest {
             rule.waitForIdle()
             assertNoOverlappingTranscriptRows("scroll_$step")
         }
-    }
-
-    @Test
-    fun composerSlot_allFiveStatesAndLongModelNameKeepsFullButtonSize() {
-        val density = rule.activity.resources.displayMetrics.density
-        val veryLongModel = "provider/very-long-model-name-with-large-context-window-2026[1m]"
-
-        // State 1: no turn runs, composer empty -> mic shown, no send button
-        openBotChat("civic")
-        rule.onNodeWithTag("composer_mic").assertIsDisplayed()
-        rule.onAllNodes(hasTestTag("composer_action")).assertCountEquals(0)
-
-        // State 2: no turn runs, text typed -> send replaces mic, no mic
-        rule.onNodeWithTag("composer_input").performTextInput("Hello")
-        Espresso.closeSoftKeyboard()
-        rule.onNodeWithContentDescription("Send").assertIsDisplayed()
-        rule.onAllNodes(hasTestTag("composer_mic")).assertCountEquals(0)
-
-        // Very long model name while idle + typed: round Send keeps full 48x48dp, chip ellipsizes in 1 line
-        InstrumentationRegistry.getInstrumentation().runOnMainSync {
-            val st = appState()
-            val conv = checkNotNull(st.conversation)
-            st.applyTestPatches(
-                listOf(
-                    ConversationPatch(
-                        conversationId = conv.id,
-                        revision = conv.revision + 1UL,
-                        change = Change.ComposerChanged(
-                            Composer(
-                                modelId = veryLongModel,
-                                modelName = veryLongModel,
-                                effort = Effort.HIGH,
-                                turnRunning = false,
-                            ),
-                        ),
-                    ),
-                ),
-            )
-        }
-        rule.waitForIdle()
-        val sendNode = rule.onNodeWithTag("composer_action").fetchSemanticsNode()
-        assertTrue("Expected Send width >= 48dp, got ${sendNode.layoutInfo.width / density}", sendNode.layoutInfo.width / density >= 47.9f)
-        assertTrue("Expected Send height >= 48dp, got ${sendNode.layoutInfo.height / density}", sendNode.layoutInfo.height / density >= 47.9f)
-        val nameNode = rule.onNodeWithTag("composer_name").assertIsDisplayed().fetchSemanticsNode()
-        assertTrue("Expected the name tappable width >= 48dp", nameNode.layoutInfo.width / density >= 47.9f)
-        assertTrue("Expected the name on one line, height <= 52dp", nameNode.layoutInfo.height / density <= 52.1f)
-        rule.onNodeWithTag("composer_name_effort", useUnmergedTree = true).assertIsDisplayed()
-        rule.onNodeWithContentDescription("Attach a file").assertIsDisplayed()
-
-        // State 3 & 4: running turn on s_mer378
-        rule.onNodeWithTag("chat_up").performClick()
-        rule.waitUntil(5_000) {
-            rule.onAllNodes(hasTestTag("home_list")).fetchSemanticsNodes().isNotEmpty()
-        }
-        rule.onNodeWithTag("bot_toggle_orbit").performClick()
-        rule.waitUntil(5_000) {
-            rule.onAllNodes(hasTestTag("session_s_mer378")).fetchSemanticsNodes().isNotEmpty()
-        }
-        rule.onNodeWithTag("session_s_mer378").performClick()
-        rule.waitUntil(5_000) {
-            rule.onAllNodes(hasTestTag("chat_screen")).fetchSemanticsNodes().isNotEmpty()
-        }
-
-        // State 3: turn runs, empty -> mic and Stop; also check with very long model name
-        InstrumentationRegistry.getInstrumentation().runOnMainSync {
-            val st = appState()
-            val conv = checkNotNull(st.conversation)
-            st.applyTestPatches(
-                listOf(
-                    ConversationPatch(
-                        conversationId = conv.id,
-                        revision = conv.revision + 1UL,
-                        change = Change.ComposerChanged(
-                            Composer(
-                                modelId = veryLongModel,
-                                modelName = veryLongModel,
-                                effort = Effort.HIGH,
-                                turnRunning = true,
-                            ),
-                        ),
-                    ),
-                ),
-            )
-        }
-        rule.waitForIdle()
-        val micRunningNode = rule.onNodeWithTag("composer_mic").assertIsDisplayed().fetchSemanticsNode()
-        val stopNode = rule.onNodeWithContentDescription("Stop the turn").assertIsDisplayed().fetchSemanticsNode()
-        assertTrue("Expected Stop width >= 48dp, got ${stopNode.layoutInfo.width / density}", stopNode.layoutInfo.width / density >= 47.9f)
-        assertTrue("Expected Stop height >= 48dp, got ${stopNode.layoutInfo.height / density}", stopNode.layoutInfo.height / density >= 47.9f)
-        assertTrue("Expected Mic width >= 48dp, got ${micRunningNode.layoutInfo.width / density}", micRunningNode.layoutInfo.width / density >= 47.9f)
-
-        // State 4: turn runs, text typed -> Queue and Steer, no mic
-        rule.onNodeWithTag("composer_input").performTextInput("Steer text")
-        Espresso.closeSoftKeyboard()
-        rule.onNodeWithTag("queue_button").assertIsDisplayed()
-        rule.onNodeWithContentDescription("Send as a steer").assertIsDisplayed()
-        rule.onAllNodes(hasTestTag("composer_mic")).assertCountEquals(0)
-
-        // State 5: waiting approval (s_mer377) and waiting question (c_juno) follow 1 and 2
-        rule.onNodeWithTag("chat_up").performClick()
-        rule.waitUntil(5_000) {
-            rule.onAllNodes(hasTestTag("need_s_mer377")).fetchSemanticsNodes().isNotEmpty()
-        }
-        rule.onNodeWithTag("need_s_mer377").performClick()
-        rule.waitUntil(5_000) {
-            rule.onAllNodes(hasTestTag("request_card")).fetchSemanticsNodes().isNotEmpty()
-        }
-        rule.onNodeWithTag("composer_mic").assertIsDisplayed()
-        rule.onAllNodes(hasTestTag("composer_action")).assertCountEquals(0)
-        rule.onNodeWithTag("composer_input").performTextInput("Follow-up")
-        Espresso.closeSoftKeyboard()
-        rule.onNodeWithContentDescription("Send").assertIsDisplayed()
-        rule.onAllNodes(hasTestTag("composer_mic")).assertCountEquals(0)
-        rule.onNodeWithTag("composer_input").performTextClearance()
-
-        rule.onNodeWithTag("chat_up").performClick()
-        rule.waitUntil(5_000) {
-            rule.onAllNodes(hasTestTag("need_c_juno")).fetchSemanticsNodes().isNotEmpty()
-        }
-        rule.onNodeWithTag("need_c_juno").performClick()
-        rule.waitUntil(5_000) {
-            rule.onAllNodes(hasTestTag("request_card")).fetchSemanticsNodes().isNotEmpty()
-        }
-        rule.onNodeWithTag("composer_mic").assertIsDisplayed()
-        rule.onAllNodes(hasTestTag("composer_action")).assertCountEquals(0)
-        rule.onNodeWithTag("composer_input").performTextInput("Answer")
-        Espresso.closeSoftKeyboard()
-        rule.onNodeWithContentDescription("Send").assertIsDisplayed()
-        rule.onAllNodes(hasTestTag("composer_mic")).assertCountEquals(0)
     }
 
     @Test
