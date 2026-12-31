@@ -109,8 +109,8 @@ impl Catalog {
                     let mark = (places[start].0, places[start + term.len() - 1].1);
                     return Some((at, false, skill, mark));
                 }
-                let told = term.len() >= ABOUT_FROM
-                    && Text::new(&skill.about).starts_a_word_with(term);
+                let told =
+                    term.len() >= ABOUT_FROM && Text::new(&skill.about).starts_a_word_with(term);
                 told.then_some((At::MidWord, true, skill, (0, 0)))
             })
             .collect();

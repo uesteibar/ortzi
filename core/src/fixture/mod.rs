@@ -1,12 +1,14 @@
 //! A backend without a gateway: the sample content of the approved mock, and scripted turns.
 
 mod asks;
+mod catalog;
 mod data;
 mod plans;
 
 use std::collections::HashMap;
 
 use crate::backend::{Attached, Backend, Command, Event, Stager, Stopper, Transcriber};
+use crate::slash::Scope;
 use crate::state::{Conv, World};
 use crate::view::{ApprovalDecision, Attachment, Item, Request, Task, VoiceNote};
 use crate::{OrtziError, files};
@@ -210,6 +212,9 @@ impl Backend for FixtureBackend {
                 Vec::new()
             }
             Command::Load { conversation_id } => {
+                // As on a gateway: ahead of a command that he sends while a turn runs.
+                let scope = Scope::Conversation(conversation_id.clone());
+                world.catalogs.entry(scope).or_insert_with(catalog::catalog);
                 self.end_a_task(world, &conversation_id, now_ms);
                 Vec::new()
             }
@@ -291,8 +296,11 @@ impl Backend for FixtureBackend {
             | Command::SetUnread { .. }
             // The core has set them already, and nothing here refuses a setting.
             | Command::SetApproval { .. }
-            | Command::ReadApprovalMode { .. }
-            | Command::ReadCatalog { .. } => Vec::new(),
+            | Command::ReadApprovalMode { .. } => Vec::new(),
+            Command::ReadCatalog { scope } => {
+                world.catalogs.entry(scope).or_insert_with(catalog::catalog);
+                Vec::new()
+            }
             // Nothing refuses a level here, so it is taken, and remembered, as it is chosen.
             Command::SetEffort {
                 conversation_id,

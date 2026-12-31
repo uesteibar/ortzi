@@ -81,7 +81,14 @@ fn a_slash_alone_lists_the_most_used_first_without_the_unused_that_came_with_her
 
     assert_eq!(
         names(&list),
-        ["annotate", "notes", "kept", "release-notes", "weather", "atlas"]
+        [
+            "annotate",
+            "notes",
+            "kept",
+            "release-notes",
+            "weather",
+            "atlas"
+        ]
     );
     assert_eq!(list.rows[0].about, "Mark up a picture");
     assert!(list.rows.iter().all(|row| marked(row).is_empty()));
@@ -89,10 +96,7 @@ fn a_slash_alone_lists_the_most_used_first_without_the_unused_that_came_with_her
 
 #[test]
 fn skills_used_as_often_are_listed_by_name() {
-    let same = catalog(&[
-        ("zulu", "Last", 1, "local"),
-        ("alfa", "First", 1, "local"),
-    ]);
+    let same = catalog(&[("zulu", "Last", 1, "local"), ("alfa", "First", 1, "local")]);
     let harness = opened(&FakeGateway::start(with_catalog(same)), CHAT);
 
     assert_eq!(names(&listed(&harness, "/", CHAT)), ["alfa", "zulu"]);
@@ -149,7 +153,16 @@ fn only_a_name_in_the_making_at_the_start_has_a_list() {
     let harness = opened(&FakeGateway::start(with_catalog(skills())), CHAT);
     listed(&harness, "/", CHAT);
 
-    for text in ["", "notes", " /no", "see /notes", "/notes now", "/no\n", "/usr/bin", "//"] {
+    for text in [
+        "",
+        "notes",
+        " /no",
+        "see /notes",
+        "/notes now",
+        "/no\n",
+        "/usr/bin",
+        "//",
+    ] {
         let list = asked(&harness, text, CHAT);
         assert!(list.rows.is_empty() && !list.loading, "{text:?}");
     }
@@ -248,7 +261,10 @@ fn a_gateway_that_refuses_the_catalog_has_no_list_and_is_not_asked_at_each_key()
     for text in ["/n", "/no", "/not"] {
         asked(&harness, text, CHAT);
     }
-    harness.core.send(CHAT.into(), "/notes x".into(), None).unwrap();
+    harness
+        .core
+        .send(CHAT.into(), "/notes x".into(), None)
+        .unwrap();
 
     assert_eq!(gateway.called(SUBMIT)["text"], "/notes x");
     assert_eq!(gateway.calls(CATALOG), 0);
@@ -273,7 +289,13 @@ fn during_a_turn_a_skill_or_a_command_waits_in_the_queue() {
 
 #[test]
 fn during_a_turn_any_other_text_still_steers() {
-    for text in ["/usr/bin is a folder", "/nope", "/notesy", "see /notes", "notes"] {
+    for text in [
+        "/usr/bin is a folder",
+        "/nope",
+        "/notesy",
+        "see /notes",
+        "notes",
+    ] {
         let gateway = FakeGateway::start(with_catalog(skills()));
         let harness = mid_turn(&gateway, "slow");
         assert!(!listed(&harness, text, "slow").waits, "{text:?}");
