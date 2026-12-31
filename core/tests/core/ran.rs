@@ -182,6 +182,29 @@ fn the_line_at_the_end_stays_there_when_the_rows_are_written_anew() {
     wait_for_lines(&harness, CHAT, &["user: Hello.", "reply: Said anew.", LINE]);
 }
 
+/// The group of the subagents hangs from the row of a call, which can be the last one.
+#[test]
+fn a_command_after_subagents_that_were_started_stands_below_them() {
+    let gateway = FakeGateway::start(state("slow"));
+    let call = json!({"role": "tool", "name": "delegate_task", "tool_call_id": "c1",
+        "timestamp": 1.0, "args": {"tasks": [{"goal": "Count the boats"}]}});
+    store(&gateway, &[row(3, "user", "Go."), call]);
+    let harness = opened(&gateway, CHAT);
+
+    send(&gateway, &harness, "/context");
+    answer(&gateway, ANSWER);
+    wait_for("the line", || {
+        transcript(&harness.conversation(CHAT)).contains(&LINE.to_string())
+    });
+    harness.core.close_conversation(CHAT.into()).unwrap();
+    open(&harness, CHAT);
+
+    wait_for("the line below the subagents", || {
+        let read = transcript(&harness.conversation(CHAT));
+        matches!(&read[..], [.., group, line] if group.starts_with("subagents: ") && line == LINE)
+    });
+}
+
 #[test]
 fn a_command_that_waited_in_the_queue_stands_below_the_turn_before_it() {
     let gateway = FakeGateway::start(state("slow"));
