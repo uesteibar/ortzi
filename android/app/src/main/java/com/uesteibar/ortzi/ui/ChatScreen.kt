@@ -142,6 +142,7 @@ import com.uesteibar.ortzi.theme.OrtziMotion
 import com.uesteibar.ortzi.theme.OrtziRadii
 import com.uesteibar.ortzi.theme.OrtziWeights
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlin.math.abs
 import uniffi.ortzi_core.Approval
@@ -407,6 +408,38 @@ fun ChatScreen(
         }
     }
 
+    // The message that a result of the search opened this chat for.
+    val sought = state.sought?.takeIf { it.conversationId == conversation.id }
+    val saidMarks = remember(sought?.words) {
+        sought?.let { SaidMarks { text -> state.marksOf(text, it.words) } }
+    }
+    LaunchedEffect(conversation.id, sought?.itemId) {
+        val itemId = sought?.itemId
+        if (itemId == null || sought.shown) return@LaunchedEffect
+        // The answer can be here before the row is.
+        snapshotFlow { latestInitialPositioned && latestItems.any { it.id == itemId } }.first { it }
+        val at = latestItems.indexOfFirst { it.id == itemId }
+        if (latestItems[at].body is ItemBody.Peer) openPeerIds = openPeerIds + itemId
+        programmaticScroll = true
+        pinnedToBottom = false
+        try {
+            if (listState.layoutInfo.visibleItemsInfo.none { it.key == itemId }) {
+                val prefix = latestPendingSends.size + if (latestHasStatus) 1 else 0
+                listState.scrollToItem(prefix + latestItems.lastIndex - at)
+            }
+            withFrameNanos { }
+            saidMarks?.show(listState.layoutInfo.viewportSize.height)
+        } finally {
+            programmaticScroll = false
+            pinnedToBottom = TranscriptScrollPolicy.isAtBottom(
+                listState.firstVisibleItemIndex,
+                listState.firstVisibleItemScrollOffset,
+                atBottomSlopPx,
+            )
+            state.soughtShown(itemId)
+        }
+    }
+
     LaunchedEffect(conversation.id, listState) {
         var wasScrolling = false
         snapshotFlow {
@@ -651,14 +684,18 @@ fun ChatScreen(
                                     Modifier.testTag("day_${item.id}"),
                                 )
                             }
-                            TranscriptRow(
-                                item = item,
-                                peerOpen = item.id in openPeerIds,
-                                onTogglePeer = onTogglePeer,
-                                openSubagents = openSubagents,
-                                onToggleSubagents = onToggleSubagents,
-                                onResizeSubagents = onResizeSubagents,
-                            )
+                            CompositionLocalProvider(
+                                LocalSaidMarks provides saidMarks.takeIf { item.id == sought?.itemId },
+                            ) {
+                                TranscriptRow(
+                                    item = item,
+                                    peerOpen = item.id in openPeerIds,
+                                    onTogglePeer = onTogglePeer,
+                                    openSubagents = openSubagents,
+                                    onToggleSubagents = onToggleSubagents,
+                                    onResizeSubagents = onResizeSubagents,
+                                )
+                            }
                         }
                     }
 
@@ -1067,13 +1104,16 @@ private fun TranscriptRow(
                                     )
                                 } else {
                                     val formatted = remember(body.text) { cachedInlineMarkdown(body.text) }
+                                    val marked = rememberMarked(formatted, onInk = true)
                                     SelectionContainer {
                                         Text(
-                                            text = formatted,
+                                            text = marked.text,
                                             fontFamily = AlloChatFontFamily,
                                             fontSize = 16.sp,
                                             lineHeight = 24.sp,
                                             color = OrtziColors.Bg,
+                                            onTextLayout = marked.onLayout,
+                                            modifier = marked.modifier,
                                         )
                                     }
                                 }
@@ -1927,12 +1967,15 @@ private fun VoiceBubbleContent(
             )
         }
         if (transcript.isNotBlank()) {
+            val marked = rememberMarked(cachedInlineMarkdown(transcript), onInk = true)
             Text(
-                text = formatInlineMarkdown(transcript),
+                text = marked.text,
                 fontFamily = transcriptFontFamily,
                 fontSize = 16.sp,
                 lineHeight = 24.sp,
                 color = OrtziColors.Bg,
+                onTextLayout = marked.onLayout,
+                modifier = marked.modifier,
             )
         }
     }

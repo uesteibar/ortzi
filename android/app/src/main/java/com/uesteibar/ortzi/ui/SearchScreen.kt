@@ -26,8 +26,10 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -38,10 +40,14 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.uesteibar.ortzi.Formatting
@@ -52,6 +58,7 @@ import com.uesteibar.ortzi.theme.OrtziColors
 import com.uesteibar.ortzi.theme.OrtziWeights
 import kotlinx.coroutines.delay
 import uniffi.ortzi_core.FoundConversation
+import uniffi.ortzi_core.FoundMessage
 import uniffi.ortzi_core.FoundMore
 import uniffi.ortzi_core.Mark
 import uniffi.ortzi_core.Place
@@ -61,6 +68,7 @@ fun SearchScreen(
     state: OrtziState,
     onBack: () -> Unit,
     onOpenConversation: (String) -> Unit,
+    onOpenFound: (FoundMessage) -> Unit,
     onOpenPlace: (Place) -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -78,7 +86,14 @@ fun SearchScreen(
 
     val rosterRevision = state.roster?.revision
     val results = remember(query, rosterRevision) { state.search(query) }
-    val hasAny = results.recent.isNotEmpty() ||
+    // The chats in which it was said come later, for the query that they name.
+    val said = state.said?.takeIf { it.query == query.trim() }
+    val saidRows = said?.rows.orEmpty()
+    val whole = query.isBlank() || said?.done == true
+    LaunchedEffect(query) { state.searchMessages(query) }
+    DisposableEffect(state) { onDispose { state.searchMessages("") } }
+    val hasAny = saidRows.isNotEmpty() ||
+        results.recent.isNotEmpty() ||
         results.botChats.isNotEmpty() ||
         results.sessions.isNotEmpty() ||
         results.newSession.isNotEmpty() ||
@@ -178,7 +193,7 @@ fun SearchScreen(
                 .testTag("search_list"),
             contentPadding = PaddingValues(bottom = 16.dp),
         ) {
-            if (!hasAny) {
+            if (!hasAny && whole) {
                 item(key = "empty") {
                     Box(
                         modifier = Modifier
@@ -187,7 +202,7 @@ fun SearchScreen(
                         contentAlignment = Alignment.Center,
                     ) {
                         Text(
-                            text = "No bot chat or session matches",
+                            text = "Nothing matches",
                             fontSize = 15.sp,
                             color = OrtziColors.Ink3,
                         )
@@ -242,6 +257,22 @@ fun SearchScreen(
                         isBotChat = false,
                         nowMs = nowMs,
                         onClick = { onOpenConversation(row.conversationId) },
+                    )
+                }
+            }
+
+            if (saidRows.isNotEmpty()) {
+                item(key = "g_said") {
+                    SearchGroupHeader("In messages")
+                }
+                items(
+                    items = saidRows,
+                    key = { "said_${it.conversationId}" },
+                ) { row ->
+                    SearchSaidRow(
+                        row = row,
+                        nowMs = nowMs,
+                        onClick = { onOpenFound(row) },
                     )
                 }
             }
@@ -354,6 +385,92 @@ private fun SearchConversationRow(
                 fontSize = 12.5.sp,
                 lineHeight = 16.sp,
                 color = OrtziColors.Ink3,
+                maxLines = 1,
+            )
+        }
+    }
+}
+
+/** A chat in which the words were said: its title, its place, and the words around the match. */
+@Composable
+internal fun SearchSaidRow(
+    row: FoundMessage,
+    nowMs: Long,
+    onClick: () -> Unit,
+) {
+    val quiet = row.reason != null
+    val titleColor = if (quiet) OrtziColors.Ink3 else OrtziColors.Ink
+    val quietColor = if (quiet) OrtziColors.DimMore else OrtziColors.Ink3
+    val words = buildAnnotatedString {
+        if (row.his) withStyle(SpanStyle(color = OrtziColors.Ink2)) { append("You: ") }
+        append(row.before)
+        withStyle(SpanStyle(color = OrtziColors.Ink, fontWeight = OrtziWeights.SemiBold)) { append(row.hit) }
+        append(row.after)
+    }
+    // One line, or as many as it takes to have the match in sight.
+    val matchEnd = words.length - row.after.length
+    var lines by remember(words, LocalDensity.current) { mutableIntStateOf(1) }
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = 60.dp)
+            .clickable(role = Role.Button, onClick = onClick)
+            .padding(horizontal = 20.dp, vertical = 8.dp)
+            .testTag("search_said_${row.conversationId}"),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(14.dp),
+    ) {
+        BotFace(
+            face = row.face,
+            size = 24.dp,
+            modifier = if (quiet) Modifier.alpha(0.45f) else Modifier,
+        )
+        Column(
+            modifier = Modifier.weight(1f),
+            verticalArrangement = Arrangement.spacedBy(1.dp),
+        ) {
+            Text(
+                text = row.title,
+                fontSize = 16.sp,
+                lineHeight = 20.sp,
+                color = titleColor,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            PathInline(
+                path = row.path,
+                fontSize = 13.5.sp,
+                color = quietColor,
+            )
+            Text(
+                text = words,
+                fontSize = 13.5.sp,
+                lineHeight = 17.sp,
+                color = OrtziColors.Ink3,
+                maxLines = lines,
+                overflow = TextOverflow.Ellipsis,
+                onTextLayout = { layout ->
+                    val last = layout.lineCount - 1
+                    if (layout.isLineEllipsized(last) && layout.getLineEnd(last, visibleEnd = true) < matchEnd) lines++
+                },
+                modifier = Modifier.testTag("search_words_${row.conversationId}"),
+            )
+        }
+        Column(horizontalAlignment = Alignment.End) {
+            row.reason?.let { reason ->
+                Text(
+                    text = reason,
+                    fontSize = 12.sp,
+                    lineHeight = 16.sp,
+                    color = quietColor,
+                    maxLines = 1,
+                )
+            }
+            Text(
+                text = Formatting.formatRelativeTime(row.timeMs, nowMs),
+                fontSize = 12.5.sp,
+                lineHeight = 16.sp,
+                color = quietColor,
                 maxLines = 1,
             )
         }
