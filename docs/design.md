@@ -293,19 +293,29 @@ On the desktop, in place of the picker of mock round 3, the composer of a chat a
 
 **The chip** says the model's name, then in lighter grey the level in use, "Opus 5.6 High", with a chevron. A model with no levels shows its name alone. While approvals are Off a crossed shield stands before the name; Ask, Manual and Smart show no mark. In a narrow row the chip's text is cut from its end, so the effort goes before the name, and the shield and the chevron stay. A screen reader hears "Model Opus 5.6, effort High, approvals Ask".
 
-**The drop-down** (`⇧⌘M` or a press) grows from the chip in 140 ms, 340 by 420 px, less in a low window. A press outside it only closes it. From the top:
+**The drop-down** is one small card with the effort as a stepped slider (decided by the owner on 2026-12-31, in place of the list, the levels and the approvals one under the other). It grows from the chip in 140 ms, 300 px wide and as high as its content, less in a low window. It opens on the side of the chip with more room and stays on it. From the top:
 
-- A search field, "Search models". It has the focus.
-- The models that he keeps, in groups by provider: a check on the one in use, the name, and at the right in grey the effort that the model remembers. In a new-session draft the row of the model in use shows the draft's level. This list is what scrolls.
-- **Effort:** every level that the model really has, in the gateway's order, "X-high" for extra high, side by side and on more lines where they do not fit, the one in use marked in soft grey. A model with no levels has no effort section.
-- **Approvals:** see "Approvals".
+- **The level** in use in large type, "X-high" for extra high, and under it the model's name with a chevron.
+- **The slider:** one stop for each level that the model really has, in the gateway's order. The part up to the level is ink, the rest grey. The level shown follows the pointer; the change is sent once, on release, and only if the level changed. A refused level puts the slider back. A model with no levels has its name alone, larger, and no slider; with one level there is its name and no slider.
+- **Approvals:** one row with the title, the choice in use and a chevron. See "Approvals".
+
+The model's name and the approvals row each open a page in the same drop-down, which takes the height of the page in 200 ms with no bounce, at once with reduced motion. The edge at the chip does not move. A choice on a page goes back to the card. A press outside only closes.
+
+**The models** are a page of 372 px:
+
+- A search field, "Search models". It has the focus. Before it a chevron goes back, when he came from the card.
+- The models that he keeps, in groups by provider: a check on the one in use, the name, and at the right in grey the effort that the model remembers. In a new-session draft the row of the model in use shows the draft's level. This list is what scrolls. A press on a model uses it, and the card shows its level.
 - A foot: "Edit list", and the keys.
-
-It stays open while he chooses: a press on a model uses it, and the effort under it follows; a press on a level or a choice takes it. Esc or a press outside closes, and Esc there never stops a turn.
-
 - Search reaches every model, to use one once without keeping it; a match shows its provider at the right. No match: "No model matches.".
 - "Edit list" turns the list into all the models, each with a checkbox; search filters it; "Done" or Esc goes back.
-- Keys: in the search field ↑ ↓ move and ↵ uses the row. `⇧⌘E` opens the drop-down with the level in use focused, and `⇧⌘A` with the approval choice in use focused. With it open, each of the three keys moves to its own part, and closes it from there. ← → move within a part, ↵ or Space takes the choice, ⇥ goes from part to part and to the buttons, and stays inside. No letter is a command while it is open.
+
+**Its keys:**
+
+- A press on the chip and `⇧⌘E` open the card on the slider, `⇧⌘M` the models, `⇧⌘A` the approvals. With it open, each of the three keys moves to its own part, and closes it from there. On a model with no levels `⇧⌘E` does nothing.
+- On the slider ← → (and ↓ ↑) go one level, Home and End to the ends. The change is sent once, when the keys rest for 400 ms, or at once on ↵, which also closes. Closing it or going to a page sends it too, so it is not lost, and it never goes to another model or chat than the one that it was chosen for.
+- In the search field ↑ ↓ move and ↵ uses the row. In the approvals the arrows move and ↵ or Space takes the choice.
+- Esc goes back from "Edit list" to the list and from a page to the card, and closes from the card. A page that a key opened closes at once, until he has seen the card. Esc there never stops a turn.
+- ⇥ goes from part to part and to the buttons, and stays inside. No letter is a command while it is open.
 
 The level in use is that of the model in use, so it changes with the model: to the level that the model remembers, else, in a chat, the chat's own or the nearest that the model has, and in a draft the one the model starts with.
 
@@ -334,7 +344,7 @@ On the phone these lines take the place of the ones above. One name in the compo
 
 ## Approvals
 
-Whether a chat asks before a risky action, chosen in the composer (decided by the owner on 2026-12-30). A section of the composer's drop-down on the desktop and of its sheet on the phone (decided by the owner on 2026-12-31), and a crossed shield in the composer only for Off (see "Composer" and "Model picker"). White and grey only: Off is not magenta and not red.
+Whether a chat asks before a risky action, chosen in the composer (decided by the owner on 2026-12-30). A row and a page of the composer's drop-down on the desktop and a section of its sheet on the phone (decided by the owner on 2026-12-31), and a crossed shield in the composer only for Off (see "Composer" and "Model picker"). White and grey only: Off is not magenta and not red.
 
 | Where | Title | Rows |
 | --- | --- | --- |
@@ -342,8 +352,9 @@ Whether a chat asks before a risky action, chosen in the composer (decided by th
 | Session and its draft (sets this chat's switch) | "Approvals · this chat" | Ask, "As <bot> is set: Smart". Off, "Run without asking, in this chat only". |
 
 - A new session starts on Ask. When the bot is set to Off, its sessions show Off, and the Ask row is disabled and says "<bot> is set to Off. Change it in its bot chat."
-- The section is the title, a control with two or three parts, and one line under it for the part in use; when a part is disabled the line says why instead. A press takes the choice and leaves the drop-down or the sheet open. On the desktop `⇧⌘A` goes to it.
-- There is no mark or control until the value is read from the gateway: a wrong "Ask" is the worst fault. Until then the desktop's drop-down has no approvals part, and the phone's sheet says "Approvals" and "Not read yet".
+- On the desktop the card of the drop-down has one row, the title and the choice in use. It opens a page, also with `⇧⌘A`: the title, which goes back, and the choices one under the other, a check on the one in use, each with its line; the line of a disabled one says why. A press takes the choice and goes back to the card.
+- On the phone the section is the title, a control with two or three parts, and one line under it for the part in use; when a part is disabled the line says why instead. A press takes the choice and leaves the sheet open.
+- There is no mark or control until the value is read from the gateway: a wrong "Ask" is the worst fault. Until then the desktop's drop-down has no approvals row, and a page of it that is open gives way to the card, and the phone's sheet says "Approvals" and "Not read yet".
 - In a bot chat whose own switch is on, the choice in use is Off, and a pick of any mode turns that switch off.
 - A change that the gateway refuses leaves the old value, and the grey line of the composer says why.
 - The switch of a new session is set before its first message. If it cannot be set, the message still goes, and the line says so.

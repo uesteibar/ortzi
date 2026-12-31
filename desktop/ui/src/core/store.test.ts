@@ -315,6 +315,21 @@ describe('a new session', () => {
     expect(core.store.getState()).toMatchObject({ openId: 'a', draft: null });
   });
 
+  it('keeps a late pick for the draft that it was made in, not for the one on screen', async () => {
+    const core = await drafting();
+    const { place } = core.store.getState().draft!;
+    const other = { botId: 'orbit', projectId: null };
+    core.answers.draft = { ...draft, place: { ...draft.place, ...other } };
+    await core.store.startDraft(other);
+
+    core.store.pickForDraft({ effort: 'low' }, place);
+
+    expect(core.store.getState().draft!.composer.effort).toBe('high');
+    core.answers.draft = draft;
+    await core.store.startDraft(meridian);
+    expect(core.store.getState().draft!.composer.effort).toBe('low');
+  });
+
   it('starts the session with what he picked for its place, and opens it', async () => {
     const core = await drafting();
     core.store.pickForDraft({ effort: 'low' });

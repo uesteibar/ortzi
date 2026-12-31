@@ -26,7 +26,7 @@ async function modelsArrive(page: Page, listModels: () => unknown) {
   await expect(named(page)).toHaveText('Opus 5.6');
   await expect(level(page)).toHaveText('High');
   // What he picks then stays, over what the core offers for the draft.
-  await chip(page).click();
+  await page.keyboard.press('Control+Shift+M');
   const picker = page.getByRole('dialog', { name: CONTROLS, exact: true });
   await picker.getByRole('option').filter({ hasText: 'Fable 5.2' }).click();
   await page.keyboard.press('Escape');
