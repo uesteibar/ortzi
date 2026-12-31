@@ -2,6 +2,7 @@
 import { ChevronRight, CornerDownRight, Mic } from 'lucide-react';
 import { Fragment, memo } from 'react';
 import type { Item } from '../../core/types';
+import { useCore } from '../core';
 import { clock, duration } from '../format';
 import { splitAddresses } from './address';
 import { MessageFiles } from './FileViews';
@@ -67,6 +68,14 @@ export function VoiceBubble({ seconds, text }: { seconds: number; text: string }
   );
 }
 
+/** Who says a row. Only a screen reader meets it, and no copy takes it. */
+export function Speaker({ name }: { name: string }) {
+  return <span className="unseen unsaid">{`${name}: `}</span>;
+}
+
+/** The speaker of what he sent. */
+export const HIM = 'You';
+
 interface Props {
   item: Item;
   /** The messages from other bots, the groups and the subagents that he has open. */
@@ -77,11 +86,13 @@ interface Props {
 export const Row = memo(function Row({ item, opened, toggle }: Props) {
   const { body, timeMs } = item;
   const open = opened.has(item.id);
+  const botName = useCore((s) => s.conversation!.botName);
   const at = <time className="at">{clock(timeMs)}</time>;
   switch (body.type) {
     case 'reply': {
       const reply = (
         <div className="row bot">
+          <Speaker name={botName} />
           <Reply body={body} />
           {at}
         </div>
@@ -133,6 +144,7 @@ export const Row = memo(function Row({ item, opened, toggle }: Props) {
         );
       return (
         <div className={`row me${body.steer ? ' steer' : ''}`}>
+          <Speaker name={HIM} />
           {at}
           {body.steer || body.files.length ? (
             <div className="said">
