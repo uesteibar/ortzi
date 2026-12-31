@@ -1,5 +1,5 @@
 // One item of the transcript. It draws again only when its item changes.
-import { Check, ChevronRight, CornerDownRight, Mic } from 'lucide-react';
+import { ChevronRight, CornerDownRight, Mic } from 'lucide-react';
 import { Fragment, memo } from 'react';
 import type { Item } from '../../core/types';
 import { clock, duration } from '../format';
@@ -7,8 +7,23 @@ import { splitAddresses } from './address';
 import { MessageFiles } from './FileViews';
 import { Reply } from './Reply';
 
-/** His own words: only `code` and web addresses are marked up, and line breaks are kept. */
+/** A fenced block, with the empty lines around it: the block has space of its own. */
+const FENCE = /\n*^```[^`\n]*\n([^]*?)\n?^```[ \t]*$\n*/gm;
+
+/** His own words: only code and web addresses are marked up, and line breaks are kept. */
 function plain(text: string) {
+  return text.split(FENCE).map((part, i) =>
+    i % 2 ? (
+      <pre key={i}>
+        <code>{part}</code>
+      </pre>
+    ) : (
+      <Fragment key={i}>{inline(part)}</Fragment>
+    ),
+  );
+}
+
+function inline(text: string) {
   return text
     .split(/`([^`]+)`/g)
     .map((part, i) => (i % 2 ? <code key={i}>{part}</code> : <Fragment key={i}>{linked(part)}</Fragment>));
@@ -99,7 +114,6 @@ export const Row = memo(function Row({ item, open, toggle }: Props) {
     case 'receipt':
       return (
         <div className="row receipt">
-          <Check size={14} />
           <span>
             {body.text} · {clock(timeMs)}
           </span>
@@ -116,14 +130,14 @@ export const Row = memo(function Row({ item, open, toggle }: Props) {
       return (
         <div className={`row me${body.steer ? ' steer' : ''}`}>
           {at}
-          {body.steer && (
-            <span className="smark">
-              <CornerDownRight size={13} />
-              Steer
-            </span>
-          )}
-          {body.files.length ? (
+          {body.steer || body.files.length ? (
             <div className="said">
+              {body.steer && (
+                <span className="smark">
+                  <CornerDownRight size={13} />
+                  Steer
+                </span>
+              )}
               <MessageFiles files={body.files} />
               {words}
             </div>

@@ -399,7 +399,7 @@ test('several choices go together, and a guarded file asks each time', async ({ 
   await type(page, '[[write AGENTS.md | A rule.]]');
   await expect(card.getByRole('heading')).toContainText('wants to edit a file', TURN);
   await expect(card).toContainText('AGENTS.md');
-  await expect(card.getByRole('button')).toHaveText([/^Deny/, /^Allow once/]);
+  await expect(card.getByRole('button')).toHaveText([/^Allow once/, 'Deny']);
   await picture(page, 'edit');
   await card.getByRole('button', { name: 'Deny' }).click();
   await wentOn(page, 'Denied', 'denied by the user');

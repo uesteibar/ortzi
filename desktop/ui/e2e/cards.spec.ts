@@ -87,18 +87,51 @@ test('a login is saved when it has a name and a password', async ({ app }) => {
   expect(await app.content()).not.toContain(VALUE);
 });
 
-test('long choices wrap, and short ones stay side by side', async ({ app }) => {
+/** The choices of the card are rows: one under another, as wide as each other. */
+async function expectRows(app: Page) {
+  // Read at one moment: the sessions column may still slide.
+  const [above, below] = await card(app)
+    .getByRole('button')
+    .evaluateAll((all) => all.map((node) => node.getBoundingClientRect().toJSON() as DOMRect));
+  expect(below!.top).toBeGreaterThanOrEqual(above!.bottom);
+  expect([below!.left, below!.width]).toEqual([above!.left, above!.width]);
+}
+
+test('each choice is a row, and a long one wraps', async ({ app }) => {
   const asked = await ask(app, 'long');
   const choices = asked.getByRole('button');
   await expect(choices).toHaveCount(2);
   expect(await cut(app)).toEqual([]);
+  await expectRows(app);
   await choices.first().click();
   await expect(receipt(app)).toContainText('Answered: A fixed reason');
 
   await app.getByRole('button', { name: /^Needs you: \d/ }).click();
   await app.getByRole('dialog').getByRole('button', { name: /car inspection/ }).click();
-  const [first, second] = await card(app).getByRole('button').all();
-  expect((await first!.boundingBox())!.y).toBe((await second!.boundingBox())!.y);
+  await expect(card(app)).toContainText('car inspection');
+  await expectRows(app);
+});
+
+test('a question of many lines leaves room for its choices', async ({ page, site, core }) => {
+  const question = 'What do we do with the old export? '.repeat(40);
+  await page.routeWebSocket(core, (socket) => {
+    socket.connectToServer().onMessage((message) => {
+      socket.send(String(message).replaceAll('Which platforms get the change?', question));
+    });
+  });
+  await page.setViewportSize({ width: 720, height: 560 });
+  await page.goto(`${site}/?bridge=${encodeURIComponent(core)}`);
+  const asked = await ask(page, 'many');
+  await expect(composer(page)).toBeInViewport({ ratio: 1 });
+  await expect(asked.getByRole('button', { name: 'Send' })).toBeInViewport({ ratio: 1 });
+  await expect(asked.getByRole('checkbox', { name: 'Android' })).toBeInViewport({ ratio: 1 });
+  // The end of the question is one scroll away, and the sign stays.
+  const title = asked.getByRole('heading');
+  await title.hover();
+  await page.mouse.wheel(0, 3000);
+  const left = () => title.evaluate((n) => n.scrollHeight - n.clientHeight - n.scrollTop);
+  await expect.poll(left).toBeLessThan(1);
+  await expect(asked.getByRole('img', { name: 'Needs you' })).toBeInViewport({ ratio: 1 });
 });
 
 test('a card that is too tall scrolls inside itself, to its last choice', async ({ app }) => {
@@ -168,7 +201,7 @@ test('an approval offers only what the gateway takes', async ({ app }) => {
   const asked = await ask(app, 'edit');
   await expect(asked.getByRole('heading')).toHaveText('Civic wants to edit a file');
   await expect(asked).toContainText('+ Ask before a release and before a tag.');
-  await expect(asked.getByRole('button')).toHaveText([/^Deny/, /^Allow once/]);
+  await expect(asked.getByRole('button')).toHaveText([/^Allow once/, 'Deny']);
 });
 
 test('what cannot be shown says where to answer it, and offers nothing', async ({ app }) => {

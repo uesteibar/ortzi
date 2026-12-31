@@ -26,6 +26,21 @@ test('the approval card shows the command and Allow once answers it by mouse', a
   await expectAllowed(app);
 });
 
+test('Allow once comes first, and Deny stands at the far end', async ({ app }) => {
+  await openWaiting(app, APPROVAL);
+  const card = approvalCard(app);
+  const buttons = card.getByRole('button');
+  await expect(buttons).toHaveText([/^Allow once/, 'Always in this session', 'Deny']);
+  const box = (await card.boundingBox())!;
+  const [once, always, deny] = await Promise.all(
+    (await buttons.all()).map(async (button) => (await button.boundingBox())!),
+  );
+  const left = once!.x - box.x;
+  const right = box.x + box.width - (deny!.x + deny!.width);
+  expect(Math.abs(left - right)).toBeLessThan(1);
+  expect(deny!.x - (always!.x + always!.width)).toBeGreaterThan(always!.x - (once!.x + once!.width));
+});
+
 test('Ctrl ↵ allows once, also from the composer with text in it', async ({ app }) => {
   await openWaiting(app, APPROVAL);
   await expect(approvalCard(app)).toBeVisible();
