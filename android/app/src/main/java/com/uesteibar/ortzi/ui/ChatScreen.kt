@@ -1044,9 +1044,10 @@ private fun TranscriptRow(
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(top = 20.dp)
+                    // No minimum height: under a one-line message it would widen the gap.
+                    // The drag takes the gap above, so a short message is still easy to catch.
                     .then(drag.modifier)
-                    .heightIn(min = 48.dp)
+                    .padding(top = 20.dp)
                     .semantics { stateDescription = clockText }
                     .testTag("msg_${item.id}"),
             ) {

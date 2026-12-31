@@ -625,8 +625,8 @@ fn transcripts() -> Vec<(&'static str, i64, ItemBody)> {
         (ARCHIVED_ID, 11_530, user("Send a push when a session waits for an answer.")),
         (ARCHIVED_ID, 11_520, reply("It works behind a setting: a waiting session sends one push, and the answer clears it. The relay keeps no message text.")),
         // The turn that another model took.
-        ("s_disk", 2_881, user("What fills the data disk?")),
-        ("s_disk", 2_880, reply("Old container images, mostly. The photo library comes next.")),
+        ("s_disk", 2_895, user("What fills the data disk?")),
+        ("s_disk", 2_893, reply("Old container images, mostly. The photo library comes next.")),
         ("s_harbor_pub", 20_190, user("Where does the Harbor site build?")),
         ("s_harbor_pub", 20_180, reply("On every push to `main`. The preview takes about two minutes.")),
         ("s_harbor_pub", 5_780, user("Compare three hosting offers for the site.")),
@@ -641,6 +641,19 @@ fn transcripts() -> Vec<(&'static str, i64, ItemBody)> {
         ("s_ortzi_stack", 25, reply("Pure-Rust UI is not ready on Android for a text-heavy chat. Use native Compose there.\n\nOn desktop the report ranks two options: a native Rust UI, or a web UI in a Tauri shell. The second is the one you already ship.")),
     ]
 }
+
+/// The reply that the bot went on with after a while: the conversation whose last item is its
+/// first message, then each later message with its minutes before the start.
+const WENT_ON: (&str, [(i64, &str); 2]) = (
+    "s_disk",
+    [
+        (2_887, "Removing the unused images gives back 38 GB."),
+        (
+            2_880,
+            "The photo library holds 212 GB, with nothing twice in it.",
+        ),
+    ],
+);
 
 /// A turn that runs: conversation, seconds since it started, steps as (seconds ago, text).
 type Running = (&'static str, i64, &'static [(i64, &'static str)]);
@@ -851,6 +864,16 @@ pub(super) fn world(now_ms: i64) -> World {
             id: item_id,
             time_ms: now_ms - minutes * MINUTE,
             body,
+        });
+    }
+    let (id, went_on) = WENT_ON;
+    let conv = world.conv_mut(id).expect("a seeded conversation");
+    let first = conv.items.last().map_or_else(String::new, |i| i.id.clone());
+    for (number, (minutes, text)) in (1..).zip(went_on) {
+        conv.items.push(Item {
+            id: format!("{first}#{number}"),
+            time_ms: now_ms - minutes * MINUTE,
+            body: reply(text),
         });
     }
     for (id, started, steps) in RUNNING {
