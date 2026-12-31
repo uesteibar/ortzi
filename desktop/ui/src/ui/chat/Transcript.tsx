@@ -149,17 +149,17 @@ export function Transcript() {
       .filter((row) => row.end > from && lines[row.index]?.kind === 'item');
   };
   // At the tail only `follow` moves the view: the library would move it from where it last saw it.
-  virtualizer.shouldAdjustScrollPositionOnItemSizeChange = (row, _delta, list) => {
+  virtualizer.shouldAdjustScrollPositionOnItemSizeChange = (row, delta, list) => {
     const top = list.scrollOffset ?? 0;
     const now = performance.now();
     if (atTail.current) return false;
     // In what he has open, or has just pressed, he reads the part in the view, not what follows.
     const reads = opened.has(String(row.key)) || pressed.current === row.key;
     if (row.start < top && (row.end <= top || !reads)) {
-      folds.current = { key: row.key, until: now + UNFOLD_MS };
+      if (delta < 0) folds.current = { key: row.key, until: now + UNFOLD_MS };
       return true;
     }
-    return !reads && folds.current.key === row.key && now < folds.current.until;
+    return !reads && delta < 0 && folds.current.key === row.key && now < folds.current.until;
   };
 
   /** Reads where he is. Only a move up takes him off the tail: what grows below him does not. */
