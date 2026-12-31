@@ -94,7 +94,7 @@ async fn a_session(shell: &mut Shell, bot: &str) -> String {
 }
 
 /// Stops the rig's gateway and starts it again on the same home.
-fn restart(rig_name: &str) {
+pub fn restart(rig_name: &str) {
     let status = Command::new("just")
         .args(["rig-restart", rig_name])
         .current_dir(concat!(env!("CARGO_MANIFEST_DIR"), "/.."))

@@ -485,6 +485,25 @@ async fn a_background_process_of_a_rig_gateway_is_stopped_from_the_chat() {
 
 #[tokio::test(flavor = "multi_thread")]
 #[ignore = "needs a rig: just core-rig-test"]
+async fn each_subagent_of_a_rig_gateway_shows_in_the_chat_until_its_end() {
+    support::subagents::each_shows_its_end(&Rig::up()).await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "needs a rig: just core-rig-test"]
+async fn a_subagent_of_a_rig_gateway_is_stopped_from_the_chat() {
+    support::subagents::he_stops_one(&Rig::up()).await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "needs a rig: just core-rig-test"]
+async fn a_subagent_of_a_rig_gateway_is_over_after_a_restart() {
+    let name = std::env::var("ORTZI_RIG").expect("run this with: just core-rig-test");
+    support::subagents::none_runs_after_a_restart(&Rig::up(), &name).await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "needs a rig: just core-rig-test"]
 async fn a_silent_reply_of_a_rig_gateway_leaves_a_quiet_line_and_no_unread_mark() {
     let rig = Rig::up();
     let mut shell = Shell::start(&rig.url, &rig.token).await;

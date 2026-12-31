@@ -4,3 +4,4 @@ pub mod quota;
 pub mod relay;
 pub mod requests;
 pub mod shell;
+pub mod subagents;
