@@ -70,6 +70,8 @@ pub struct State {
     pub swallowed: u32,
     /// How many connections were tried.
     pub dials: u32,
+    /// Each `session.resume`: the number of the connection that asked, and the session.
+    pub resumed: Vec<(u32, String)>,
     /// How long a new socket takes to be greeted: a slow line.
     pub slow: Duration,
     /// How many greeted sockets are open.
@@ -498,7 +500,11 @@ async fn serve(
     seen: mpsc::Sender<(String, Value)>,
     events: broadcast::Receiver<Option<String>>,
 ) {
-    state.lock().unwrap().dials += 1;
+    let number = {
+        let mut state = state.lock().unwrap();
+        state.dials += 1;
+        state.dials
+    };
     if state.lock().unwrap().down {
         return;
     }
@@ -508,7 +514,7 @@ async fn serve(
         tokio::task::yield_now().await;
     }
     if start.starts_with(b"GET /api/ws") {
-        socket(stream, state, seen, events).await;
+        socket(stream, state, seen, events, number).await;
     } else {
         http(stream, state, seen).await;
     }
@@ -832,6 +838,7 @@ async fn socket(
     state: Arc<Mutex<State>>,
     seen: mpsc::Sender<(String, Value)>,
     mut events: broadcast::Receiver<Option<String>>,
+    number: u32,
 ) {
     let slow = state.lock().unwrap().slow;
     tokio::time::sleep(slow).await;
@@ -907,6 +914,10 @@ async fn socket(
                 }
                 let method = frame["method"].as_str().unwrap_or_default().to_string();
                 state.lock().unwrap().options_asked += u32::from(method == "model.options");
+                if method == "session.resume" {
+                    let session = frame["params"]["session_id"].as_str().unwrap_or_default();
+                    state.lock().unwrap().resumed.push((number, session.to_string()));
+                }
                 if method == "approval.respond" || method == "clarify.respond" {
                     state.lock().unwrap().forget(&frame["params"]["prompt_id"]);
                 }

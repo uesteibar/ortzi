@@ -84,6 +84,7 @@ const TRANSCRIBE_PATH: &str = "api/audio/transcribe";
 
 mod approvals;
 mod catalogs;
+mod follow;
 pub(super) mod quota;
 pub(super) use approvals::Changing;
 
@@ -1537,7 +1538,7 @@ impl Engine {
         if self.listed {
             self.connection(core, ConnectionState::Online, None);
         }
-        for id in self.followed.clone() {
+        for id in self.in_use(core) {
             self.catch_up(gateway, id);
         }
         for order in self.gap.take().into_iter().flat_map(|gap| gap.held) {

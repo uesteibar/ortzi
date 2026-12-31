@@ -675,6 +675,7 @@ impl Thread {
         let Some(id) = input.input_id.clone() else {
             return;
         };
+        let mine = self.queue.is_his(&id);
         let queued = self.queue.take(&id);
         if self.done.contains(&id) {
             return;
@@ -689,6 +690,7 @@ impl Thread {
                 map::show_files(&mut bubble, files.unwrap_or_default());
                 self.retire_the_over();
                 let mut turn = Turn::new(bubble, id.clone());
+                turn.mine = mine;
                 turn.unsaid = !notes::is_his(input);
                 if turn.unsaid {
                     turn.reports = subagents::reports(&text);
@@ -941,9 +943,9 @@ impl Sessions {
     pub fn begin(&mut self, id: &str, submission_id: &str, bubble: Item) {
         let thread = self.threads.entry(id.to_string()).or_default();
         thread.retire_the_over();
-        thread
-            .turns
-            .push(Turn::new(bubble, submission_id.to_string()));
+        let mut turn = Turn::new(bubble, submission_id.to_string());
+        turn.mine = true;
+        thread.turns.push(turn);
     }
 
     /// Whether a new message is to wait in the queue: it is held, so that the message goes after
@@ -960,6 +962,7 @@ impl Sessions {
         let thread = self.threads.get_mut(id)?;
         let generation = thread.generation;
         if let Some(turn) = thread.receiving() {
+            turn.mine = true;
             turn.cut(bubble);
             self.compose(world, id);
         }
@@ -1278,6 +1281,17 @@ impl Sessions {
             conv.subagents_run =
                 sessions.contains(&conv.id) || resolved.is_some_and(|id| sessions.contains(id));
         }
+    }
+
+    /// Whether this device has something under way in a conversation: a turn that he started or
+    /// steered here and that is not over, a message that he queued here, or a choice that is
+    /// still to be sent.
+    pub fn owes(&self, id: &str) -> bool {
+        self.threads.get(id).is_some_and(|thread| {
+            thread.turns.iter().any(|turn| turn.mine && turn.receives())
+                || thread.queue.has_his()
+                || !thread.held.is_empty()
+        })
     }
 
     /// The oldest turn of a conversation that is not told to its end.
