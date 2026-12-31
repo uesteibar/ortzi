@@ -2,6 +2,7 @@
 import { Eye, EyeOff } from 'lucide-react';
 import { useReducer, useState } from 'react';
 import { TopStrip } from '../frame';
+import { holdComposing } from '../keys';
 import { initialState, reduce, type Field } from './state';
 
 export type SignIn = { username: string; password: string } | { token: string };
@@ -52,6 +53,7 @@ export function Connect({ initialAddress, keychain, onConnect, onDemo }: Props) 
     <main className="connect">
       <TopStrip className="winstrip" />
       <form
+        onKeyDown={holdComposing}
         onSubmit={(e) => {
           e.preventDefault();
           const signIn = byPassword ? { username, password } : { token };

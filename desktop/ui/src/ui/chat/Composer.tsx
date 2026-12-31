@@ -32,7 +32,7 @@ import type {
 import { showToast } from '../archive';
 import { useCore, useCoreStore } from '../core';
 import { press } from '../keymap';
-import { chord } from '../keys';
+import { chord, composing } from '../keys';
 import { usePrefs } from '../prefs';
 import { textSize } from '../textSize';
 import { useAnswer } from '../useAnswer';
@@ -384,7 +384,7 @@ export function Composer({ conversationId, editing, onEdited }: Props) {
             if (press('edit-queued')) e.preventDefault();
             return;
           }
-          if (e.key !== 'Enter' || e.shiftKey || e.nativeEvent.isComposing) return;
+          if (e.key !== 'Enter' || e.shiftKey || composing(e.nativeEvent)) return;
           e.preventDefault();
           if (!(e.metaKey || e.ctrlKey) || files.length) void submit();
           else if (turn && has && !editing) void give('queue');
