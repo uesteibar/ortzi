@@ -36,7 +36,7 @@ object OrtziColors {
     val Hov = Color(0x090F0F0F)
     val Sel = Color(0x110F0F0F)
 
-    /** Magenta has one meaning: something needs him. */
+    /** Magenta has one meaning: something needs you. */
     val Att = Color(0xFFC000B8)
     val AttLine = Color(0x47C000B8)
     val Work = Color(0xFFE2E2E2)
@@ -84,7 +84,7 @@ object OrtziWeights {
     /** A title. */
     val SemiBold = FontWeight(600)
 
-    /** A name that is unread or needs him, and the name of the app. */
+    /** A name that is unread or needs you, and the name of the app. */
     val Strong = FontWeight(640)
 }
 
