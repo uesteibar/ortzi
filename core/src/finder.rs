@@ -70,17 +70,79 @@ impl Query {
     }
 }
 
+/// Where a term is in a name. The smaller is the better match.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub(crate) enum At {
+    Start,
+    LaterWord,
+    MidWord,
+}
+
 /// A text without accents and capitals, and where its words are.
-struct Text {
+pub(crate) struct Text {
     letters: Vec<char>,
     words: Vec<(usize, usize)>,
 }
 
+/// An accent on its own, which does not count.
+fn accent(c: char) -> bool {
+    ('\u{300}'..='\u{36f}').contains(&c)
+}
+
+fn apart(text: &str) -> String {
+    let normalizer = DecomposingNormalizerBorrowed::new_nfd();
+    normalizer.normalize(text).into_owned()
+}
+
+/// For each letter of `Text::new(text)`, from where to where its character is in `text`, in UTF-16
+/// units.
+pub(crate) fn places(text: &str) -> Vec<(u32, u32)> {
+    let mut places: Vec<(u32, u32)> = Vec::new();
+    let mut at = 0;
+    for c in text.chars() {
+        let next = at + c.len_utf16() as u32;
+        let mut single = [0; 4];
+        let letters = apart(c.encode_utf8(&mut single));
+        let count = letters.chars().filter(|&c| !accent(c)).count();
+        places.extend(std::iter::repeat_n((at, next), count));
+        if count == 0
+            && let Some(last) = places.last_mut()
+        {
+            last.1 = next;
+        }
+        at = next;
+    }
+    places
+}
+
 impl Text {
-    fn new(text: &str) -> Self {
-        let apart = DecomposingNormalizerBorrowed::new_nfd().normalize(text);
-        let marked = |c: &char| ('\u{300}'..='\u{36f}').contains(c);
-        let letters: Vec<char> = apart.chars().filter(|c| !marked(c)).collect();
+    pub fn letters(&self) -> &[char] {
+        &self.letters
+    }
+
+    /// The best place of the term, and at which letter it starts there.
+    pub fn find(&self, term: &[char]) -> Option<(At, usize)> {
+        let found = self.letters.windows(term.len().max(1)).enumerate();
+        let places = found.filter(|(_, here)| *here == term).map(|(at, _)| {
+            let starts_a_word = self.words.iter().any(|&(start, _)| start == at);
+            let place = match at {
+                0 => At::Start,
+                _ if starts_a_word => At::LaterWord,
+                _ => At::MidWord,
+            };
+            (place, at)
+        });
+        places.min()
+    }
+
+    /// Whether one of the words starts with the term.
+    pub fn starts_a_word_with(&self, term: &[char]) -> bool {
+        let mut starts = self.words.iter().map(|&(start, _)| &self.letters[start..]);
+        starts.any(|rest| rest.starts_with(term))
+    }
+
+    pub fn new(text: &str) -> Self {
+        let letters: Vec<char> = apart(text).chars().filter(|&c| !accent(c)).collect();
         let mut words = Vec::new();
         let mut start = None;
         for (at, &c) in letters.iter().enumerate() {
@@ -104,8 +166,7 @@ impl Text {
 
     /// How the term matches this text as a title.
     fn kind(&self, term: &[char]) -> Kind {
-        let mut starts = self.words.iter().map(|&(start, _)| &self.letters[start..]);
-        if starts.any(|rest| rest.starts_with(term)) || self.chain(term).is_some() {
+        if self.starts_a_word_with(term) || self.chain(term).is_some() {
             Kind::AtWordStarts
         } else if self.substring(term).is_some() {
             Kind::InTitle

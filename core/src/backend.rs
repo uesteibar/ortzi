@@ -8,6 +8,7 @@ use ts_rs::TS;
 
 use crate::OrtziError;
 use crate::handle::{NOT_BUILT, refused};
+use crate::slash::Scope;
 use crate::state::{Conv, World};
 use crate::view::{
     Approval, ApprovalDecision, Attachment, Effort, FileRef, PlaceRef, Task, VoiceNote,
@@ -92,6 +93,10 @@ pub(crate) enum Command {
     /// Have the approval mode of a bot anew.
     ReadApprovalMode {
         bot_id: String,
+    },
+    /// Have the skills and commands of a session or a bot: somebody looks for them.
+    ReadCatalog {
+        scope: Scope,
     },
     /// Somebody looks at this conversation: have its items.
     Load {

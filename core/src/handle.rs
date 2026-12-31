@@ -14,9 +14,10 @@ use serde_json::json;
 use crate::backend::{Attached, Backend, Command, Event, Secret, Stager, Transcriber};
 use crate::clock::{Clock, ManualClock, SystemClock};
 use crate::fixture::FixtureBackend;
+use crate::slash::Scope;
 use crate::state::{Conv, World, remember};
 use crate::view::*;
-use crate::{CoreListener, OrtziError, Push, files, patch, project};
+use crate::{CoreListener, OrtziError, Push, files, patch, project, slash};
 
 const TICK: Duration = Duration::from_millis(20);
 const TITLE_CHARS: usize = 44;
@@ -577,6 +578,9 @@ impl Inner {
         bubble: Option<String>,
         now_ms: i64,
     ) -> Result<(), OrtziError> {
+        // A steer hands the bot bare text: a skill or a command is read only at the start of a
+        // message.
+        let command = self.world.starts_a_command(id, &said.text);
         let conv = live(&mut self.world, id)?;
         let has_files = !said.attached.files.is_empty();
         match &conv.request {
@@ -594,7 +598,7 @@ impl Inner {
                 Ok(())
             }
             // A steer is text only: files wait for the turn to end.
-            None if conv.status.is_some() && has_files => {
+            None if conv.status.is_some() && (has_files || command) => {
                 self.enqueue(id, said, None, now_ms);
                 Ok(())
             }
@@ -1163,6 +1167,39 @@ impl OrtziCore {
 
     pub fn places(&self, query: String) -> Places {
         self.run(|inner, _| project::places(&inner.world, &query))
+    }
+
+    /// What the composer lists for a "/": the skills of the session `conversation_id`, or of the
+    /// bot `bot_id` for a draft. Call it for each text that starts with "/".
+    #[uniffi::method(default(conversation_id = None, bot_id = None))]
+    pub fn slash(
+        &self,
+        text: String,
+        conversation_id: Option<String>,
+        bot_id: Option<String>,
+    ) -> SlashList {
+        self.run(|inner, now_ms| {
+            let scope = conversation_id
+                .map(Scope::Conversation)
+                .or(bot_id.map(Scope::Bot));
+            let Some(scope) = scope.filter(|_| slash::starts_one(&text)) else {
+                return SlashList::default();
+            };
+            let scope_to_read = scope.clone();
+            inner.command(
+                Command::ReadCatalog {
+                    scope: scope_to_read,
+                },
+                now_ms,
+            );
+            match inner.world.catalogs.get(&scope) {
+                Some(catalog) => catalog.list(&text),
+                None => SlashList {
+                    loading: slash::has_list(&text),
+                    ..SlashList::default()
+                },
+            }
+        })
     }
 
     /// What the model picker shows: the models of the bot of `conversation_id`, or of `bot_id`

@@ -859,6 +859,7 @@ pub(super) fn world(now_ms: i64) -> World {
         other_results,
         next_id: 0,
         models_listed: 0,
+        catalogs: Default::default(),
         approval_modes: Default::default(),
         unasked: Default::default(),
         quotas: super::plans::quotas(now_ms),
