@@ -7,6 +7,7 @@ use super::attach;
 use super::dm::{self, Asked};
 use super::notes::{self, Ends, Note, Peer, STEER};
 use super::silent;
+use super::subagents::Delegation;
 use super::turn::{Turn, not_sent};
 use super::wire::Row;
 use super::words::words;
@@ -63,18 +64,58 @@ fn is_said(row: &Row) -> bool {
         && row.text.as_deref().is_some_and(|t| !t.trim().is_empty())
 }
 
-/// The messages of the bot after the row `own` of his message and before the next one of a user,
-/// each with its time.
-pub(crate) fn said_after(rows: &BTreeMap<i64, Row>, own: i64) -> Vec<(i64, &str)> {
-    rows.range(own + 1..)
+/// What a row holds of a turn: a message of the bot with its time, or a call that started
+/// subagents.
+pub(crate) enum Stored<'a> {
+    Said(i64, &'a str),
+    Called(&'a Delegation),
+}
+
+/// What the rows hold after the row `own` of his message and before the next one of a user.
+pub(crate) fn stored_after(rows: &BTreeMap<i64, Row>, own: i64) -> Vec<Stored<'_>> {
+    let its_calls = rows.get(&own).into_iter().flat_map(|row| &row.called);
+    let after = rows
+        .range(own + 1..)
         .map(|(_, row)| row)
-        .take_while(|row| row.role != USER || row.display_kind.as_deref() == Some(STEER))
-        .filter(|row| is_said(row))
-        .map(|row| {
-            let time_ms = row.timestamp.map(millis).unwrap_or_default();
-            (time_ms, row.text.as_deref().unwrap_or_default())
-        })
-        .collect()
+        .take_while(|row| row.role != USER || row.display_kind.as_deref() == Some(STEER));
+    let after = after.flat_map(|row| {
+        let time_ms = row.timestamp.map(millis).unwrap_or_default();
+        let text = row.text.as_deref().unwrap_or_default();
+        let said = is_said(row).then_some(Stored::Said(time_ms, text));
+        said.into_iter()
+            .chain(row.called.iter().map(Stored::Called))
+    });
+    its_calls.map(Stored::Called).chain(after).collect()
+}
+
+/// A part of a reply: a message, or a call that started subagents.
+pub(crate) enum Part<'a> {
+    Said(i64, ItemBody),
+    Called(&'a Delegation),
+}
+
+/// The items of a reply, or of a part of one, that follows `after`. Its messages are numbered.
+/// The calls with no message between them share one item, which takes no number.
+pub(crate) fn reply_items(after: &str, parts: Vec<Part>) -> Vec<Item> {
+    let mut items: Vec<Item> = Vec::new();
+    let mut number = 0;
+    for part in parts {
+        match (part, items.last_mut().map(|item| &mut item.body)) {
+            (Part::Said(time_ms, body), _) => {
+                items.push(Item {
+                    id: message_id(after, number),
+                    time_ms,
+                    body,
+                });
+                number += 1;
+            }
+            (Part::Called(call), Some(ItemBody::Subagents { subagents, .. })) => {
+                subagents.extend(call.subagents());
+            }
+            (Part::Called(call), _) => items.push(call.item()),
+        }
+    }
+    items
 }
 
 /// When the bot last said something, leaving out the running turn: what tells whether there is
@@ -270,8 +311,9 @@ pub(crate) fn end_items(id: &str, time_ms: i64, ends: Ends, bots: &[Bot]) -> Vec
 
 /// Items that this device saw and the rows do not have.
 pub(crate) struct Mark {
-    /// The row that they follow.
+    /// The row that they follow, and how many of the calls after it that started subagents.
     after_row: i64,
+    after_calls: usize,
     /// Set for a turn that is not among the rows: they go when the rows have it.
     unstored: Option<Sent>,
     items: Vec<Item>,
@@ -331,9 +373,16 @@ impl Kept {
         self.files.remove(attach::key(path, true));
     }
 
-    fn mark(&mut self, after_row: i64, unstored: Option<Sent>, items: Vec<Item>) {
+    fn mark(
+        &mut self,
+        after_row: i64,
+        after_calls: usize,
+        unstored: Option<Sent>,
+        items: Vec<Item>,
+    ) {
         self.marks.push(Mark {
             after_row,
+            after_calls,
             unstored,
             items,
         });
@@ -358,7 +407,7 @@ impl Kept {
             let last = rows.keys().next_back().copied().unwrap_or_default();
             // Without rows there is nothing to say about the other bots.
             let items = turn.items(&Asked::default(), &[], &[]);
-            self.mark(last, Some(turn.sent()), items);
+            self.mark(last, usize::MAX, Some(turn.sent()), items);
             return;
         };
         if rows.get(&own).and_then(submission) != sent {
@@ -385,7 +434,7 @@ impl Kept {
 
         // The row that the cut before stands at.
         let mut floor = own;
-        for cut in &turn.cuts {
+        for (number, cut) in turn.cuts.iter().enumerate() {
             if cut.is_steer() {
                 let own_row = of_turn.iter().find(|(id, row)| {
                     // By the name that the gateway gave it, else by its words.
@@ -407,23 +456,31 @@ impl Kept {
                     }
                     None => {
                         let items = vec![cut.item.clone(), not_sent(&cut.item)];
-                        self.mark(last, None, items);
+                        self.mark(last, usize::MAX, None, items);
                     }
                 }
             } else {
-                // It stays after the text that was above it.
+                // It stays after the text and the calls that were above it.
                 let above = turn.text_above(cut);
+                let calls = turn.calls_above(number);
+                let stood_above = |call: &&Delegation| calls.contains(&call.call_id.as_str());
                 let mut said = Vec::new();
                 let mut after = floor;
-                for (id, row) in of_turn.iter().filter(|(_, row)| is_said(row)) {
-                    said.push(row.text.as_deref().unwrap_or_default());
-                    if !above.starts_with(&paragraphs(said.iter().copied())) {
-                        break;
+                for (id, row) in &of_turn {
+                    if is_said(row) {
+                        said.push(row.text.as_deref().unwrap_or_default());
+                        if !above.starts_with(&paragraphs(said.iter().copied())) {
+                            break;
+                        }
+                    } else if !row.called.iter().any(|call| stood_above(&call)) {
+                        continue;
                     }
                     after = after.max(*id);
                 }
                 floor = after;
-                self.mark(after, None, vec![cut.item.clone()]);
+                let called = rows.get(&after).map_or(&[][..], |row| &row.called);
+                let called = called.iter().take_while(stood_above).count();
+                self.mark(after, called, None, vec![cut.item.clone()]);
             }
         }
     }
@@ -442,8 +499,9 @@ pub(crate) fn items(
     // The part of it that reads his words and the notes of the gateway.
     let mut in_rules = Duration::ZERO;
     let mut items: Vec<Item> = Vec::new();
-    // The messages of the reply that is open, each with its time.
-    let mut said: Vec<(i64, &str)> = Vec::new();
+    // The messages of the reply that is open, and the calls that started subagents. There can be
+    // a call before the first message.
+    let mut parts: Vec<Part> = Vec::new();
     // What that reply follows, when its first row was, and whom it says it replies to.
     let mut reply: Option<(String, i64, Option<String>)> = None;
     let mut last_user: Option<String> = None;
@@ -461,31 +519,30 @@ pub(crate) fn items(
         })
         .peekable();
 
-    let close = |said: &mut Vec<(i64, &str)>,
+    let close = |parts: &mut Vec<Part>,
                  reply: &mut Option<(String, i64, Option<String>)>,
                  items: &mut Vec<Item>| {
-        if let Some((after, began_ms, mut to)) = reply.take() {
-            // Every row of it was the marker: the turn leaves one quiet line.
-            if said.is_empty() {
-                items.push(Item {
-                    id: reply_id(&after),
-                    time_ms: began_ms,
-                    body: ItemBody::Receipt {
-                        text: STAYED_SILENT.to_string(),
-                    },
-                });
+        let mut parts = std::mem::take(parts);
+        let (after, began_ms, answers) = match reply.take() {
+            Some(reply) => reply,
+            None => {
+                items.extend(reply_items("", parts));
+                return;
             }
-            let messages = said.drain(..).enumerate();
-            items.extend(messages.map(|(number, (time_ms, text))| Item {
-                id: message_id(&after, number),
-                time_ms,
-                body: ItemBody::Reply {
-                    markdown: text.trim().to_string(),
-                    streaming: false,
-                    to: to.take(),
-                },
-            }));
+        };
+        let first = parts.iter_mut().find_map(|part| match part {
+            Part::Said(_, ItemBody::Reply { to, .. }) => Some(to),
+            _ => None,
+        });
+        match first {
+            Some(to) => *to = answers,
+            // Every row of it was the marker: the turn leaves one quiet line.
+            None => {
+                let text = STAYED_SILENT.to_string();
+                parts.push(Part::Said(began_ms, ItemBody::Receipt { text }));
+            }
         }
+        items.extend(reply_items(&after, parts));
     };
 
     // What follows a mark is a new reply, named after its bubble, or after its receipt.
@@ -497,12 +554,23 @@ pub(crate) fn items(
         bubble.or(mark.items.last()).map(|i| i.id.clone())
     };
 
+    // The calls after the last row read.
+    let mut called: &[Delegation] = &[];
     for (row_id, row) in rows {
+        let mut passed = 0;
         while let Some(mark) = marks.next_if(|m| m.after_row < *row_id) {
-            close(&mut said, &mut reply, &mut items);
+            let above = mark.after_calls.clamp(passed, called.len());
+            parts.extend(called[passed..above].iter().map(Part::Called));
+            passed = above;
+            close(&mut parts, &mut reply, &mut items);
             items.extend(mark.items.iter().cloned());
             last_user = after(mark);
         }
+        let held = std::mem::replace(&mut called, &row.called);
+        // Two pages can both hold a call between them.
+        let new = |call: &&Delegation| held.iter().all(|held| held.call_id != call.call_id);
+        let before = row.called_before.iter().filter(new);
+        parts.extend(held[passed..].iter().chain(before).map(Part::Called));
         // The tools that ran between the row before and this one.
         let ran = std::mem::replace(&mut ran_after, row.ran_after.as_deref());
         for target in ran.into_iter().flatten() {
@@ -511,6 +579,7 @@ pub(crate) fn items(
         if running == Some(*row_id) {
             // What ran after it is of the live turn, which does not count its own.
             ran_after = None;
+            called = &[];
             break;
         }
         let stored = row.text.as_deref().unwrap_or_default();
@@ -530,7 +599,7 @@ pub(crate) fn items(
             .flatten();
         in_rules += ruled.elapsed();
         if let Some(peer) = peer {
-            close(&mut said, &mut reply, &mut items);
+            close(&mut parts, &mut reply, &mut items);
             // Named as the live turn of it was, when this device saw it.
             let seen = kept.answered.get(row_id).cloned();
             let id = seen
@@ -546,7 +615,7 @@ pub(crate) fn items(
         }
         match row.role.as_str() {
             USER if note == Some(Note::StartsTurn) => {
-                close(&mut said, &mut reply, &mut items);
+                close(&mut parts, &mut reply, &mut items);
                 // The bot worked on the message before this note: what follows answers the note.
                 if ran.is_some() {
                     answering = None;
@@ -564,7 +633,7 @@ pub(crate) fn items(
                 last_user = named.filter(|id| items.iter().all(|i: &Item| i.id != reply_id(id)));
             }
             USER if note.is_none() => {
-                close(&mut said, &mut reply, &mut items);
+                close(&mut parts, &mut reply, &mut items);
                 answering = None;
                 asked.he_spoke();
                 // Kept names are those of steers: a steer may be stored as any other message.
@@ -589,14 +658,27 @@ pub(crate) fn items(
                     (after, time_ms, answering.take())
                 });
                 if !silent::is_silent(stored) {
-                    said.push((time_ms, stored));
+                    let body = ItemBody::Reply {
+                        markdown: stored.trim().to_string(),
+                        streaming: false,
+                        to: None,
+                    };
+                    parts.push(Part::Said(time_ms, body));
                 }
             }
             _ => {}
         }
     }
-    close(&mut said, &mut reply, &mut items);
-    items.extend(marks.flat_map(|m| m.items.iter().cloned()));
+    let mut passed = 0;
+    for mark in marks {
+        let above = mark.after_calls.clamp(passed, called.len());
+        parts.extend(called[passed..above].iter().map(Part::Called));
+        passed = above;
+        close(&mut parts, &mut reply, &mut items);
+        items.extend(mark.items.iter().cloned());
+    }
+    parts.extend(called[passed..].iter().map(Part::Called));
+    close(&mut parts, &mut reply, &mut items);
     for target in ran_after.into_iter().flatten() {
         asked.wrote_to(target);
     }
@@ -679,6 +761,7 @@ mod tests {
                 ItemBody::Reply { markdown, .. } => format!("reply: {markdown}"),
                 ItemBody::Receipt { text } => format!("receipt: {text}"),
                 ItemBody::Peer { from, markdown } => format!("peer {from}: {markdown}"),
+                ItemBody::Subagents { subagents, .. } => format!("{} subagents", subagents.len()),
             })
             .collect()
     }
@@ -736,6 +819,10 @@ mod tests {
             name: None,
             args: None,
             ran_after: None,
+            tool_call_id: None,
+            called: Vec::new(),
+            called_before: Vec::new(),
+            reports: Vec::new(),
         }
     }
 

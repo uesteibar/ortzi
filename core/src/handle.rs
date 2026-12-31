@@ -2147,6 +2147,7 @@ impl OrtziCore {
                 held_queued: Vec::new(),
                 stored_preview: String::new(),
                 tasks: Vec::new(),
+                subagents_run: false,
             });
             remember(&mut inner.world.recent_places, place.clone());
             if let Some(effort) = choice {

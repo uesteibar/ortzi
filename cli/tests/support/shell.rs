@@ -7,7 +7,7 @@ use std::process::{Child, Command, Stdio};
 use std::time::Duration;
 
 use futures_util::{SinkExt, StreamExt};
-use ortzi_core::{BotRow, ConnectionState, Conversation, ItemBody, Mark, Push, Roster};
+use ortzi_core::{BotRow, ConnectionState, Conversation, ItemBody, Mark, Push, Roster, Subagent};
 use serde_json::{Value, json};
 use tokio::net::TcpStream;
 use tokio::time::{Instant, timeout_at};
@@ -201,6 +201,11 @@ pub fn lines(conversation: &Conversation) -> Vec<String> {
         }
         ItemBody::Receipt { text } => format!("receipt: {text}"),
         ItemBody::Peer { from, markdown } => format!("peer {from}: {markdown}"),
+        ItemBody::Subagents { subagents, .. } => {
+            let one = |s: &Subagent| format!("{} {:?}", s.goal, s.state);
+            let all: Vec<String> = subagents.iter().map(one).collect();
+            format!("subagents: {}", all.join(", "))
+        }
     };
     conversation.items.iter().map(|i| line(&i.body)).collect()
 }

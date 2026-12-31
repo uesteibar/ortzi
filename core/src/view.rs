@@ -455,6 +455,45 @@ pub enum ItemBody {
         from: String,
         markdown: String,
     },
+    /// The subagents that the bot started in one place.
+    Subagents {
+        /// What a group says over its rows, such as "2 of 3 subagents running". One alone has
+        /// none and is its row.
+        line: Option<String>,
+        /// How long the group took, once all of it is over and a time is known.
+        took_ms: Option<i64>,
+        subagents: Vec<Subagent>,
+    },
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS, uniffi::Record)]
+#[serde(rename_all = "camelCase")]
+pub struct Subagent {
+    /// It stays the same for as long as the conversation is there.
+    pub id: String,
+    /// What it was started for, on one line.
+    pub goal: String,
+    /// Its whole task, line breaks kept.
+    pub task: String,
+    pub state: SubagentState,
+    pub started_ms: i64,
+    /// Not set while it runs, and when nothing says when it ended.
+    pub ended_ms: Option<i64>,
+    /// What it found, as Markdown. For one that failed, first why.
+    pub found: Option<String>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS, uniffi::Enum)]
+#[serde(rename_all = "camelCase")]
+pub enum SubagentState {
+    /// It works, or waits for its turn to.
+    Running,
+    Finished,
+    Failed,
+    /// Somebody stopped it.
+    Stopped,
+    /// It is over, and nothing says how it went.
+    Ended,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS, uniffi::Record)]

@@ -106,13 +106,15 @@ pub(crate) struct Conv {
     pub stored_preview: String,
     /// What runs in the background for it, the oldest first.
     pub tasks: Vec<Task>,
+    /// Subagents of its bot run for it: it works, also when its turn is over.
+    pub subagents_run: bool,
 }
 
 impl Conv {
     pub fn mark(&self) -> Mark {
         if self.request.is_some() {
             Mark::NeedsYou
-        } else if self.status.is_some() {
+        } else if self.status.is_some() || self.subagents_run {
             Mark::Working
         } else if self.unread {
             Mark::Unread
@@ -128,7 +130,7 @@ impl Conv {
             Some("A bot chat stays")
         } else if self.request.is_some() {
             Some("It waits for your answer")
-        } else if self.status.is_some() {
+        } else if self.status.is_some() || self.subagents_run {
             Some("Working. Stop it first")
         } else {
             None

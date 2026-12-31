@@ -336,6 +336,7 @@ fn a_plain_turn_streams_into_one_reply_and_ends_as_the_store_has_it() {
                     ItemBody::Reply { streaming, .. } => format!("reply, streaming {streaming}"),
                     ItemBody::Receipt { text } => text,
                     ItemBody::Peer { from, .. } => format!("message from {from}"),
+                    ItemBody::Subagents { .. } => "subagents".to_string(),
                 },
                 Change::TextAppended { .. } => "more text".to_string(),
                 Change::ItemReplaced { .. } => "reply settles".to_string(),

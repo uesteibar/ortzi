@@ -27,6 +27,7 @@ mod returning;
 mod roster;
 mod short_list;
 mod silent;
+mod subagents;
 mod support;
 mod unread;
 mod voice;
