@@ -55,15 +55,15 @@ async function withQuota(page: Page, bridge: string, quota: QuotaBlock[]) {
   });
 }
 
-const live = (name: string, left: number): QuotaBlock => ({
+const live = (name: string, used: number): QuotaBlock => ({
   id: name,
   name,
   account: null,
   state: { type: 'live' },
   note: null,
   noteUntilMs: null,
-  left,
-  limits: [{ name: 'Week', left, strokes: 10, low: false, out: false, resetsMs: null }],
+  used,
+  limits: [{ name: 'Week', used, strokes: 10, low: false, out: false, resetsMs: null }],
 });
 
 async function open(page: Page, site: string, core: string) {
@@ -71,20 +71,20 @@ async function open(page: Page, site: string, core: string) {
   await expect(botRow(page, 'Orbit')).toBeVisible();
 }
 
-test('the meter has a bar for each login, and says what is left', async ({ app }) => {
+test('the meter has a bar for each login, and says what is used', async ({ app }) => {
   await expect(meter(app)).toHaveAccessibleName(
-    'Quota. Claude 38 % left, Codex Work 0 % left, Codex Home 52 % left, Gemini 16 % left, ' +
+    'Quota. Claude 62 % used, Codex Work 100 % used, Codex Home 48 % used, Gemini 84 % used, ' +
       'Mistral no reading, OpenCode Go no reading, Kimi no reading',
   );
   // Six at most: four with a reading and two dots.
   await expect(bars(app)).toHaveCount(6);
   await expect(meter(app).locator('g')).toHaveCount(4);
   const heights = await meter(app)
-    .locator('[data-left]')
+    .locator('[data-used]')
     .evaluateAll((all) => all.map((bar) => Number(bar.getAttribute('height'))));
-  expect(heights[0]).toBeCloseTo(0.38 * 16);
-  expect(heights[1]).toBe(0);
-  expect(heights[3]).toBe(3);
+  expect(heights[0]).toBeCloseTo(0.62 * 16);
+  expect(heights[1]).toBe(16);
+  expect(heights[3]).toBeCloseTo(0.84 * 16);
 });
 
 test('the tally opens on hover, and stays after a press until Esc', async ({ app }) => {
@@ -134,20 +134,20 @@ test('the tally shows every state of a provider', async ({ app }) => {
 
   await expect(rows('Claude')).toHaveCount(3);
   await expect(rows('Claude').nth(0)).toHaveAccessibleName(
-    new RegExp(`^Session: 63 % left, resets ${time}$`),
+    new RegExp(`^Session: 37 % used, resets ${time}$`),
   );
   await expect(rows('Claude').nth(1)).toHaveAccessibleName(
-    /^Week: 38 % left, resets \w{3} \d\d:\d\d$/,
+    /^Week: 62 % used, resets \w{3} \d\d:\d\d$/,
   );
-  await expect(rows('Claude').nth(0).locator('[data-on]')).toHaveCount(13);
+  await expect(rows('Claude').nth(0).locator('[data-on]')).toHaveCount(7);
   await expect(rows('Claude').nth(2)).toHaveAttribute('data-low');
 
   await expect(rows('Codex, Work').nth(0)).toHaveAttribute('data-out');
-  await expect(rows('Codex, Work').nth(0).locator('[data-on]')).toHaveCount(0);
-  await expect(rows('Codex, Home').nth(0)).toHaveAccessibleName('Session: 100 % left');
+  await expect(rows('Codex, Work').nth(0).locator('[data-on]')).toHaveCount(20);
+  await expect(rows('Codex, Home').nth(0)).toHaveAccessibleName('Session: 0 % used');
   // Far away: the date.
   await expect(rows('Codex, Home').nth(1)).toHaveAccessibleName(
-    /^Month: 52 % left, resets \d{1,2} \w{3}$/,
+    /^Month: 48 % used, resets \d{1,2} \w{3}$/,
   );
 
   await expect(block(app, 'Gemini')).toContainText(/read at \d\d:\d\d/);

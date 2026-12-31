@@ -154,7 +154,7 @@ pub struct Roster {
     #[ts(optional)]
     #[uniffi(default = None)]
     pub connection: Option<Connection>,
-    /// What is left of the quota of each AI provider: those with a reading first. Empty: there is
+    /// What is used of the quota of each AI provider: those with a reading first. Empty: there is
     /// nothing to tell of. The core always sends it; it is optional as `connection` is.
     #[ts(optional)]
     #[uniffi(default = None)]
@@ -177,9 +177,9 @@ pub struct QuotaBlock {
     pub note: Option<String>,
     /// When what the note says ends. The core knows no time zone, so the shell writes the time.
     pub note_until_ms: Option<i64>,
-    /// The whole percent left of its tightest limit, for the meter. A limit of some models only
+    /// The whole percent used of its tightest limit, for the meter. A limit of some models only
     /// does not count beside one of the whole login. Null: no reading.
-    pub left: Option<u32>,
+    pub used: Option<u32>,
     /// In the order of the provider. Empty without a reading.
     pub limits: Vec<QuotaLimit>,
 }
@@ -206,11 +206,11 @@ pub enum QuotaState {
 pub struct QuotaLimit {
     /// Such as "Session" or "Week".
     pub name: String,
-    /// Whole percent. 0 only when nothing is left, 100 only when nothing is used.
-    pub left: u32,
+    /// Whole percent. 0 only when nothing is used, 100 only when nothing is left.
+    pub used: u32,
     /// How many of the 20 strokes are on, by the same rule.
     pub strokes: u32,
-    /// 20 % left or less.
+    /// 80 % used or more.
     pub low: bool,
     /// Nothing is left.
     pub out: bool,

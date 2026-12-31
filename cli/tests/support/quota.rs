@@ -16,7 +16,7 @@ fn blocks(shell: &Shell) -> Vec<(String, QuotaState, Option<u32>)> {
     let line = |b: &QuotaBlock| {
         let account = b.account.as_ref().map(|account| format!(" {account}"));
         let name = b.name.clone() + &account.unwrap_or_default();
-        (name, b.state, b.left)
+        (name, b.state, b.used)
     };
     let quota = shell.roster().quota.as_ref();
     quota.expect("the core sends it").iter().map(line).collect()
@@ -40,9 +40,9 @@ pub async fn the_tally(rig: &Rig) {
     let reading = |s: &Shell| state_of(s, "Aster") == Some(QuotaState::Reading);
     shell.until("the first read", reading).await;
     let all = [
-        ("Aster".to_string(), QuotaState::Live, Some(39)),
-        ("Birch Work".to_string(), QuotaState::Live, Some(0)),
-        ("Birch Home".to_string(), QuotaState::Live, Some(0)),
+        ("Aster".to_string(), QuotaState::Live, Some(61)),
+        ("Birch Work".to_string(), QuotaState::Live, Some(100)),
+        ("Birch Home".to_string(), QuotaState::Live, Some(100)),
         ("Cedar".to_string(), QuotaState::None, None),
     ];
     shell.until("the tally", |s| blocks(s) == all).await;

@@ -565,8 +565,8 @@ button.updateline:not(.ib) { height: 26px; padding: 0 8px; border-radius: var(--
 .footrow .railbtn { width: 44px; height: 32px; margin: 0; padding: 0; border-radius: var(--r2); }
 /* The meter: a bar for each login of a provider. */
 .meter { display: block; fill: rgba(15, 15, 15, .13); }
-.meter [data-left] { fill: var(--ink2); transition: height 320ms var(--out), y 320ms var(--out); }
-.meter [data-left="old"] { fill: var(--ink4); }
+.meter [data-used] { fill: var(--ink2); transition: height 320ms var(--out), y 320ms var(--out); }
+.meter [data-used="old"] { fill: var(--ink4); }
 /* The tally: a row for each limit, and its heading, which stays while the rest scrolls. */
 .npanel-foot { bottom: 8px; width: 348px; padding: 0 4px 10px; }
 .npanel:focus { outline: 0; }

@@ -353,17 +353,17 @@ held back. A message that names the marker inside a sentence shows as it is.
 
 ## The quota
 
-`Roster.quota` is what is left of the quota of each AI provider, as blocks in display order. The
+`Roster.quota` is what is used of the quota of each AI provider, as blocks in display order. The
 core always sends it; its type is optional as that of `connection`, and none means no block. An
 empty list draws no meter. A change of it is a new roster.
 
 - `QuotaBlock` is one login of one provider. `account` is null when the provider has one block.
-  `left` is the percent left of its tightest limit, for the meter, and null without a reading.
+  `used` is the percent used of its tightest limit, for the meter, and null without a reading.
 - `state` is `live`, `old` with the time of the reading (`readMs`), `reading` (the first read is on
   its way) or `none`.
 - `note` is what the gateway says of a login with no numbers, such as "Limited". When `noteUntilMs`
   is set the shell writes the time after it: "Limited until 15:30".
-- `QuotaLimit` has its `name`, `left` in whole percent, `strokes` (how many of 20 are on), `low`,
+- `QuotaLimit` has its `name`, `used` in whole percent, `strokes` (how many of 20 are on), `low`,
   `out` and `resetsMs`, null when the gateway names no reset. A shell computes none of them.
 - `refreshQuota()` returns at once and may be called often: the core asks at most every two minutes.
   It also asks by itself on a new connection, on `wake` and when a turn ends. It has no timer that

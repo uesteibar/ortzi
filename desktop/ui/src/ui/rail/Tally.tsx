@@ -1,5 +1,5 @@
-// What is left of the quota of each AI provider. Each limit is a tally: twenty strokes, and one goes
-// for each 5 % that is spent. The core counts them.
+// What is used of the quota of each AI provider. Each limit is a tally: twenty strokes, and one comes
+// on for each 5 % that is used. The core counts them.
 import { useEffect } from 'react';
 import type { QuotaBlock } from '../../../../../core/bindings/ts/QuotaBlock';
 import type { QuotaLimit } from '../../../../../core/bindings/ts/QuotaLimit';
@@ -14,13 +14,13 @@ const BARS = 6;
 const BAR_STEP = 5;
 const BAR_WIDTH = 3;
 const METER_HEIGHT = 16;
-/** What is left never reads as nothing. */
+/** What is used never reads as nothing. */
 const LOWEST_BAR = 3;
 
 const NO_READING = 'No reading';
 
 function Limit({ limit }: { limit: QuotaLimit }) {
-  const { name, left, strokes, low, out, resetsMs } = limit;
+  const { name, used, strokes, low, out, resetsMs } = limit;
   const time = useNow((now) => (resetsMs === null ? '' : resets(resetsMs, now)));
   return (
     <div
@@ -28,7 +28,7 @@ function Limit({ limit }: { limit: QuotaLimit }) {
       data-low={low || undefined}
       data-out={out || undefined}
       role="img"
-      aria-label={`${name}: ${left} % left${time && `, resets ${time}`}`}
+      aria-label={`${name}: ${used} % used${time && `, resets ${time}`}`}
     >
       <span className="cut">{name}</span>
       <svg className="strokes" viewBox="0 0 118 12" aria-hidden>
@@ -43,7 +43,7 @@ function Limit({ limit }: { limit: QuotaLimit }) {
           />
         ))}
       </svg>
-      <output>{left}%</output>
+      <output>{used}%</output>
       <time>{time}</time>
     </div>
   );
@@ -86,7 +86,7 @@ export function Tally({ blocks }: { blocks: readonly QuotaBlock[] }) {
         <span>Quota</span>
         {blocks.some((block) => block.limits.length) && (
           <>
-            <output>left</output>
+            <output>used</output>
             <time>resets</time>
           </>
         )}
@@ -100,20 +100,20 @@ export function Tally({ blocks }: { blocks: readonly QuotaBlock[] }) {
   );
 }
 
-/** One bar for each login, as high as what is left of its tightest limit. */
+/** One bar for each login, as high as what is used of its tightest limit. */
 export function Meter({ blocks }: { blocks: readonly QuotaBlock[] }) {
   const shown = blocks.slice(0, BARS);
   return (
     <svg className="meter" width={shown.length * BAR_STEP - 2} height={METER_HEIGHT} aria-hidden>
-      {shown.map(({ id, left, state }, i) => {
+      {shown.map(({ id, used, state }, i) => {
         const x = i * BAR_STEP;
-        if (left === null) return <circle key={id} cx={x + 1.5} cy={METER_HEIGHT - 1.5} r="1.5" />;
-        const height = left && Math.max(LOWEST_BAR, (left / 100) * METER_HEIGHT);
+        if (used === null) return <circle key={id} cx={x + 1.5} cy={METER_HEIGHT - 1.5} r="1.5" />;
+        const height = used && Math.max(LOWEST_BAR, (used / 100) * METER_HEIGHT);
         return (
           <g key={id}>
             <rect x={x} width={BAR_WIDTH} height={METER_HEIGHT} rx="1.5" />
             <rect
-              data-left={state.type}
+              data-used={state.type}
               x={x}
               y={METER_HEIGHT - height}
               width={BAR_WIDTH}
@@ -129,8 +129,8 @@ export function Meter({ blocks }: { blocks: readonly QuotaBlock[] }) {
 
 /** The meter, read aloud. */
 export function said(blocks: readonly QuotaBlock[]): string {
-  const block = ({ name, account, left }: QuotaBlock) =>
-    `${name}${account ? ` ${account}` : ''} ${left === null ? NO_READING.toLowerCase() : `${left} % left`}`;
+  const block = ({ name, account, used }: QuotaBlock) =>
+    `${name}${account ? ` ${account}` : ''} ${used === null ? NO_READING.toLowerCase() : `${used} % used`}`;
   return `Quota. ${blocks.map(block).join(', ')}`;
 }
 

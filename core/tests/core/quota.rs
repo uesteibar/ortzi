@@ -150,9 +150,9 @@ fn lines(blocks: &[QuotaBlock]) -> Vec<String> {
             QuotaState::Reading => "reading",
             QuotaState::None => "none",
         };
-        let left = b.left.map(|left| format!(" {left}"));
-        let (account, left) = (account.unwrap_or_default(), left.unwrap_or_default());
-        format!("{}{account}: {state}{left}", b.name)
+        let used = b.used.map(|used| format!(" {used}"));
+        let (account, used) = (account.unwrap_or_default(), used.unwrap_or_default());
+        format!("{}{account}: {state}{used}", b.name)
     };
     blocks.iter().map(line).collect()
 }
@@ -164,17 +164,17 @@ fn state_of(blocks: &[QuotaBlock], name: &str) -> QuotaState {
 // ---- the numbers
 
 #[test]
-fn what_is_left_is_never_told_better_or_worse_than_it_is() {
-    // Used → left, strokes, low, out.
+fn what_is_used_is_never_told_better_or_worse_than_it_is() {
+    // Used → percent, strokes, low, out.
     let cases = [
-        (0.0, 100, 20, false, false),
-        (0.2, 99, 19, false, false),
-        (37.0, 63, 13, false, false),
-        (79.4, 21, 4, false, false),
-        (80.0, 20, 4, true, false),
-        (99.8, 1, 1, true, false),
-        (100.0, 0, 0, true, true),
-        (104.0, 0, 0, true, true),
+        (0.0, 0, 0, false, false),
+        (0.2, 1, 1, false, false),
+        (37.0, 37, 7, false, false),
+        (79.4, 79, 16, false, false),
+        (80.0, 80, 16, true, false),
+        (99.8, 99, 19, true, false),
+        (100.0, 100, 20, true, true),
+        (104.0, 100, 20, true, true),
     ];
     let windows = cases.map(|(used, ..)| window(&format!("{used}"), used, Some(HOUR)));
     let scene = scene(&[("alpha", &[plan("aster", &windows)])]);
@@ -182,13 +182,13 @@ fn what_is_left_is_never_told_better_or_worse_than_it_is() {
     let blocks = scene.quota();
     let shown = blocks[0].limits.iter();
     let shown: Vec<_> = shown
-        .map(|l| (l.name.as_str(), l.left, l.strokes, l.low, l.out))
+        .map(|l| (l.name.as_str(), l.used, l.strokes, l.low, l.out))
         .collect();
     let names = cases.map(|(used, ..)| used.to_string());
     let expected: Vec<_> = cases
         .iter()
         .zip(&names)
-        .map(|((_, left, strokes, low, out), name)| (name.as_str(), *left, *strokes, *low, *out))
+        .map(|((_, used, strokes, low, out), name)| (name.as_str(), *used, *strokes, *low, *out))
         .collect();
     assert_eq!(shown, expected);
 }
@@ -238,7 +238,7 @@ fn the_meter_takes_the_tightest_limit_of_the_whole_login() {
         ],
     )]);
 
-    assert_eq!(lines(&scene.quota()), ["Aster: live 39", "Birch: live 55"]);
+    assert_eq!(lines(&scene.quota()), ["Aster: live 61", "Birch: live 45"]);
 }
 
 #[test]
@@ -257,15 +257,15 @@ fn a_plan_with_gauges_is_read_from_them() {
     let limits: Vec<_> = block
         .limits
         .iter()
-        .map(|l| (l.name.as_str(), l.left, l.resets_ms))
+        .map(|l| (l.name.as_str(), l.used, l.resets_ms))
         .collect();
     let expected = [
-        ("Day", 0, Some(reset)),
-        ("Month", 42, None),
+        ("Day", 100, Some(reset)),
+        ("Month", 58, None),
         ("Large models", 50, None),
     ];
     assert_eq!(limits, expected);
-    assert_eq!(block.left, Some(0));
+    assert_eq!(block.used, Some(100));
 }
 
 #[test]
@@ -275,12 +275,12 @@ fn a_limit_is_gone_once_its_reset_has_passed() {
         window("Weekly", 30.0, Some(10 * MINUTE)),
     ];
     let scene = scene(&[("alpha", &[plan("aster", &windows)])]);
-    assert_eq!(lines(&scene.quota()), ["Aster: live 10"]);
+    assert_eq!(lines(&scene.quota()), ["Aster: live 90"]);
 
     // What the gateway has read since is not known here.
     offer(&scene.gateway, "alpha", &[silent("aster")]);
     scene.clock.advance(5 * MINUTE);
-    assert_eq!(lines(&scene.quota()), ["Aster: live 70"]);
+    assert_eq!(lines(&scene.quota()), ["Aster: live 30"]);
 
     scene.while_he(
         || (),
@@ -304,8 +304,8 @@ fn what_the_gateway_read_before_a_failed_read_is_old_until_it_expires() {
     let block = &scene.quota()[0];
     let read_ms = NOW - 95 * MINUTE;
     assert_eq!(
-        (block.state, block.left),
-        (QuotaState::Old { read_ms }, Some(60))
+        (block.state, block.used),
+        (QuotaState::Old { read_ms }, Some(40))
     );
 
     scene.clock.advance(10 * MINUTE);
@@ -317,7 +317,7 @@ fn a_reading_is_old_after_fifteen_minutes_and_the_shell_is_told() {
     let scene = scene(&[("alpha", &[plan("aster", &[window("Weekly", 40.0, None)])])]);
     offer(&scene.gateway, "alpha", &[silent("aster")]);
     scene.clock.advance(15 * MINUTE);
-    assert_eq!(lines(&scene.quota()), ["Aster: live 60"]);
+    assert_eq!(lines(&scene.quota()), ["Aster: live 40"]);
 
     scene.clock.advance(1);
 
@@ -339,7 +339,7 @@ fn an_answer_without_a_reading_does_not_take_the_last_one_away() {
 
     let before = scene.asks();
     scene.while_he(refresh, "some rounds", |b| {
-        assert_eq!(lines(b), ["Aster: old 60"]);
+        assert_eq!(lines(b), ["Aster: old 40"]);
         scene.asks() > before + 5
     });
 
@@ -349,7 +349,7 @@ fn an_answer_without_a_reading_does_not_take_the_last_one_away() {
         &[plan("aster", &[window("Weekly", 55.0, None)])],
     );
     scene.while_he(refresh, "the new reading", |b| {
-        lines(b) == ["Aster: live 45"]
+        lines(b) == ["Aster: live 55"]
     });
 }
 
@@ -365,7 +365,7 @@ fn the_first_read_is_asked_for_again_until_it_is_there() {
         "alpha",
         &[plan("aster", &[window("Weekly", 40.0, None)])],
     );
-    let took = scene.until("a reading", |b| lines(b) == ["Aster: live 60"]);
+    let took = scene.until("a reading", |b| lines(b) == ["Aster: live 40"]);
 
     assert!((2 * SECOND..4 * SECOND).contains(&took), "{took}");
 }
@@ -410,7 +410,7 @@ fn a_provider_that_is_read_on_demand_is_asked_for_that() {
 
     // The one that was read in vain is not waited for.
     let took = scene.until("the numbers", |b| {
-        lines(b) == ["Aster: live 75", "Birch: none"]
+        lines(b) == ["Aster: live 25", "Birch: none"]
     });
 
     assert!(took < 4 * SECOND, "{took}");
@@ -476,7 +476,7 @@ fn those_with_a_reading_come_first_in_the_order_of_the_gateway() {
     // Other numbers move nothing.
     let changed = [silent("aster"), plan("birch", &of(95.0)), silent("cedar")];
     offer(&scene.gateway, "alpha", &changed);
-    scene.until("other numbers", |b| b[0].left == Some(5));
+    scene.until("other numbers", |b| b[0].used == Some(95));
     assert_eq!(order(&scene.quota()), expected);
 }
 
@@ -496,9 +496,9 @@ fn two_bots_on_one_login_are_one_block_with_the_higher_use() {
     ]);
 
     let blocks = scene.quota();
-    assert_eq!(lines(&blocks), ["Aster: live 38"]);
-    let left: Vec<u32> = blocks[0].limits.iter().map(|l| l.left).collect();
-    assert_eq!(left, [65, 38]);
+    assert_eq!(lines(&blocks), ["Aster: live 62"]);
+    let used: Vec<u32> = blocks[0].limits.iter().map(|l| l.used).collect();
+    assert_eq!(used, [35, 62]);
 }
 
 #[test]
@@ -513,7 +513,7 @@ fn two_logins_of_one_provider_say_whose_they_are() {
     let blocks = scene.quota();
     assert_eq!(
         lines(&blocks),
-        ["Aster · Alpha, Hermes: live 80", "Aster · Beta: live 80"]
+        ["Aster · Alpha, Hermes: live 20", "Aster · Beta: live 20"]
     );
     assert_ne!(blocks[0].id, blocks[1].id);
 }
@@ -530,9 +530,9 @@ fn without_a_reset_only_equal_numbers_are_one_login() {
     ]);
 
     let expected = [
-        "Aster · Alpha: live 80",
-        "Aster · Beta: live 79",
-        "Birch: live 95",
+        "Aster · Alpha: live 20",
+        "Aster · Beta: live 21",
+        "Birch: live 5",
     ];
     assert_eq!(lines(&scene.quota()), expected);
 }
@@ -561,9 +561,9 @@ fn accounts_are_one_block_for_each_id_over_all_bots() {
     let scene = scene(&[("alpha", &of(&first)), ("beta", &of(&second))]);
 
     let expected = [
-        "Aster · Work: live 90",
-        "Aster · Account 2: live 80",
-        "Aster · Account 3: live 70",
+        "Aster · Work: live 10",
+        "Aster · Account 2: live 20",
+        "Aster · Account 3: live 30",
     ];
     assert_eq!(lines(&scene.quota()), expected);
 }
@@ -576,9 +576,9 @@ fn a_provider_without_a_reading_shows_once_and_only_when_no_bot_has_one() {
         ("beta", &[silent("aster"), known]),
     ]);
 
-    assert_eq!(lines(&scene.quota()), ["Birch: live 80", "Aster: reading"]);
+    assert_eq!(lines(&scene.quota()), ["Birch: live 20", "Aster: reading"]);
     scene.until("the end of the wait", |b| {
-        lines(b) == ["Birch: live 80", "Aster: none"]
+        lines(b) == ["Birch: live 20", "Aster: none"]
     });
 }
 
@@ -623,10 +623,10 @@ fn after_the_first_round_only_the_fewest_bots_are_asked() {
     for used in [15.0, 25.0] {
         let both = [of("aster", used), of("birch", used + 5.0)];
         offer(&scene.gateway, "beta", &both);
-        let left = 100 - used as u32;
+        let shown = used as u32;
         let new = [
-            format!("Aster: live {left}"),
-            format!("Birch: live {}", left - 5),
+            format!("Aster: live {shown}"),
+            format!("Birch: live {}", shown + 5),
         ];
         scene.while_he(refresh, "the new numbers", |b| lines(b) == new);
     }
@@ -654,7 +654,7 @@ fn a_bot_that_is_not_asked_any_more_does_not_split_its_login() {
     scene.clock.advance(11 * MINUTE);
 
     scene.until("the new session", |b| {
-        b[0].limits.first().is_some_and(|l| l.left == 99)
+        b[0].limits.first().is_some_and(|l| l.used == 1)
     });
 
     assert_eq!(lines(&scene.quota()), ["Aster: live 50"]);
@@ -677,14 +677,14 @@ fn it_asks_every_two_minutes_at_most_and_only_when_there_is_a_reason() {
     let refresh = || core.refresh_quota();
     let wake = || core.wake();
     let reasons: [&dyn Fn(); 3] = [&refresh, &wake, &end_a_turn];
-    let mut left = 80;
+    let mut used = 20;
     for reason in reasons {
-        offer(&scene.gateway, "alpha", &of(f64::from(100 - left)));
+        offer(&scene.gateway, "alpha", &of(f64::from(used)));
         // The second ask of the round before may bring the first of these numbers.
-        scene.while_he(reason, "the new number", |b| b[0].left == Some(left));
-        offer(&scene.gateway, "alpha", &of(f64::from(101 - left)));
-        scene.while_he(reason, "the one after it", |b| b[0].left == Some(left - 1));
-        left -= 2;
+        scene.while_he(reason, "the new number", |b| b[0].used == Some(used));
+        offer(&scene.gateway, "alpha", &of(f64::from(used + 1)));
+        scene.while_he(reason, "the one after it", |b| b[0].used == Some(used + 1));
+        used += 2;
     }
 
     // However often there is a reason: two asks for each round, and the end of the one before.
@@ -762,7 +762,7 @@ fn a_new_connection_asks_every_bot_again() {
     scene.gateway.drop_clients();
 
     scene.until("the number of the other bot", |b| {
-        lines(b) == ["Aster: live 60"]
+        lines(b) == ["Aster: live 40"]
     });
 }
 
@@ -778,7 +778,7 @@ fn a_new_bot_makes_the_next_reading_ask_every_bot() {
 
     let refresh = || scene.harness.core.refresh_quota();
     scene.while_he(refresh, "its provider", |b| {
-        lines(b) == ["Aster: live 90", "Birch: live 70"]
+        lines(b) == ["Aster: live 10", "Birch: live 30"]
     });
 }
 
