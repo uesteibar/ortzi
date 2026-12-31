@@ -205,6 +205,8 @@ no rule of its own.
 | `olderChanged` | replace `hasOlder` |
 | `titleChanged` | replace `title` |
 | `tasksChanged` | replace `tasks` |
+| `statusSaid` | replace `text`, `command` and `openText` of `status` |
+| `stepsChanged` | for each of `steps`: replace the step of `status` with the same id, else append it |
 | `statusChanged`, `queueChanged`, `requestChanged`, `composerChanged`, `archiveChanged` | replace that field |
 
 A patch never removes or moves an item: when that happens, a new `conversation` snapshot comes
@@ -246,6 +248,26 @@ repeat it in an error. When the gateway did not take an answer, the same request
 
 A bot's `name` is the one the official apps show: the title of the bot, else the display name of its
 profile, else `Hermes` for the `default` profile and the profile's name with capitals for another.
+
+## Steps
+
+`status.steps` is what the running turn did and does, the oldest first. When the turn is over, an
+item of the type `worked` has them, with its `line` ready to draw. It stands over the last reply when
+that came after the last step, else at the end of the turn. A turn without steps has no such item.
+
+- `status.text` is what the line says closed, as code when `command` is true, and `openText` what it
+  says while the steps are open over it. With no `steps` there is nothing to open.
+- A step says `line`, as code when `command` is true. `text` is the whole command, path or query;
+  without it, `line` is all of it. `textCut` is true when `text` is only the first 2,000 characters.
+- The time of a step is `endedMs - startedMs`, or counts from `startedMs` while there is no
+  `endedMs`. Without `startedMs` nothing says how long it took: draw no time. A step under one second
+  has no time either.
+- `failed` is what this device saw. The gateway stores neither a failure nor how long a step took,
+  so a turn that it did not see has none.
+- The ids of the steps are the same in `status` and in the item, so what he has open can go over
+  from one to the other. A step keeps its id when an older page puts others before it.
+- When the item comes, a shell hides the status line of the same turn at once: `status` becomes null
+  a patch later.
 
 ## Tasks
 
@@ -548,6 +570,12 @@ moment it starts. Nothing is kept: a restart gives the same content again.
   has a queued message.
 - `s_mer377` waits for an approval and `c_juno` for an answer to a question. Their turns run, so
   they show no status line until you answer.
+- The steps of the running turns: `s_mer378` runs a command after six steps, one of them failed,
+  `c_sentinel` does three things at once, and `s_ortzi_audit` runs a command of many lines.
+  `s_harbor_bug` holds a turn that is over, with nine steps, one of them failed.
+- A message `work` to an idle conversation starts a turn of eight steps of every kind, one of them
+  failed, with a message in between and three at once; it takes about 11 seconds. `work 60` starts
+  one of 60 short steps.
 - `c_orbit` and `s_ortzi_stack` are unread.
 - `s_mer378` has two tasks: a process with a long command of several lines, which cannot be stopped
   and ends by itself, and a sub-agent that runs until `stopTask` ends it, after a moment.
