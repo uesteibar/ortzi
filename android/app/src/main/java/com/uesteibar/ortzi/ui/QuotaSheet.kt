@@ -1,0 +1,322 @@
+package com.uesteibar.ortzi.ui
+
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.uesteibar.ortzi.Formatting
+import com.uesteibar.ortzi.theme.OrtziBaseTextStyle
+import com.uesteibar.ortzi.theme.OrtziColors
+import com.uesteibar.ortzi.theme.OrtziMotion
+import com.uesteibar.ortzi.theme.OrtziWeights
+import uniffi.ortzi_core.QuotaBlock
+import uniffi.ortzi_core.QuotaLimit
+import uniffi.ortzi_core.QuotaState
+
+private const val TITLE = "Quota"
+private const val TITLE_SIZE = 17
+private const val NO_READING = "No reading"
+
+/** The most bars in the meter. */
+private const val BARS = 6
+private const val STROKES = 20
+
+/** What is spent. */
+private val Spent = OrtziColors.Ink.copy(alpha = 0.13f)
+
+private val RowText = OrtziBaseTextStyle.copy(fontSize = 15.sp, lineHeight = 20.sp)
+private val StrokesWidth = 118.dp
+
+/** Under this the strokes cannot be told apart, and the words take their room. */
+private val LeastStrokesWidth = 60.dp
+private val LeastNameWidth = 90.dp
+private val ColumnGap = 10.dp
+
+/** The meter, read aloud. */
+private fun said(blocks: List<QuotaBlock>): String = blocks.joinToString(", ", prefix = "Quota. ") { block ->
+    val name = listOfNotNull(block.name, block.account).joinToString(" ")
+    "$name ${block.left?.let { "$it % left" } ?: NO_READING.lowercase()}"
+}
+
+/** One bar for each login, as high as what is left of its tightest limit. It opens the tally. */
+@Composable
+internal fun QuotaMeter(blocks: List<QuotaBlock>, onClick: () -> Unit) {
+    val shown = blocks.take(BARS)
+    Box(
+        contentAlignment = Alignment.Center,
+        modifier = Modifier
+            .size(48.dp)
+            .clip(CircleShape)
+            .clickable(role = Role.Button, onClick = onClick)
+            .semantics { contentDescription = said(blocks) }
+            .testTag("home_quota"),
+    ) {
+        Row(horizontalArrangement = Arrangement.spacedBy(2.25.dp)) {
+            for (block in shown) {
+                key(block.id) { Bar(block.left?.toInt(), old = block.state is QuotaState.Old) }
+            }
+        }
+    }
+}
+
+@Composable
+private fun Bar(left: Int?, old: Boolean) {
+    val share by animateFloatAsState(
+        targetValue = (left ?: 0) / 100f,
+        animationSpec = tween(OrtziMotion.ROW_MS, easing = OrtziMotion.Out),
+        label = "quota",
+    )
+    Canvas(Modifier.size(width = 3.375.dp, height = 18.dp)) {
+        val round = CornerRadius(size.width / 2)
+        if (left == null) {
+            drawCircle(Spent, size.width / 2, Offset(size.width / 2, size.height - size.width / 2))
+            return@Canvas
+        }
+        drawRoundRect(Spent, cornerRadius = round)
+        if (left > 0) {
+            // What is left never reads as nothing.
+            val height = (share * size.height).coerceAtLeast(size.width)
+            val color = if (old) OrtziColors.Ink4 else OrtziColors.Ink2
+            drawRoundRect(color, Offset(0f, size.height - height), Size(size.width, height), round)
+        }
+    }
+}
+
+/** What is left of the quota of each AI provider. Its heading stays while the rest scrolls. */
+@Composable
+internal fun QuotaSheet(blocks: List<QuotaBlock>, onOpen: () -> Unit, onDismiss: () -> Unit) {
+    LaunchedEffect(Unit) { onOpen() }
+    OrtziSheet(onDismiss) {
+        QuotaTally(blocks, rememberNowMs(), Modifier.navigationBarsPadding())
+    }
+}
+
+@Composable
+internal fun QuotaTally(blocks: List<QuotaBlock>, nowMs: Long, modifier: Modifier = Modifier) {
+    BoxWithConstraints(modifier.fillMaxWidth().padding(horizontal = 20.dp).testTag("quota_sheet")) {
+        val columns = columnsFor(blocks, nowMs, maxWidth)
+        Column {
+            val title = @Composable { modifier: Modifier ->
+                Text(
+                    text = TITLE,
+                    fontSize = TITLE_SIZE.sp,
+                    lineHeight = 22.sp,
+                    fontWeight = OrtziWeights.SemiBold,
+                    modifier = modifier.semantics { heading() },
+                )
+            }
+            if (columns.stacked) title(Modifier)
+            Row(verticalAlignment = Alignment.Bottom) {
+                if (columns.stacked) Spacer(Modifier.weight(1f)) else title(Modifier.weight(1f))
+                if (blocks.any { it.limits.isNotEmpty() }) {
+                    for ((word, width) in listOf("left" to columns.left, "resets" to columns.resets)) {
+                        Text(
+                            text = word,
+                            fontSize = 13.sp,
+                            lineHeight = 18.sp,
+                            color = OrtziColors.Ink3,
+                            textAlign = TextAlign.End,
+                            maxLines = 1,
+                            modifier = Modifier
+                                .padding(start = ColumnGap)
+                                .width(width)
+                                .clearAndSetSemantics {},
+                        )
+                    }
+                }
+            }
+            Column(
+                Modifier
+                    .weight(1f, fill = false)
+                    .verticalScroll(rememberScrollState())
+                    .padding(bottom = 20.dp)
+                    .testTag("quota_list"),
+            ) {
+                if (blocks.isEmpty()) {
+                    Text("No reading yet.", style = RowText, color = OrtziColors.Ink3, modifier = Modifier.padding(top = 14.dp))
+                }
+                for (block in blocks) {
+                    key(block.id) { Block(block, nowMs, columns) }
+                }
+            }
+        }
+    }
+}
+
+/** How wide each column is, the same in every row. */
+private class Columns(
+    val left: Dp,
+    val resets: Dp,
+    /** Null: there is no room for the strokes. */
+    val strokes: Dp?,
+    /** The name has a line of its own, and so has the title. */
+    val stacked: Boolean,
+)
+
+/** With a large font the strokes give way first, then the name moves over the numbers. */
+@Composable
+private fun columnsFor(blocks: List<QuotaBlock>, nowMs: Long, width: Dp): Columns {
+    val measurer = rememberTextMeasurer()
+    val density = LocalDensity.current
+    fun widest(texts: List<String>, size: Int = 15): Dp = with(density) {
+        val style = RowText.copy(fontSize = size.sp, fontWeight = OrtziWeights.Strong)
+        (texts.maxOfOrNull { measurer.measure(it, style, softWrap = false).size.width } ?: 0).toDp() + 1.dp
+    }
+    val limits = blocks.flatMap { it.limits }
+    val left = maxOf(widest(listOf("100%")), widest(listOf("left"), 13))
+    val times = limits.mapNotNull { limit -> limit.resetsMs?.let { Formatting.formatReset(it, nowMs) } }
+    val resets = maxOf(widest(times), widest(listOf("resets"), 13))
+    val rest = width - left - resets - ColumnGap * 2
+    val strokes = rest - maxOf(LeastNameWidth, widest(limits.map { it.name })) - ColumnGap
+    return Columns(
+        left = left,
+        resets = resets,
+        strokes = strokes.takeIf { it >= LeastStrokesWidth }?.coerceAtMost(StrokesWidth),
+        // A name can go on in a second line, but not in the middle of a word.
+        stacked = rest < maxOf(widest(limits.flatMap { it.name.split(' ') }), widest(listOf(TITLE), TITLE_SIZE)),
+    )
+}
+
+private fun noteOf(block: QuotaBlock, nowMs: Long): String? {
+    val state = block.state
+    block.note?.let { note ->
+        return block.noteUntilMs?.let { "$note until ${Formatting.formatReset(it, nowMs)}" } ?: note
+    }
+    return when (state) {
+        is QuotaState.Live -> null
+        is QuotaState.Old -> "read at ${Formatting.formatClock(state.readMs)}"
+        is QuotaState.Reading -> "Reading…"
+        is QuotaState.None -> NO_READING
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun Block(block: QuotaBlock, nowMs: Long, columns: Columns) {
+    Column(Modifier.padding(top = 14.dp).testTag("quota_block_${block.id}")) {
+        FlowRow(
+            horizontalArrangement = Arrangement.SpaceBetween,
+            modifier = Modifier.fillMaxWidth().semantics(mergeDescendants = true) { heading() },
+        ) {
+            Text(
+                text = buildAnnotatedString {
+                    withStyle(SpanStyle(fontWeight = OrtziWeights.SemiBold)) { append(block.name) }
+                    block.account?.let { account ->
+                        withStyle(SpanStyle(color = OrtziColors.Ink3)) { append("  $account") }
+                    }
+                },
+                fontSize = 15.5.sp,
+                lineHeight = 26.sp,
+                modifier = Modifier.padding(end = ColumnGap),
+            )
+            noteOf(block, nowMs)?.let { note ->
+                Text(note, fontSize = 14.sp, lineHeight = 26.sp, color = OrtziColors.Ink3)
+            }
+        }
+        for (limit in block.limits) {
+            Limit(limit, old = block.state is QuotaState.Old, nowMs, columns)
+        }
+    }
+}
+
+@Composable
+private fun Limit(limit: QuotaLimit, old: Boolean, nowMs: Long, columns: Columns) {
+    val time = limit.resetsMs?.let { Formatting.formatReset(it, nowMs) }
+    val spoken = "${limit.name}: ${limit.left} % left" + time?.let { ", resets $it" }.orEmpty()
+    val name = @Composable { modifier: Modifier ->
+        Text(limit.name, style = RowText, color = OrtziColors.Ink2, modifier = modifier)
+    }
+    Column(
+        verticalArrangement = Arrangement.Center,
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = 32.dp)
+            // One stop for TalkBack, which says this in place of the texts in it.
+            .semantics(mergeDescendants = true) { contentDescription = spoken }
+            .testTag("quota_limit"),
+    ) {
+        if (columns.stacked) name(Modifier)
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            if (columns.stacked) Spacer(Modifier.weight(1f)) else name(Modifier.weight(1f))
+            columns.strokes?.let { Strokes(limit.strokes.toInt(), old, Modifier.padding(start = ColumnGap).width(it)) }
+            Number("${limit.left}%", columns.left, OrtziColors.Ink, if (limit.low) OrtziWeights.Strong else OrtziWeights.Medium)
+            Number(
+                text = time.orEmpty(),
+                width = columns.resets,
+                color = if (limit.out) OrtziColors.Ink else OrtziColors.Ink3,
+                weight = if (limit.out) OrtziWeights.Strong else OrtziWeights.Regular,
+            )
+        }
+    }
+}
+
+@Composable
+private fun Number(text: String, width: Dp, color: Color, weight: FontWeight) {
+    Text(
+        text = text,
+        style = RowText,
+        color = color,
+        fontWeight = weight,
+        textAlign = TextAlign.End,
+        maxLines = 1,
+        modifier = Modifier.padding(start = ColumnGap).width(width),
+    )
+}
+
+/** Twenty strokes, and one goes for each 5 % that is spent. The core counts them. */
+@Composable
+private fun Strokes(on: Int, old: Boolean, modifier: Modifier) {
+    Canvas(modifier.heightIn(min = 12.dp)) {
+        val stroke = Size(2.5.dp.toPx(), 12.dp.toPx())
+        val step = (size.width - stroke.width) / (STROKES - 1)
+        repeat(STROKES) { i ->
+            val color = if (i >= on) Spent else if (old) OrtziColors.Ink4 else OrtziColors.Ink
+            drawRoundRect(color, Offset(i * step, 0f), stroke, CornerRadius(stroke.width / 2))
+        }
+    }
+}

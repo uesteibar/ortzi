@@ -50,6 +50,7 @@ internal class CoreCommandWorker(
  */
 internal interface CoreClient {
     fun wake()
+    fun refreshQuota()
     fun roster(): Roster
     fun conversation(conversationId: String): Conversation
     fun search(query: String): SearchResults
@@ -113,6 +114,7 @@ internal class RealCoreClient(
     private val raw: OrtziCore,
 ) : CoreClient {
     override fun wake() = raw.wake()
+    override fun refreshQuota() = raw.refreshQuota()
     override fun roster(): Roster = raw.roster()
     override fun conversation(conversationId: String): Conversation = raw.conversation(conversationId)
     override fun search(query: String): SearchResults = raw.search(query)
