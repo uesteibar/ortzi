@@ -64,7 +64,7 @@ impl Gateway {
             .iter_mut()
             .filter(|(_, options)| on_demand && options.providers.iter().any(usage::on_demand));
         for (bot, options) in demanded {
-            let params = json!({"profile": bot, "picker_usage": true});
+            let params = json!({"profile": bot, "explicit_only": true, "picker_usage": true});
             let read = self.rpc.call(Method::ModelOptions, params).await;
             let read: ModelOptions = read.unwrap_or_default();
             for read in read.providers {

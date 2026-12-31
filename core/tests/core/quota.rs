@@ -414,6 +414,10 @@ fn a_provider_that_is_read_on_demand_is_asked_for_that() {
     });
 
     assert!(took < 4 * SECOND, "{took}");
+    // A provider that is not shown is not read either.
+    let arrived = scene.gateway.arrived();
+    let mut asks = arrived.iter().filter(|(method, _)| method == ASK);
+    assert!(asks.all(|(_, params)| params["explicit_only"] == true));
 }
 
 #[test]
