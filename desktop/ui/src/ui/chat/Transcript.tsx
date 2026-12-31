@@ -9,6 +9,7 @@ import { textSize } from '../textSize';
 import type { Item } from '../../core/types';
 import { Day } from './Day';
 import { linesOf, messageLines } from './lines';
+import { ReplyNews } from './ReplyNews';
 import { Row } from './Row';
 import { shownNotes } from './sentNotes';
 import { useSent } from './sent';
@@ -281,6 +282,8 @@ export function Transcript() {
   return (
     <div
       className="scroll"
+      // PageUp, PageDown and ⌘↑ find the chat by this.
+      data-transcript=""
       ref={scroller}
       onScroll={() => {
         look();
@@ -295,7 +298,16 @@ export function Transcript() {
           </p>
         )}
         <SubagentNews items={items} />
-        <div className="sizer" ref={sizer} style={{ height: virtualizer.getTotalSize() }}>
+        <ReplyNews items={items} />
+        {/* A log that says nothing by itself: `ReplyNews` says what is new. */}
+        <div
+          className="sizer"
+          role="log"
+          aria-label="Messages"
+          aria-live="off"
+          ref={sizer}
+          style={{ height: virtualizer.getTotalSize() }}
+        >
           {virtualizer.getVirtualItems().map((row) => {
             const line = lines[row.index]!;
             return (

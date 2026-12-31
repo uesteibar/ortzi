@@ -3,6 +3,7 @@
 //! The IPC carries the JSON of `docs/seam.md`: one command for calls, one event for pushes. The
 //! `session_` commands open and close the core; they are not part of that protocol.
 
+pub mod frame;
 pub mod links;
 pub mod menu;
 pub mod session;
@@ -137,13 +138,14 @@ fn commands<R: Runtime>(builder: Builder<R>) -> Builder<R> {
 }
 
 pub fn run() -> tauri::Result<()> {
-    let builder = menu::add(commands(Builder::default()));
+    let builder = frame::add(menu::add(commands(Builder::default())));
     #[cfg(feature = "updater")]
     let builder = updates::add(builder);
     builder
         .plugin(links::stay_in_the_app())
         .manage(Browser::system())
         .setup(|app| {
+            frame::hold_minimum(app)?;
             let folder = app.path().app_config_dir()?;
             let vault = Vault::new(folder, Box::new(Keychain));
             let session = Session::new(vault, emitter(app.handle().clone()));

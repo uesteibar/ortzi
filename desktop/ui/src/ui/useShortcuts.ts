@@ -3,6 +3,7 @@ import { useEffect } from 'react';
 import type { CoreStore } from '../core/store';
 import { useCoreStore } from './core';
 import { commandFor, control, isTravel, stopTurn, turnRuns } from './keymap';
+import { composing } from './keys';
 import { listKey } from './listKeys';
 import { composerField, leaveEmptyDraft } from './newSession';
 import { finder, help } from './screen';
@@ -33,8 +34,8 @@ function escapeTurn(store: CoreStore, event: KeyboardEvent) {
   if (!event.repeat) stopHeld = false;
   else if (stopHeld) return true;
   if (!turnRuns(store)) return false;
-  // An input method keeps its Esc. WebKit says that it is one by the key code only.
-  if (event.isComposing || event.keyCode === 229) return true;
+  // An input method keeps its Esc.
+  if (composing(event)) return true;
   if (escapeTop()) return true;
   // A recording is on: Esc does there what it always did.
   if (control('voice-send') || document.querySelector('dialog[open]')) return false;
@@ -61,11 +62,11 @@ function escape(store: CoreStore, event: KeyboardEvent) {
 /** `true` when the key was a command's. */
 function command(store: CoreStore, event: KeyboardEvent, first: boolean) {
   // A modal dialog keeps the keys.
-  if (event.isComposing || document.querySelector('dialog[open]')) return false;
+  if (composing(event) || document.querySelector('dialog[open]')) return false;
   const found = commandFor(event, first);
   if (!found) return false;
-  // A key that is held down does its thing once.
-  if (!event.repeat && found.run!(store, event) === false) return false;
+  // A key that is held down does its thing once, unless it is one that goes on.
+  if ((!event.repeat || found.repeats) && found.run!(store, event) === false) return false;
   event.preventDefault();
   return true;
 }

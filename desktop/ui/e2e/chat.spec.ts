@@ -20,7 +20,7 @@ test('a steer stays where it was typed, between the old reply and the new one', 
   await openRunning(app);
   const replies = main(app).locator('.row.bot');
   const before = await replies.count();
-  const old = (await replies.last().innerText()).split('\n')[0]!;
+  const old = (await replies.last().locator('.body').innerText()).split('\n')[0]!;
 
   await field(app).fill('Name the flag mer_filters.');
   await expect(main(app)).toContainText('↵ steer');

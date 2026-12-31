@@ -1,6 +1,7 @@
 // A title as a text field, in its place. Enter saves, Esc cancels, and leaving it saves.
 import { useLayoutEffect, useRef, useState } from 'react';
 import { useCoreStore } from './core';
+import { composing } from './keys';
 import { useEscape } from './useEscape';
 
 interface Props {
@@ -54,7 +55,7 @@ export function RenameField({ conversationId, title, onDone }: Props) {
       defaultValue={was}
       onBlur={(e) => void finish(e.target.value)}
       onKeyDown={(e) => {
-        if (e.key === 'Enter' && !e.nativeEvent.isComposing) void finish(e.currentTarget.value);
+        if (e.key === 'Enter' && !composing(e.nativeEvent)) void finish(e.currentTarget.value);
       }}
     />
   );

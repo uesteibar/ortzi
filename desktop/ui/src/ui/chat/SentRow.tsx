@@ -2,7 +2,7 @@
 // docs/design.md, "Voice note" and "Attached files".
 import { useCoreStore } from '../core';
 import { MessageFiles, sentFile } from './FileViews';
-import { VoiceBubble } from './Row';
+import { HIM, Speaker, VoiceBubble } from './Row';
 import { sentList, type Sent } from './sent';
 import { retrySent } from './sentNotes';
 
@@ -22,6 +22,7 @@ export function SentRow({ note, textKey, conversationId, held }: Props) {
 
   return (
     <div className={`row me sent${reason === null ? ' pending' : ''}`}>
+      <Speaker name={HIM} />
       {'files' in note ? (
         <div className="said">
           <MessageFiles files={note.files.map(sentFile)} />

@@ -106,7 +106,14 @@ function ManyChoices({ request, picked, onPick }: {
   );
 }
 
-function Card({ conversationId, request }: { conversationId: string; request: Request }) {
+interface CardProps {
+  conversationId: string;
+  request: Request;
+  /** It came while the chat was open: it is said as it comes. */
+  news: boolean;
+}
+
+function Card({ conversationId, request, news }: CardProps) {
   const store = useCoreStore();
   const waited = useNow((now) => since(request.sinceMs, now));
   const [picked, setPicked] = useState<readonly string[]>([]);
@@ -182,7 +189,10 @@ function Card({ conversationId, request }: { conversationId: string; request: Re
   return (
     <div className="req" role="group" aria-label={`${NAME[request.type]} waiting for you`}>
       <div className="req-h">
-        <h2>{request.title}</h2>
+        {/* The title alone: the time that the card has waited changes, and is not to be said. */}
+        <div className="req-t" role={news ? 'alert' : undefined}>
+          <h2>{request.title}</h2>
+        </div>
         <span className="req-w">
           {step}Waiting {waited}
         </span>
@@ -196,6 +206,15 @@ function Card({ conversationId, request }: { conversationId: string; request: Re
 
 export function RequestCard({ conversationId }: { conversationId: string }) {
   const request = useCore((s) => s.conversation!.request);
+  /** What waited when the chat opened is not news. */
+  const [opened] = useState(request?.id);
   if (!request) return null;
-  return <Card key={request.id} conversationId={conversationId} request={request} />;
+  return (
+    <Card
+      key={request.id}
+      conversationId={conversationId}
+      request={request}
+      news={request.id !== opened}
+    />
+  );
 }

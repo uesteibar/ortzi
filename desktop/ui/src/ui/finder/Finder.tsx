@@ -15,6 +15,7 @@ import { Avatar } from '../Avatar';
 import { when } from '../format';
 import { Caps } from '../HelpSheet';
 import { type Command, COMMANDS } from '../keymap';
+import { composing } from '../keys';
 import { Mark, MARK_CLASS } from '../Mark';
 import { unfold } from '../prefs';
 import { placeOf } from '../roster';
@@ -228,7 +229,7 @@ function Panel({ opened }: { opened: Opened }) {
       event.preventDefault();
       const step = down ? 1 : -1;
       setSelected(Math.max(0, Math.min(rows.length - 1, at + step)));
-    } else if (event.key === 'Enter' && !event.nativeEvent.isComposing) {
+    } else if (event.key === 'Enter' && !composing(event.nativeEvent)) {
       event.preventDefault();
       const result = await answer.current();
       pick(
