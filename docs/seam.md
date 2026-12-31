@@ -396,8 +396,10 @@ empty list draws no meter. A change of it is a new roster.
   that can be shown. The fixture is always `online`. The roster is empty until the first `online`.
   The core always sends the field; its type is optional so that a roster built by a shell, in a
   test, needs none. None means `online`.
-  - `online`: the gateway answers. The first one comes with the listing. After a loss it comes
-    before the next listing: the roster that was there stays, and is brought up to date.
+  - `online`: the gateway answers. The first one of a start comes with the bots, their projects
+    and sessions; the marks, the waiting requests and the rows of the bot chats follow a moment
+    later, as new rosters. After a loss it comes before the next listing: the roster that was there
+    stays, and is brought up to date in one piece.
   - `returning`: the first 3 seconds after a loss, or after a `wake` that finds the core without a
     connection. It has no message. **It is not offline**: what shows stays, the status line and the
     tasks of a running turn too, and every intent is taken. What he does waits in the core, in his
@@ -484,9 +486,9 @@ empty list draws no meter. A change of it is a new roster.
   that starts a turn among them: about 30 seconds. **Call it off the thread that draws.** An id
   means that the session is there and the message is on its way; if the gateway then does not take
   the message, the transcript says that it was not sent. `refused` means that nothing was sent.
-- `OrtziCore::wait_online` and `wait_loaded` block until the roster, or a conversation's rows,
-  are there, or until the gateway is said to be offline. They are for a caller that asks once,
-  like the CLI. A shell uses the listener.
+- `OrtziCore::wait_online` and `wait_loaded` block until the whole roster, or a conversation's
+  rows, are there, or until the gateway is said to be offline. They are for a caller that asks
+  once, like the CLI. A shell uses the listener.
 
 ## The dev bridge
 
