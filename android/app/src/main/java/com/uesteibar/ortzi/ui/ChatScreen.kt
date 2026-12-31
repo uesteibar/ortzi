@@ -95,6 +95,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -1624,20 +1625,23 @@ private fun TranscriptFileChip(
 @Composable
 internal fun rememberVoiceMicStarter(
     state: OrtziState,
-    onReady: () -> Unit,
+    onReady: () -> Boolean,
 ): () -> Unit {
+    val view = LocalView.current
+    // A tick tells that the microphone records.
+    val start = { if (onReady()) view.tick() }
     val permissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission(),
     ) { granted ->
         if (granted) {
-            onReady()
+            start()
         } else {
             state.onVoicePermissionDenied()
         }
     }
     return {
         if (state.hasRecordAudioPermission()) {
-            onReady()
+            start()
         } else {
             permissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
         }

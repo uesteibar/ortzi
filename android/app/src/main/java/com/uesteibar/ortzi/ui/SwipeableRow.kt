@@ -27,6 +27,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -69,6 +70,8 @@ internal fun SwipeableHomeRow(
     val flickMinVelPxPerMs = with(density) { SwipeMath.FLICK_MIN_VELOCITY_DP_PER_MS.dp.toPx() }
     val refusedMinDragPx = with(density) { SwipeMath.REFUSED_REASON_MIN_DRAG_DP.dp.toPx() }
     val excludeRightPx = with(density) { excludeRight.toPx() }
+    val armBackPx = with(density) { SwipeMath.ARM_BACK_DP.dp.toPx() }
+    val view = LocalView.current
 
     val bgColor by animateColorAsState(
         targetValue = if (armed) OrtziColors.Ink else OrtziColors.Sunk2,
@@ -104,6 +107,7 @@ internal fun SwipeableHomeRow(
                     var lastUptimeMs = down.uptimeMillis
                     var lastDx = 0f
                     var cancelled = false
+                    var pastArchivePoint = false
 
                     while (true) {
                         val event = awaitPointerEvent(PointerEventPass.Initial)
@@ -146,6 +150,10 @@ internal fun SwipeableHomeRow(
                             )
                             swipingLeft = dx < 0f
                             armed = SwipeMath.isArmed(dx, rowWidth, canLeft)
+                            val past = canLeft &&
+                                SwipeMath.isPastArchivePoint(pastArchivePoint, dx, rowWidth, armBackPx)
+                            if (past && !pastArchivePoint) view.tick()
+                            pastArchivePoint = past
                             scope.launch { offsetX.snapTo(tx) }
                         }
                     }
