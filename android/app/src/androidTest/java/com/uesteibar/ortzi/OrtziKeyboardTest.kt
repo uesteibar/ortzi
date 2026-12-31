@@ -264,6 +264,40 @@ class OrtziKeyboardTest {
     }
 
     @Test
+    fun enterWithTheSkillListOpen_completesTheFirstRow() {
+        openCivic()
+        val before = said()
+        type("/meet")
+        await("slash_row_meeting-notes")
+        enter()
+        assertEquals("/meeting-notes ", state.draftFor(CIVIC))
+        assertEquals(before, said())
+        type("today")
+        assertEquals("/meeting-notes today", state.draftFor(CIVIC))
+    }
+
+    @Test
+    fun enterOnASkillTypedWhole_sendsIt() {
+        openCivic()
+        type("/meeting-notes")
+        await("slash_row_meeting-notes")
+        enter()
+        awaitSent("/meeting-notes")
+        assertEquals("", state.draftFor(CIVIC))
+    }
+
+    @Test
+    fun enterDuringATurnOnASkill_queuesIt() {
+        openRunningSession()
+        type("/proofread")
+        await("slash_row_proofread")
+        enter()
+        rule.waitUntil(5_000) { state.conversation!!.queue.messages.any { it.text == "/proofread" } }
+        assertTrue(state.conversation!!.composer.turnRunning)
+        assertEquals("", state.draftFor(RUNNING))
+    }
+
+    @Test
     fun enterInANewSession_startsIt() {
         rule.onNodeWithTag("home_list").performScrollToNode(hasTestTag("bot_toggle_civic"))
         rule.onNodeWithTag("bot_toggle_civic").performClick()

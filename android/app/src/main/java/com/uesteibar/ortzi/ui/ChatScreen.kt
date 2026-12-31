@@ -2060,11 +2060,15 @@ internal fun ComposerBox(
         }
     }
 
-    /** Enter does what the send button does. With nothing to send it does nothing: it is never Stop. */
+    /**
+     * Enter does what the send button does. With nothing to send it does nothing: it is never Stop.
+     * Under the list it first completes the first row, unless that name is typed whole.
+     */
     fun onEnter() {
         if (spent || submitting || (reported.isBlank() && !hasAttachments)) return
         spent = true
-        onSubmit()
+        val row = rows.firstOrNull()
+        if (row != null && "/${row.name}" != reported) complete(row) else onSubmit()
     }
 
     ListOver(

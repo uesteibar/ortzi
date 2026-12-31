@@ -10,6 +10,7 @@
 - **While a word is being composed, the press goes to the keyboard**, which finishes the word. The next press sends.
 - **One send for each frame.** A second press before the screen is drawn again does nothing: it would act on a composer that still looks full, or stop the turn that the first press started.
 - **With nothing to send, or only spaces, Enter does nothing** and adds no line. That holds for a queued message that was emptied in the editor too, although its Save button would remove it.
+- **Under the skill list, Enter completes the first row.** A name that is typed whole is sent, as on the Mac. The phone's list has no chosen row and no arrow keys. During a turn a skill or a command waits in the queue, as with the Queue button.
 
 ## The column
 
