@@ -323,6 +323,21 @@ impl Inner {
                     ),
                 }
             }
+            Event::TurnStarted { conversation_id } => {
+                if let Some(conv) = self.world.conv_mut(&conversation_id) {
+                    conv.set_status(now_ms, "Starting");
+                }
+            }
+            Event::SubagentEnded {
+                conversation_id,
+                subagent_id,
+                state,
+                found,
+            } => {
+                if let Some(conv) = self.world.conv_mut(&conversation_id) {
+                    conv.end_subagent(&subagent_id, state, found, now_ms);
+                }
+            }
             Event::TurnEnded { conversation_id } => {
                 let open = self.open.contains_key(&conversation_id);
                 let Some(conv) = self.world.conv_mut(&conversation_id) else {

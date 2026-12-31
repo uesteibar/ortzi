@@ -2,6 +2,7 @@
 
 use std::collections::{HashMap, HashSet};
 
+use crate::project;
 use crate::quota::Quotas;
 use crate::view::*;
 
@@ -176,6 +177,32 @@ impl Conv {
             time_ms: now_ms,
             body,
         });
+    }
+
+    /// One of its subagents is over: it leaves the tasks, and its row says how it went.
+    pub fn end_subagent(
+        &mut self,
+        id: &str,
+        state: SubagentState,
+        found: Option<String>,
+        now_ms: i64,
+    ) {
+        self.tasks.retain(|task| task.id != id);
+        let bodies = self.items.iter_mut().map(|item| &mut item.body);
+        for body in bodies {
+            let ItemBody::Subagents { subagents, .. } = body else {
+                continue;
+            };
+            let Some(one) = subagents.iter_mut().find(|one| one.id == id) else {
+                continue;
+            };
+            one.state = state;
+            one.ended_ms = Some(now_ms);
+            one.found = found;
+            self.subagents_run = subagents.iter().any(|s| s.state == SubagentState::Running);
+            *body = project::subagents(std::mem::take(subagents));
+            return;
+        }
     }
 
     /// Starts the status line, or changes what it says.

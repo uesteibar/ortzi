@@ -3,6 +3,7 @@
 
 use std::collections::HashMap;
 
+use crate::project;
 use crate::state::{Bot, Conv, Fallback, Model, Offer, OtherResult, Project, Question, World};
 use crate::view::*;
 
@@ -195,7 +196,8 @@ const SESSIONS: [(&str, &str, &str, &str, i64); 27] = [
         "sentinel",
         "p_homeserver",
         "Backup schedule",
-        8 * DAY,
+        // Behind the five that the finder gives as recent.
+        26 * MINUTE,
     ),
     ("s_q4", "ledger", "p_2026", "Q4 summary", 3 * DAY),
     // The last three are archived long ago: the finder shows them under "More". One of them is
@@ -255,6 +257,143 @@ printf '%s\n' "see target/test-run.log""#;
 /// The conversation that has running tasks, and the one of them that ends soon.
 pub(super) const TASKS_ID: &str = "s_mer378";
 pub(super) const ENDING_TASK_ID: &str = "task_tests";
+
+/// The conversation whose subagents run when the fixture starts, and end once it is open.
+pub(super) const SUBAGENTS_ID: &str = "s_backup";
+/// How each of them ends, in the order in which they do: id, state, what it found.
+pub(super) const SUBAGENT_ENDS: [(&str, SubagentState, &str); 3] = [
+    (
+        "sa_restore",
+        SubagentState::Finished,
+        "I opened two files from each of the last **7 nights**. All of them are whole.\n\n\
+         - The oldest night is `2026-12-24`.\n\
+         - One file has a new name since: see [the list](https://example.com/restore).",
+    ),
+    (
+        "sa_logs",
+        SubagentState::Failed,
+        "The AI provider did not answer (HTTP 529)\n\n\
+         Until then it had read 4 of 7 logs. The longest run took 51 minutes.",
+    ),
+    (
+        "sa_space",
+        SubagentState::Finished,
+        "The disk holds **34 more nights** at the present size.\n\n\
+         ```sh\ndu --summarize --human-readable /backup/nightly\n```",
+    ),
+];
+/// What the bot makes of it.
+pub(super) const SUBAGENTS_ANSWER: &str = "**You can move the job to 02:00.** The backups open, \
+    and there is room for a month. I read the last three logs myself: no run took longer than \
+    an hour.";
+
+fn subagent(id: &str, task: &str, started_ms: i64) -> Subagent {
+    Subagent {
+        id: id.to_string(),
+        goal: task.lines().next().unwrap_or_default().to_string(),
+        task: task.to_string(),
+        state: SubagentState::Running,
+        started_ms,
+        ended_ms: None,
+        found: None,
+    }
+}
+
+fn over(
+    mut subagent: Subagent,
+    state: SubagentState,
+    seconds: Option<i64>,
+    found: &str,
+) -> Subagent {
+    subagent.state = state;
+    subagent.ended_ms = seconds.map(|seconds| subagent.started_ms + seconds * 1000);
+    subagent.found = (!found.is_empty()).then(|| found.to_string());
+    subagent
+}
+
+/// The subagents of the sample world: conversation, minutes before the start, those of one place.
+fn delegated(now_ms: i64) -> Vec<(&'static str, i64, Vec<Subagent>)> {
+    let at = |minutes: i64| now_ms - minutes * MINUTE;
+    vec![
+        (
+            SUBAGENTS_ID,
+            1,
+            vec![
+                subagent(
+                    "sa_restore",
+                    "Check that the last backups can be restored\nOpen two files from each of \
+                     the last seven nights, and report every one that is not whole.",
+                    at(1),
+                ),
+                subagent(
+                    "sa_logs",
+                    "Read how long each run of the backup job took and what ran beside it on the \
+                     server\nThe logs are in /var/log/backup. Report the longest run.",
+                    at(1),
+                ),
+                subagent(
+                    "sa_space",
+                    "Work out the free space\nHow many more nights does the disk hold?",
+                    at(1),
+                ),
+            ],
+        ),
+        (
+            "s_mer357",
+            1_470,
+            vec![
+                over(
+                    subagent(
+                        "sa_zones",
+                        "Check the reminders across time zones",
+                        at(1_470),
+                    ),
+                    SubagentState::Finished,
+                    Some(125),
+                    "A reminder goes out at 09:00 of the person that it is for, also when the \
+                     clocks change.",
+                ),
+                over(
+                    subagent(
+                        "sa_clients",
+                        "Read how the old clients show a due date",
+                        at(1_470),
+                    ),
+                    SubagentState::Stopped,
+                    Some(52),
+                    "",
+                ),
+                over(
+                    subagent(
+                        "sa_count",
+                        "Count the issues that have a due date",
+                        at(1_470),
+                    ),
+                    SubagentState::Ended,
+                    None,
+                    "",
+                ),
+            ],
+        ),
+        (
+            "s_keys",
+            845,
+            vec![over(
+                subagent(
+                    "sa_locksmith",
+                    "Find a locksmith who copies security keys\nWithin a walk from home, open \
+                     on Saturday.",
+                    at(845),
+                ),
+                SubagentState::Finished,
+                Some(74),
+                "Two do it, and both want to see the card of the key.\n\n\
+                 1. **Corner Keys**, open until 14:00.\n\
+                 2. The stand at the market hall.",
+            )],
+        ),
+    ]
+}
 
 /// One session is long, to try the speed of a shell. It is old, so it stays out of the way.
 pub(super) const LONG_ID: &str = "s_long";
@@ -632,6 +771,14 @@ fn transcripts() -> Vec<(&'static str, i64, ItemBody)> {
         // The turn that another model took.
         ("s_disk", 2_895, user("What fills the data disk?")),
         ("s_disk", 2_893, reply("Old container images, mostly. The photo library comes next.")),
+        (SUBAGENTS_ID, 2, user("Before I move the backup to 02:00: check the last backups, the run times and the free space.")),
+        (SUBAGENTS_ID, 1, reply("Three separate checks, so I hand each one to a subagent.")),
+        (SUBAGENTS_ID, 1, reply("They run in the background. I put the results together when they are back. Go on here meanwhile.")),
+        ("s_mer357", 1_475, user("Are the due reminders ready to merge?")),
+        ("s_mer357", 1_471, reply("I have three things checked first.")),
+        ("s_mer357", 1_440, reply("The time zones are right. I stopped the reading of the old clients: they show no due dates.")),
+        ("s_keys", 850, user("Who copies security keys around here?")),
+        ("s_keys", 840, reply("Corner Keys does, on Saturday until 14:00. Bring the card of the key.")),
         ("s_harbor_pub", 20_190, user("Where does the Harbor site build?")),
         ("s_harbor_pub", 20_180, reply("On every push to `main`. The preview takes about two minutes.")),
         ("s_harbor_pub", 5_780, user("Compare three hosting offers for the site.")),
@@ -879,6 +1026,31 @@ pub(super) fn world(now_ms: i64) -> World {
             time_ms: now_ms - minutes * MINUTE,
             body,
         });
+    }
+    for (id, minutes, subagents) in delegated(now_ms) {
+        let conv = world.conv_mut(id).expect("a seeded conversation");
+        let running = subagents
+            .iter()
+            .filter(|s| s.state == SubagentState::Running);
+        conv.tasks = running
+            .map(|s| Task {
+                id: s.id.clone(),
+                kind: TaskKind::Subagent,
+                title: s.goal.clone(),
+                detail: s.task.clone(),
+                detail_cut: false,
+                started_ms: s.started_ms,
+                can_stop: true,
+            })
+            .collect();
+        conv.subagents_run = !conv.tasks.is_empty();
+        // Above the last message.
+        let item = Item {
+            id: format!("d_{id}"),
+            time_ms: now_ms - minutes * MINUTE,
+            body: project::subagents(subagents),
+        };
+        conv.items.insert(conv.items.len() - 1, item);
     }
     let (id, went_on) = WENT_ON;
     let conv = world.conv_mut(id).expect("a seeded conversation");

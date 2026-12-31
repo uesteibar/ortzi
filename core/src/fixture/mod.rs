@@ -8,7 +8,7 @@ use std::collections::HashMap;
 
 use crate::backend::{Attached, Backend, Command, Event, Stager, Stopper, Transcriber};
 use crate::state::{Conv, World};
-use crate::view::{ApprovalDecision, Attachment, Item, Request, Task, VoiceNote};
+use crate::view::{ApprovalDecision, Attachment, Item, Request, SubagentState, Task, VoiceNote};
 use crate::{OrtziError, files};
 
 /// What the fixture "hears" in every voice note.
@@ -67,8 +67,50 @@ impl FixtureBackend {
     /// Drops what is left of a turn. A background task goes on.
     fn cancel(&mut self, conversation_id: &str) {
         self.schedule.retain(|s| {
-            s.conversation_id != conversation_id || matches!(s.event, Event::TaskEnded { .. })
+            let goes_on = matches!(
+                s.event,
+                Event::TaskEnded { .. } | Event::SubagentEnded { .. }
+            );
+            s.conversation_id != conversation_id || goes_on
         });
+    }
+
+    /// The subagents that end one after the other once their conversation is open, and what the
+    /// bot makes of it.
+    fn end_subagents(&mut self, world: &World, conversation_id: &str, now_ms: i64) {
+        let runs = world.conv(conversation_id).is_some_and(|c| c.subagents_run);
+        let ending = |s: &Scheduled| matches!(s.event, Event::SubagentEnded { .. });
+        if conversation_id != data::SUBAGENTS_ID || !runs || self.schedule.iter().any(ending) {
+            return;
+        }
+        let mut due_ms = now_ms;
+        for (id, state, found) in data::SUBAGENT_ENDS {
+            due_ms += TASK_MS;
+            self.end_subagent(conversation_id, id, state, Some(found), due_ms);
+        }
+        let begins = Event::TurnStarted {
+            conversation_id: conversation_id.to_string(),
+        };
+        self.at(due_ms + THINKING_MS, conversation_id, begins);
+        let start_ms = due_ms + 2 * THINKING_MS;
+        self.reply(conversation_id, start_ms, data::SUBAGENTS_ANSWER);
+    }
+
+    fn end_subagent(
+        &mut self,
+        conversation_id: &str,
+        subagent_id: &str,
+        state: SubagentState,
+        found: Option<&str>,
+        due_ms: i64,
+    ) {
+        let event = Event::SubagentEnded {
+            conversation_id: conversation_id.to_string(),
+            subagent_id: subagent_id.to_string(),
+            state,
+            found: found.map(str::to_string),
+        };
+        self.at(due_ms, conversation_id, event);
     }
 
     /// The task that ends soon after its conversation opens.
@@ -182,7 +224,15 @@ impl Backend for FixtureBackend {
     }
 
     fn stopper(&mut self, conv: &Conv, task: &Task, now_ms: i64) -> Result<Stopper, OrtziError> {
-        self.end_task(&conv.id, &task.id, now_ms + STOP_MS);
+        let due_ms = now_ms + STOP_MS;
+        if conv.id == data::SUBAGENTS_ID {
+            self.schedule.retain(|s| {
+                !matches!(&s.event, Event::SubagentEnded { subagent_id, .. } if *subagent_id == task.id)
+            });
+            self.end_subagent(&conv.id, &task.id, SubagentState::Stopped, None, due_ms);
+        } else {
+            self.end_task(&conv.id, &task.id, due_ms);
+        }
         Ok(Box::new(|| Ok(())))
     }
 
@@ -211,6 +261,7 @@ impl Backend for FixtureBackend {
             }
             Command::Load { conversation_id } => {
                 self.end_a_task(world, &conversation_id, now_ms);
+                self.end_subagents(world, &conversation_id, now_ms);
                 Vec::new()
             }
             Command::LoadOlder { conversation_id } => {

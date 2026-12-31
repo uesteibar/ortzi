@@ -7,7 +7,7 @@ use std::thread::sleep;
 
 use crate::support::fake_gateway::{FakeGateway, State};
 use crate::support::scene::*;
-use crate::support::{Harness, transcript};
+use crate::support::{Harness, harness, transcript};
 use ortzi_core::*;
 use serde_json::{Value, json};
 
@@ -1108,6 +1108,70 @@ fn a_gateway_that_cannot_say_what_runs_shows_no_sign_and_no_error() {
     assert_eq!(session.mark, Mark::None);
     let connection = harness.roster().connection.expect("a connection");
     assert_eq!(connection.state, ConnectionState::Online);
+}
+
+/// What stands over the first group of a session of the fixture, and its states.
+fn sample(harness: &Harness, id: &str) -> (Option<String>, Vec<SubagentState>) {
+    let items = harness.conversation(id).items.into_iter();
+    let mut groups = items.filter_map(|item| match item.body {
+        ItemBody::Subagents {
+            line, subagents, ..
+        } => Some((line, subagents.iter().map(|s| s.state).collect())),
+        _ => None,
+    });
+    groups.next().expect("a sample group")
+}
+
+#[test]
+fn the_fixture_holds_a_group_that_ends_a_closed_one_and_one_subagent_alone() {
+    use SubagentState::{Ended, Failed, Finished, Running, Stopped};
+    let h = harness();
+    let at_work = |h: &Harness| h.session("sentinel", "s_backup").unwrap().mark == Mark::Working;
+    let steps = [
+        ("3 subagents running", [Running, Running, Running]),
+        ("2 of 3 subagents running", [Finished, Running, Running]),
+        ("1 of 3 subagents running", [Finished, Failed, Running]),
+        (
+            "2 of 3 subagents finished, 1 failed",
+            [Finished, Failed, Finished],
+        ),
+    ];
+
+    h.open("s_backup");
+    for (number, (line, states)) in steps.into_iter().enumerate() {
+        if number > 0 {
+            h.advance(4_000);
+        }
+        let shown = (Some(line.to_string()), states.to_vec());
+        assert_eq!(sample(&h, "s_backup"), shown);
+        assert_eq!(at_work(&h), number < 3);
+        assert_eq!(h.conversation("s_backup").tasks.len(), 3 - number.min(3));
+    }
+    h.settle();
+    let last = transcript(&h.conversation("s_backup")).pop();
+    assert_eq!(last.as_deref().map(|line| &line[..9]), Some("reply: **"));
+
+    let closed = "1 of 3 subagents finished, 1 stopped, 1 ended".to_string();
+    assert_eq!(
+        sample(&h, "s_mer357"),
+        (Some(closed), vec![Finished, Stopped, Ended])
+    );
+    assert_eq!(sample(&h, "s_keys"), (None, vec![Finished]));
+}
+
+#[test]
+fn he_stops_a_subagent_of_the_fixture_and_its_row_says_so() {
+    let h = harness();
+    h.open("s_backup");
+
+    h.core
+        .stop_task("s_backup".into(), "sa_space".into())
+        .unwrap();
+    h.advance(500);
+
+    let (line, states) = sample(&h, "s_backup");
+    assert_eq!(line.as_deref(), Some("2 of 3 subagents running"));
+    assert_eq!(states[2], SubagentState::Stopped);
 }
 
 #[test]
