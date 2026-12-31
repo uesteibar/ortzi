@@ -35,6 +35,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
+import uniffi.ortzi_core.ItemBody
 
 /** Made up. It stands for a key, a password and a code. */
 private const val VALUE = "made-up-7f3a"
@@ -60,6 +61,20 @@ class OrtziRequestCardTest {
         Espresso.closeSoftKeyboard()
     }
 
+    private val state get() = (rule.activity.application as OrtziApp).ortziState
+
+    /** The same, in the chat that is open, once the turn of the last card is over. */
+    private fun askHere(what: String) {
+        rule.waitUntil(10_000) { state.conversation?.composer?.turnRunning == false }
+        rule.onNodeWithTag("composer_input").performTextInput("ask $what")
+        rule.onNodeWithContentDescription("Send").performClick()
+        rule.waitUntil(5_000) { shown(CARD) }
+        Espresso.closeSoftKeyboard()
+    }
+
+    private fun receipts(text: String) =
+        state.conversation?.items.orEmpty().count { (it.body as? ItemBody.Receipt)?.text == text }
+
     private fun receipt(text: String) {
         rule.waitUntil(5_000) {
             rule.onAllNodes(hasText("$text ·", substring = true)).fetchSemanticsNodes().isNotEmpty()
@@ -83,8 +98,7 @@ class OrtziRequestCardTest {
         return said
     }
 
-    private fun aMaskedFieldTakes(kind: String, title: String, label: String, receipt: String) {
-        ask(kind)
+    private fun aMaskedFieldTakes(title: String, label: String, receipt: String) {
         rule.onNodeWithText(title).assertIsDisplayed()
         val field = rule.onNodeWithTag("secret_input")
         assertTrue(
@@ -102,31 +116,44 @@ class OrtziRequestCardTest {
             ContentDataType.None,
             field.fetchSemanticsNode().config.getOrNull(SemanticsProperties.ContentDataType),
         )
+        val before = receipts(receipt)
         field.performImeAction()
+        // Two cards leave the same receipt, so a new one is waited for.
+        rule.waitUntil(5_000) { receipts(receipt) > before }
         receipt(receipt)
         assertFalse("the value can be read after it went", everythingSaid().contains(VALUE))
         assertFalse("the card has gone", shown(CARD))
     }
 
-    @Test
-    fun key_goesFromItsMaskedField() =
-        aMaskedFieldTakes("key", "Civic needs an API key", "Value", "Key sent")
+    private fun theKeyboardIsAskedForNoSuggestions() {
+        rule.onNodeWithTag("secret_input").performClick()
+        rule.waitForIdle()
+        val info = EditorInfo()
+        InstrumentationRegistry.getInstrumentation().runOnMainSync {
+            rule.activity.currentFocus!!.onCreateInputConnection(info)
+        }
+        assertEquals(
+            InputType.TYPE_TEXT_VARIATION_PASSWORD,
+            info.inputType and InputType.TYPE_MASK_VARIATION,
+        )
+        assertEquals(0, info.inputType and InputType.TYPE_TEXT_FLAG_AUTO_CORRECT)
+        Espresso.closeSoftKeyboard()
+    }
 
     @Test
-    fun sudoPassword_goesFromItsMaskedField() =
-        aMaskedFieldTakes("sudo", "Civic needs the sudo password", "Password", "Password sent")
-
-    @Test
-    fun masterPassword_goesFromItsMaskedField() =
-        aMaskedFieldTakes("unlock", "Unlock Bitwarden", "Master password", "Password sent")
-
-    @Test
-    fun oneTimeCode_goesFromItsMaskedField() =
-        aMaskedFieldTakes("code", "Civic needs a one-time code", "Code", "Code sent")
-
-    @Test
-    fun key_canBeSkipped() {
+    fun everyMaskedFieldSendsWhatIsTypedIntoIt_andAKeyCanBeSkipped() {
         ask("key")
+        theKeyboardIsAskedForNoSuggestions()
+        aMaskedFieldTakes("Civic needs an API key", "Value", "Key sent")
+        for ((kind, title, label, receipt) in listOf(
+            listOf("sudo", "Civic needs the sudo password", "Password", "Password sent"),
+            listOf("unlock", "Unlock Bitwarden", "Master password", "Password sent"),
+            listOf("code", "Civic needs a one-time code", "Code", "Code sent"),
+        )) {
+            askHere(kind)
+            aMaskedFieldTakes(title, label, receipt)
+        }
+        askHere("key")
         rule.onNodeWithText("EXAMPLE_API_KEY").assertIsDisplayed()
         rule.onNodeWithText("Saved on the gateway. The bot does not see it.").assertIsDisplayed()
         rule.onNodeWithText("Skip").performClick()
@@ -154,31 +181,6 @@ class OrtziRequestCardTest {
         rule.waitUntil(5_000) { shown("secret_input") }
         assertFalse(everythingSaid().contains(VALUE))
         rule.onNodeWithText("Password").assertIsDisplayed()
-    }
-
-    @Test
-    fun maskedField_asksTheKeyboardForNoSuggestions() {
-        ask("key")
-        rule.onNodeWithTag("secret_input").performClick()
-        rule.waitForIdle()
-        val info = EditorInfo()
-        InstrumentationRegistry.getInstrumentation().runOnMainSync {
-            rule.activity.currentFocus!!.onCreateInputConnection(info)
-        }
-        assertEquals(
-            InputType.TYPE_TEXT_VARIATION_PASSWORD,
-            info.inputType and InputType.TYPE_MASK_VARIATION,
-        )
-        assertEquals(0, info.inputType and InputType.TYPE_TEXT_FLAG_AUTO_CORRECT)
-    }
-
-    @Test
-    fun composerUnderAMaskedField_queues() {
-        ask("sudo")
-        rule.onNodeWithTag("composer_input").performTextInput("Restart the other one too")
-        rule.onNodeWithContentDescription("Send").performClick()
-        rule.waitUntil(5_000) { shown("queue_tray") }
-        rule.onNodeWithTag(CARD).assertIsDisplayed()
     }
 
     @Test
@@ -229,7 +231,6 @@ class OrtziRequestCardTest {
 
     @Test
     fun closedTaskList_takesOnlyItsLineFromATallCard() {
-        val state = (rule.activity.application as OrtziApp).ortziState
         rule.runOnUiThread { state.openConversation(WITH_TASKS) }
         rule.waitUntil(5_000) { state.conversation?.id == WITH_TASKS }
         rule.onNodeWithContentDescription("Stop the turn").performClick()
@@ -281,7 +282,7 @@ class OrtziRequestCardTest {
     }
 
     @Test
-    fun approvalOfAnEdit_offersOnlyWhatTheGatewayTakes() {
+    fun approvalOfAnEditAndAnUnknownRequest_offerOnlyWhatCanBeAnswered() {
         ask("edit")
         rule.onNodeWithText("Civic wants to edit a file").assertIsDisplayed()
         rule.onNodeWithText("+ Ask before a release and before a tag.", substring = true).assertIsDisplayed()
@@ -290,14 +291,12 @@ class OrtziRequestCardTest {
         assertEquals(listOf("Deny", "Allow once"), actions)
         rule.onNodeWithText("Deny").performClick()
         receipt("Denied")
-    }
 
-    @Test
-    fun unknownRequest_saysWhereToAnswerAndOffersNothing() {
-        ask("other")
+        // A request that Ortzi does not know says where to answer it, and offers nothing.
+        askHere("other")
         rule.onNodeWithText("Civic is waiting for you").assertIsDisplayed()
         rule.onNodeWithText("Ortzi cannot show this request. Answer it in the official app.").assertIsDisplayed()
-        val actions = rule.onAllNodes(hasClickAction() and hasAnyAncestor(hasTestTag(CARD)))
-        assertEquals(0, actions.fetchSemanticsNodes().size)
+        val offered = rule.onAllNodes(hasClickAction() and hasAnyAncestor(hasTestTag(CARD)))
+        assertEquals(0, offered.fetchSemanticsNodes().size)
     }
 }

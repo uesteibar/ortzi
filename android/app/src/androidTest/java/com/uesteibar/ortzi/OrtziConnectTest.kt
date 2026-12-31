@@ -28,8 +28,28 @@ class OrtziConnectTest {
     @get:Rule
     val rule = createAndroidComposeRule<MainActivity>()
 
+    private fun assertAllTargets48Dp(modeLabel: String) {
+        val density = rule.activity.resources.displayMetrics.density
+        val nodes = rule.onAllNodes(hasClickAction(), useUnmergedTree = false)
+            .fetchSemanticsNodes()
+        assertTrue("Expected clickable targets on Connect ($modeLabel)", nodes.isNotEmpty())
+        val violations = mutableListOf<String>()
+        for (node in nodes) {
+            val wDp = node.layoutInfo.width / density
+            val hDp = node.layoutInfo.height / density
+            if (wDp < 47.9f || hDp < 47.9f) {
+                val tag = node.config.getOrElseNullable(SemanticsProperties.TestTag) { null }
+                violations.add("connect($modeLabel): tag=$tag size=${wDp}x${hDp}dp")
+            }
+        }
+        assertTrue(
+            "Clickable targets smaller than 48dp:\n${violations.joinToString("\n")}",
+            violations.isEmpty(),
+        )
+    }
+
     @Test
-    fun firstRunShowsPasswordFields_badAddressShowsMessageAndKeepsInput() {
+    fun firstRunShowsPasswordFields_badAddressKeepsInput_tokenSwapsFields_andTargetsAreLargeEnough() {
         rule.onNodeWithTag("connect_screen").assertIsDisplayed()
         rule.onNodeWithText("Ortzi").assertIsDisplayed()
         rule.onNodeWithText("Gateway address").assertIsDisplayed()
@@ -39,6 +59,7 @@ class OrtziConnectTest {
         rule.onNodeWithText("Use a session token instead").assertIsDisplayed()
         rule.onNodeWithTag("connect_demo_button").assertIsDisplayed()
         rule.onAllNodes(hasTestTag("connect_token_input")).assertCountEquals(0)
+        assertAllTargets48Dp("password")
 
         // Password is hidden by default and revealed only on toggle
         rule.onNodeWithTag("connect_address_input").performTextInput("not-a-gateway")
@@ -66,30 +87,24 @@ class OrtziConnectTest {
         rule.onNodeWithTag("connect_screen").assertIsDisplayed()
         rule.onNodeWithText("not-a-gateway").assertIsDisplayed()
         rule.onNodeWithText("owner").assertIsDisplayed()
-    }
 
-    @Test
-    fun swapToSessionTokenAndBackPreservesGatewayAddress() {
-        rule.onNodeWithTag("connect_screen").assertIsDisplayed()
-        rule.onNodeWithTag("connect_address_input").performTextInput("http://host:9119")
-        Espresso.closeSoftKeyboard()
-
-        // Swap to session token
+        // Swap to session token: the address stays
         rule.onNodeWithTag("connect_swap_method").performClick()
         rule.onNodeWithText("Session token").assertIsDisplayed()
         rule.onNodeWithTag("connect_token_input").assertIsDisplayed()
         rule.onNodeWithText("Use a password instead").assertIsDisplayed()
         rule.onAllNodes(hasTestTag("connect_username_input")).assertCountEquals(0)
         rule.onAllNodes(hasTestTag("connect_password_input")).assertCountEquals(0)
-        rule.onNodeWithText("http://host:9119").assertIsDisplayed()
+        rule.onNodeWithText("not-a-gateway").assertIsDisplayed()
+        assertAllTargets48Dp("token")
 
-        // Swap back to password
+        // Swap back to password: the address stays
         rule.onNodeWithTag("connect_swap_method").performClick()
         rule.onNodeWithTag("connect_username_input").assertIsDisplayed()
         rule.onNodeWithTag("connect_password_input").assertIsDisplayed()
         rule.onNodeWithText("Use a session token instead").assertIsDisplayed()
         rule.onAllNodes(hasTestTag("connect_token_input")).assertCountEquals(0)
-        rule.onNodeWithText("http://host:9119").assertIsDisplayed()
+        rule.onNodeWithText("not-a-gateway").assertIsDisplayed()
     }
 
     @Test
@@ -170,35 +185,5 @@ class OrtziConnectTest {
 
         rule.onNodeWithTag("connect_screen").assertIsDisplayed()
         rule.onAllNodes(hasTestTag("home_list")).assertCountEquals(0)
-    }
-
-    @Test
-    fun connectScreenClickableTargetsAreAtLeast48Dp() {
-        fun assertAllTargets48Dp(modeLabel: String) {
-            val density = rule.activity.resources.displayMetrics.density
-            val nodes = rule.onAllNodes(hasClickAction(), useUnmergedTree = false)
-                .fetchSemanticsNodes()
-            assertTrue("Expected clickable targets on Connect ($modeLabel)", nodes.isNotEmpty())
-            val violations = mutableListOf<String>()
-            for (node in nodes) {
-                val wDp = node.layoutInfo.width / density
-                val hDp = node.layoutInfo.height / density
-                if (wDp < 47.9f || hDp < 47.9f) {
-                    val tag = node.config.getOrElseNullable(SemanticsProperties.TestTag) { null }
-                    violations.add("connect($modeLabel): tag=$tag size=${wDp}x${hDp}dp")
-                }
-            }
-            assertTrue(
-                "Clickable targets smaller than 48dp:\n${violations.joinToString("\n")}",
-                violations.isEmpty(),
-            )
-        }
-
-        rule.onNodeWithTag("connect_screen").assertIsDisplayed()
-        assertAllTargets48Dp("password")
-
-        rule.onNodeWithTag("connect_swap_method").performClick()
-        rule.waitForIdle()
-        assertAllTargets48Dp("token")
     }
 }

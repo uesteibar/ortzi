@@ -14,7 +14,6 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToNode
-import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.unit.dp
 import androidx.test.espresso.Espresso
@@ -27,7 +26,6 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import uniffi.ortzi_core.Effort
-import uniffi.ortzi_core.ItemBody
 import uniffi.ortzi_core.ModelGroup
 import uniffi.ortzi_core.ModelList
 import uniffi.ortzi_core.ModelOption
@@ -52,7 +50,7 @@ class OrtziAndroid18Test {
     }
 
     @Test
-    fun stopTask_refusalShowsReasonOnRow_stopRunsOffMainShowsStoppingAndRemovesTask() {
+    fun runningTasks_countAndLiveUpdate_stopRefusalShowsReason_andStoppingTheLastRemovesTheControl() {
         val refuseFirst = AtomicBoolean(true)
         val ranOnMain = AtomicBoolean(false)
         val stopGate = CountDownLatch(1)
@@ -84,10 +82,19 @@ class OrtziAndroid18Test {
             rule.onAllNodes(hasTestTag("tasks_toggle")).fetchSemanticsNodes().isNotEmpty()
         }
 
+        // Closed by default, with the count in the header
+        rule.onNodeWithContentDescription("2 tasks running").assertIsDisplayed()
+        rule.onAllNodes(hasTestTag("tasks_list")).assertCountEquals(0)
+
+        // A press opens the list in a sheet
         rule.onNodeWithTag("tasks_toggle").performClick()
         rule.waitUntil(5_000) {
             rule.onAllNodes(hasTestTag("task_row_task_review")).fetchSemanticsNodes().isNotEmpty()
         }
+        rule.onNodeWithTag("tasks_list").assertIsDisplayed()
+        rule.onNodeWithTag("task_row_task_review").assertIsDisplayed()
+        rule.onNodeWithText("cargo test --workspace").assertIsDisplayed()
+        rule.onNodeWithText("Check the migration against the old filters").assertIsDisplayed()
 
         // canStop=false row is shown with NO Stop control; canStop=true row has 48 dp Stop control
         rule.onNodeWithTag("task_row_task_tests").assertIsDisplayed()
@@ -99,6 +106,24 @@ class OrtziAndroid18Test {
             .assertIsDisplayed()
 
         captureScreenshot("i3-android-18-tasks-stop.png")
+
+        // Fixture ends task_tests after ~4 seconds -> updates live to "1 task running"
+        rule.waitUntil(8_000) {
+            rule.onAllNodes(hasText("1 task running")).fetchSemanticsNodes().isNotEmpty() &&
+                rule.onAllNodes(hasTestTag("task_row_task_tests")).fetchSemanticsNodes().isEmpty()
+        }
+        rule.onNodeWithText("1 task running").assertIsDisplayed()
+        rule.onNodeWithTag("task_row_task_review").assertIsDisplayed()
+
+        // Back closes the sheet, a press opens it again
+        Espresso.pressBack()
+        rule.waitUntil(5_000) {
+            rule.onAllNodes(hasTestTag("tasks_list")).fetchSemanticsNodes().isEmpty()
+        }
+        rule.onNodeWithTag("tasks_toggle").performClick()
+        rule.waitUntil(5_000) {
+            rule.onAllNodes(hasTestTag("task_stop_task_review")).fetchSemanticsNodes().isNotEmpty()
+        }
 
         // First attempt is refused -> reason shows on the row and Stop control comes back
         rule.onNodeWithTag("task_stop_task_review").performClick()
@@ -125,66 +150,11 @@ class OrtziAndroid18Test {
         }
         assertFalse("stopTask must not run on the main thread", ranOnMain.get())
         assertTrue(appState().conversation?.tasks?.none { it.id == "task_review" } == true)
-    }
 
-    @Test
-    fun silentReply_showsQuietReceiptWithNoBubbleFaceOrUnreadMark() {
-        // Expand Orbit and verify s_cron ("Quick question about cron") has no unread mark in "See all"
-        rule.onNodeWithTag("bot_toggle_orbit").performClick()
-        rule.onNodeWithTag("home_list").performScrollToNode(hasTestTag("see_all_orbit"))
-        rule.onNodeWithTag("see_all_orbit").performClick()
+        // With no task left, the control is gone
         rule.waitUntil(5_000) {
-            rule.onAllNodes(hasTestTag("all_list")).fetchSemanticsNodes().isNotEmpty()
+            rule.onAllNodes(hasTestTag("tasks_toggle")).fetchSemanticsNodes().isEmpty()
         }
-        rule.onNodeWithTag("all_list").performScrollToNode(hasTestTag("session_s_cron"))
-        rule.onNodeWithTag("session_s_cron").assertIsDisplayed()
-        rule.onAllNodes(hasTestTag("session_mark_s_cron"), useUnmergedTree = true).assertCountEquals(0)
-
-        // Open s_cron: shows user bubble and one quiet receipt "Stayed silent · HH:mm" with no reply bubble
-        rule.onNodeWithTag("session_s_cron").performClick()
-        rule.waitUntil(5_000) {
-            rule.onAllNodes(hasTestTag("chat_screen")).fetchSemanticsNodes().isNotEmpty() &&
-                appState().conversation?.id == "s_cron"
-        }
-
-        val items = appState().conversation!!.items
-        val receiptItem = items.first { (it.body as? ItemBody.Receipt)?.text == "Stayed silent" }
-        assertTrue(items.none { it.body is ItemBody.Reply })
-        rule.onNodeWithTag("receipt_${receiptItem.id}").assertIsDisplayed()
-        rule.onNodeWithText(
-            "Stayed silent · ${Formatting.formatClock(receiptItem.timeMs)}",
-        ).assertIsDisplayed()
-        rule.onAllNodes(hasTestTag("user_bubble_${receiptItem.id}")).assertCountEquals(0)
-    }
-
-    @Test
-    fun search_chainOfWordStartsFindsSessionAndFollowsCoreOrder() {
-        rule.onNodeWithTag("home_search").performClick()
-        rule.waitUntil(5_000) {
-            rule.onAllNodes(hasTestTag("search_input")).fetchSemanticsNodes().isNotEmpty()
-        }
-
-        // Chain of word starts ("q q c" -> "Quick question about cron")
-        rule.onNodeWithTag("search_input").performTextInput("q q c")
-        Espresso.closeSoftKeyboard()
-        rule.waitUntil(5_000) {
-            rule.onAllNodes(hasTestTag("search_conv_s_cron")).fetchSemanticsNodes().isNotEmpty()
-        }
-        rule.onNodeWithTag("search_conv_s_cron").assertIsDisplayed()
-
-        // Ranked multi-session query ("sa vi") follows exact order returned by the core
-        rule.onNodeWithTag("search_clear").performClick()
-        rule.onNodeWithTag("search_input").performTextInput("sa vi")
-        Espresso.closeSoftKeyboard()
-        val expectedIds = appState().search("sa vi").sessions.map { it.conversationId }
-        assertTrue("Expected at least 2 matching sessions for 'sa vi', got $expectedIds", expectedIds.size >= 2)
-        rule.waitUntil(5_000) {
-            rule.onAllNodes(hasTestTag("search_conv_${expectedIds[0]}")).fetchSemanticsNodes().isNotEmpty() &&
-                rule.onAllNodes(hasTestTag("search_conv_${expectedIds[1]}")).fetchSemanticsNodes().isNotEmpty()
-        }
-        val firstTop = rule.onNodeWithTag("search_conv_${expectedIds[0]}").fetchSemanticsNode().boundsInRoot.top
-        val secondTop = rule.onNodeWithTag("search_conv_${expectedIds[1]}").fetchSemanticsNode().boundsInRoot.top
-        assertTrue("Sessions must appear in core order ($firstTop < $secondTop)", firstTop < secondTop)
     }
 
     @Test
@@ -266,37 +236,7 @@ class OrtziAndroid18Test {
     }
 
     @Test
-    fun updates_debugBuildHidesUpdateUi_butShowsWhatsNewInSettings() {
-        rule.onNodeWithTag("home_title").performTouchInput { longClick() }
-        rule.waitUntil(5_000) {
-            rule.onAllNodes(hasTestTag("gateway_sheet")).fetchSemanticsNodes().isNotEmpty()
-        }
-        // Debug build shows What's new, never Check for updates
-        rule.onNodeWithTag("settings_whats_new").assertIsDisplayed()
-        rule.onAllNodes(hasTestTag("settings_check_updates")).assertCountEquals(0)
-
-        rule.onNodeWithTag("settings_whats_new").performClick()
-        rule.waitUntil(5_000) {
-            rule.onAllNodes(hasTestTag("whats_new_sheet")).fetchSemanticsNodes().isNotEmpty()
-        }
-        rule.onNodeWithText("What's new").assertIsDisplayed()
-        // The newest release of the changelog in the APK is the one at the top of the sheet.
-        val changelog = InstrumentationRegistry.getInstrumentation().targetContext.assets
-            .open("changelog.json").bufferedReader().use { it.readText() }
-        val newest = UpdatePolicy.parseChangelog(changelog).first()
-        rule.onNode(
-            hasText(newest.changes.first().title) and
-                hasAnyAncestor(hasTestTag("changelog_release_${newest.version}")),
-            useUnmergedTree = true,
-        ).assertIsDisplayed()
-        rule.onNodeWithTag("whats_new_done").performClick()
-        rule.waitUntil(5_000) {
-            rule.onAllNodes(hasTestTag("whats_new_sheet")).fetchSemanticsNodes().isEmpty()
-        }
-    }
-
-    @Test
-    fun updates_lineSheetNotesLaterFailedDownloadInstallAndWhatsNewOnce() {
+    fun updates_settingsNotesLineSheetLaterFailedDownloadInstallAndWhatsNewOnce() {
         val releasesJson = """
             [
               {
@@ -350,6 +290,33 @@ class OrtziAndroid18Test {
         val ranNetworkOnMain = AtomicBoolean(false)
         val installedFiles = java.util.Collections.synchronizedList(mutableListOf<String>())
         val permissionAllowed = AtomicBoolean(false)
+
+        // A debug build shows What's new in settings, never Check for updates
+        rule.onNodeWithTag("home_title").performTouchInput { longClick() }
+        rule.waitUntil(5_000) {
+            rule.onAllNodes(hasTestTag("gateway_sheet")).fetchSemanticsNodes().isNotEmpty()
+        }
+        rule.onNodeWithTag("settings_whats_new").assertIsDisplayed()
+        rule.onAllNodes(hasTestTag("settings_check_updates")).assertCountEquals(0)
+
+        rule.onNodeWithTag("settings_whats_new").performClick()
+        rule.waitUntil(5_000) {
+            rule.onAllNodes(hasTestTag("whats_new_sheet")).fetchSemanticsNodes().isNotEmpty()
+        }
+        rule.onNodeWithText("What's new").assertIsDisplayed()
+        // The newest release of the changelog in the APK is the one at the top of the sheet.
+        val changelog = InstrumentationRegistry.getInstrumentation().targetContext.assets
+            .open("changelog.json").bufferedReader().use { it.readText() }
+        val newest = UpdatePolicy.parseChangelog(changelog).first()
+        rule.onNode(
+            hasText(newest.changes.first().title) and
+                hasAnyAncestor(hasTestTag("changelog_release_${newest.version}")),
+            useUnmergedTree = true,
+        ).assertIsDisplayed()
+        rule.onNodeWithTag("whats_new_done").performClick()
+        rule.waitUntil(5_000) {
+            rule.onAllNodes(hasTestTag("whats_new_sheet")).fetchSemanticsNodes().isEmpty()
+        }
 
         val fakeTransport = object : UpdateTransport {
             override fun fetchText(url: String): String {

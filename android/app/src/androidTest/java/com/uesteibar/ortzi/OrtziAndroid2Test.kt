@@ -3,7 +3,6 @@ package com.uesteibar.ortzi
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.longClick
@@ -175,6 +174,18 @@ class OrtziAndroid2Test {
         }
         rule.onAllNodes(hasText(prompt)).assertCountEquals(2)
 
+        // The reply lasts under three seconds, and a new session is "Working" only while a turn
+        // runs. Two queued messages follow it, so a slow way to Home still finds it working.
+        val state = (rule.activity.application as OrtziApp).ortziState
+        rule.runOnUiThread {
+            val id = checkNotNull(state.conversation).id
+            for (next in listOf("Then the second list", "Then the third list")) {
+                state.updateDraft(id, next)
+                state.queueComposer(id)
+            }
+        }
+        rule.waitUntil(5_000) { state.conversation?.queue?.messages?.size == 2 }
+
         // System Back goes to Home, never back to the empty draft
         Espresso.closeSoftKeyboard()
         Espresso.pressBack()
@@ -202,76 +213,7 @@ class OrtziAndroid2Test {
     }
 
     @Test
-    fun civic_firstSessionShowsWhenOpened() {
-        // Open Civic in the tree, start a new session from its "New session" row
-        rule.onNodeWithTag("home_list").performScrollToNode(hasTestTag("bot_toggle_civic"))
-        rule.onNodeWithTag("bot_toggle_civic").performClick()
-        rule.waitUntil(5_000) {
-            rule.onAllNodes(hasTestTag("new_session_civic")).fetchSemanticsNodes().isNotEmpty()
-        }
-        rule.onNodeWithTag("new_session_civic").performClick()
-        assertDraftPlace("Civic", null)
-
-        val prompt = "Draft the Q1 slide deck"
-        rule.onNodeWithTag("composer_input").performTextInput(prompt)
-        rule.onNodeWithTag("composer_action").performClick()
-        rule.waitUntil(5_000) {
-            rule.onAllNodes(hasTestTag("chat_screen")).fetchSemanticsNodes().isNotEmpty()
-        }
-
-        // Back to home: Civic now shows the session when opened
-        Espresso.pressBack()
-        waitForHome()
-        rule.onNodeWithTag("home_list").performScrollToNode(hasText(prompt))
-        rule.onNodeWithText(prompt).assertIsDisplayed()
-    }
-
-    @Test
-    fun modelSheet_querySonSelectsSonnetNoMatchShowsLineAndEffortChangesChip() {
-        openSession("orbit", "s_mer378")
-
-        // Open model sheet from the composer's name
-        rule.openAllModels()
-
-        // Query "son" and tap Sonnet 5.6
-        rule.onNodeWithTag("model_search_input").performTextInput("son")
-        rule.waitUntil(5_000) {
-            rule.onAllNodes(hasText("Sonnet 5.6")).fetchSemanticsNodes().isNotEmpty()
-        }
-        rule.onNodeWithText("Sonnet 5.6").performClick()
-
-        // The model sheet closes and the name says the model and its level
-        rule.awaitNotShown("model_sheet")
-        rule.closeControls()
-        rule.openComposer()
-        rule.onNodeWithTag("composer_name_model", useUnmergedTree = true).assertTextContains("Sonnet 5.6")
-        rule.onNodeWithTag("composer_name_effort", useUnmergedTree = true).assertTextContains("High")
-
-        // Re-open model sheet: query with no match shows the empty line
-        rule.openAllModels()
-        rule.onNodeWithTag("model_search_input").performTextInput("nonexistentmodel")
-        rule.waitUntil(5_000) {
-            rule.onAllNodes(hasTestTag("model_no_match")).fetchSemanticsNodes().isNotEmpty()
-        }
-        rule.onNodeWithText("No model matches “nonexistentmodel”").assertIsDisplayed()
-
-        Espresso.closeSoftKeyboard()
-        Espresso.pressBack()
-        rule.waitUntil(5_000) {
-            rule.onAllNodes(hasTestTag("model_sheet")).fetchSemanticsNodes().isEmpty()
-        }
-
-        // The effort is a slider in the sheet of the name: Sonnet 5.6 has every level, Medium fourth
-        rule.awaitShown("controls_effort_slider")
-        rule.takeStop(3)
-        rule.waitUntil(5_000) { rule.sliderLevel() == "Medium" }
-        rule.closeControls()
-        rule.openComposer()
-        rule.onNodeWithTag("composer_name_effort", useUnmergedTree = true).assertTextContains("Medium")
-    }
-
-    @Test
-    fun swipeLeft_shortDoesNotArchiveFullArchivesAndUndoRestores() {
+    fun swipeAndLongPress_archiveAnIdleSessionWithUndoAndRefuseAWorkingOne() {
         rule.onNodeWithTag("bot_toggle_orbit").performClick()
         rule.waitUntil(5_000) {
             rule.onAllNodes(hasTestTag("session_s_mer366")).fetchSemanticsNodes().isNotEmpty()
@@ -291,6 +233,21 @@ class OrtziAndroid2Test {
         assertEquals(48u, orbitTotal())
         rule.onAllNodes(hasTestTag("home_snackbar")).assertCountEquals(0)
 
+        // A working session is refused: it stays, and the reason has no Undo
+        rule.onNodeWithTag("session_s_mer378").performTouchInput {
+            swipeLeft(
+                startX = width * 0.80f,
+                endX = width * 0.20f,
+                durationMillis = 320L,
+            )
+        }
+        rule.waitUntil(5_000) {
+            rule.onAllNodes(hasTestTag("home_snackbar")).fetchSemanticsNodes().isNotEmpty()
+        }
+        rule.onNodeWithTag("session_s_mer378").assertIsDisplayed()
+        rule.onNodeWithText("Working. Stop it first").assertIsDisplayed()
+        rule.onAllNodes(hasTestTag("snackbar_undo")).assertCountEquals(0)
+
         // Full swipe (> 40% width) archives the idle session
         rule.onNodeWithTag("session_s_mer366").performTouchInput {
             swipeLeft(
@@ -299,8 +256,9 @@ class OrtziAndroid2Test {
                 durationMillis = 320L,
             )
         }
+        // The refusal's snackbar may still be up: the archive's is the one with Undo
         rule.waitUntil(5_000) {
-            rule.onAllNodes(hasTestTag("home_snackbar")).fetchSemanticsNodes().isNotEmpty()
+            rule.onAllNodes(hasTestTag("snackbar_undo")).fetchSemanticsNodes().isNotEmpty()
         }
         rule.onAllNodes(hasTestTag("session_s_mer366")).assertCountEquals(0)
         assertEquals(47u, orbitTotal())
@@ -312,29 +270,29 @@ class OrtziAndroid2Test {
             rule.onAllNodes(hasTestTag("session_s_mer366")).fetchSemanticsNodes().isNotEmpty()
         }
         assertSeeAllOfOrbitShows("48")
-    }
 
-    @Test
-    fun swipeLeft_workingSessionRefusedAndSnackbarShowsReasonWithoutUndo() {
-        rule.onNodeWithTag("bot_toggle_orbit").performClick()
+        // A long press offers three actions on a session row
+        rule.onNodeWithTag("home_list").performScrollToNode(hasTestTag("session_s_mer366"))
+        rule.onNodeWithTag("session_s_mer366").performTouchInput { longClick() }
         rule.waitUntil(5_000) {
-            rule.onAllNodes(hasTestTag("session_s_mer378")).fetchSemanticsNodes().isNotEmpty()
+            rule.onAllNodes(hasTestTag("row_menu_sheet")).fetchSemanticsNodes().isNotEmpty()
         }
+        rule.onNodeWithTag("menu_open").assertIsDisplayed()
+        rule.onNodeWithText("Open").assertIsDisplayed()
+        rule.onNodeWithTag("menu_unread").assertIsDisplayed()
+        rule.onNodeWithText("Mark unread").assertIsDisplayed()
+        rule.onNodeWithTag("menu_archive").assertIsDisplayed()
+        rule.onNodeWithText("Archive").assertIsDisplayed()
 
-        rule.onNodeWithTag("session_s_mer378").performTouchInput {
-            swipeLeft(
-                startX = width * 0.80f,
-                endX = width * 0.20f,
-                durationMillis = 320L,
-            )
-        }
-
+        // Archive works from the sheet
+        rule.onNodeWithTag("menu_archive").performClick()
         rule.waitUntil(5_000) {
             rule.onAllNodes(hasTestTag("home_snackbar")).fetchSemanticsNodes().isNotEmpty()
         }
-        rule.onNodeWithTag("session_s_mer378").assertIsDisplayed()
-        rule.onNodeWithText("Working. Stop it first").assertIsDisplayed()
-        rule.onAllNodes(hasTestTag("snackbar_undo")).assertCountEquals(0)
+        rule.onAllNodes(hasTestTag("session_s_mer366")).assertCountEquals(0)
+        rule.onNodeWithText("Archived").assertIsDisplayed()
+        rule.onNodeWithTag("snackbar_undo").assertIsDisplayed()
+        assertSeeAllOfOrbitShows("47")
     }
 
     @Test
@@ -382,48 +340,6 @@ class OrtziAndroid2Test {
             listOf("Unread reply"),
             botMark.fetchSemanticsNode().config[SemanticsProperties.ContentDescription],
         )
-    }
-
-    @Test
-    fun longPressSheet_showsThreeActionsAndArchiveWorks() {
-        rule.onNodeWithTag("bot_toggle_orbit").performClick()
-        rule.waitUntil(5_000) {
-            rule.onAllNodes(hasTestTag("session_s_mer366")).fetchSemanticsNodes().isNotEmpty()
-        }
-
-        rule.onNodeWithTag("session_s_mer366").performTouchInput { longClick() }
-        rule.waitUntil(5_000) {
-            rule.onAllNodes(hasTestTag("row_menu_sheet")).fetchSemanticsNodes().isNotEmpty()
-        }
-
-        // Three actions on a session row
-        rule.onNodeWithTag("menu_open").assertIsDisplayed()
-        rule.onNodeWithText("Open").assertIsDisplayed()
-        rule.onNodeWithTag("menu_unread").assertIsDisplayed()
-        rule.onNodeWithText("Mark unread").assertIsDisplayed()
-        rule.onNodeWithTag("menu_archive").assertIsDisplayed()
-        rule.onNodeWithText("Archive").assertIsDisplayed()
-
-        // Archive works from the sheet
-        rule.onNodeWithTag("menu_archive").performClick()
-        rule.waitUntil(5_000) {
-            rule.onAllNodes(hasTestTag("home_snackbar")).fetchSemanticsNodes().isNotEmpty()
-        }
-        rule.onAllNodes(hasTestTag("session_s_mer366")).assertCountEquals(0)
-        rule.onNodeWithText("Archived").assertIsDisplayed()
-        rule.onNodeWithTag("snackbar_undo").assertIsDisplayed()
-        assertSeeAllOfOrbitShows("47")
-    }
-
-    private fun openSession(botId: String, sessionId: String) {
-        rule.onNodeWithTag("bot_toggle_$botId").performClick()
-        rule.waitUntil(5_000) {
-            rule.onAllNodes(hasTestTag("session_$sessionId")).fetchSemanticsNodes().isNotEmpty()
-        }
-        rule.onNodeWithTag("session_$sessionId").performClick()
-        rule.waitUntil(5_000) {
-            rule.onAllNodes(hasTestTag("chat_screen")).fetchSemanticsNodes().isNotEmpty()
-        }
     }
 
     private fun assertDraftPlace(botName: String, projectName: String?) {

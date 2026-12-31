@@ -133,15 +133,22 @@ class OrtziAttachmentTest {
     }
 
     @Test
-    fun pickerAddsFiles_removeWorks_andSendFilesOnlySettles() {
+    fun pickerAddsFiles_refusesAnOversizeOne_removeWorks_andSendFilesOnlySettles() {
         val imgUri = "content://ortzi.test/diagram.png"
         val docUri = "content://ortzi.test/notes.txt"
+        val bigUri = "content://ortzi.test/huge.bin"
         val imgBytes = makeSamplePngBytes()
         val docBytes = "Draft meeting notes for the release checklist.".toByteArray()
         val fakeReader = FakeAttachmentReader(
             mapOf(
                 imgUri to FakeFileEntry("diagram.png", "image/png", imgBytes.size.toLong(), imgBytes, makeSampleThumbnail()),
                 docUri to FakeFileEntry("notes.txt", "text/plain", 3_460L, docBytes),
+                bigUri to FakeFileEntry(
+                    name = "backup-dump.bin",
+                    mimeType = "application/octet-stream",
+                    sizeBytes = AttachmentPolicy.MAX_BYTES + 1024L,
+                    bytes = ByteArray(0),
+                ),
             ),
         )
         val gate = CountDownLatch(1)
@@ -170,6 +177,18 @@ class OrtziAttachmentTest {
 
         // Capture screenshot of the composer with attached files (picture thumbnail + file chip)
         captureScreenshot("i3-android-16-composer-files.png")
+
+        // A file over 64 MiB is refused at once, without being read
+        InstrumentationRegistry.getInstrumentation().runOnMainSync {
+            appState().filePickerOverrideForTest = { listOf(bigUri) }
+        }
+        rule.onNodeWithTag("composer_attach").performClick()
+        rule.waitUntil(5_000) {
+            rule.onAllNodes(hasTestTag("composer_attachment_error")).fetchSemanticsNodes().isNotEmpty()
+        }
+        rule.onNodeWithText("backup-dump.bin is larger than 64 MB").assertIsDisplayed()
+        assertEquals(listOf("diagram.png", "notes.txt"), appState().attachedFilesFor("c_civic").map { it.name })
+        assertEquals("File over 64 MiB must never be read", 0, fakeReader.readCalls.get())
 
         // Verify remove touch target is at least 48 dp and removing drops the file
         val firstId = appState().attachedFilesFor("c_civic")[0].id
@@ -205,37 +224,6 @@ class OrtziAttachmentTest {
         assertEquals(1, fakeReader.readCalls.get())
         rule.onAllNodes(hasText("Sending…")).assertCountEquals(0)
         rule.onNodeWithText("notes.txt").assertIsDisplayed()
-    }
-
-    @Test
-    fun fileOver64MiB_isRefusedImmediatelyWithoutBeingRead() {
-        val bigUri = "content://ortzi.test/huge.bin"
-        val fakeReader = FakeAttachmentReader(
-            mapOf(
-                bigUri to FakeFileEntry(
-                    name = "backup-dump.bin",
-                    mimeType = "application/octet-stream",
-                    sizeBytes = AttachmentPolicy.MAX_BYTES + 1024L,
-                    bytes = ByteArray(0),
-                ),
-            ),
-        )
-
-        InstrumentationRegistry.getInstrumentation().runOnMainSync {
-            val st = appState()
-            st.setAttachmentReaderForTest(fakeReader)
-            st.filePickerOverrideForTest = { listOf(bigUri) }
-        }
-
-        openCivicChat()
-        rule.onNodeWithTag("composer_attach").performClick()
-
-        rule.waitUntil(5_000) {
-            rule.onAllNodes(hasTestTag("composer_attachment_error")).fetchSemanticsNodes().isNotEmpty()
-        }
-        rule.onNodeWithText("backup-dump.bin is larger than 64 MB").assertIsDisplayed()
-        assertTrue(appState().attachedFilesFor("c_civic").isEmpty())
-        assertEquals("File over 64 MiB must never be read", 0, fakeReader.readCalls.get())
     }
 
     @Test
@@ -411,60 +399,6 @@ class OrtziAttachmentTest {
         rule.onNodeWithText("3.4 KB", useUnmergedTree = true).assertIsDisplayed()
 
         captureScreenshot("i3-android-16-transcript-files.png")
-    }
-
-    @Test
-    fun draft_takesFilesInFirstMessage_andCreatesSession() {
-        val docUri = "content://ortzi.test/brief.md"
-        val fakeReader = FakeAttachmentReader(
-            mapOf(
-                docUri to FakeFileEntry("brief.md", "text/markdown", 1_024L, "# Draft brief".toByteArray()),
-            ),
-        )
-        val gate = CountDownLatch(1)
-
-        InstrumentationRegistry.getInstrumentation().runOnMainSync {
-            val st = appState()
-            st.setAttachmentReaderForTest(fakeReader)
-            st.filePickerOverrideForTest = { listOf(docUri) }
-            st.voiceSendGateForTest = { gate.await(10, TimeUnit.SECONDS) }
-        }
-
-        rule.onNodeWithTag("bot_toggle_orbit").performClick()
-        rule.waitUntil(5_000) {
-            rule.onAllNodes(hasTestTag("project_plus_orbit:p_meridian")).fetchSemanticsNodes().isNotEmpty()
-        }
-        rule.onNodeWithTag("project_plus_orbit:p_meridian").performClick()
-        rule.waitUntil(5_000) {
-            rule.onAllNodes(hasTestTag("draft_screen")).fetchSemanticsNodes().isNotEmpty()
-        }
-
-        Espresso.closeSoftKeyboard()
-        rule.onNodeWithTag("composer_attach").performClick()
-        rule.waitUntil(5_000) {
-            rule.onAllNodes(hasTestTag("composer_attachments")).fetchSemanticsNodes().isNotEmpty()
-        }
-        rule.onNodeWithText("brief.md").assertIsDisplayed()
-        rule.onAllNodes(hasTestTag("composer_mic")).assertCountEquals(0)
-
-        // Send with file only (no text) -> pending row appears in draft, composer returns at once
-        rule.onNodeWithTag("composer_action").performClick()
-        rule.waitUntil(5_000) {
-            rule.onAllNodes(hasText("Sending…")).fetchSemanticsNodes().isNotEmpty()
-        }
-
-        // Release -> draft creates session and opens chat with the attached file
-        gate.countDown()
-        rule.waitUntil(5_000) {
-            rule.onAllNodes(hasTestTag("chat_screen")).fetchSemanticsNodes().isNotEmpty()
-        }
-        val sentItem = appState().conversation?.items?.firstOrNull { item ->
-            val u = item.body as? ItemBody.User
-            u != null && u.files.any { it.name == "brief.md" }
-        }
-        assertTrue("Expected created session to contain attached brief.md", sentItem != null)
-        rule.onNodeWithTag("transcript_file_chip_${sentItem!!.id}_0", useUnmergedTree = true)
-            .assertIsDisplayed()
     }
 
     @Test

@@ -7,7 +7,8 @@ upgrade the gateway: the check changes no installed app and uses only throwaway 
 
 - `just drift` checks the newest release. `just drift v1.2.0` checks that one.
 - It needs Linux, what a rig needs (`docs/rig.md`) and, for the desktop suite, what
-  `just desktop-rig-e2e` needs.
+  `just desktop-rig-e2e` needs. The core suite needs the same Chromium, for a login and a code. The
+  scheduled run has none, and says that those two are not proven.
 - It compares the release's gateway contract with the pinned one (`contract/`), then runs
   `just core-rig-test` and `just desktop-rig-e2e` on rigs at that release.
 - It writes `docs/drift/<version>.md`. Commit it.

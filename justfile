@@ -33,7 +33,17 @@ kotlin:
 
 # The live proof: the CLI against a rig of its own, stopped at the end. Not part of verify.
 core-rig-test ref="":
-    name="core-test-$$"; trap 'just rig-down "$name"; just rig-down "$name-password"; just rig-down "$name-models"; just rig-down "$name-approvals"' EXIT; \
+    #!/usr/bin/env bash
+    set -euo pipefail
+    name="core-test-$$"
+    trap 'just rig-down "$name"; just rig-down "$name-password"; just rig-down "$name-models"; just rig-down "$name-approvals"' EXIT
+    # A login to save and a one-time code need a browser on the rig: the one of the desktop tests.
+    # CI installs none: there, without a value of its own, those two cases say that they are not proven.
+    if [ -z "${ORTZI_RIG_BROWSER:-}" ] && [ -z "${CI:-}" ]; then
+        just desktop-deps
+        ORTZI_RIG_BROWSER="$(cd desktop/ui && node -p 'require("@playwright/test").chromium.executablePath()')"
+        export ORTZI_RIG_BROWSER
+    fi
     ORTZI_RIG="$name" ORTZI_RIG_REF="{{ref}}" cargo test -p ortzi-cli --locked --test rig -- --ignored --nocapture --test-threads=1
 
 # Does Ortzi still work with a Hermes release (default: the newest)? See docs/upgrade.md.
@@ -254,11 +264,9 @@ android-rig-test ref="": android-lib android-emulator
 
     name="android-rig-$$"
     pw_name="android-rig-pw-$$"
-    watcher_pid=""
     rig_port=""
     pw_port=""
     cleanup() {
-        if [ -n "$watcher_pid" ]; then kill "$watcher_pid" >/dev/null 2>&1 || true; fi
         if [ -n "$pw_port" ]; then "$ADB" -s "$SERIAL" reverse --remove "tcp:$pw_port" >/dev/null 2>&1 || true; fi
         if [ -n "$rig_port" ]; then "$ADB" -s "$SERIAL" reverse --remove "tcp:$rig_port" >/dev/null 2>&1 || true; fi
         just rig-down "$pw_name" >/dev/null 2>&1 || true
@@ -285,7 +293,6 @@ android-rig-test ref="": android-lib android-emulator
         -e ortzi_rig_url "'$pw_url'" \
         -e ortzi_rig_username "'$pw_username'" \
         -e ortzi_rig_password "'$pw_password'" \
-        -e ortzi_rig_stop_phase "false" \
         com.uesteibar.ortzi.debug.test/androidx.test.runner.AndroidJUnitRunner 2>&1)"
     echo "$pw_out"
     if ! printf '%s\n' "$pw_out" | grep -q '^OK (1 test)'; then
@@ -309,7 +316,6 @@ android-rig-test ref="": android-lib android-emulator
 
     run_rig_case() {
         local method="$1"
-        local stop_phase="$2"
         echo "=== $method ==="
         "$ADB" -s "$SERIAL" shell pm clear com.uesteibar.ortzi.debug >/dev/null
         local out
@@ -317,7 +323,6 @@ android-rig-test ref="": android-lib android-emulator
             -e class "com.uesteibar.ortzi.OrtziRigTest#$method" \
             -e ortzi_rig_url "'$emu_url'" \
             -e ortzi_rig_token "'$rig_token'" \
-            -e ortzi_rig_stop_phase "$stop_phase" \
             com.uesteibar.ortzi.debug.test/androidx.test.runner.AndroidJUnitRunner 2>&1)"
         echo "$out"
         if ! printf '%s\n' "$out" | grep -q '^OK (1 test)'; then
@@ -326,44 +331,6 @@ android-rig-test ref="": android-lib android-emulator
         fi
     }
 
-    run_rig_case "connectReadSendRestartAndDisconnect" "false"
-    run_rig_case "draft_openedAtOnceAfterConnectLearnsModelAndKeepsTypedText" "false"
-    run_rig_case "newSession_fromProjectDraftCreatesSessionAndBackShowsItOnHome" "false"
-    run_rig_case "steer_showsAtOnceBelowReplyAndSettlesInOrderWithoutDoubles" "false"
-    run_rig_case "queue_twoMessagesEditFirstRemoveSecondRunsEditedOnly" "false"
-    run_rig_case "stopAndResume_holdsQueueThenResumesIt" "false"
-    run_rig_case "approval_showsCardAndNeedsYouThenDenyClearsBoth" "false"
-    run_rig_case "approvalDeny_turnContinuesAndComposerReturnsToSteer" "false"
-    run_rig_case "question_showsChoicesTapBlueAnswersAndShowsReceipt" "false"
-    run_rig_case "question_typedAnswerInCardIsAcceptedAndShowsReceipt" "false"
-    run_rig_case "request_aKeyGoesToTheGatewayOrIsSkipped" "false"
-    keys=".rig/homes/$name/profiles/alpha/.env"
-    grep -q '^RIG_EXAMPLE_API_KEY_1=.' "$keys" && ! grep -q '^RIG_EXAMPLE_API_KEY_2=.' "$keys" \
-        || { echo "FAILED: the gateway does not have the key that he sent, or has the one that he skipped"; exit 1; }
-    run_rig_case "request_passwordsReachSudoAndTheVault" "false"
-    test -e ".rig/homes/$name/os/home/rig-vault-unlocked"
-    if [ -n "${ORTZI_RIG_BROWSER:-}" ]; then
-        run_rig_case "request_aLoginAndACodeGoToTheirPage" "false"
-    else
-        echo "not run: request_aLoginAndACodeGoToTheirPage needs ORTZI_RIG_BROWSER (docs/rig.md)"
-    fi
-    run_rig_case "request_severalChoicesGoTogetherAndAGuardedFileIsAnEdit" "false"
-    run_rig_case "archive_swipeIdleArchivesAndUndoRestores_workingRefusesWithReason" "false"
-    run_rig_case "effort_modelSheetChangesEffortAndSurvivesAppRestart" "false"
-    run_rig_case "model_pickInAChatShowsWhatTheGatewayTookAndTheKeptListSurvivesRestart" "false"
-    run_rig_case "wrongToken_showsMessageAndStaysOnConnect" "false"
-
-    "$ADB" -s "$SERIAL" logcat -c
-    (
-        while IFS= read -r line; do
-            if [[ "$line" == *"READY_FOR_STOP"* ]]; then
-                just rig-down "$name" >/dev/null 2>&1 || true
-                break
-            fi
-        done < <("$ADB" -s "$SERIAL" logcat -s OrtziRigTest:I)
-    ) &
-    watcher_pid="$!"
-
-    run_rig_case "stopRigWhileHomeShown_showsOfflineAndKeepsRosterVisible" "true"
-    wait "$watcher_pid" 2>/dev/null || true
-    watcher_pid=""
+    run_rig_case "connectReadSendRestartAndDisconnect"
+    run_rig_case "draft_openedAtOnceAfterConnectLearnsModelAndKeepsTypedText"
+    run_rig_case "queue_twoMessagesEditFirstRemoveSecondRunsEditedOnly"

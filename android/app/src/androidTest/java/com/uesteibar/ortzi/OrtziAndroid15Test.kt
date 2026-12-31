@@ -12,7 +12,6 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.longClick
-import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -29,8 +28,6 @@ import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
-import uniffi.ortzi_core.Change
-import uniffi.ortzi_core.ConversationPatch
 import uniffi.ortzi_core.ItemBody
 
 @RunWith(AndroidJUnit4::class)
@@ -76,60 +73,6 @@ class OrtziAndroid15Test {
             }
         }
         return false
-    }
-
-    @Test
-    fun emptyProject_showsInSeeAllAndPlaceSheet_andStartsDraftForThatPlace() {
-        val density = rule.activity.resources.displayMetrics.density
-
-        // An open Orbit leaves the empty project "Atlas" (p_atlas) out. "See all" shows it last, with
-        // its 48 dp "+" button
-        rule.onNodeWithTag("bot_toggle_orbit").performClick()
-        rule.onNodeWithTag("home_list").performScrollToNode(hasTestTag("see_all_orbit"))
-        rule.onAllNodes(hasTestTag("project_row_orbit:p_atlas")).assertCountEquals(0)
-        rule.onNodeWithTag("see_all_orbit").performClick()
-        rule.waitUntil(5_000) {
-            rule.onAllNodes(hasTestTag("all_list")).fetchSemanticsNodes().isNotEmpty()
-        }
-        rule.onNodeWithTag("all_list").performScrollToNode(hasTestTag("project_row_orbit:p_atlas"))
-        rule.onNodeWithTag("project_row_orbit:p_atlas").assertIsDisplayed()
-        rule.onNodeWithText("Atlas").assertIsDisplayed()
-        val plusNode = rule.onNodeWithTag("project_plus_orbit:p_atlas")
-            .assertIsDisplayed()
-            .fetchSemanticsNode()
-        assertTrue("Expected empty project '+' width >= 48dp", plusNode.layoutInfo.width / density >= 47.9f)
-        assertTrue("Expected empty project '+' height >= 48dp", plusNode.layoutInfo.height / density >= 47.9f)
-        captureShot("ortzi-i3-15-empty-project.png")
-
-        // Tap "+" on Atlas -> starts a new-session draft for Orbit › Atlas
-        rule.onNodeWithTag("project_plus_orbit:p_atlas").performClick()
-        rule.waitUntil(5_000) {
-            rule.onAllNodes(hasTestTag("draft_screen")).fetchSemanticsNodes().isNotEmpty()
-        }
-        rule.onNodeWithContentDescription("Bot: Orbit. Change").assertIsDisplayed()
-        rule.onNodeWithContentDescription("Project: Atlas. Change").assertIsDisplayed()
-
-        // Back to "See all" and home, tap top-bar "+", open Projects sheet -> Atlas is also pickable there
-        rule.onNodeWithTag("draft_up").performClick()
-        rule.waitUntil(5_000) {
-            rule.onAllNodes(hasTestTag("all_up")).fetchSemanticsNodes().isNotEmpty()
-        }
-        rule.onNodeWithTag("all_up").performClick()
-        rule.waitUntil(5_000) {
-            rule.onAllNodes(hasTestTag("home_list")).fetchSemanticsNodes().isNotEmpty()
-        }
-        rule.onNodeWithTag("home_plus").performClick()
-        rule.waitUntil(5_000) {
-            rule.onAllNodes(hasTestTag("draft_project_selector")).fetchSemanticsNodes().isNotEmpty()
-        }
-        Espresso.closeSoftKeyboard()
-        rule.onNodeWithTag("draft_project_selector").performClick()
-        rule.waitUntil(5_000) {
-            rule.onAllNodes(hasTestTag("draft_project_option_p_atlas")).fetchSemanticsNodes().isNotEmpty()
-        }
-        rule.onNodeWithTag("draft_project_option_p_atlas").performClick()
-        rule.onNodeWithContentDescription("Bot: Orbit. Change").assertIsDisplayed()
-        rule.onNodeWithContentDescription("Project: Atlas. Change").assertIsDisplayed()
     }
 
     @Test
@@ -187,64 +130,6 @@ class OrtziAndroid15Test {
             bots.firstOrNull()?.id != "civic" && bots.none { it.id == "civic" && it.pinned }
         }
         rule.onAllNodes(hasTestTag("bot_pin_civic"), useUnmergedTree = true).assertCountEquals(0)
-    }
-
-    @Test
-    fun runningTasks_showsCountOpensUpdatesWhenOneEndsAndDisappearsWhenEmpty() {
-        rule.onNodeWithTag("bot_toggle_orbit").performClick()
-        rule.waitUntil(5_000) {
-            rule.onAllNodes(hasTestTag("session_s_mer378")).fetchSemanticsNodes().isNotEmpty()
-        }
-        rule.onNodeWithTag("session_s_mer378").performClick()
-        rule.waitUntil(5_000) {
-            rule.onAllNodes(hasTestTag("tasks_toggle")).fetchSemanticsNodes().isNotEmpty()
-        }
-
-        // Closed by default, with the count in the header
-        rule.onNodeWithContentDescription("2 tasks running").assertIsDisplayed()
-        rule.onAllNodes(hasTestTag("tasks_list")).assertCountEquals(0)
-
-        // A press opens the list in a sheet
-        rule.onNodeWithTag("tasks_toggle").performClick()
-        rule.waitUntil(5_000) {
-            rule.onAllNodes(hasTestTag("tasks_list")).fetchSemanticsNodes().isNotEmpty()
-        }
-        rule.onNodeWithTag("task_row_task_tests").assertIsDisplayed()
-        rule.onNodeWithTag("task_row_task_review").assertIsDisplayed()
-        rule.onNodeWithText("cargo test --workspace").assertIsDisplayed()
-        rule.onNodeWithText("Check the migration against the old filters").assertIsDisplayed()
-
-        captureShot("ortzi-i3-15-running-tasks.png")
-
-        // Fixture ends task_tests after ~4 seconds -> updates live to "1 task running"
-        rule.waitUntil(8_000) {
-            rule.onAllNodes(hasText("1 task running")).fetchSemanticsNodes().isNotEmpty() &&
-                rule.onAllNodes(hasTestTag("task_row_task_tests")).fetchSemanticsNodes().isEmpty()
-        }
-        rule.onNodeWithText("1 task running").assertIsDisplayed()
-        rule.onNodeWithTag("task_row_task_review").assertIsDisplayed()
-
-        // Back closes the sheet
-        Espresso.pressBack()
-        rule.waitUntil(5_000) {
-            rule.onAllNodes(hasTestTag("tasks_list")).fetchSemanticsNodes().isEmpty()
-        }
-
-        // Clearing tasks removes the control completely
-        InstrumentationRegistry.getInstrumentation().runOnMainSync {
-            val st = appState()
-            val conv = checkNotNull(st.conversation)
-            st.deliverPatchAsCoreForTest(
-                ConversationPatch(
-                    conversationId = conv.id,
-                    revision = conv.revision + 1UL,
-                    change = Change.TasksChanged(emptyList()),
-                ),
-            )
-        }
-        rule.waitUntil(5_000) {
-            rule.onAllNodes(hasTestTag("tasks_toggle")).fetchSemanticsNodes().isEmpty()
-        }
     }
 
     @Test

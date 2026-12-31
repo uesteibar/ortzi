@@ -180,7 +180,8 @@ async fn new_session(shell: &mut Shell, rig: &Rig) -> Value {
         "new session: first in {PROJECT} and working: {:?}",
         shell.lines(&id)
     );
-    ends(shell, &id, "reply: Hello.").await;
+    ends(shell, &id, "reply: rig: done.").await;
+    assert_eq!(shell.lines(&id)[1], "reply: Hello.");
     equals_a_fresh_read(shell, rig, &id).await;
     place
 }
@@ -197,7 +198,7 @@ async fn steer(one: &mut Shell, rig: &Rig, place: &Value) {
     let mut two = Shell::start(&rig.url, &rig.token).await;
     two.open(&id).await;
     two.until("the reply before the steer", |s| {
-        ends_with(s, &id, "replying: Checking.")
+        ends_with(s, &id, "reply: Checking.")
     })
     .await;
 
@@ -230,11 +231,9 @@ async fn steer(one: &mut Shell, rig: &Rig, place: &Value) {
     .await;
     let seen = two.lines(&id);
     println!("other core, while it streams: {:?}", &seen[2..]);
-    assert_eq!(seen.len(), 4, "one reply: {seen:?}");
-    assert!(
-        seen[3].starts_with("replying: Checking.\n\npart1"),
-        "{seen:?}"
-    );
+    assert_eq!(seen.len(), 5, "one reply, in its two messages: {seen:?}");
+    assert_eq!(seen[3], "reply: Checking.", "{seen:?}");
+    assert!(seen[4].starts_with("replying: part1"), "{seen:?}");
 
     ends(one, &id, &format!("reply: {}", parts(1, 20))).await;
     let fresh = reads_like_a_fresh_read(one, rig, &id).await;
@@ -322,7 +321,8 @@ async fn queue(shell: &mut Shell, rig: &Rig, place: &Value) {
     let fresh = equals_a_fresh_read(shell, rig, &id).await;
     let end = [
         "user: [[tool 5 | Checking.]] [[say First done.]]",
-        "reply: Checking.\n\nFirst done.",
+        "reply: Checking.",
+        "reply: First done.",
         "user: [[say Second, edited.]]",
         "reply: Second, edited.",
     ];
@@ -416,12 +416,10 @@ async fn approval(shell: &mut Shell, rig: &Rig, place: &Value, decision: &str, r
             format!("receipt: {receipt}")
         ]
     );
-    // The gateway stores no receipt: a fresh read has the reply in one piece.
+    // The gateway stores no receipt: a fresh read has the two messages with nothing between them.
     let fresh = lines(&rig.conversation(&id));
-    assert!(
-        fresh[3].starts_with("reply: About to clean.\n\nrig: done."),
-        "{fresh:?}"
-    );
+    assert_eq!(fresh[3], "reply: About to clean.", "{fresh:?}");
+    assert!(fresh[4].starts_with("reply: rig: done."), "{fresh:?}");
     println!("{decision}: {:?}", &live[2..]);
 }
 
@@ -537,7 +535,7 @@ async fn archive(shell: &mut Shell, rig: &Rig, place: &Value) {
         .expect_err("a working session stays");
     println!("archive while working: {refused}");
     assert_eq!(refused["reason"], "Working. Stop it first");
-    ends(shell, &id, "reply: Busy.").await;
+    ends(shell, &id, "reply: rig: done.").await;
 
     shell.intent("archive", &id, json!({})).await;
     shell.until("the session leaves", |s| !listed(s, &id)).await;

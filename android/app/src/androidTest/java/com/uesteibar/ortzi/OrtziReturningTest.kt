@@ -61,7 +61,7 @@ class OrtziReturningTest {
     }
 
     @Test
-    fun homeShowsASmallSignBesideTheAppsNameAndTheStripOnlyWhenOffline() {
+    fun homeShowsASmallSignAndTheStripOnlyWhenOffline_andEveryOtherFullScreenShowsTheSign() {
         waitFor("home_list")
         val before = listOf(placeOfText("Ortzi"), placeOf("home_search"), placeOf("home_list"))
 
@@ -78,6 +78,27 @@ class OrtziReturningTest {
 
         say(ConnectionState.ONLINE)
         waitFor("connection_bar", shown = false)
+
+        // Each screen is checked once the one before it has left, so that the sign is its own.
+        say(ConnectionState.RETURNING)
+        rule.runOnIdle { appState().openAllSessions(BOT) }
+        waitFor("all_sessions")
+        waitFor("home_list", shown = false)
+        waitFor("return_sign")
+        rule.runOnIdle { appState().closeAllSessions() }
+        waitFor("home_list")
+        waitFor("all_sessions", shown = false)
+        rule.onNodeWithTag("home_search").performClick()
+        waitFor("search_screen")
+        waitFor("home_list", shown = false)
+        waitFor("return_sign")
+        rule.runOnIdle {
+            appState().closeSearch()
+            appState().openDefaultDraft()
+        }
+        waitFor("draft_screen")
+        waitFor("search_screen", shown = false)
+        waitFor("return_sign")
     }
 
     @Test
@@ -102,27 +123,6 @@ class OrtziReturningTest {
             listOf(placeOfText(long), placeOf("chat_up"), placeOf("chat_plus"), placeOf("transcript_list")),
         )
         assertTrue(!shows("connection_bar"))
-    }
-
-    @Test
-    fun everyOtherFullScreenShowsTheSignToo() {
-        waitFor("home_list")
-        say(ConnectionState.RETURNING)
-        rule.runOnIdle { appState().openAllSessions(BOT) }
-        waitFor("all_sessions")
-        waitFor("home_list", shown = false)
-        waitFor("return_sign")
-        rule.runOnIdle { appState().closeAllSessions() }
-        waitFor("home_list")
-        rule.onNodeWithTag("home_search").performClick()
-        waitFor("search_screen")
-        waitFor("return_sign")
-        rule.runOnIdle {
-            appState().closeSearch()
-            appState().openDefaultDraft()
-        }
-        waitFor("draft_screen")
-        waitFor("return_sign")
     }
 
     /** The threads that woke the core, in order. */

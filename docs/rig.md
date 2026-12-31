@@ -73,7 +73,8 @@ have speech-to-text turned off. No model and no network are needed.
   An unlock leaves the empty file `rig-vault-unlocked` in the gateway's `HOME`.
 - **A browser** is there only when `ORTZI_RIG_BROWSER` names a Chromium when the rig starts. The gateway
   runs it headless, for the pages `/login` and `/code` of the fake model. A login to save and a one-time
-  code need it.
+  code need it. `just core-rig-test` and `just desktop-rig-e2e` set it to the Chromium of the desktop
+  tests, unless it is already set. When `CI` is set, `core-rig-test` leaves it as it is.
 - `alpha` has the skills `rig-key-1` to `rig-key-8`. Each lacks its key `RIG_EXAMPLE_API_KEY_<n>`, which
   the gateway asks for once.
 
