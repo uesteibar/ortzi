@@ -79,7 +79,7 @@ export function BotColumn() {
       </section>
       <div className="c1foot">
         <UpdateLine rail={rail} />
-        {leaving && <OrtziMark leaving={leaving} />}
+        {leaving && <OrtziMark />}
       </div>
       {rail && card && <RailCard card={card} />}
     </nav>

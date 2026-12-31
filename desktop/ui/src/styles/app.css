@@ -576,6 +576,25 @@ button.updateline:not(.ib) { height: 26px; padding: 0 8px; border-radius: var(--
 .sheet-f { flex: none; display: flex; align-items: center; justify-content: flex-end; gap: 8px; padding: 16px 20px; color: var(--ink2); font-size: 13px; }
 .sheet-f progress { flex: 1 1 auto; height: 4px; accent-color: var(--ink); }
 .sheet-f .btn:disabled { background: var(--sunk2); color: var(--ink3); cursor: default; }
+/* Settings: the same sheet, a little wider, with its rows. */
+.settings { width: min(480px, calc(100vw - 48px)); outline: 0; }
+.settings-in { overflow-y: auto; padding-bottom: 12px; }
+.settings h2 { padding-bottom: 0; }
+.set { padding: 0 20px; }
+.set h3 { margin: 0; padding: 14px 0 2px; color: var(--ink3); font-size: 12px; font-weight: 480; }
+.set-r { display: flex; align-items: center; gap: 8px; min-height: 48px; border-bottom: 1px solid var(--line2); }
+.set-r:last-child { border-bottom: 0; }
+.set-n { flex: 1 1 auto; min-width: 0; display: flex; align-items: baseline; gap: 8px; font-size: 13.5px; }
+.set-n small { flex: none; color: var(--ink3); font-size: 11.5px; }
+.set .coreerr { margin: 0; padding-bottom: 8px; }
+.seg { position: relative; flex: none; display: grid; grid-template-columns: repeat(var(--of), 1fr); width: 176px; height: 32px; padding: 2px; border-radius: var(--r2); background: rgba(15, 15, 15, .06); }
+.seg::before { content: ''; position: absolute; top: 2px; bottom: 2px; left: 2px; width: calc((100% - 4px) / var(--of)); border-radius: 8px; background: #fff; box-shadow: 0 0 0 .5px rgba(0, 0, 0, .06), 0 1px 3px rgba(0, 0, 0, .08); transform: translateX(calc(100% * var(--at))); transition: transform 200ms var(--out); }
+.seg button { position: relative; display: inline-flex; align-items: center; justify-content: center; gap: 6px; border-radius: 8px; color: var(--ink2); font-size: 13px; font-weight: 480; }
+.seg button[aria-checked="true"] { color: var(--ink); font-weight: 540; }
+.seg button:focus-visible { outline-offset: -1px; border-radius: 8px; }
+.stepper { flex: none; display: flex; align-items: center; justify-content: space-between; width: 176px; height: 32px; padding: 0 1px; border-radius: var(--r2); background: rgba(15, 15, 15, .06); }
+.stepper output { font-size: 13px; font-weight: 540; }
+.stepper .ib:disabled { color: var(--ink4); cursor: default; }
 .ortzimark { position: relative; flex: none; align-self: center; margin-top: auto; }
 .bots-list .ortzimark { align-self: flex-start; }
 .ortzibtn { display: block; height: 26px; padding: 0 8px; border-radius: var(--r1); color: var(--ink2); font-size: 13px; font-weight: 640; font-variation-settings: "ROND" 100; }
@@ -586,10 +605,6 @@ button.updateline:not(.ib) { height: 26px; padding: 0 8px; border-radius: var(--
 .ctitle .retsign { right: 0; padding-left: 28px; background: linear-gradient(to right, transparent, var(--bg) 20px); }
 .ring { flex: none; width: 11px; height: 11px; border: 1.6px solid var(--line); border-top-color: var(--ink2); border-radius: 50%; animation: turn .9s linear infinite paused; }
 .retsign.on .ring { animation-play-state: running; }
-.leavepop { transform-origin: bottom left; }
-.leavepop .pop-h + .leave-at { padding: 0 10px 6px; font-size: 13px; overflow-wrap: anywhere; }
-.leavepop .coreerr { padding: 0 10px 6px; }
-.leavepop .btn { width: 100%; }
 
 /* ------------------------------------------------------------ the draft of a new session */
 .blank { align-self: center; margin-bottom: 26vh; color: var(--ink3); }

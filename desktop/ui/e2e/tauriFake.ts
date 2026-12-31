@@ -77,6 +77,7 @@ export function installTauri(page: Page, app: FakeApp) {
           updater.offer = offer;
         },
         chooseCheckForUpdates: () => emit(null, 'check-updates'),
+        chooseSettings: () => emit(null, 'open-settings'),
         downloaded: (percent: number) => emit(percent, 'update-progress'),
         failInstall: (reason: string) => failInstall(reason),
         setFullScreen: (on: boolean) => {
@@ -127,6 +128,8 @@ export function installTauri(page: Page, app: FakeApp) {
         },
         session_demo: () => become({ mode: 'demo', address: read().address }),
         session_leave: () => {
+          const { leaveFailure } = window as { leaveFailure?: string };
+          if (leaveFailure) throw leaveFailure;
           const { mode, address } = read();
           return become({ mode: 'connect', address: mode === 'gateway' ? null : address });
         },
@@ -151,7 +154,8 @@ export function installTauri(page: Page, app: FakeApp) {
         'plugin:event|listen': ({ event, handler }) => {
           if (event === 'tauri://resize') resizers.push(handler);
           else {
-            const name = event.startsWith('check-') || event.startsWith('update-') ? event : CORE;
+            const own = /^(check|update|open)-/.test(event);
+            const name = own ? event : CORE;
             listeners.set(name, [...(listeners.get(name) ?? []), handler]);
           }
           return handler;

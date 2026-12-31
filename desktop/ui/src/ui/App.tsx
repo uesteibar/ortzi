@@ -10,6 +10,7 @@ import { HelpSheet } from './HelpSheet';
 import { getPrefs, setPrefs, usePrefs } from './prefs';
 import { BotColumn } from './rail/BotColumn';
 import { botOf } from './roster';
+import { SettingsPanel } from './Settings';
 import { Toast } from './Toast';
 import { useShortcuts } from './useShortcuts';
 import { useWake } from './useWake';
@@ -66,6 +67,7 @@ export function App() {
       <Finder />
       <HelpSheet />
       <Toast />
+      <SettingsPanel />
     </>
   );
 }
