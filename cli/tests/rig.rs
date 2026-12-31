@@ -719,7 +719,7 @@ async fn the_cli_reads_and_talks_to_a_rig_gateway() {
 
     let (_, replies) = answer(&live);
     println!("tool turn: replies {replies:?}");
-    assert_eq!(replies, ["Checking.\n\nDone."]);
+    assert_eq!(replies, ["Checking.", "Done."]);
     assert_eq!(live.items, rig.conversation(&session).items);
 
     support::intents::every_intent(&rig).await;
