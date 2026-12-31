@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
@@ -68,6 +69,9 @@ import uniffi.ortzi_core.SecretKind
 private const val MAX_SHARE = 0.6f
 
 private val FieldHeight = 52.dp
+
+/** Between the sheet and a box, and between two boxes. */
+private val PartGap = 8.dp
 private val TitleLine = 21.sp
 private const val KEY_NOTE = "Saved on the gateway. The bot does not see it."
 
@@ -99,9 +103,9 @@ private val Request.sinceMs: Long
     }
 
 /**
- * What waits for him, docked above the composer: a grey tray, on it a white sheet with what he
- * reads, picks or types, and under the sheet the buttons that answer. A tall card scrolls inside
- * itself, and the actions of an approval stay in sight.
+ * What waits for him, docked above the composer: a grey tray, on it a white sheet with what the bot
+ * shows, under it a white box for each thing that he types, then the buttons that answer. A tall
+ * card scrolls inside itself, and the actions of an approval stay in sight.
  */
 @Composable
 internal fun RequestCard(
@@ -185,7 +189,7 @@ private fun Header(request: Request) {
     }
 }
 
-/** The white sheet: what he reads, picks or types. Its parts run to its edges. */
+/** The white sheet: what the bot shows, to read or to pick from. Its rows run to its edges. */
 @Composable
 private fun Paper(content: @Composable ColumnScope.() -> Unit) {
     Column(
@@ -196,9 +200,6 @@ private fun Paper(content: @Composable ColumnScope.() -> Unit) {
         content = content,
     )
 }
-
-@Composable
-private fun PaperLine() = HorizontalDivider(thickness = 1.dp, color = OrtziColors.Line2)
 
 /** What it is about: as code, in small words, or both. */
 @Composable
@@ -258,26 +259,29 @@ private fun Actions(offered: List<ApprovalDecision>, onDecision: (ApprovalDecisi
 private fun Question(state: OrtziState, conversationId: String, request: Request.Question) {
     var words by remember { mutableStateOf("") }
     var picked by remember { mutableStateOf(emptySet<String>()) }
-    Paper {
-        request.choices.forEach { choice ->
-            if (request.multiSelect) {
-                val on = choice in picked
-                PickedChoice(choice, on) { picked = if (on) picked - choice else picked + choice }
-            } else {
-                Choice(choice) { state.answerQuestion(conversationId, request.id, choice) }
+    if (request.choices.isNotEmpty()) {
+        Paper {
+            request.choices.forEachIndexed { index, choice ->
+                if (index > 0) HorizontalDivider(thickness = 1.dp, color = OrtziColors.Line2)
+                if (request.multiSelect) {
+                    val on = choice in picked
+                    PickedChoice(choice, on) { picked = if (on) picked - choice else picked + choice }
+                } else {
+                    Choice(choice) { state.answerQuestion(conversationId, request.id, choice) }
+                }
             }
-            PaperLine()
         }
-        CardField(
-            value = words,
-            onValueChange = { words = it },
-            label = "Another answer",
-            tag = "question_input",
-            onSend = {
-                if (words.isNotBlank() && state.answerQuestion(conversationId, request.id, words)) words = ""
-            },
-        )
+        Spacer(Modifier.height(PartGap))
     }
+    CardField(
+        value = words,
+        onValueChange = { words = it },
+        label = "Another answer",
+        tag = "question_input",
+        onSend = {
+            if (words.isNotBlank() && state.answerQuestion(conversationId, request.id, words)) words = ""
+        },
+    )
     if (request.multiSelect) {
         PrimaryButton(
             label = "Send",
@@ -343,26 +347,24 @@ private fun PickedChoice(label: String, on: Boolean, onToggle: () -> Unit) {
 @Composable
 private fun SecretFields(state: OrtziState, conversationId: String, request: Request.Secret, cursor: Cursor) {
     var value by remember { mutableStateOf("") }
-    Paper {
-        if (request.detail.isNotEmpty() || request.prompt.isNotBlank()) {
-            Reading(code = request.detail, words = request.prompt)
-            PaperLine()
-        }
-        CardField(
-            value = value,
-            onValueChange = { value = it },
-            label = when (request.kind) {
-                SecretKind.KEY -> "Value"
-                SecretKind.SUDO -> "Password"
-                SecretKind.UNLOCK -> "Master password"
-                SecretKind.CODE -> "Code"
-            },
-            tag = "secret_input",
-            masked = true,
-            cursor = cursor,
-            onSend = { if (value.isNotEmpty()) state.answerSecret(conversationId, request.id, value) },
-        )
+    if (request.detail.isNotEmpty() || request.prompt.isNotBlank()) {
+        Paper { Reading(code = request.detail, words = request.prompt) }
+        Spacer(Modifier.height(PartGap))
     }
+    CardField(
+        value = value,
+        onValueChange = { value = it },
+        label = when (request.kind) {
+            SecretKind.KEY -> "Value"
+            SecretKind.SUDO -> "Password"
+            SecretKind.UNLOCK -> "Master password"
+            SecretKind.CODE -> "Code"
+        },
+        tag = "secret_input",
+        masked = true,
+        cursor = cursor,
+        onSend = { if (value.isNotEmpty()) state.answerSecret(conversationId, request.id, value) },
+    )
     Row(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -385,29 +387,27 @@ private fun LoginFields(state: OrtziState, conversationId: String, request: Requ
     var password by remember { mutableStateOf("") }
     val ready = name.isNotBlank() && password.isNotEmpty()
     val save = { if (ready) state.answerLogin(conversationId, request.id, name, password) }
-    Paper {
-        if (request.site.isNotEmpty()) {
-            Reading(code = request.site)
-            PaperLine()
-        }
-        CardField(
-            value = name,
-            onValueChange = { name = it },
-            label = "Email or user name",
-            tag = "login_name",
-            plain = true,
-            cursor = cursor,
-        )
-        PaperLine()
-        CardField(
-            value = password,
-            onValueChange = { password = it },
-            label = "Password",
-            tag = "login_password",
-            masked = true,
-            onDone = save,
-        )
+    if (request.site.isNotEmpty()) {
+        Paper { Reading(code = request.site) }
+        Spacer(Modifier.height(PartGap))
     }
+    CardField(
+        value = name,
+        onValueChange = { name = it },
+        label = "Email or user name",
+        tag = "login_name",
+        plain = true,
+        cursor = cursor,
+    )
+    Spacer(Modifier.height(PartGap))
+    CardField(
+        value = password,
+        onValueChange = { password = it },
+        label = "Password",
+        tag = "login_password",
+        masked = true,
+        onDone = save,
+    )
     Row(
         horizontalArrangement = Arrangement.spacedBy(6.dp),
         modifier = Modifier.padding(top = 8.dp),
@@ -422,7 +422,7 @@ private fun Skip(state: OrtziState, conversationId: String, requestId: String) =
     QuietButton(label = "Skip", onClick = { state.skipRequest(conversationId, requestId) })
 
 /**
- * One line of input, as a row of the sheet. With [onSend] it has a round send button. A [masked]
+ * One line of input, in a white box of its own. With [onSend] the box has a round send button. A [masked]
  * field shows dots, and its keyboard learns and suggests nothing. A [plain] one takes a name as he
  * types it.
  */
@@ -442,6 +442,7 @@ private fun CardField(
         modifier = Modifier
             .fillMaxWidth()
             .height(FieldHeight)
+            .background(OrtziColors.Bg, RoundedCornerShape(OrtziRadii.Paper))
             .padding(start = 14.dp, end = if (onSend == null) 14.dp else 2.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {

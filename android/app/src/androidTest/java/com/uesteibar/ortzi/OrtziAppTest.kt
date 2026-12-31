@@ -331,14 +331,14 @@ class OrtziAppTest {
         assertEquals(44f, homeImgNodes[0].layoutInfo.width / density, 1f)
         assertEquals(44f, homeImgNodes[0].layoutInfo.height / density, 1f)
 
-        // Open Vesta's chat: top bar face draws via the image branch in a 24dp rounded square
+        // Open Vesta's chat: top bar face draws via the image branch in a 30 dp rounded square
         rule.onNodeWithTag("bot_hit_vesta").performClick()
         rule.waitUntil(5_000) {
             rule.onAllNodes(hasTestTag("chat_screen")).fetchSemanticsNodes().isNotEmpty()
         }
         val headerImg = rule.onNodeWithTag("face_image").assertIsDisplayed().fetchSemanticsNode()
-        assertEquals(24f, headerImg.layoutInfo.width / density, 1f)
-        assertEquals(24f, headerImg.layoutInfo.height / density, 1f)
+        assertEquals(30f, headerImg.layoutInfo.width / density, 1f)
+        assertEquals(30f, headerImg.layoutInfo.height / density, 1f)
         rule.onAllNodes(hasTestTag("face_paths")).assertCountEquals(0)
     }
 
