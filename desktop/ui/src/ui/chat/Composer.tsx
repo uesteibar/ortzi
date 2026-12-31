@@ -468,59 +468,61 @@ export function Composer({ conversationId, editing, onEdited }: Props) {
             onClose={closePicker}
           />
         )}
-        <span className="grow" />
-        <span className="khint">{hint}</span>
-        {turn && !editing && !files.length && (
+        {/* One block, so that a row with no room for it takes it to a second line whole. */}
+        <div className="cacts">
+          <span className="khint">{hint}</span>
+          {turn && !editing && !files.length && (
+            <button
+              type="button"
+              className="qbtn"
+              title="Send after this turn"
+              disabled={!has}
+              onClick={() => {
+                void give('queue');
+                field.current!.focus();
+              }}
+            >
+              <ListPlus size={15} />
+              <span>Queue</span>
+            </button>
+          )}
+          {/* Voice and files do not go in one message. */}
+          {!files.length && (
+            <button
+              type="button"
+              className="ib"
+              aria-label="Record a voice note"
+              data-act="voice"
+              title="Record a voice note"
+              disabled={!!editing}
+              onClick={() => void record()}
+            >
+              <Mic size={17} />
+            </button>
+          )}
           <button
             type="button"
-            className="qbtn"
-            title="Send after this turn"
-            disabled={!has}
+            className={`send${stops ? ' stop' : ''}`}
+            aria-label={label}
+            title={`${label} (${stops ? 'Esc' : '↵'})`}
+            aria-busy={making || undefined}
+            disabled={!stops && (!has || held || reading)}
             onClick={() => {
-              void give('queue');
+              void submit();
               field.current!.focus();
             }}
           >
-            <ListPlus size={15} />
-            <span>Queue</span>
+            <span className="send-c">
+              {making ? (
+                <span className="loading" aria-hidden="true" />
+              ) : stops ? (
+                <Square size={12} strokeWidth={2} />
+              ) : (
+                <ArrowUp size={17} strokeWidth={2} />
+              )}
+            </span>
           </button>
-        )}
-        {/* Voice and files do not go in one message. */}
-        {!files.length && (
-          <button
-            type="button"
-            className="ib"
-            aria-label="Record a voice note"
-            data-act="voice"
-            title="Record a voice note"
-            disabled={!!editing}
-            onClick={() => void record()}
-          >
-            <Mic size={17} />
-          </button>
-        )}
-        <button
-          type="button"
-          className={`send${stops ? ' stop' : ''}`}
-          aria-label={label}
-          title={`${label} (${stops ? 'Esc' : '↵'})`}
-          aria-busy={making || undefined}
-          disabled={!stops && (!has || held || reading)}
-          onClick={() => {
-            void submit();
-            field.current!.focus();
-          }}
-        >
-          <span className="send-c">
-            {making ? (
-              <span className="loading" aria-hidden="true" />
-            ) : stops ? (
-              <Square size={12} strokeWidth={2} />
-            ) : (
-              <ArrowUp size={17} strokeWidth={2} />
-            )}
-          </span>
-        </button>
+        </div>
       </div>
     </div>
   );

@@ -90,3 +90,50 @@ test('in the smallest window the composer keeps its buttons and the model name w
   const model = row.locator('.chip .cut');
   expect(await model.evaluate((node) => node.scrollWidth - node.clientWidth)).toBeLessThanOrEqual(0);
 });
+
+test('with the bots as names, every control of the composer stays inside it at 900 px', async ({
+  app,
+}) => {
+  await app.setViewportSize({ width: 900, height: 600 });
+  await botRow(app, 'Orbit').click();
+  await app.getByRole('complementary').getByRole('button', { name: /MER-378/ }).click();
+  const field = app.getByRole('textbox', { name: 'Message' });
+  const composer = app.locator('.composer');
+  const stop = app.getByRole('main').getByRole('button', { name: 'Stop', exact: true });
+  /** The controls that reach out of the composer, by name. */
+  const outside = () =>
+    composer.evaluate((node) => {
+      const box = node.getBoundingClientRect();
+      return [...node.querySelectorAll('button')]
+        .filter((control) => {
+          const at = control.getBoundingClientRect();
+          return at.left < box.left - 0.5 || at.right > box.right + 0.5;
+        })
+        .map((control) => control.getAttribute('aria-label') ?? control.textContent);
+    });
+  /** The room that the model's name has on screen. */
+  const named = () => composer.locator('[data-act="model"] .cut').evaluate((n) => n.clientWidth);
+
+  await app.keyboard.press('Control+b'); // the bots as names
+  await expect
+    .poll(async () => (await app.getByRole('navigation', { name: 'Bots' }).boundingBox())!.width)
+    .toBe(272);
+
+  for (const side of ['left', 'right']) {
+    if (side === 'right') {
+      await app.keyboard.press('Control+k');
+      await app.keyboard.type('Move the sidebar to the right');
+      await app.keyboard.press('Enter');
+    }
+    await field.fill('');
+    await expect(stop).toBeVisible();
+    await expect.poll(outside).toEqual([]);
+    await stop.click({ trial: true }); // nothing lies over it
+    expect(await named()).toBeGreaterThanOrEqual(40);
+
+    await field.fill('Also check the old links'); // Queue joins the row
+    await expect(app.locator('.qbtn')).toBeEnabled();
+    await expect.poll(outside).toEqual([]);
+    expect(await named()).toBeGreaterThanOrEqual(40);
+  }
+});

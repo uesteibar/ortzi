@@ -417,7 +417,11 @@ button:disabled.gplus { cursor: default; }
 .composer:has(textarea:focus) { box-shadow: 0 0 0 1px var(--ink), 0 2px 8px rgba(0, 0, 0, .04); }
 .composer textarea { display: block; width: 100%; max-height: 180px; padding: 7px 11px 7px; border: 0; outline: 0; resize: none; background: none; font-size: var(--chat-text); line-height: 1.5; }
 .composer textarea::placeholder { color: var(--ink3); }
-.crow { container-type: inline-size; display: flex; align-items: center; gap: 2px; }
+.crow { container-type: inline-size; display: flex; flex-wrap: wrap; align-items: center; gap: 2px; }
+/* The model's name gives way down to 70 px, and then the row takes a second line. The name grows
+   back before the gap in front of the buttons does. */
+.crow .chip[data-act="model"] { flex: 999 1 70px; max-width: max-content; }
+.cacts { flex: 1 0 auto; margin-left: 2px; display: flex; justify-content: flex-end; align-items: center; gap: 2px; }
 /* The files of the message before the send, in one row that scrolls sideways. */
 .cfiles { list-style: none; display: flex; gap: 6px; padding: 4px 4px 2px; overflow-x: auto; scrollbar-width: thin; }
 .cfiles li { position: relative; flex: none; }
