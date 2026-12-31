@@ -2,6 +2,7 @@
 
 use std::collections::{HashMap, HashSet};
 
+use crate::quota::Quotas;
 use crate::view::*;
 
 pub(crate) struct Bot {
@@ -230,6 +231,7 @@ pub(crate) struct World {
     pub approval_modes: HashMap<String, Approval>,
     /// Conversation id → whether its own switch is on, so that it runs without asking, once read.
     pub unasked: HashMap<String, bool>,
+    pub quotas: Quotas,
 }
 
 /// A conversation whose last turn ran on another model than the one its session holds.

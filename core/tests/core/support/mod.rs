@@ -139,6 +139,15 @@ impl Harness {
             .count()
     }
 
+    /// The last roster that was pushed. Unlike `roster`, it asks nothing of the core.
+    pub fn pushed_roster(&self) -> Option<Roster> {
+        let pushes = self.recorder.pushes.lock().unwrap();
+        pushes.iter().rev().find_map(|p| match p {
+            Push::Roster(roster) => Some(roster.clone()),
+            _ => None,
+        })
+    }
+
     /// Every state of the connection that a roster push had.
     pub fn connections(&self) -> Vec<Connection> {
         let mut states: Vec<Connection> = self

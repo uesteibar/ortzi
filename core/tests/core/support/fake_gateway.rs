@@ -94,6 +94,10 @@ pub struct State {
     pub pictures: HashMap<String, String>,
     /// Profile → what `model.options` says for it. Others get two models of one provider.
     pub options: HashMap<String, Value>,
+    /// Profile → the providers that `model.options` gives with `picker_usage`.
+    pub picker_usage: HashMap<String, Value>,
+    /// How many calls of `model.options` arrived.
+    pub options_asked: u32,
     /// Profile → the rows of `GET /api/analytics/models`: the models that its sessions used.
     pub used: HashMap<String, Value>,
     /// Session id → what it runs with, once a change of the model or the level was taken.
@@ -222,6 +226,10 @@ fn pick(state: &mut State, params: &Value) {
 /// is left out. A test marks such a provider `ambient`.
 fn model_options(state: &State, params: &Value) -> Value {
     let profile = params["profile"].as_str().unwrap_or_default();
+    if params["picker_usage"] == true {
+        let providers = state.picker_usage.get(profile).cloned();
+        return json!({"providers": providers.unwrap_or_else(|| json!([]))});
+    }
     let mut options = state.options.get(profile).cloned().unwrap_or_else(|| {
         json!({
             "providers": [{"slug": "custom", "name": "Custom",
@@ -842,6 +850,7 @@ async fn socket(
                     continue;
                 }
                 let method = frame["method"].as_str().unwrap_or_default().to_string();
+                state.lock().unwrap().options_asked += u32::from(method == "model.options");
                 let result = answer(&state.lock().unwrap(), &method, &frame["params"]);
                 let unanswered = state.lock().unwrap().unanswered.contains(&method);
                 let _ = seen.send((method, frame["params"].clone()));

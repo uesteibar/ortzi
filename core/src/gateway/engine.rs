@@ -26,6 +26,7 @@ use super::session::{
     ABOUT_TO_START, Change, Listing, Outcome, Reported, Sessions, Statuses, WAITING,
 };
 use super::tasks::{self, Processes, Stopped, Subagents};
+use super::usage;
 use super::wire::{
     ActiveSessions, Asset, Event, Guard, Method, ModelOptions, ModelUsage, Profile, Profiles,
     ProjectTree, ReadState, Replay, Resumed, ServedFile, SessionList, Signal, Submitted,
@@ -78,12 +79,15 @@ const LOST: &str = "Connection lost";
 const TRANSCRIBE_PATH: &str = "api/audio/transcribe";
 
 mod approvals;
+pub(super) mod quota;
 pub(super) use approvals::Changing;
 
 /// What the core asks for.
 pub(crate) enum Order {
     /// Make sure of the connection.
     Wake,
+    /// Read the quota anew.
+    RefreshQuota,
     Load {
         conversation_id: String,
     },
@@ -259,6 +263,8 @@ enum Note {
     },
     /// What each profile is offered, and what the sessions of all of them used.
     Models(Vec<(String, ModelOptions)>, Vec<UsedModel>),
+    /// The same of some profiles, for their quota, and the number of the ask that it answers.
+    Quota(u64, Vec<(String, ModelOptions)>),
     /// What runs for a conversation. A list that could not be read is missing.
     Tasks(String, Option<Processes>, Option<Subagents>),
     /// What came of stopping a task, by conversation and task, and who waits to hear it.
@@ -1206,6 +1212,7 @@ pub(crate) struct Engine {
     polling: bool,
     /// The models of the bots are asked for.
     models_read: bool,
+    quota: quota::Reads,
     refreshed: Instant,
     polled: Instant,
 }
@@ -1244,6 +1251,7 @@ impl Engine {
             refreshing: false,
             polling: false,
             models_read: false,
+            quota: quota::Reads::default(),
             refreshed: now.checked_sub(timing.refresh_gap).unwrap_or(now),
             polled: now,
         }
@@ -1307,6 +1315,7 @@ impl Engine {
                     if self.slept(core.now_ms()) {
                         self.wake(&core, reached);
                     }
+                    self.read_quota(&core, reached);
                     let (silence, check) = (self.timing.silence, self.timing.check);
                     match reached {
                         Some(gateway) if gateway.rpc.is_dead(silence, check) => {
@@ -1359,6 +1368,7 @@ impl Engine {
         }
         if let Some(gateway) = gateway {
             gateway.rpc.check();
+            self.wish_quota(core);
             return;
         }
         self.wakes.notify_one();
@@ -1466,6 +1476,7 @@ impl Engine {
         self.online = true;
         self.dirty = true;
         self.models_read = false;
+        self.quota.stop();
         self.mark_asks.clear();
         self.sessions().pictures.retry();
         self.sessions().connected();
@@ -1523,6 +1534,9 @@ impl Engine {
         let ended = matches!(signal, Signal::Complete(_));
         if ended || matches!(signal, Signal::ToolEnded(_) | Signal::TasksStirred) {
             self.tasks.stirred(&conversation_id);
+        }
+        if ended {
+            self.wish_quota(core);
         }
         let (read, seen) = core.update(|world, is_open, now_ms| {
             let read = self
@@ -1625,6 +1639,7 @@ impl Engine {
         self.attached.clear();
         self.joining.clear();
         self.tasks.reset();
+        self.quota.stop();
         self.refreshing = false;
         self.polling = false;
         // Also in a gap that says nothing: another client may change a mode meanwhile.
@@ -1640,6 +1655,7 @@ impl Engine {
         match order {
             // Handled by the loop.
             Order::Wake => {}
+            Order::RefreshQuota => self.wish_quota(core),
             Order::Approve {
                 conversation_id,
                 mode,
@@ -2290,7 +2306,12 @@ impl Engine {
                 self.attached.insert(live_id, conversation_id);
             }
             Note::Models(options, used) => {
+                let said = usage::said(&options, core.now_ms());
                 core.update(|world, _, _| self.sessions().apply_models(world, options, &used));
+                self.begin_quota(core, said);
+            }
+            Note::Quota(number, answers) => {
+                self.told_quota(core, number, usage::said(&answers, core.now_ms()));
             }
             Note::Picture(bot, Ok(asset)) => {
                 core.update(|world, _, _| self.sessions().pictured(world, &bot, asset.data));

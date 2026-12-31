@@ -3,6 +3,7 @@ import type { BotRow } from "./BotRow";
 import type { Connection } from "./Connection";
 import type { NeedsYouRow } from "./NeedsYouRow";
 import type { PinnedRow } from "./PinnedRow";
+import type { QuotaBlock } from "./QuotaBlock";
 
 export type Roster = { 
 /**
@@ -22,4 +23,9 @@ pinned: Array<PinnedRow>, bots: Array<BotRow>,
  * Whether the rows above are live. The fixture is always online. The core always sends it.
  * It is optional so that a roster that a shell builds itself needs none: that means online.
  */
-connection?: Connection, };
+connection?: Connection, 
+/**
+ * What is left of the quota of each AI provider: those with a reading first. Empty: there is
+ * nothing to tell of. The core always sends it; it is optional as `connection` is.
+ */
+quota?: Array<QuotaBlock>, };

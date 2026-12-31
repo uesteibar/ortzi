@@ -610,6 +610,44 @@ pub(crate) fn items(
     (items, asked)
 }
 
+/// A time as the gateway writes it for people and machines: `2026-12-31T09:30:00.5+01:00`. Without
+/// an offset it is UTC. `None` when it is anything else.
+pub(crate) fn millis_of(iso: &str) -> Option<i64> {
+    let (date, time) = iso.trim().split_once(['T', ' '])?;
+    let mut date = date.splitn(3, '-').map(|part| part.parse::<i64>().ok());
+    let (year, month, day) = (date.next()??, date.next()??, date.next()??);
+    let at = time.find(['Z', '+', '-']).unwrap_or(time.len());
+    let (time, offset) = time.split_at(at);
+    let offset_minutes = match offset.split_at_checked(1) {
+        None | Some(("Z", "")) => 0,
+        Some((sign, offset)) => {
+            let (hours, minutes) = offset.split_once(':')?;
+            let minutes = hours.parse::<i64>().ok()? * 60 + minutes.parse::<i64>().ok()?;
+            if sign == "-" { -minutes } else { minutes }
+        }
+    };
+    let mut time = time.splitn(3, ':');
+    let (hour, minute) = (
+        time.next()?.parse::<i64>().ok()?,
+        time.next()?.parse::<i64>().ok()?,
+    );
+    let second = time.next().unwrap_or("0").parse::<f64>().ok()?;
+    let real = (1..=12).contains(&month) && (1..=31).contains(&day);
+    if !real || !(0..24).contains(&hour) || !(0..60).contains(&minute) || second >= 61.0 {
+        return None;
+    }
+    // The days since 1970, counted in years that start in March, so that a leap day is the last.
+    let (years, months) = if month > 2 {
+        (year, month - 3)
+    } else {
+        (year - 1, month + 9)
+    };
+    let leaps = years.div_euclid(4) - years.div_euclid(100) + years.div_euclid(400);
+    let days = years * 365 + leaps + (months * 153 + 2) / 5 + day - 1 - 719_468;
+    let minutes = (days * 24 + hour) * 60 + minute - offset_minutes;
+    Some(minutes * 60_000 + millis(second))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -643,6 +681,27 @@ mod tests {
                 ItemBody::Peer { from, markdown } => format!("peer {from}: {markdown}"),
             })
             .collect()
+    }
+
+    #[test]
+    fn a_written_time_is_the_same_moment_in_every_form() {
+        // From `date -d <time> +%s`.
+        let cases = [
+            ("1970-01-01T00:00:00Z", Some(0)),
+            ("2026-12-28T22:40:00+00:00", Some(1_798_497_600_000)),
+            ("2026-12-28T23:40:00.250000+01:00", Some(1_798_497_600_250)),
+            ("2026-12-28 17:10:00-05:30", Some(1_798_497_600_000)),
+            ("2026-12-28T22:40:00", Some(1_798_497_600_000)),
+            ("2028-02-29T12:00:00Z", Some(1_835_438_400_000)),
+            ("2028-03-01T00:00:00Z", Some(1_835_481_600_000)),
+            ("2027-01-01T00:30:00+01:00", Some(1_798_759_800_000)),
+            ("2026-13-01T00:00:00Z", None),
+            ("tomorrow", None),
+            ("", None),
+        ];
+        for (iso, expected) in cases {
+            assert_eq!(millis_of(iso), expected, "{iso}");
+        }
     }
 
     #[test]

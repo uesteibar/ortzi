@@ -2,6 +2,7 @@
 
 mod asks;
 mod data;
+mod plans;
 
 use std::collections::HashMap;
 
@@ -274,6 +275,11 @@ impl Backend for FixtureBackend {
             // The core keeps the queue of the fixture, and runs it.
             Command::ResumeQueue { conversation_id } => {
                 vec![Event::QueueResumed { conversation_id }]
+            }
+            // The made-up times stay ahead of the clock.
+            Command::RefreshQuota => {
+                world.quotas = plans::quotas(now_ms);
+                Vec::new()
             }
             Command::Wake
             | Command::Queue { .. }

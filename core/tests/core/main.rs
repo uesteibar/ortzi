@@ -20,6 +20,7 @@ mod password;
 mod peer;
 mod pictures;
 mod pin;
+mod quota;
 mod rename;
 mod requests;
 mod returning;

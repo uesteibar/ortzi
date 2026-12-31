@@ -861,6 +861,7 @@ pub(super) fn world(now_ms: i64) -> World {
         models_listed: 0,
         approval_modes: Default::default(),
         unasked: Default::default(),
+        quotas: super::plans::quotas(now_ms),
     };
     for (id, ..) in BOTS {
         let set = APPROVAL_MODES.iter().find(|(bot, _)| *bot == id);
