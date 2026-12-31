@@ -279,7 +279,7 @@ started in one place: with one call, or with several and no message between them
 
 - Each has `id`, `goal` (one line), `task` (all of it), `state`, `startedMs`, `endedMs` and `found`.
   `state` is `running` (it may wait for its turn), `finished`, `failed`, `stopped` or `ended`: it is
-  over and nothing says how. `endedMs` is null while it runs and for most that are `ended`.
+  over and nothing says how. `endedMs` is null while it runs and when it is `ended`.
 - `found` is Markdown, without the lines of the gateway's own. For a failure it is the reason, an
   empty line and what it had found until then. It is null when nothing was told.
 - `line` is what stands over the rows, such as `2 of 3 subagents running`; null for one alone.
