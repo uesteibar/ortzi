@@ -702,8 +702,9 @@ fn it_asks_every_two_minutes_at_most_and_only_when_there_is_a_reason() {
         (scene.asks() as usize - FIRST_ASKS) % 2 == 1
     });
     let before = scene.asks();
-    scene.clock.advance(20 * MINUTE);
+    // In steps: the answer to the last ask may still be on its way.
     wait_for("an old reading", || {
+        scene.clock.advance(MINUTE);
         let pushed = scene.harness.pushed_roster().and_then(|r| r.quota);
         pushed.is_some_and(|b| matches!(b[0].state, QuotaState::Old { .. }))
     });
