@@ -77,6 +77,7 @@ Three signs say the state of a conversation. They are one capsule that changes i
 | 44 px | 16 | 26 | 12 |
 | 48 px | 17 | 28 | 13 |
 
+- A chat works while a turn runs, and also while only its subagents run. A background process alone gives no sign.
 - An avatar under 30 px, and the avatar in a header, has no sign. The header says who it is; the status line and the request say the state.
 
 **Where there is no avatar** (a session row, a project header, a request, the status line) the same three signs stand alone: 13 px high, 21 px wide at work, a dot of 9 px. They stand at the right end of a row, in place of the time.
@@ -216,6 +217,15 @@ A centred panel like the update panel, titled "Settings". Esc and a press outsid
 - **Code blocks:** a "Copy code" control at the top right copies the code alone, without the fence or a last line break, and shows a check for 1.5 s once the clipboard has taken it. Desktop: it shows on hover and on keyboard focus. Phone: it is always there, with a 48 dp target. The end of a long line can be scrolled clear of it.
 - **Size of the text.** Desktop: ⌘+ (or ⌘=), ⌘− and ⌘0 step the messages, code, tables, days, the "New" separator and the composer's field through 13, 14, 15, 16, 17, 19, 21 and 24 px; 15 is the usual size. The lists, bars and menus keep their size. The size is kept on the device, and he keeps his place: at the end he stays at the end, else the same message stays in view. Phone: the text follows the font size of Android; there is no setting of its own.
 - **Messages between bots:** what another bot says to this one is one quiet grey line, centred, "Message from <bot>" with a small chevron, closed until a press opens the message as markdown in a sunk block under it; it is never a bubble of his. A reply to another bot has a quiet grey line above it, "Replied to <bot>", and shows whole.
+- **Subagents** (decided by the owner on 2026-12-31): where the bot started them stand their rows, between what it said before and after.
+  - A row has a sign, the goal on one line, the time and a chevron. The time counts while the subagent runs, then it is how long it took. The signs: the working sign; a grey check when it finished; a red cross and "Failed · 52s", the only red; a grey dash with "Stopped · 52s" when somebody stopped it, or "Ended" when nothing says how it went.
+  - Over two or more stands a small grey line: "3 subagents running", "2 of 3 subagents running". When all are over, the rows close into it, in 320 ms: "3 subagents finished · 1m 10s", "2 of 3 subagents finished, 1 failed · 1m 10s", "1 of 3 subagents finished, 1 stopped, 1 ended · 2m 05s". A chevron opens them again. In a history they are closed. With a row open they stay open until he closes them by the line.
+  - One subagent alone has no line and stays a row.
+  - A press on a row shows its whole task while it runs, and what it found once it is over (for a failure first the reason), in the sunk block of a message from another bot. One that says nothing of what it found keeps its task.
+  - What he opened stays open, also out of sight, and does not move under the pointer or the finger. At the end of the chat the view stays at the end while rows change; further up, what he reads stays.
+  - While only subagents run there is no status line, and the composer is that of a quiet chat.
+  - Read aloud, the end of each is said once ("Subagent finished: <goal>"), and the running time never.
+  - Desktop: rows 34 px high, the line 26 px, in the size of the chat text. Phone: rows of 48 dp at least and goals of two lines; from a font scale of 1.3 the time stands under the goal, which has four lines. TalkBack says the goal, the state and the time.
 - **The status line** sits at the tail while a turn runs: the working sign, what the bot does now in plain grey words, and the elapsed time. It replaces itself and never stacks. The line is plain: it is not a button and it opens nothing (decided by the owner on 2026-12-29).
 - **Steer:** a message sent while the turn runs closes the current reply where it is and shows after it. All later text goes into a new reply below.
 - **Queue:** a queued message sits in a tray directly above the composer, with edit and remove. On the phone the tray is grey, without an edge, a little narrower than the composer, and goes under it. It enters the transcript when its turn starts.
