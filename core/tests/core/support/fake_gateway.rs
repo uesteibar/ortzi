@@ -148,6 +148,15 @@ fn config(state: &State, params: &Value) -> Value {
 }
 
 impl State {
+    /// The prompt is answered: with the last one the session waits no longer.
+    fn forget(&mut self, prompt_id: &Value) {
+        let before = self.prompts.len();
+        self.prompts.retain(|p| p["prompt_id"] != *prompt_id);
+        if before > self.prompts.len() && self.prompts.is_empty() {
+            self.active.remove("alpha");
+        }
+    }
+
     /// The session is listed as one that waits for him.
     pub fn wait(&mut self, session: &str) {
         let row = json!({"id": session, "session_key": session, "status": "waiting"});
@@ -298,7 +307,25 @@ impl FakeGateway {
 
     /// Sends a frame to every connected client.
     pub fn emit(&self, frame: &Value) {
+        self.keep(&frame["params"]);
         self.events.send(Some(frame.to_string())).unwrap();
+    }
+
+    /// As the real gateway: a prompt is listed, and its session waits, before the event that
+    /// brings it goes out. A core that reads the session again finds it.
+    fn keep(&self, params: &Value) {
+        let kind = params["type"].as_str().unwrap_or_default();
+        let id = &params["payload"]["prompt_id"];
+        let mut state = self.state.lock().unwrap();
+        match kind {
+            "approval.request" | "clarify.request" => {
+                state.prompts.retain(|p| p["prompt_id"] != *id);
+                state.prompts.push(params["payload"].clone());
+                state.wait(params["session_id"].as_str().unwrap_or_default());
+            }
+            "approval.settled" | "clarify.settled" => state.forget(id),
+            _ => {}
+        }
     }
 
     pub fn event(&self, session_id: Option<&str>, kind: &str, payload: Value) {
@@ -851,6 +878,9 @@ async fn socket(
                 }
                 let method = frame["method"].as_str().unwrap_or_default().to_string();
                 state.lock().unwrap().options_asked += u32::from(method == "model.options");
+                if method == "approval.respond" || method == "clarify.respond" {
+                    state.lock().unwrap().forget(&frame["params"]["prompt_id"]);
+                }
                 let result = answer(&state.lock().unwrap(), &method, &frame["params"]);
                 let unanswered = state.lock().unwrap().unanswered.contains(&method);
                 let _ = seen.send((method, frame["params"].clone()));

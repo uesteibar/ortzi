@@ -4,6 +4,7 @@
 use crate::support::Harness;
 use crate::support::fake_gateway::FakeGateway;
 use crate::support::scene::*;
+use ortzi_core::{Approval, PlaceRef};
 use serde_json::{Value, json};
 
 const SESSION: &str = "slow";
@@ -153,6 +154,208 @@ fn a_replayed_report_from_before_a_pick_does_not_undo_it() {
     gateway.called("session.mutate");
 
     assert_eq!(shown_model(&harness), "custom/other-model");
+}
+
+/// Opens the session and holds back the answer of the resume that takes it up.
+fn open_unanswered(gateway: &FakeGateway) -> Harness {
+    let harness = online(gateway);
+    {
+        let mut state = gateway.state.lock().unwrap();
+        state.holding.push("session.resume".into());
+    }
+    harness.core.open_conversation(SESSION.to_string()).unwrap();
+    held(gateway, 1);
+    gateway.called("session.resume");
+    harness
+}
+
+/// The frames with which the gateway starts the turn of an input that was queued somewhere else:
+/// the start of its message, then the report that names the input.
+fn starting(turn: &str, input: &str, text: &str) -> [Value; 2] {
+    let admission = format!("adm-{input}");
+    let pending = json!([{"admission_id": admission, "input_id": input, "text": text,
+        "status": "started", "steering": false}]);
+    [
+        json!({"type": "message.start", "session_id": SESSION, "admission_id": admission,
+            "payload": {"turn_id": turn}}),
+        json!({"type": "session.info", "session_id": SESSION,
+            "payload": {"running": true, "pending": pending}}),
+    ]
+}
+
+fn emit(gateway: &FakeGateway, event: &Value) {
+    gateway.emit(&json!({"jsonrpc": "2.0", "method": "event", "params": event}));
+}
+
+/// A turn starts, and says its first word.
+fn begin(gateway: &FakeGateway) {
+    for event in starting("t1", "i1", "Go.") {
+        emit(gateway, &event);
+    }
+    delta(gateway, 0, "First.");
+}
+
+/// The next turn of the session starts, and says its word.
+fn begin_the_next(gateway: &FakeGateway) {
+    for event in starting("t2", "i2", "Next.") {
+        emit(gateway, &event);
+    }
+    let now = json!({"text": "Now.", "turn_id": "t2", "segment": 0, "offset": 0});
+    say(gateway, "message.delta", now);
+}
+
+#[test]
+fn what_is_said_before_the_answer_of_a_take_up_shows() {
+    let gateway = FakeGateway::start(state(SESSION));
+    gateway
+        .state
+        .lock()
+        .unwrap()
+        .answers
+        .insert("session.resume".into(), resumed(false));
+    let harness = open_unanswered(&gateway);
+
+    begin(&gateway);
+    gateway.release();
+
+    wait_for_lines(&harness, SESSION, &["user: Go.", "replying: First."]);
+    delta(&gateway, 6, " Second.");
+    let lines = ["user: Go.", "replying: First. Second."];
+    wait_for_lines(&harness, SESSION, &lines);
+    assert!(status(&harness, SESSION).is_some());
+}
+
+#[test]
+fn what_is_said_before_the_answer_and_replayed_shows_once() {
+    let gateway = FakeGateway::start(state(SESSION));
+    let text = json!({"text": "First.", "turn_id": "t1", "segment": 0, "offset": 0});
+    let delta_of = json!({"type": "message.delta", "session_id": SESSION, "payload": text});
+    let [start, info] = starting("t1", "i1", "Go.");
+    let mut events = [start, info, delta_of];
+    for (seq, event) in events.iter_mut().enumerate() {
+        event["seq"] = json!(seq + 1);
+        event["replay_epoch"] = json!("e1");
+    }
+    {
+        let mut answer = resumed(true);
+        answer["replay_epoch"] = json!("e1");
+        let mut state = gateway.state.lock().unwrap();
+        state.answers.insert("session.resume".into(), answer);
+        let replay = json!({"events": events});
+        state.answers.insert("session.events.since".into(), replay);
+        state.holding.push("session.events.since".into());
+    }
+    let harness = online(&gateway);
+    gateway
+        .state
+        .lock()
+        .unwrap()
+        .holding
+        .push("session.resume".into());
+    harness.core.open_conversation(SESSION.to_string()).unwrap();
+    wait_for("the resume held back", || {
+        gateway.state.lock().unwrap().held.len() == 1
+    });
+    for event in &events {
+        emit(&gateway, event);
+    }
+    // The replay is asked for once the resume is answered, and is held in its turn.
+    gateway.state.lock().unwrap().holding.remove(1);
+    gateway.let_go(false);
+    wait_for("the replay held back", || {
+        gateway.state.lock().unwrap().held.len() == 1
+    });
+    gateway.release();
+
+    wait_for_lines(&harness, SESSION, &["user: Go.", "replying: First."]);
+    delta(&gateway, 6, " Second.");
+    let lines = ["user: Go.", "replying: First. Second."];
+    wait_for_lines(&harness, SESSION, &lines);
+}
+
+#[test]
+fn what_was_kept_stays_ahead_when_another_call_names_the_session_first() {
+    let gateway = FakeGateway::start(state(SESSION));
+    let harness = open_unanswered(&gateway);
+    begin(&gateway);
+
+    // A listing attaches to the session, and its answer overtakes that of the take-up.
+    rename(&gateway);
+    listed_as(&gateway, "starting");
+    gateway.event(None, "sessions.changed", json!({}));
+    wait_for_the_listing(&harness);
+    gateway.called("session.resume");
+    delta(&gateway, 6, " Second.");
+    gateway.release();
+
+    let lines = ["user: Go.", "replying: First. Second."];
+    wait_for_lines(&harness, SESSION, &lines);
+}
+
+#[test]
+fn what_was_kept_is_dropped_with_the_connection() {
+    let gateway = FakeGateway::start(state(SESSION));
+    let harness = open_unanswered(&gateway);
+    begin(&gateway);
+
+    // The answer never arrives: the next connection takes the session up again.
+    gateway.state.lock().unwrap().held.clear();
+    gateway.drop_clients();
+    gateway.called("session.resume");
+    begin_the_next(&gateway);
+
+    wait_for_lines(&harness, SESSION, &["user: Next.", "replying: Now."]);
+}
+
+#[test]
+fn what_is_said_while_nothing_is_taken_up_is_not_kept() {
+    let gateway = FakeGateway::start(state(SESSION));
+    let harness = online(&gateway);
+    begin(&gateway);
+    // Once this shows, what was said before it has been taken in.
+    rename(&gateway);
+    gateway.event(None, "sessions.changed", json!({}));
+    wait_for_the_listing(&harness);
+
+    open(&harness, SESSION);
+    gateway.called("session.resume");
+    begin_the_next(&gateway);
+
+    wait_for_lines(&harness, SESSION, &["user: Next.", "replying: Now."]);
+}
+
+#[test]
+fn a_mode_that_was_said_before_the_answer_of_a_take_up_shows() {
+    let gateway = FakeGateway::start(state(SESSION));
+    // The mode is not read: only what the gateway says of it can show.
+    gateway.state.lock().unwrap().holding = vec!["config.get".into()];
+    let harness = online(&gateway);
+    gateway
+        .state
+        .lock()
+        .unwrap()
+        .holding
+        .push("session.resume".into());
+    harness.core.open_conversation(SESSION.to_string()).unwrap();
+    // Not `called`: the fake records a call before it holds the answer, and there would be
+    // nothing to let go yet.
+    wait_for("the answer held back", || {
+        gateway.state.lock().unwrap().held.len() == 1
+    });
+
+    say(&gateway, "session.info", json!({"approval_mode": "off"}));
+    gateway.let_go(false);
+
+    // The chat's own switch is held back with the mode: a draft of the bot shows its mode alone.
+    wait_for("the mode", || {
+        let place = PlaceRef {
+            bot_id: "alpha".into(),
+            project_id: None,
+        };
+        let draft = harness.core.draft(place).unwrap();
+        let approvals = draft.composer.approvals;
+        approvals.is_some_and(|approvals| approvals.current == Approval::Off)
+    });
 }
 
 /// Has a listing attach to the session, and holds the answer of that attach back.

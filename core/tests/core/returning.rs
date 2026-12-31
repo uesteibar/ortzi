@@ -132,7 +132,7 @@ fn a_loss_that_does_not_heal_ends_offline_with_its_reason() {
 
     lose(&gateway, &harness);
 
-    wait_for("offline", || is(&harness, ConnectionState::Offline));
+    wait_for("offline", || said(&harness).len() >= 3);
     let offline = (ConnectionState::Offline, Some(UNREACHABLE.to_string()));
     assert_eq!(said(&harness).last(), Some(&offline));
     assert_eq!(said(&harness)[..2], came_back()[..2]);
@@ -151,7 +151,7 @@ fn a_gap_that_ends_while_the_first_try_goes_on_says_connecting() {
     // From here on every connection hangs: the open one, and each try to come back.
     set(&gateway, |state| state.hole = true);
 
-    wait_for("connecting", || is(&harness, ConnectionState::Connecting));
+    wait_for("connecting", || said(&harness).len() >= 3);
     let connecting = (ConnectionState::Connecting, None);
     let first = came_back()[..2].to_vec();
     assert_eq!(said(&harness), [first, vec![connecting]].concat());
@@ -533,7 +533,7 @@ fn a_refused_credential_is_said_in_the_gap_and_a_wake_does_not_try_it_again() {
     set(&gateway, |state| state.password = Some(PASSWORD.into()));
     gateway.drop_clients();
 
-    wait_for("the refusal", || is(&harness, ConnectionState::Offline));
+    wait_for("the refusal", || said(&harness).len() >= 3);
     let refused = Some("The gateway refused the token".to_string());
     assert_eq!(
         said(&harness).last(),
