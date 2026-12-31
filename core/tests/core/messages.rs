@@ -287,7 +287,7 @@ fn a_steer_that_cuts_a_segment_dates_the_part_below_by_its_own_first_text() {
         .core
         .send(SESSION.into(), "Also two.".into(), None)
         .unwrap();
-    turn.gateway.called("session.steer");
+    turn.gateway.called("session.redirect");
     pause();
     let more = json!({"text": " Two.", "turn_id": "t1", "segment": 0, "offset": 4});
     turn.gateway.event(Some(SESSION), "message.delta", more);

@@ -10,7 +10,8 @@ offset runs on over the whole turn, and a `message.delta` with no text says wher
 - **What was missed comes from the stored rows.** When the gateway no longer holds the events to
   replay (`truncated`, `snapshot_required`), a one-shot turn gets no full text of them. The core
   then takes the saved messages of the turn from the rows, and reads them again when a tool starts.
-  A saved message stands for the streamed one that it starts with, one to one and in order.
+  A saved message stands for the streamed one that it starts with, one to one and in order. This
+  compares text, which rule 1 of the core says not to do: a streamed message has no row id.
 - **Not for a turn with a steer or a receipt.** Their place is in the streamed text, so such a turn
   is told from that alone, as before.
 - **A message whose start was missed shows once it is complete,** as in a normal turn.

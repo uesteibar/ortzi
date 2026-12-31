@@ -915,14 +915,25 @@ impl Sessions {
         generation
     }
 
-    /// The gateway said under which submission id it stores a steer.
-    pub fn steer_named(&mut self, id: &str, item_id: &str, stored_as: &str) {
+    /// The turn took a steer. See `Note::Steered`.
+    pub fn steered(
+        &mut self,
+        world: &mut World,
+        id: &str,
+        item_id: &str,
+        stored_as: Option<String>,
+        at_once: bool,
+    ) {
         let Some(thread) = self.threads.get_mut(id) else {
             return;
         };
         for turn in &mut thread.turns {
-            turn.name_cut(item_id, stored_as);
+            turn.name_cut(item_id, stored_as.as_deref());
+            if at_once {
+                turn.end_above(item_id);
+            }
         }
+        self.compose(world, id);
     }
 
     /// Notes what his files show, under the names by which a stored copy of the message gives

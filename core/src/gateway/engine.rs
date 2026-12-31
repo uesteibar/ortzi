@@ -209,6 +209,10 @@ impl Answer {
     }
 }
 
+/// What the gateway says of a steer that the bot reads now, and of one that it did not take.
+const REDIRECTED: &str = "redirected";
+const REJECTED: &str = "rejected";
+
 /// The reason with which the gateway refuses to steer a turn that is over.
 const STALE: &str = "stale_generation";
 
@@ -309,11 +313,14 @@ enum Note {
         conversation_id: String,
         submission_id: String,
     },
-    /// The gateway stores the row of a steer under a submission id of its own.
-    SteerNamed {
+    /// The turn took the steer.
+    Steered {
         conversation_id: String,
         submission_id: String,
-        stored_as: String,
+        /// The submission id under which the gateway stores its row, when it says one.
+        stored_as: Option<String>,
+        /// The bot reads it now: what it was writing ends where it is.
+        at_once: bool,
     },
     /// The turn was over before the steer arrived.
     SteerTooLate {
@@ -888,6 +895,11 @@ impl Gateway {
         }
     }
 
+    /// Gives his text to the running turn. `session.redirect` makes the bot read it now: a
+    /// command that runs goes on in the background, and a reply that is being written ends where
+    /// it is. `session.steer` waits until the command ends, which can take many minutes. It is
+    /// only for the moments in which the gateway has nothing to redirect: between two steps of
+    /// the turn, and before its bot is up.
     async fn steer(
         &self,
         profile: &str,
@@ -904,10 +916,15 @@ impl Gateway {
                 "execution_generation": resumed.state.execution_generation.or(generation),
                 "text": text,
             });
-            self.rpc.call::<Value>(Method::Steer, params).await
+            let answer: Value = self.rpc.call(Method::Redirect, params.clone()).await?;
+            if answer["status"] == json!(REJECTED) {
+                return self.rpc.call(Method::Steer, params).await;
+            }
+            Ok(answer)
         };
         let conversation_id = id.to_string();
-        match sent.await {
+        let sent: Result<Value, LinkError> = sent.await;
+        match sent {
             // No agent took it: it is the next message.
             Ok(answer) if answer["delivered"] == json!(false) => {
                 self.note(Note::SteerTooLate {
@@ -916,15 +933,12 @@ impl Gateway {
                     text,
                 });
             }
-            Ok(answer) => {
-                if let Some(stored_as) = answer["submission_id"].as_str() {
-                    self.note(Note::SteerNamed {
-                        conversation_id,
-                        submission_id,
-                        stored_as: stored_as.to_string(),
-                    });
-                }
-            }
+            Ok(answer) => self.note(Note::Steered {
+                conversation_id,
+                submission_id,
+                stored_as: answer["submission_id"].as_str().map(str::to_string),
+                at_once: answer["status"] == json!(REDIRECTED),
+            }),
             Err(error) if too_late(&error) => {
                 self.note(Note::SteerTooLate {
                     conversation_id,
@@ -2399,15 +2413,16 @@ impl Engine {
                 self.sessions()
                     .steer_failed(world, &conversation_id, &item_id);
             }),
-            Note::SteerNamed {
+            Note::Steered {
                 conversation_id,
                 submission_id,
                 stored_as,
-            } => {
+                at_once,
+            } => core.update(|world, _, _| {
                 let item_id = map::bubble_id(&submission_id);
                 self.sessions()
-                    .steer_named(&conversation_id, &item_id, &stored_as);
-            }
+                    .steered(world, &conversation_id, &item_id, stored_as, at_once);
+            }),
             Note::SteerTooLate {
                 conversation_id,
                 submission_id,
