@@ -182,7 +182,7 @@ test.describe('in a chat', () => {
     // Listened for from here: a chooser that opens right after the listener is added can be missed.
     const chooser = app.waitForEvent('filechooser');
     const dropDown = app.getByRole('dialog', { name: CONTROLS, exact: true });
-    const effort = dropDown.getByRole('radiogroup', { name: 'Effort' }).getByRole('radio', { checked: true });
+    const effort = dropDown.getByRole('slider', { name: 'Effort' });
     // The effort has its part, and its key, once the list has said the model's levels.
     await expect(app.getByTitle(CONTROLS, { exact: true }).locator('.lvl')).toBeVisible();
     await app.keyboard.press('Control+Shift+M');
@@ -213,7 +213,7 @@ test.describe('in a chat', () => {
     await expect(finder.getByRole('option').first()).toContainText('Change the effort');
     await app.keyboard.press('Enter');
     const dropDown = app.getByRole('dialog', { name: CONTROLS, exact: true });
-    const effort = dropDown.getByRole('radiogroup', { name: 'Effort' }).getByRole('radio', { checked: true });
+    const effort = dropDown.getByRole('slider', { name: 'Effort' });
     await expect(effort).toBeFocused();
 
     // R renames the session when the drop-down is not there.

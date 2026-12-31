@@ -1,41 +1,52 @@
-// The composer's one drop-down: the models that he keeps (with "Edit list" every model with a
-// checkbox), the effort of the one in use and the approvals. Which there are, what each model
-// remembers and which choices can be taken is the core's to say. It stays open while he chooses.
-import { Check, Search } from 'lucide-react';
-import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+// The composer's one drop-down: a card with the level in use, its slider and the model. The models
+// and the approvals are pages of it, and a choice there goes back to the card. It stays open while
+// he chooses.
+import { ChevronRight } from 'lucide-react';
+import {
+  type Ref,
+  useEffectEvent,
+  useImperativeHandle,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from 'react';
 import { createPortal } from 'react-dom';
-import type { Approval, Approvals, Effort, ModelList, ModelOption } from '../../core/types';
-import { useCoreStore } from '../core';
-import { useAnswer } from '../useAnswer';
+import type { Approval, Approvals, Effort, ModelOption } from '../../core/types';
+import { EASE_OUT, reducedMotion } from '../motion';
 import { useEscape } from '../useEscape';
-import { Choices } from './Choices';
+import { ApprovalsPage } from './ApprovalsPage';
 import { EFFORT_LABEL } from './effort';
+import { EffortSlider, useLevel } from './EffortSlider';
+import { ModelsPage } from './ModelsPage';
 import { useByChip } from './useByChip';
 
 /** A part of the drop-down, each with its key. */
 export type Section = 'model' | 'effort' | 'approvals';
 
-/** Where ⇥ stops: one place in each part, and each button around them. */
-const STOPS =
-  '.pm-notes button, .pm-search input, .pm-pills [tabindex="0"], .pm-foot button';
+type Page = 'card' | 'models' | 'approvals';
+const PAGE_OF: Record<Section, Page> = { model: 'models', effort: 'card', approvals: 'approvals' };
 
-/** Gives the keys to a part of the open drop-down. False when it has them, or is not there. */
-export function focusSection(section: Section): boolean {
-  const part = document.querySelector(`.pop [data-section="${section}"]`);
-  if (!part || part.contains(document.activeElement)) return false;
-  part.querySelector<HTMLElement>('input, [tabindex="0"]')!.focus();
-  return true;
+const PAGE_MS = 200;
+
+/** Where ⇥ stops. A group of choices is one place. */
+const STOPS = 'input, [role="slider"], button:not([tabindex="-1"])';
+
+export interface Controls {
+  /** Gives the keys to a part. `false` when it has them already, or is not there. */
+  show(section: Section): boolean;
 }
 
 interface Props {
+  ref: Ref<Controls>;
   anchor: HTMLElement;
-  /** The part that has the keys when it opens. */
+  /** The part that it opens on. */
   section: Section;
   /** `null` in the draft of a new session, which is for `botId`. */
   conversationId: string | null;
   botId: string | undefined;
   /** The model in use, its effort and the levels that it has. */
   modelId: string;
+  modelName: string;
   effort: Effort;
   levels: Effort[];
   /** `null` until the settings are read. */
@@ -45,170 +56,99 @@ interface Props {
   said: string | undefined;
   onConfirm(): void;
   onUse(model: ModelOption): void;
-  onLevel(level: Effort): void;
+  /** `false` when the level was refused. */
+  onLevel(level: Effort): Promise<boolean>;
   onApproval(choice: Approval): void;
   onClose(): void;
 }
 
-interface Group {
-  label: string;
-  models: ModelOption[];
-}
-
 export function ControlsPicker(props: Props) {
-  const { anchor, section, conversationId, botId, modelId, effort, levels, approvals } = props;
-  const { asked, said, onConfirm, onUse, onLevel, onApproval, onClose } = props;
-  const store = useCoreStore();
-  const [typed, setTyped] = useState('');
-  const [editing, setEditing] = useState(false);
-  /** The row that the keys chose. `null`: the model in use, or the first match of a search. */
-  const [moved, setMoved] = useState<string | null>(null);
-  const query = typed.trim();
-  const draft = conversationId === null;
-  // A new session is no conversation: it names its bot and the model that it holds.
-  const scope = useMemo(
-    () => ({ ...(draft ? { botId, inUse: modelId } : { conversationId }), all: editing }),
-    [draft, botId, modelId, conversationId, editing],
-  );
-  const answer = useAnswer<ModelList>('models', query, scope);
+  const { ref, anchor, section, conversationId, botId, modelId, modelName, effort, levels } = props;
+  const { approvals, asked, said, onConfirm, onUse, onLevel, onApproval, onClose } = props;
+  const [page, setPage] = useState<Page>(PAGE_OF[section]);
+  /** Esc goes back to the card once he has seen it. */
+  const [seenCard, setSeenCard] = useState(page === 'card');
+  /** The part that has the keys when its page shows. */
+  const [part, setPart] = useState(section);
+  // The settings are gone with the connection.
+  if (page === 'approvals' && !approvals) setPage('card');
+  if (page === 'card' && !seenCard) setSeenCard(true);
 
-  const groupsOf = (list: ModelList | undefined, searched: string): Group[] => {
-    if (!list) return [];
-    if (searched) return [{ label: '', models: list.matches }];
-    return list.groups.map(({ provider, models }) => ({ label: provider, models }));
-  };
-  const highlightIn = (models: ModelOption[], searched: string) => {
-    const chosen = models.find((m) => m.id === moved);
-    if (chosen) return chosen;
-    if (searched) return models[0];
-    return editing ? undefined : models.find((m) => m.id === modelId);
-  };
-
-  const groups = groupsOf(answer.result, answer.query ?? '');
-  const rows = groups.flatMap((group) => group.models);
-  const highlighted = highlightIn(rows, answer.query ?? '');
-
+  const at = useLevel(`${conversationId} ${modelId}`, effort, onLevel);
+  const named = levels.length > 0;
+  const slides = levels.length > 1;
+  const hasApprovals = !!approvals;
   const element = useByChip(anchor);
-  const input = useRef<HTMLInputElement>(null);
-  const list = useRef<HTMLDivElement>(null);
 
-  const write = (value: string) => {
-    setTyped(value);
-    setMoved(null);
+  /** A part of the page on screen. */
+  const find = (wanted: Section) =>
+    element.current!.querySelector<HTMLElement>(`[data-section="${wanted}"]`);
+
+  /** Shows a page and gives the keys to a part of it. */
+  const go = (to: Page, wanted: Section) => {
+    at.settle();
+    setPage(to);
+    setPart(wanted);
   };
-  const edit = (on: boolean) => {
-    setEditing(on);
-    write('');
-    // The keys are heard in the field: Tab may have taken the focus to the foot.
-    input.current!.focus();
-  };
-  useEscape(true, () => (editing ? edit(false) : onClose()));
+  const back = () => go('card', page === 'models' ? 'model' : 'approvals');
+  useEscape(true, () => (page !== 'card' && seenCard ? back() : onClose()));
 
-  useEffect(() => {
-    const at = element.current!.querySelector<HTMLElement>(`[data-section="${section}"] [tabindex="0"]`);
-    (at ?? input.current!).focus();
-    // Both stay as they were when it opened: a later key moves the keys with `focusSection`.
-  }, [element, section]);
+  useImperativeHandle(ref, () => ({
+    show(wanted) {
+      if (PAGE_OF[wanted] !== page) {
+        go(PAGE_OF[wanted], wanted);
+        return true;
+      }
+      const place = find(wanted);
+      const group = place?.closest('[role="radiogroup"]') ?? place;
+      if (!place || group!.contains(document.activeElement)) return false;
+      place.focus();
+      return true;
+    },
+  }));
 
+  // On a card without a slider the model stands in for it.
+  const focusPart = useEffectEvent(() => (find(part) ?? find('model'))?.focus());
+  const standsIn = useEffectEvent(
+    () => part === 'effort' && document.activeElement === find('model'),
+  );
+  useLayoutEffect(() => focusPart(), [page, part]);
+  // What had the keys can go away: a slider with its model, "Use it" with its question.
   useLayoutEffect(() => {
-    list.current!.scrollTop = 0;
-  }, [answer.query, editing]);
-  useEffect(() => {
-    list.current!.querySelector('.pm.sel')?.scrollIntoView({ block: 'nearest' });
-  }, [highlighted?.id]);
+    if (document.activeElement === document.body) focusPart();
+  });
+  // The model that he took is in use a moment later. Its slider takes the keys then.
+  useLayoutEffect(() => {
+    if (slides && standsIn()) focusPart();
+  }, [slides]);
 
-  const choose = (model: ModelOption) => {
-    setMoved(model.id);
-    onUse(model);
-  };
-  const keep = (model: ModelOption) =>
-    void store.send({ method: 'keepModel', params: { modelId: model.id, kept: !model.kept } });
-
-  const move = (step: number) => {
-    const at = highlighted ? rows.indexOf(highlighted) : -1;
-    const next = rows[Math.max(0, Math.min(rows.length - 1, at + step))];
-    if (next) setMoved(next.id);
-  };
-
-  /** ↵ uses what is in the field now, not what an older answer showed. */
-  const enter = async () => {
-    const now = groupsOf(await answer.current(), query).flatMap((group) => group.models);
-    const model = highlightIn(now, query);
-    if (!model) return;
-    if (editing) return keep(model);
-    choose(model);
-  };
-
-  const onKeyDown = (event: React.KeyboardEvent) => {
-    const { key } = event;
-    if (key === 'ArrowDown' || key === 'ArrowUp') {
-      event.preventDefault();
-      move(key === 'ArrowDown' ? 1 : -1);
-    } else if (key === 'Enter' && !event.nativeEvent.isComposing) {
-      event.preventDefault();
-      void enter();
-    }
-  };
+  /** Its height at rest, and the change of it that runs. */
+  const height = useRef<number>(undefined);
+  const growing = useRef<Animation>(undefined);
+  useLayoutEffect(() => {
+    const node = element.current!;
+    const was = growing.current?.playState === 'running' ? node.offsetHeight : height.current;
+    growing.current?.cancel();
+    const is = node.offsetHeight;
+    height.current = is;
+    if (was === undefined || was === is || reducedMotion()) return;
+    growing.current = node.animate([{ height: `${was}px` }, { height: `${is}px` }], {
+      duration: PAGE_MS,
+      easing: EASE_OUT,
+    });
+  }, [element, page, named, slides, hasApprovals, asked, said]);
 
   /** ⇥ goes from part to part. Nothing behind the drop-down takes the focus. */
   const onTab = (event: React.KeyboardEvent) => {
     if (event.key !== 'Tab') return;
     event.preventDefault();
     const stops = [...element.current!.querySelectorAll<HTMLElement>(STOPS)];
-    const at = stops.findIndex((stop) => {
-      const group = stop.closest('[role="radiogroup"]');
-      return group ? group.contains(document.activeElement) : stop === document.activeElement;
+    const now = stops.findIndex((stop) => {
+      const group = stop.closest('[role="radiogroup"]') ?? stop;
+      return group.contains(document.activeElement);
     });
     const step = event.shiftKey ? -1 : 1;
-    stops[(at + step + stops.length) % stops.length]!.focus();
-  };
-
-  // What explains the approvals: why a choice cannot be taken, else what the one in use means.
-  const why = (
-    approvals?.rows.find((r) => r.disabled) ??
-    approvals?.rows.find((r) => r.choice === approvals.current)
-  )?.detail;
-
-  const row = (model: ModelOption) => {
-    const at = rows.indexOf(model);
-    const shared = {
-      type: 'button',
-      tabIndex: -1,
-      id: `pm-${at}`,
-      className: `pm${model === highlighted ? ' sel' : ''}`,
-    } as const;
-    const name = <span className="pmn cut">{model.name}</span>;
-    if (editing) {
-      return (
-        <button
-          {...shared}
-          key={model.id}
-          role="checkbox"
-          aria-checked={model.kept}
-          aria-label={model.name}
-          onClick={() => keep(model)}
-        >
-          <span className="pm-box">{model.kept && <Check size={11} strokeWidth={3} />}</span>
-          {name}
-          <span className="by">{answer.query ? model.provider : ''}</span>
-        </button>
-      );
-    }
-    // A draft has chosen nothing yet, so its own level stands for the model that it holds.
-    const held = draft && model.id === modelId && model.efforts.length ? effort : model.lastEffort;
-    return (
-      <button
-        {...shared}
-        key={model.id}
-        role="option"
-        aria-selected={model.id === modelId}
-        onClick={() => choose(model)}
-      >
-        <Check className="pm-check" size={14} strokeWidth={2} />
-        {name}
-        <span className="by">{answer.query ? model.provider : held && EFFORT_LABEL[held]}</span>
-      </button>
-    );
+    stops[(now + step + stops.length) % stops.length]!.focus();
   };
 
   return createPortal(
@@ -217,6 +157,7 @@ export function ControlsPicker(props: Props) {
       <div
         className="pop"
         data-kind="controls"
+        data-page={page}
         data-typing=""
         ref={element}
         role="dialog"
@@ -235,7 +176,8 @@ export function ControlsPicker(props: Props) {
                   type="button"
                   className="qbtn"
                   onClick={() => {
-                    input.current!.focus();
+                    // A level that waits is for the model that he leaves.
+                    at.settle();
                     onConfirm();
                   }}
                 >
@@ -246,87 +188,65 @@ export function ControlsPicker(props: Props) {
             {said && <p className="cnote">{said}</p>}
           </div>
         )}
-        <div className="pm-models" data-section="model">
-          <label className="pm-search">
-            <Search size={15} />
-            <input
-              ref={input}
-              placeholder={editing ? 'Search all models' : 'Search models'}
-              aria-label={editing ? 'Search all models' : 'Search models'}
-              aria-controls="pm-list"
-              aria-activedescendant={highlighted && `pm-${rows.indexOf(highlighted)}`}
-              autoComplete="off"
-              spellCheck={false}
-              value={typed}
-              onChange={(e) => write(e.target.value)}
-              onKeyDown={onKeyDown}
-            />
-          </label>
-          <div
-            className="pm-list"
-            id="pm-list"
-            role={editing ? 'group' : 'listbox'}
-            aria-label="Models"
-            // A list that scrolls would take the focus of Tab. The keys reach its rows from the field.
-            tabIndex={-1}
-            ref={list}
-          >
-            {groups.map((group) => (
-              <Fragment key={group.label}>
-                {group.label && <div className="pm-h">{group.label}</div>}
-                {group.models.map(row)}
-              </Fragment>
-            ))}
-            {answer.result && !rows.length && (
-              <p className="pm-empty">
-                {answer.query ? 'No model matches.' : 'No model in the list.'}
-              </p>
-            )}
-          </div>
-        </div>
-        {levels.length > 0 && (
-          <Choices
-            section="effort"
-            label="Effort"
-            choices={levels.map((level) => ({ value: level, label: EFFORT_LABEL[level] }))}
-            current={effort}
-            onTake={onLevel}
-          />
-        )}
-        {approvals && (
-          <Choices
-            section="approvals"
-            label={approvals.title}
-            choices={approvals.rows.map(({ choice, label, disabled }) => ({
-              value: choice,
-              label,
-              disabled,
-            }))}
-            current={approvals.current}
-            why={why}
-            onTake={onApproval}
-          />
-        )}
-        <div className="pm-foot">
-          <span className="grow">
-            {editing ? (
-              'Checked models show in the list'
-            ) : (
-              <button type="button" onClick={() => edit(true)}>
-                Edit list
+        {page === 'card' && (
+          <div className="cpage cc">
+            <div className="cc-head">
+              {named && (
+                <p className="cc-level" key={at.level}>
+                  {EFFORT_LABEL[at.level]}
+                </p>
+              )}
+              <button
+                type="button"
+                className="cc-model"
+                data-section="model"
+                data-alone={!named || undefined}
+                onClick={() => go('models', 'model')}
+              >
+                <span className="cut">{modelName}</span>
+                <ChevronRight size={13} />
+              </button>
+            </div>
+            {slides && <EffortSlider levels={levels} at={at} onEnter={onClose} />}
+            {approvals && (
+              <button
+                type="button"
+                className="cc-ask"
+                data-section="approvals"
+                onClick={() => go('approvals', 'approvals')}
+              >
+                <span className="cc-k cut">{approvals.title}</span>
+                <span className="cc-v">
+                  {approvals.rows.find((row) => row.choice === approvals.current)?.label}
+                </span>
+                <ChevronRight size={14} />
               </button>
             )}
-          </span>
-          {editing ? (
-            <button type="button" onClick={() => edit(false)}>
-              Done
-            </button>
-          ) : (
-            <span>
-              <kbd>↵</kbd> use <kbd>esc</kbd>
-            </span>
-          )}
-        </div>
+          </div>
+        )}
+        {page === 'models' && (
+          <ModelsPage
+            conversationId={conversationId}
+            botId={botId}
+            modelId={modelId}
+            effort={effort}
+            onUse={(model) => {
+              onUse(model);
+              go('card', 'effort');
+            }}
+            onBack={seenCard ? back : undefined}
+          />
+        )}
+        {page === 'approvals' && approvals && (
+          <ApprovalsPage
+            approvals={approvals}
+            onTake={(choice) => {
+              onApproval(choice);
+              go('card', 'approvals');
+            }}
+            onBack={back}
+          />
+        )}
       </div>
     </>,
     document.body,

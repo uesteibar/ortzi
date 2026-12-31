@@ -39,7 +39,7 @@ import { useAnswer } from '../useAnswer';
 import { useEscape } from '../useEscape';
 import { attached, pasted, useAttached, useAttachNote } from './attached';
 import { ComposerFiles } from './ComposerFiles';
-import { ControlsPicker, focusSection, type Section } from './ControlsPicker';
+import { type Controls, ControlsPicker, type Section } from './ControlsPicker';
 import { drafts } from './drafts';
 import { EFFORT_LABEL } from './effort';
 import { Recording } from './Recording';
@@ -89,6 +89,7 @@ export function Composer({ conversationId, editing, onEdited }: Props) {
   const held = making || (!conversationId && sent.some((note) => note.reason === null));
   /** The open drop-down: the chip that it grows from and the part that it opened on. */
   const [picker, setPicker] = useState<{ anchor: HTMLElement; section: Section } | null>(null);
+  const controls = useRef<Controls>(null);
   /** Why the core did not take the last choice, until he opens the drop-down or chooses again. */
   const [refusal, setRefusal] = useState<{ key: string; reason: string } | null>(null);
   /** What the core says of a choice that was not taken. It clears it. */
@@ -130,11 +131,14 @@ export function Composer({ conversationId, editing, onEdited }: Props) {
     const level = another ? startEffort : null;
     store.pickForDraft({ modelId: id, modelName: name, ...(level && { effort: level }) });
   };
-  const takeLevel = (level: Effort) => {
+  const takeLevel = async (level: Effort) => {
     setRefusal(null);
     if (conversationId) {
-      void tell({ method: 'setEffort', params: { conversationId, effort: level } });
-    } else store.pickForDraft({ modelId, modelName: model!, effort: level });
+      return tell({ method: 'setEffort', params: { conversationId, effort: level } });
+    }
+    // He may have gone to another draft before the keys of the slider rested.
+    store.pickForDraft({ modelId, modelName: model!, effort: level }, place);
+    return true;
   };
   const takeApproval = (choice: Approval) => {
     setRefusal(null);
@@ -173,11 +177,11 @@ export function Composer({ conversationId, editing, onEdited }: Props) {
   const toggle = (event: React.MouseEvent<HTMLButtonElement>) => {
     const section = event.currentTarget.dataset.section as Section | undefined;
     if (picker) {
-      if (section && focusSection(section)) return;
+      if (section && controls.current!.show(section)) return;
       return closePicker();
     }
     setRefusal(null);
-    setPicker({ anchor: event.currentTarget, section: section ?? 'model' });
+    setPicker({ anchor: event.currentTarget, section: section ?? 'effort' });
   };
 
   const confirmModel = () => {
@@ -433,11 +437,13 @@ export function Composer({ conversationId, editing, onEdited }: Props) {
         </button>
         {picker && (
           <ControlsPicker
+            ref={controls}
             anchor={picker.anchor}
             section={picker.section}
             conversationId={conversationId}
             botId={botId}
             modelId={modelId}
+            modelName={model || 'Model'}
             effort={effort}
             levels={levels}
             approvals={approvals}
