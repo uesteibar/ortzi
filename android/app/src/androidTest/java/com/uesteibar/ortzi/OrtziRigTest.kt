@@ -418,6 +418,7 @@ class OrtziRigTest {
                 is ItemBody.Reply -> b.markdown
                 is ItemBody.Receipt -> b.text
                 is ItemBody.Peer -> b.markdown
+                is ItemBody.Ran -> b.markdown
             }
         }
         assertTrue("Expected Edited queued. in transcript:\n$allText", allText.contains("Edited queued."))
@@ -544,6 +545,7 @@ class OrtziRigTest {
                 is ItemBody.Reply -> "Reply(streaming=${b.streaming}, md=${b.markdown.take(80)})"
                 is ItemBody.Receipt -> "Receipt(${b.text})"
                 is ItemBody.Peer -> "Peer(from=${b.from}, md=${b.markdown.take(80)})"
+                is ItemBody.Ran -> "Ran(${b.command}, md=${b.markdown.take(80)})"
             }
             "${item.id}:$bodyStr"
         }

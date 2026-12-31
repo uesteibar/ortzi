@@ -95,7 +95,17 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.input.TextFieldValue
+import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.unit.TextUnit
+import androidx.compose.runtime.SideEffect
+import uniffi.ortzi_core.SlashList
+import uniffi.ortzi_core.SlashRow
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -444,6 +454,7 @@ fun ChatScreen(
         is ItemBody.User -> tailBody.text.length
         is ItemBody.Receipt -> tailBody.text.length
         is ItemBody.Peer -> tailBody.markdown.length
+        is ItemBody.Ran -> tailBody.markdown.length
         null -> 0
     }
     var lastObservedTailId by remember(conversation.id) { mutableStateOf(tailItemId) }
@@ -581,6 +592,7 @@ fun ChatScreen(
                                 is ItemBody.Reply -> "reply"
                                 is ItemBody.Receipt -> "receipt"
                                 is ItemBody.Peer -> "peer"
+                                is ItemBody.Ran -> "ran"
                             }
                         },
                     ) { idx ->
@@ -732,6 +744,11 @@ fun ChatScreen(
                     onAttachClick = pickFiles,
                     onRemoveAttachment = { id -> state.removeAttachedFile(conversation.id, id) },
                     cursor = cursors.composer,
+                    slash = rememberSlash(
+                        state,
+                        state.draftFor(conversation.id),
+                        conversationId = conversation.id,
+                    ),
                     modifier = Modifier.zIndex(1f),
                 )
             }
@@ -1056,58 +1073,98 @@ private fun TranscriptRow(
             }
         }
 
-        is ItemBody.Peer -> {
-            val chevronRotation by animateFloatAsState(
-                targetValue = if (peerOpen) 90f else 0f,
-                animationSpec = tween(durationMillis = 180, easing = FastOutSlowInEasing),
-                label = "peer_chevron_${item.id}",
+        is ItemBody.Peer -> QuietLine(
+            tag = "peer",
+            item = item,
+            open = peerOpen,
+            onToggle = onTogglePeer,
+            label = AnnotatedString("Message from ${body.from}"),
+            fontSize = 12.5.sp,
+            markdown = body.markdown,
+        )
+
+        // A command that the gateway answered itself: what he typed and the first line of it.
+        is ItemBody.Ran -> QuietLine(
+            tag = "ran",
+            item = item,
+            open = peerOpen,
+            onToggle = onTogglePeer,
+            label = buildAnnotatedString {
+                withStyle(SpanStyle(color = OrtziColors.Ink, fontWeight = OrtziWeights.MediumStrong)) {
+                    append(body.command)
+                }
+                append(" ")
+                append(body.line)
+            },
+            fontSize = 14.sp,
+            markdown = body.markdown,
+        )
+    }
+}
+
+/** One quiet line in the middle of the transcript, that opens to the whole of what it says. */
+@Composable
+private fun QuietLine(
+    tag: String,
+    item: Item,
+    open: Boolean,
+    onToggle: (String) -> Unit,
+    label: AnnotatedString,
+    fontSize: TextUnit,
+    markdown: String,
+) {
+    val chevronRotation by animateFloatAsState(
+        targetValue = if (open) 90f else 0f,
+        animationSpec = tween(durationMillis = 180, easing = FastOutSlowInEasing),
+        label = "${tag}_chevron_${item.id}",
+    )
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(start = TRANSCRIPT_MARGIN, end = TRANSCRIPT_MARGIN, top = 18.dp)
+            .testTag("${tag}_${item.id}"),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Row(
+            modifier = Modifier
+                .heightIn(min = 48.dp)
+                .clip(RoundedCornerShape(10.dp))
+                .clickable(role = Role.Button, onClick = { onToggle(item.id) })
+                .padding(horizontal = 10.dp)
+                .semantics {
+                    stateDescription = if (open) "Expanded" else "Collapsed"
+                }
+                .testTag("${tag}_toggle_${item.id}"),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(5.dp, Alignment.CenterHorizontally),
+        ) {
+            Text(
+                text = label,
+                fontSize = fontSize,
+                lineHeight = 20.sp,
+                color = OrtziColors.Ink3,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f, fill = false),
             )
-            Column(
+            OrtziIcon(
+                resId = R.drawable.ic_chevron_right,
+                contentDescription = null,
+                size = 14.dp,
+                tint = OrtziColors.Ink3,
+                modifier = Modifier.rotate(chevronRotation),
+            )
+        }
+        if (open) {
+            Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(start = TRANSCRIPT_MARGIN, end = TRANSCRIPT_MARGIN, top = 18.dp)
-                    .testTag("peer_${item.id}"),
-                horizontalAlignment = Alignment.CenterHorizontally,
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(OrtziColors.Sunk)
+                    .padding(horizontal = 14.dp, vertical = 12.dp)
+                    .testTag("${tag}_body_${item.id}"),
             ) {
-                Row(
-                    modifier = Modifier
-                        .heightIn(min = 48.dp)
-                        .clip(RoundedCornerShape(10.dp))
-                        .clickable(role = Role.Button, onClick = { onTogglePeer(item.id) })
-                        .padding(horizontal = 10.dp)
-                        .semantics {
-                            stateDescription = if (peerOpen) "Expanded" else "Collapsed"
-                        }
-                        .testTag("peer_toggle_${item.id}"),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(5.dp, Alignment.CenterHorizontally),
-                ) {
-                    Text(
-                        text = "Message from ${body.from}",
-                        fontSize = 12.5.sp,
-                        lineHeight = 18.sp,
-                        color = OrtziColors.Ink3,
-                    )
-                    OrtziIcon(
-                        resId = R.drawable.ic_chevron_right,
-                        contentDescription = null,
-                        size = 14.dp,
-                        tint = OrtziColors.Ink3,
-                        modifier = Modifier.rotate(chevronRotation),
-                    )
-                }
-                if (peerOpen) {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(14.dp))
-                            .background(OrtziColors.Sunk)
-                            .padding(horizontal = 14.dp, vertical = 12.dp)
-                            .testTag("peer_body_${item.id}"),
-                    ) {
-                        MarkdownReply(markdown = body.markdown, surface = OrtziColors.Sunk)
-                    }
-                }
+                MarkdownReply(markdown = markdown, surface = OrtziColors.Sunk)
             }
         }
     }
@@ -1842,6 +1899,8 @@ internal fun ComposerBox(
     modelRefusal: String? = null,
     onUseModel: () -> Unit = {},
     cursor: Cursor? = null,
+    /** What the core says of the draft, for a "/" at its start. */
+    slash: SlashList? = null,
     modifier: Modifier = Modifier,
 ) {
     if (voiceRecording != null) {
@@ -1865,12 +1924,36 @@ internal fun ComposerBox(
         hasText = hasText,
         hasAttachments = hasAttachments,
         submitting = submitting,
+        waits = slash?.waits == true,
     )
 
     // At rest it is one row. It opens for anything that he is doing with it.
     val open = focused || draft.isNotEmpty() || hasAttachments || isEditingQueued || controlsOpen
 
-    ComposerSurface(modifier.testTag("composer_box")) {
+    // The field's caret is kept here, so that a completion can put it after what it wrote.
+    var held by remember { mutableStateOf(TextFieldValue(draft)) }
+    val value = held.copy(text = draft)
+    var reported by remember(draft) { mutableStateOf(draft) }
+    SideEffect {
+        if (value.selection != held.selection || value.composition != held.composition) held = value
+    }
+
+    // Once closed, the list stays closed until he starts a new "/".
+    val asked = draft.trimStart().startsWith('/')
+    var closed by remember(asked) { mutableStateOf(false) }
+    val rows = if (focused && !closed && !isEditingQueued) slash?.rows.orEmpty() else emptyList()
+    if (rows.isNotEmpty()) BackClosesFirst { closed = true }
+    val complete = { row: SlashRow ->
+        val completed = "/${row.name} "
+        held = TextFieldValue(completed, TextRange(completed.length))
+        onDraftChange(completed)
+    }
+
+    ListOver(
+        list = if (rows.isEmpty()) null else ({ SlashRows(rows, complete) }),
+        modifier = modifier,
+    ) {
+    ComposerSurface(Modifier.testTag("composer_box")) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -1930,8 +2013,15 @@ internal fun ComposerBox(
                 },
                 field = {
                     BasicTextField(
-                        value = draft,
-                        onValueChange = onDraftChange,
+                        value = value,
+                        onValueChange = { next ->
+                            held = next
+                            // A move of the caret is not a change of the draft.
+                            if (next.text != reported) {
+                                reported = next.text
+                                onDraftChange(next.text)
+                            }
+                        },
                         textStyle = OrtziBaseTextStyle.copy(
                             fontSize = 16.sp,
                             lineHeight = 24.sp,
@@ -2034,6 +2124,7 @@ internal fun ComposerBox(
                 },
             )
         }
+    }
     }
 }
 
