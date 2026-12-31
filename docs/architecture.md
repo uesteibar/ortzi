@@ -32,7 +32,7 @@ docs/
 
 ## The seam between core and shells
 
-- The core gives each shell **view models**: the roster (Needs you, bots, projects, sessions, marks), one conversation (bubbles, status line, queue tray, request card, composer state), the finder results, the places and the models.
+- The core gives each shell **view models**: the roster (Needs you, bots, projects, sessions, marks, the quota of the AI providers), one conversation (bubbles, status line, queue tray, request card, composer state), the finder results, the places and the models.
 - A shell draws view models and sends intents: open, send, steer, queue, stop, answer, archive, new session, set model. A shell holds no protocol logic and no ordering logic.
 - Define this seam first, with a **fixture core** that serves the mock's sample data through it. Then both shells start on day one, before the real core exists.
 - The desktop UI must also run in a plain browser, with the core behind a local dev bridge in place of Tauri's IPC. This is how agents check the desktop UI headless on Linux. The build machine has no Xvfb.
