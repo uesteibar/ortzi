@@ -100,12 +100,12 @@ button:disabled.ib, button:disabled.searchbtn, button:disabled.newbtn, button:di
 @media (hover: hover) { .brow:hover:not(.on) { --ground: #efefef; } }
 .bt { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; }
 .b1 { display: flex; align-items: center; gap: 8px; min-width: 0; }
-.bn { flex: 0 1 auto; color: var(--ink); font-size: 14px; font-weight: 480; line-height: 20px; transition: font-weight 240ms; }
+.bn { flex: 0 1 auto; color: var(--ink); font-size: 14px; font-weight: 480; line-height: 20px; transition: font-weight 240ms var(--out); }
 .brow:is([data-mark="unread"], [data-mark="needs"]) .bn { font-weight: 640; }
 .pin { flex: none; display: inline-grid; place-items: center; color: var(--ink3); }
 .b1 .pin { margin-left: -4px; }
 .bat { flex: none; margin-left: auto; color: var(--ink3); font-size: 12px; }
-.bp { color: var(--ink3); font-size: 13px; line-height: 18px; transition: color 240ms; }
+.bp { color: var(--ink3); font-size: 13px; line-height: 18px; transition: color 240ms var(--out); }
 .brow:is([data-mark="unread"], [data-mark="needs"]) .bp { color: var(--ink); }
 .bots-rail .brow { width: 60px; height: 56px; justify-content: center; padding: 0; border-radius: 14px; }
 
@@ -175,7 +175,7 @@ button:disabled.ib, button:disabled.searchbtn, button:disabled.newbtn, button:di
 .c2head h2 { flex: 1 1 auto; font-size: 15px; font-weight: 600; }
 .c2pin { flex: none; padding: 0 8px 6px; }
 .srow { padding: 0 10px; border-radius: 9px; }
-.srow .st { flex: 1 1 auto; color: var(--ink2); font-weight: 420; transition: color 240ms, font-weight 240ms; }
+.srow .st { flex: 1 1 auto; color: var(--ink2); font-weight: 420; transition: color 240ms var(--out), font-weight 240ms var(--out); }
 .srow:not([data-mark="none"]) .st, .srow.on .st { color: var(--ink); }
 .srow[data-mark="unread"] .st, .srow[data-mark="needs"] .st { font-weight: 600; }
 .srow .sat { flex: none; color: var(--ink3); font-size: 12px; }

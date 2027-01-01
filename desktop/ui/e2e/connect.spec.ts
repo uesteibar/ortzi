@@ -3,6 +3,7 @@
 import { readFileSync } from 'node:fs';
 import type { Page } from '@playwright/test';
 import { bots, botRow, expect, test as base } from './harness';
+import { watch } from './moving';
 import { installTauri, SLOW_HOST } from './tauriFake';
 
 const ADDRESS = 'http://gateway.test:9119';
@@ -170,6 +171,32 @@ test('a gateway that answers opens the bots, also the next time, until he discon
   await settings(page).getByRole('button', { name: 'Disconnect' }).click();
   await expect(connect(page)).toBeVisible();
   await expect(address(page)).toHaveValue('');
+});
+
+test('after a sign-in the bots come in one after the other; the next start shows them still', async ({
+  first: page,
+}) => {
+  await fill(page, ADDRESS, TOKEN);
+  const seen = await watch(page, 900);
+  await connect(page).click();
+  await expect(botRow(page, 'Orbit')).toBeVisible();
+  const rows = (await seen()).moved.filter((one) => one.startsWith('bot '));
+  const delays = rows.map((one) => Number(one.split(' ')[2]));
+  expect(delays.length).toBeGreaterThan(2);
+  expect(delays).toEqual([...delays].sort((a, b) => a - b));
+  expect(new Set(delays).size).toBe(delays.length);
+  expect(Math.max(...delays) + 240).toBeLessThanOrEqual(600);
+  // Their signs open once they are in.
+  await expect(bots(page).locator('[data-st="work"], [data-st="needs"], [data-st="unread"]').first()).toBeVisible();
+
+  await page.reload();
+  await expect(botRow(page, 'Orbit')).toBeVisible();
+  const moving = () =>
+    document.getAnimations().filter((one) => {
+      const node = (one.effect as KeyframeEffect | null)?.target;
+      return node instanceof HTMLElement && node.dataset.bot !== undefined && one.id === 'arrive';
+    }).length;
+  expect(await page.evaluate(moving)).toBe(0);
 });
 
 test('the demo opens the bots and can be left', async ({ first: page }) => {

@@ -11,7 +11,7 @@ interface Props {
 
 function Icon({ children, swaps }: { children: ReactNode; swaps: boolean }) {
   const own = useRef<HTMLSpanElement>(null);
-  const leaving = useLeave({ frames: SWAP_OUT, ms: T1_MS }, () => own.current?.parentElement?.isConnected ?? false, own);
+  const leaving = useLeave({ frames: SWAP_OUT, ms: T1_MS }, () => true, own);
   useLayoutEffect(() => {
     if (swaps) play(own.current!, SWAP_IN, T1_MS);
     // Only as it comes.

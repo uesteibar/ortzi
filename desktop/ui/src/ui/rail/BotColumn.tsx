@@ -41,7 +41,7 @@ function useArrival(list: React.RefObject<HTMLElement | null>, count: number) {
     signedIn.set(false);
     if (reducedMotion()) return;
     const rows = list.current!.querySelectorAll('[data-bot]');
-    rows.forEach((row, at) => play(row, RISE, ARRIVE_MS, { delay: Math.min(at, LAST_AT) * NEXT_MS }));
+    rows.forEach((row, at) => play(row, RISE, ARRIVE_MS, { id: 'arrive', delay: Math.min(at, LAST_AT) * NEXT_MS }));
     const landed = Math.min(rows.length - 1, LAST_AT) * NEXT_MS + ARRIVE_MS;
     const timer = setTimeout(() => setHushed(false), landed);
     return () => clearTimeout(timer);

@@ -23,6 +23,7 @@ function subscribe(listener: () => void) {
 export const useReducedMotion = () => useSyncExternalStore(subscribe, reducedMotion);
 
 interface Timing {
+  id?: string;
   delay?: number;
   fill?: FillMode;
   easing?: string;

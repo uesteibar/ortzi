@@ -9,6 +9,7 @@ import { MessageFiles } from './FileViews';
 import { PacedSaid, Said } from './Parts';
 import { type Press, Worked } from './Steps';
 import { Subagents } from './Subagents';
+import { Fold } from '../Fold';
 
 /** A fenced block, with the empty lines around it: the block has space of its own. */
 const FENCE = /\n*^```[^`\n]*\n([^]*?)\n?^```[ \t]*$\n*/gm;
@@ -120,11 +121,9 @@ export const Row = memo(function Row({ item, opened, toggle, press }: Props) {
             Message from {body.from}
             <ChevronRight size={13} />
           </button>
-          {open && (
-            <div className="peer-body">
-              <Said itemId={item.id} body={body} />
-            </div>
-          )}
+          <Fold open={open} className="peer-body">
+            <Said itemId={item.id} body={body} />
+          </Fold>
         </div>
       );
     case 'ran':
@@ -141,11 +140,9 @@ export const Row = memo(function Row({ item, opened, toggle, press }: Props) {
             </span>
             <ChevronRight size={13} />
           </button>
-          {open && (
-            <div className="peer-body">
-              <Said itemId={item.id} body={body} />
-            </div>
-          )}
+          <Fold open={open} className="peer-body">
+            <Said itemId={item.id} body={body} />
+          </Fold>
         </div>
       );
     case 'subagents':
