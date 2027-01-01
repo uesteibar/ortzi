@@ -5,6 +5,7 @@ import type { Attachment, Conversation, Item, VoiceNote } from '../../core/types
 import { unfold } from '../prefs';
 import { attached } from './attached';
 import { drafts } from './drafts';
+import { pictureOf, sentKey } from './FileViews';
 import { sentList, type Outcome, type Sent, type SentFiles, type SentVoice } from './sent';
 import { voiceNotes } from './voice';
 
@@ -135,6 +136,11 @@ export function filesRoute(store: CoreStore, conversationId: string | null) {
 
   async function give(sent: Sent): Promise<Outcome> {
     const { text, files } = sent as Sent<SentFiles>;
+    // The message shows this content until the core's is read, so that it does not blink.
+    for (const file of files) {
+      const picture = pictureOf(file);
+      if (picture) store.pictures.put(sentKey(file), picture);
+    }
     const attachments = files.map((f) => ({
       name: f.name,
       mimeType: f.mimeType,

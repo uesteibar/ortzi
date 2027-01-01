@@ -2,6 +2,7 @@
 // or the draft of a new session.
 import { createHistory, draftKey } from './history';
 import { applyPatch } from './patch';
+import { createPictureCache } from './pictureCache';
 import { share } from './share';
 import type { CoreTransport } from './transport';
 import type {
@@ -124,6 +125,11 @@ export function createCoreStore(
     requestAnimationFrame(tell);
   }
 
+  /** Read from the core as they are drawn. A read that fails is silent, and is asked again. */
+  const pictures = createPictureCache(
+    (id) => transport.call({ method: 'picture', params: { id } }) as Promise<string>,
+  );
+
   /** One call and its answer, or why it failed, for a caller that says so itself. */
   async function attempt<T>(call: Call): Promise<{ result: T } | { reason: string }> {
     try {
@@ -219,12 +225,14 @@ export function createCoreStore(
         rosterRevision = push.payload.revision;
         rosters += 1;
         set({ roster: share(state.roster, push.payload) });
+        pictures.again();
         void refreshDraft();
         return;
       case 'conversation': {
         if (push.payload.id !== state.openId) return;
         const held = state.conversation;
         set({ conversation: share(held?.id === push.payload.id ? held : null, push.payload) });
+        pictures.again();
         return;
       }
       case 'patch': {
@@ -294,6 +302,7 @@ export function createCoreStore(
     ask,
     attempt,
     send,
+    pictures,
     open,
     tellPins,
 
