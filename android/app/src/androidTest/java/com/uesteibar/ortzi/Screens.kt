@@ -1,9 +1,11 @@
 package com.uesteibar.ortzi
 
 import android.os.ParcelFileDescriptor
+import androidx.compose.ui.test.junit4.ComposeTestRule
 import androidx.compose.ui.test.junit4.AndroidComposeTestRule
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
+import androidx.test.espresso.Espresso
 import androidx.test.platform.app.InstrumentationRegistry
 import kotlin.math.roundToInt
 
@@ -23,6 +25,11 @@ fun onScreen(widthDp: Int, heightDp: Int, fontScale: Float, test: () -> Unit) {
         shell("wm size reset")
         shell("settings put system font_scale 1.0")
     }
+}
+
+/** Back where no keyboard is up. */
+fun ComposeTestRule.pressBack() {
+    Espresso.pressBack()
 }
 
 /** The system's Back, which the keyboard sees before the app does. */

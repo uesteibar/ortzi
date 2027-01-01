@@ -10,7 +10,6 @@ import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToNode
-import androidx.test.platform.app.InstrumentationRegistry
 import org.junit.Rule
 import uniffi.ortzi_core.ItemBody
 
@@ -26,8 +25,6 @@ abstract class KeyboardScreen {
     val rule = createDemoComposeRule()
 
     protected val state get() = (rule.activity.application as OrtziApp).ortziState
-
-    protected val instrumentation get() = InstrumentationRegistry.getInstrumentation()
 
     protected fun shown(tag: String) = rule.onAllNodes(hasTestTag(tag)).fetchSemanticsNodes().isNotEmpty()
 
@@ -53,9 +50,7 @@ abstract class KeyboardScreen {
     /** One event of a key, as a real keyboard gives it. */
     protected fun key(code: Int, action: Int, meta: Int = 0, repeat: Int = 0, flags: Int = 0) {
         val now = SystemClock.uptimeMillis()
-        instrumentation.sendKeySync(
-            KeyEvent(now, now, action, code, repeat, meta, KeyCharacterMap.VIRTUAL_KEYBOARD, 0, flags),
-        )
+        sendKey(KeyEvent(now, now, action, code, repeat, meta, KeyCharacterMap.VIRTUAL_KEYBOARD, 0, flags))
         rule.waitForIdle()
     }
 
@@ -70,7 +65,7 @@ abstract class KeyboardScreen {
     protected fun type(text: String) {
         rule.onNodeWithTag("composer_input").performClick()
         rule.waitForIdle()
-        instrumentation.sendStringSync(text)
+        sendText(text)
         rule.waitForIdle()
     }
 

@@ -29,7 +29,6 @@ import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.width
-import androidx.test.espresso.Espresso
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import org.junit.Assert.assertEquals
@@ -392,7 +391,7 @@ class OrtziAttachmentTest : AttachmentScreen() {
         rule.onNodeWithTag("composer_action").assertIsEnabled()
 
         // Returning home: share banner was consumed
-        Espresso.pressBack()
+        rule.pressBack()
         rule.waitUntil(5_000) {
             rule.onAllNodes(hasTestTag("home_list")).fetchSemanticsNodes().isNotEmpty()
         }

@@ -9,7 +9,6 @@ import androidx.compose.ui.test.performClick
 import androidx.lifecycle.Lifecycle
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -23,7 +22,7 @@ class OrtziTypingTest : TypingScreen() {
     /** He taps the composer, types and sends, as he does. */
     private fun ask(what: String) {
         rule.onNodeWithTag("composer_input").performClick()
-        rule.waitUntil(5_000) { keyboardIsOpen() }
+        rule.awaitKeyboard("composer_input")
         type("ask $what")
         rule.onNodeWithContentDescription("Send").performClick()
         cardComes()
@@ -33,12 +32,11 @@ class OrtziTypingTest : TypingScreen() {
         ask(kind)
         type(VALUE)
         theComposerHasNothing()
-        assertTrue("the keyboard stays", keyboardIsOpen())
+        // The keyboard itself is for OrtziTypingTest.closedKeyboard_staysClosedAndOpensWithATap.
         enter()
         receipt(receipt)
         theComposerHasNothing()
         rule.onNodeWithTag("composer_input").assertIsFocused()
-        rule.waitUntil(5_000) { keyboardIsOpen() }
     }
 
     @Test
@@ -61,9 +59,9 @@ class OrtziTypingTest : TypingScreen() {
     @Test
     fun withoutTheCursor_nothingTakesItAndNoKeyboardOpens() {
         cardComesBeside(draft = "")
-        Thread.sleep(800)
+        rule.giveTime(800)
         rule.onNodeWithTag("secret_input").assertIsNotFocused()
-        assertFalse(keyboardIsOpen())
+        // That no keyboard opens: OrtziTypingTest.closedKeyboard_staysClosedAndOpensWithATap.
     }
 
     @Test

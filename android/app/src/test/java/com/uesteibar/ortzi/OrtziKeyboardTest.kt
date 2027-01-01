@@ -117,7 +117,7 @@ class OrtziKeyboardTest : KeyboardScreen() {
         openRunningSession()
         rule.onNodeWithTag("composer_input").performClick()
         enter()
-        Thread.sleep(1_000) // A stop takes a moment to show.
+        rule.giveTime(1_000) // A stop takes a moment to show.
         assertTrue(state.conversation!!.composer.turnRunning)
         rule.onNodeWithContentDescription("Stop the turn").assertExists()
     }
@@ -135,7 +135,7 @@ class OrtziKeyboardTest : KeyboardScreen() {
             }
         }
         awaitSent("Flag first")
-        Thread.sleep(1_000) // A stop takes a moment to show.
+        rule.giveTime(1_000) // A stop takes a moment to show.
         assertTrue(state.conversation!!.composer.turnRunning)
         assertEquals(1, said().count { it.text == "Flag first" })
     }
@@ -152,7 +152,7 @@ class OrtziKeyboardTest : KeyboardScreen() {
         key(KeyEvent.KEYCODE_ENTER, KeyEvent.ACTION_DOWN, repeat = 1)
         key(KeyEvent.KEYCODE_ENTER, KeyEvent.ACTION_DOWN, repeat = 2)
         key(KeyEvent.KEYCODE_ENTER, KeyEvent.ACTION_UP)
-        Thread.sleep(500)
+        rule.giveTime(500)
         assertEquals("Two", state.draftFor(CIVIC))
         assertTrue(said().none { it.text == "Two" })
     }

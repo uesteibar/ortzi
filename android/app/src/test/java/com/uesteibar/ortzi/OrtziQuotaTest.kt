@@ -12,7 +12,6 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.unit.dp
-import androidx.test.espresso.Espresso
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -70,7 +69,7 @@ class OrtziQuotaTest {
 
         openSheet()
         rule.waitUntil(5_000) { refreshes.get() == 1 }
-        Espresso.pressBack()
+        rule.pressBack()
         rule.awaitNotShown("quota_sheet")
     }
 

@@ -54,7 +54,7 @@ fun ComposeTestRule.openControls() {
 }
 
 fun ComposeTestRule.closeControls() {
-    Espresso.pressBack()
+    pressBack()
     awaitNotShown("controls_sheet")
 }
 

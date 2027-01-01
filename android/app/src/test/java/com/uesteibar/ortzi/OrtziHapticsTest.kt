@@ -1,7 +1,7 @@
 package com.uesteibar.ortzi
 
-import android.os.ParcelFileDescriptor
 import android.view.HapticFeedbackConstants
+import android.view.ViewGroup
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.test.TouchInjectionScope
@@ -13,42 +13,34 @@ import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
-import androidx.test.platform.app.InstrumentationRegistry
 import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.Implementation
+import org.robolectric.annotation.Implements
+import org.robolectric.shadows.ShadowViewGroup
 import java.io.File
 import java.util.concurrent.atomic.AtomicInteger
 
-/**
- * The two ticks, as the system's vibrator service records them: what the phone was really asked
- * to do, against the fixture backend.
- */
+/** The two ticks, as the app asks its views for them, against the fixture backend. */
 @RunWith(AndroidJUnit4::class)
+@Config(shadows = [CountedTicks::class])
 class OrtziHapticsTest {
 
     @get:Rule
     val rule = createDemoComposeRule()
 
-    private val instrumentation get() = InstrumentationRegistry.getInstrumentation()
     private val state get() = (rule.activity.application as OrtziApp).ortziState
 
-    private fun tickRecords(): Set<String> {
-        val pfd = instrumentation.uiAutomation.executeShellCommand("dumpsys vibrator_manager")
-        val dump = ParcelFileDescriptor.AutoCloseInputStream(pfd).use { it.readBytes().decodeToString() }
-        val ours = "${instrumentation.targetContext.packageName} "
-        val tick = "performHapticFeedback(constant=${HapticFeedbackConstants.CLOCK_TICK})"
-        return dump.lineSequence().filter { ours in it && tick in it }.toSet()
-    }
-
-    /** The ticks that [act] makes. The service writes a tick down a moment after it is asked for. */
+    /** The ticks that [act] makes. */
     private fun ticksOf(act: () -> Unit): Int {
-        val before = tickRecords()
+        rule.waitForIdle()
+        val before = CountedTicks.count
         act()
         rule.waitForIdle()
-        Thread.sleep(SETTLE_MS)
-        return (tickRecords() - before).size
+        return CountedTicks.count - before
     }
 
     private fun openSessions() {
@@ -184,6 +176,22 @@ class OrtziHapticsTest {
 
     private companion object {
         const val START = 0.9f
-        const val SETTLE_MS = 700L
+    }
+}
+
+/**
+ * Counts the ticks: Robolectric keeps only the last haptic of a view. It stands for ViewGroup,
+ * because the view that Compose asks is one.
+ */
+@Implements(ViewGroup::class)
+class CountedTicks : ShadowViewGroup() {
+    @Implementation
+    override fun performHapticFeedback(hapticFeedbackConstant: Int): Boolean {
+        if (hapticFeedbackConstant == HapticFeedbackConstants.CLOCK_TICK) count++
+        return super.performHapticFeedback(hapticFeedbackConstant)
+    }
+
+    companion object {
+        var count = 0
     }
 }

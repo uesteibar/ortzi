@@ -16,7 +16,6 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.unit.dp
-import androidx.test.espresso.Espresso
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import org.junit.Assert.assertEquals
@@ -109,7 +108,7 @@ class OrtziSubagentsTest {
         rule.waitForIdle()
         assertTrue(!shown("subagent_toggle_sa_space"))
 
-        Espresso.pressBack()
+        rule.pressBack()
         rule.waitUntil(5_000) { shown("home_list") }
         rule.waitUntil(5_000) { "Working" !in rule.spokenOn("session_s_backup") }
     }
@@ -230,7 +229,8 @@ class OrtziSubagentsTest {
 
     @Test
     fun theViewStaysAtTheEndWhileRowsChangeAndTheGroupCloses() {
-        staged(subagents(RUNNING, RUNNING, RUNNING), above = 8, below = 1)
+        // Longer than the view also once the group is closed, or there is no end to stay at.
+        staged(subagents(RUNNING, RUNNING, RUNNING), above = 12, below = 1)
         val end = top("msg_after_1")
         change(subagents(FINISHED, FAILED, RUNNING))
         assertEquals(end, top("msg_after_1"), 1f)

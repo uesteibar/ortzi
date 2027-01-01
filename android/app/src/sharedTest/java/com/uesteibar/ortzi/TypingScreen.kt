@@ -5,9 +5,6 @@ import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToNode
-import androidx.core.view.ViewCompat
-import androidx.core.view.WindowInsetsCompat
-import androidx.test.platform.app.InstrumentationRegistry
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -27,22 +24,15 @@ abstract class TypingScreen {
 
     protected val state get() = (rule.activity.application as OrtziApp).ortziState
 
-    protected val device get() = InstrumentationRegistry.getInstrumentation()
-
     protected fun shown(tag: String) = rule.onAllNodes(hasTestTag(tag)).fetchSemanticsNodes().isNotEmpty()
-
-    protected fun keyboardIsOpen(): Boolean = rule.runOnUiThread {
-        ViewCompat.getRootWindowInsets(rule.activity.window.decorView)!!
-            .isVisible(WindowInsetsCompat.Type.ime())
-    }
 
     protected fun type(text: String) {
         rule.waitForIdle()
-        device.sendStringSync(text)
+        sendText(text)
         rule.waitForIdle()
     }
 
-    protected fun enter() = device.sendKeyDownUpSync(KeyEvent.KEYCODE_ENTER)
+    protected fun enter() = sendKeyDownUp(KeyEvent.KEYCODE_ENTER)
 
     protected fun receipt(text: String) = rule.waitUntil(5_000) {
         state.conversation?.items.orEmpty().any { (it.body as? ItemBody.Receipt)?.text == text }

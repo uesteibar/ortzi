@@ -100,7 +100,7 @@ class OrtziAsyncCoreTest {
 
         // Screen stays completely usable while createSession is waiting (e.g. open/close model sheet)
         rule.openAllModels()
-        Espresso.pressBack()
+        rule.pressBack()
         rule.awaitNotShown("model_sheet")
         rule.closeControls()
         rule.onNodeWithTag("composer_sending_spinner", useUnmergedTree = true).assertIsDisplayed()

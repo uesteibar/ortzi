@@ -157,12 +157,13 @@ android-build: android-lib
     export JAVA_HOME="${JAVA_HOME:-$HOME/.gradle/jdks/eclipse_adoptium-17-amd64-linux.2}"
     cd android && ./gradlew assembleDebug
 
-# Android JVM unit tests and lint. Not part of verify.
+# The emulator test list, JVM unit and screen tests (they need the host core of android-lib), lint. Not part of verify.
 android-test: android-lib
     #!/usr/bin/env bash
     set -euo pipefail
     export ANDROID_HOME="${ANDROID_HOME:-$HOME/Android/Sdk}"
     export JAVA_HOME="${JAVA_HOME:-$HOME/.gradle/jdks/eclipse_adoptium-17-amd64-linux.2}"
+    /usr/bin/python3 -B tools/emulator_tests.py
     cd android && ./gradlew testDebugUnitTest lintDebug
 
 # This worktree's own headless read-only emulator on a free port, waited for until it has booted.

@@ -77,7 +77,7 @@ class OrtziModelTest : ModelScreen() {
 
     /** Closes the model sheet, then the sheet under it. */
     private fun closeSheets() {
-        Espresso.pressBack()
+        rule.pressBack()
         awaitGone("model_sheet")
         await("controls_sheet")
         rule.closeControls()
@@ -197,7 +197,7 @@ class OrtziModelTest : ModelScreen() {
         rule.onNodeWithTag("model_search_input").assertIsNotFocused()
         captureScreenshot("model_sheet.png")
 
-        Espresso.pressBack()
+        rule.pressBack()
         awaitGone("model_sheet")
         await("controls_sheet")
 
@@ -221,7 +221,7 @@ class OrtziModelTest : ModelScreen() {
         openById("s_disk")
         await("composer_model_refusal")
         rule.onNodeWithTag("composer_model_refusal").assertTextContains("could not respond", substring = true)
-        Espresso.pressBack()
+        rule.pressBack()
         awaitGone("chat_screen")
 
         openById("s_docker")
@@ -325,6 +325,9 @@ class OrtziModelTest : ModelScreen() {
         rule.openControls()
         rule.takeStop(0)
         rule.waitUntil(5_000) { rule.sliderLevel() == Formatting.effortLabel(Effort.NONE) }
+        // The slider says the level as soon as the finger leaves it. It is in use when the core says
+        // so, and the composer's name says what is in use.
+        rule.waitUntil(5_000) { says("composer_name_effort", Formatting.effortLabel(Effort.NONE)) }
 
         rule.onNodeWithTag("controls_effort_slider").performScrollTo().performTouchInput {
             down(centerLeft)

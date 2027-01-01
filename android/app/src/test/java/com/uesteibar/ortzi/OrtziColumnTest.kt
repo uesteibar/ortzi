@@ -174,7 +174,8 @@ class OrtziColumnTest {
     fun aNewSessionHasTheSameColumn() {
         rule.onNodeWithTag("home_list").performScrollToNode(hasTestTag("bot_toggle_civic"))
         rule.onNodeWithTag("bot_toggle_civic").performClick()
-        rule.awaitShown("new_session_civic")
+        // The row can come in under the fold, where the list composes nothing.
+        rule.onNodeWithTag("home_list").performScrollToNode(hasTestTag("new_session_civic"))
         rule.onNodeWithTag("new_session_civic").performClick()
         rule.awaitShown("draft_sentence")
         rule.awaitStill()

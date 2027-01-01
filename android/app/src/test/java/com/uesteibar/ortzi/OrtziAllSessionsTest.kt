@@ -175,7 +175,7 @@ class OrtziAllSessionsTest {
         rule.onNodeWithTag("session_s_mer296").performClick()
         await("chat_screen")
         awaitGone("all_list")
-        Espresso.pressBack()
+        rule.pressBack()
         await("all_list")
         assertEquals(list, place(checkNotNull(appState().allSessions).list))
 
@@ -187,12 +187,12 @@ class OrtziAllSessionsTest {
         rule.activityRule.scenario.recreate()
         await("chat_screen")
         rule.waitForIdle()
-        Espresso.pressBack()
+        rule.pressBack()
         await("session_s_harbor_bug")
         rule.onNodeWithTag("all_filter").assert(hasText("harbor"))
         assertTrue(!exists("session_s_mer378"))
 
-        Espresso.pressBack()
+        rule.pressBack()
         await("home_list")
         awaitGone("all_sessions")
         assertEquals(home, place(appState().homeList))
@@ -235,9 +235,9 @@ class OrtziAllSessionsTest {
         rule.waitUntil(5_000) { appState().openConversationId?.startsWith("s_new") == true }
 
         Espresso.closeSoftKeyboard()
-        Espresso.pressBack()
+        rule.pressBack()
         rule.waitUntil(5_000) { appState().openConversationId == "s_mer342" }
-        Espresso.pressBack()
+        rule.pressBack()
         await("all_list")
         assertEquals(null, appState().openConversationId)
     }
@@ -312,7 +312,7 @@ class OrtziAllSessionsTest {
         await("chat_screen")
         awaitGone("home_list")
         appState().deliverRosterAsCoreForTest(quiet.copy(needsYou = start.needsYou))
-        Espresso.pressBack()
+        rule.pressBack()
         await("need_c_juno")
         rule.onNodeWithText("Needs you").assertIsDisplayed()
     }

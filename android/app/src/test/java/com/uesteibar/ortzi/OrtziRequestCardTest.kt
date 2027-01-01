@@ -133,7 +133,8 @@ class OrtziRequestCardTest {
         rule.waitForIdle()
         val info = EditorInfo()
         InstrumentationRegistry.getInstrumentation().runOnMainSync {
-            rule.activity.currentFocus!!.onCreateInputConnection(info)
+            // `Activity.currentFocus` is a value a test sets on Robolectric, so the window is asked.
+            rule.activity.window.decorView.findFocus().onCreateInputConnection(info)
         }
         assertEquals(
             InputType.TYPE_TEXT_VARIATION_PASSWORD,

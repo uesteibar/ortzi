@@ -21,7 +21,7 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.height
-import androidx.test.espresso.Espresso
+import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.uesteibar.ortzi.ui.TaskList
 import com.uesteibar.ortzi.ui.TasksControl
 import kotlin.math.abs
@@ -29,9 +29,11 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
+import org.junit.runner.RunWith
 import uniffi.ortzi_core.Task
 import uniffi.ortzi_core.TaskKind
 
+@RunWith(AndroidJUnit4::class)
 class OrtziTaskRowTest {
 
     @get:Rule
@@ -123,7 +125,7 @@ class OrtziTaskRowTest {
         rule.onNodeWithText("The gateway sent only the start").assertIsDisplayed()
 
         // Closed and opened again, the sheet starts with every row closed.
-        Espresso.pressBack()
+        rule.pressBack()
         rule.waitUntil(5_000) { !shown("tasks_sheet") }
         rule.onNodeWithTag("tasks_toggle").performClick()
         assertTrue(shown("task_toggle_look") && !shown("task_detail_look"))

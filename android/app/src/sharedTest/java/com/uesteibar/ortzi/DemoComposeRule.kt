@@ -16,10 +16,11 @@ import kotlin.coroutines.EmptyCoroutineContext
 fun createDemoComposeRule(
     effectContext: CoroutineContext = EmptyCoroutineContext,
 ): AndroidComposeTestRule<ActivityScenarioRule<MainActivity>, MainActivity> {
+    startAsOnAPhone()
     val context = InstrumentationRegistry.getInstrumentation().targetContext
     return AndroidComposeTestRule(
         activityRule = ActivityScenarioRule(MainActivity.demoIntent(context)),
-        effectContext = effectContext,
+        effectContext = appTime() + effectContext,
         activityProvider = { rule ->
             var activity: MainActivity? = null
             rule.scenario.onActivity { activity = it }

@@ -116,7 +116,7 @@ class OrtziAndroid18Test {
         rule.onNodeWithTag("task_row_task_review").assertIsDisplayed()
 
         // Back closes the sheet, a press opens it again
-        Espresso.pressBack()
+        rule.pressBack()
         rule.waitUntil(5_000) {
             rule.onAllNodes(hasTestTag("tasks_list")).fetchSemanticsNodes().isEmpty()
         }
@@ -217,7 +217,7 @@ class OrtziAndroid18Test {
         assertTrue("Expected conversationId=c_civic scope, got $seenScopes", (null to "c_civic") in seenScopes)
 
         // Close sheet, return home, open draft for Orbit -> model picker receives botId="orbit" and shows Orbit's model only
-        Espresso.pressBack()
+        rule.pressBack()
         rule.awaitNotShown("model_sheet")
         rule.closeControls()
         rule.onNodeWithTag("chat_up").performClick()
@@ -410,7 +410,7 @@ class OrtziAndroid18Test {
         rule.waitUntil(5_000) { installedFiles.isNotEmpty() }
         assertEquals(listOf("Ortzi-0.4.0.apk"), installedFiles)
         assertFalse("Update checks/downloads must never run on the main thread", ranNetworkOnMain.get())
-        Espresso.pressBack()
+        rule.pressBack()
         rule.waitUntil(5_000) {
             rule.onAllNodes(hasTestTag("update_sheet")).fetchSemanticsNodes().isEmpty()
         }

@@ -1,13 +1,13 @@
 package com.uesteibar.ortzi
 
 import org.robolectric.Robolectric
+import org.robolectric.Shadows.shadowOf
 import org.junit.Before
 import android.app.Activity
 import android.app.Instrumentation
 import android.content.Intent
 import android.os.SystemClock
 import android.provider.MediaStore
-import android.view.KeyEvent
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.getOrNull
@@ -181,6 +181,8 @@ class OrtziBotFilesTest : BotFilesScreen() {
         val file = File(host.folder, "8/made.up")
         file.parentFile!!.mkdirs()
         file.writeText("x")
+        // A phone refuses an intent that no app takes. Robolectric does only when told to.
+        shadowOf(app).checkActivities(true)
         onMain { assertFalse(host.open(file, "application/x-ortzi-no-app-has-this")) }
     }
 
@@ -191,15 +193,6 @@ class OrtziBotFilesTest : BotFilesScreen() {
         old.writeText("old")
         onMain { app.recreateStateForRestart() }
         rule.waitUntil(WAIT_MS) { app.ortziState.let { !old.exists() } }
-    }
-
-    private fun back() {
-        for (action in listOf(KeyEvent.ACTION_DOWN, KeyEvent.ACTION_UP)) {
-            val now = SystemClock.uptimeMillis()
-            val event = KeyEvent(now, now, action, KeyEvent.KEYCODE_BACK, 0)
-            assertTrue(instrumentation.uiAutomation.injectInputEvent(event, true))
-        }
-        rule.waitForIdle()
     }
 
     private fun place() = wordsOn("viewer_name").last().substringAfter("· ")
@@ -225,7 +218,7 @@ class OrtziBotFilesTest : BotFilesScreen() {
         touch(at - side to at + side)
         assertEquals("1 of 3", place())
 
-        back()
+        rule.pressBack()
         rule.waitUntil(WAIT_MS) { !shown("viewer") }
         rule.onNodeWithTag("chat_screen").assertIsDisplayed()
         rule.onNodeWithTag("picture_${BOARD[0]}").assertIsDisplayed()

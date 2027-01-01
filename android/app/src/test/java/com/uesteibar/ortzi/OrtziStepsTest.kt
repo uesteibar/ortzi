@@ -340,7 +340,8 @@ class OrtziStepsTest {
 
     @Test
     fun whatHeOpenedStaysOpen_whenTheAnswerComes_andOutOfSight() {
-        staged(above = 12, status = running(8))
+        // Enough above that the turn can go far out of sight: a row just below the view stays composed.
+        staged(above = 60, status = running(8))
         tapStays("status_line")
         rule.onNodeWithTag("step_call_7").performClick()
         rule.waitForIdle()

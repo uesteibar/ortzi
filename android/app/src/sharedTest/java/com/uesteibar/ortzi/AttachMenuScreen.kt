@@ -61,7 +61,7 @@ abstract class AttachMenuScreen {
     /** What the system was asked for, and what it answers. */
     protected val asked = mutableListOf<Intent>()
 
-    protected var answer: (Intent) -> Instrumentation.ActivityResult = { cancelled() }
+    protected var answer: (Intent) -> Instrumentation.ActivityResult? = { cancelled() }
 
     protected val system = object : Instrumentation.ActivityMonitor() {
         override fun onStartActivity(intent: Intent): Instrumentation.ActivityResult? {

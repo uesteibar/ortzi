@@ -13,7 +13,6 @@ import androidx.compose.ui.test.performTextClearance
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.performTouchInput
-import androidx.test.espresso.Espresso
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import org.junit.Assert.assertEquals
@@ -106,7 +105,7 @@ class OrtziPeerAndRenameTest {
         rule.onNodeWithTag("menu_open").assertIsDisplayed()
         rule.onNodeWithTag("menu_new_session").assertIsDisplayed()
         rule.onAllNodes(hasTestTag("menu_rename")).assertCountEquals(0)
-        Espresso.pressBack()
+        rule.pressBack()
         rule.waitUntil(5_000) {
             rule.onAllNodes(hasTestTag("row_menu_sheet")).fetchSemanticsNodes().isEmpty()
         }

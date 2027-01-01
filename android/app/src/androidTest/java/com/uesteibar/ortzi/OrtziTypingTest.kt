@@ -3,6 +3,8 @@ package com.uesteibar.ortzi
 import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
 import androidx.test.espresso.Espresso
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import org.junit.Assert.assertFalse
@@ -15,6 +17,11 @@ import org.junit.runner.RunWith
  */
 @RunWith(AndroidJUnit4::class)
 class OrtziTypingTest : TypingScreen() {
+    private fun keyboardIsOpen(): Boolean = rule.runOnUiThread {
+        ViewCompat.getRootWindowInsets(rule.activity.window.decorView)!!
+            .isVisible(WindowInsetsCompat.Type.ime())
+    }
+
     @Test
     fun closedKeyboard_staysClosedAndOpensWithATap() {
         rule.onNodeWithTag("composer_input").performClick()

@@ -23,9 +23,8 @@ import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.height
 import androidx.compose.ui.unit.width
-import androidx.core.view.ViewCompat
-import androidx.core.view.WindowInsetsCompat
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import org.robolectric.Shadows.shadowOf
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -34,11 +33,6 @@ import org.junit.runner.RunWith
 
 @RunWith(AndroidJUnit4::class)
 class OrtziAttachMenuTest : AttachMenuScreen() {
-    private fun keyboardIsOpen(): Boolean = rule.runOnUiThread {
-        ViewCompat.getRootWindowInsets(rule.activity.window.decorView)!!
-            .isVisible(WindowInsetsCompat.Type.ime())
-    }
-
     private fun openDraft() {
         rule.awaitShown("home_list")
         rule.onNodeWithTag("home_list").performScrollToNode(hasTestTag("bot_toggle_orbit"))
@@ -146,13 +140,18 @@ class OrtziAttachMenuTest : AttachMenuScreen() {
     fun thePhotoArrivesWhenTheScreenIsMadeAnewUnderTheCamera() {
         openById(IDLE)
         val before = rule.activity
-        answer = { intent ->
-            before.recreate()
-            photographed(intent)
-        }
+        // The camera stays open. Robolectric sends an answer only to the screen that asked, so the test
+        // gives it to the screen that is there then, under the request's code, as a phone does.
+        answer = { null }
 
         openMenu()
         rule.onNodeWithTag(CAMERA).performClick()
+        val camera = shadowOf(before).nextStartedActivityForResult
+        rule.activityRule.scenario.recreate()
+        val photo = photographed(camera.intent)
+        rule.runOnUiThread {
+            rule.activity.activityResultRegistry.dispatchResult(camera.requestCode, photo.resultCode, photo.resultData)
+        }
 
         rule.waitUntil(10_000) { names().size == 1 }
         assertTrue("the screen was made anew", rule.activity !== before)
