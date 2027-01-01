@@ -24,7 +24,7 @@ export function Fold({ open, ms = FOLD_MS, ...rest }: Props) {
   return open ? <Folded moves={moves} ms={ms} {...rest} /> : null;
 }
 
-function Folded({ moves, ms, children, className, ref }: Omit<Props, 'open'> & { moves: boolean; ms: number }) {
+export function Folded({ moves, ms, children, className, ref }: Omit<Props, 'open'> & { moves: boolean; ms: number }) {
   const own = useRef<HTMLDivElement>(null);
   const leaving = useLeave({ frames: HIDE, ms, fold: true }, () => true, ref ?? own);
   useLayoutEffect(() => {
@@ -40,4 +40,13 @@ function Folded({ moves, ms, children, className, ref }: Omit<Props, 'open'> & {
       {children}
     </div>
   );
+}
+
+/**
+ * One of a list that grows and shrinks: each new one folds in, and each that goes folds out. Those
+ * that were there when the list was first drawn stand still.
+ */
+export function useNew(keys: readonly string[]) {
+  const [first] = useState(() => new Set(keys));
+  return (key: string) => !first.has(key);
 }

@@ -2,12 +2,15 @@
 import { ListPlus, Pause, Pencil, Trash2 } from 'lucide-react';
 import { useState } from 'react';
 import { useCore, useCoreStore } from '../core';
+import { Fold, Folded, useNew } from '../Fold';
+import { T2_MS } from '../motion';
 import { Composer } from './Composer';
 import { RequestCard } from './RequestCard';
 
 function Tray({ conversationId, onEdit }: { conversationId: string; onEdit(id: string): void }) {
   const store = useCoreStore();
   const queue = useCore((s) => s.conversation!.queue);
+  const isNew = useNew(queue.messages.map((message) => message.id));
   if (!queue.messages.length) return null;
   const Icon = queue.held ? Pause : ListPlus;
   return (
@@ -22,7 +25,7 @@ function Tray({ conversationId, onEdit }: { conversationId: string; onEdit(id: s
       </span>
       <div className="tray-items">
         {queue.messages.map((message) => (
-          <div className="qi" key={message.id}>
+          <Folded className="qi" key={message.id} moves={isNew(message.id)} ms={T2_MS}>
             <span className="qt cut">{message.text}</span>
             <button
               type="button"
@@ -48,7 +51,7 @@ function Tray({ conversationId, onEdit }: { conversationId: string; onEdit(id: s
             >
               <Trash2 size={15} />
             </button>
-          </div>
+          </Folded>
         ))}
       </div>
       {queue.held && (
@@ -88,6 +91,7 @@ export function Foot({ conversationId }: { conversationId: string }) {
     (s) => s.conversation!.queue.messages.find((m) => m.id === editingId) ?? null,
   );
   const archived = useCore((s) => s.conversation!.archive.archived);
+  const queued = useCore((s) => s.conversation!.queue.messages.length > 0);
   if (archived) {
     return (
       <div className="foot">
@@ -101,7 +105,9 @@ export function Foot({ conversationId }: { conversationId: string }) {
     <div className="foot">
       <div className="foot-in">
         <RequestCard conversationId={conversationId} />
-        <Tray conversationId={conversationId} onEdit={setEditingId} />
+        <Fold open={queued} ms={T2_MS}>
+          <Tray conversationId={conversationId} onEdit={setEditingId} />
+        </Fold>
         <Composer
           conversationId={conversationId}
           editing={editing}

@@ -109,7 +109,8 @@ export const SINK: Keyframe[] = [
   { opacity: 0, transform: 'translateY(6px)' },
 ];
 
-export type Leave = { frames: Keyframe[]; ms: number; fold?: boolean };
+/** `frames` can be made from the element as it is when it goes. */
+export type Leave = { frames: Keyframe[] | ((node: HTMLElement) => Keyframe[]); ms: number; fold?: boolean };
 
 export const DROPS: Leave = { frames: DROP, ms: T1_MS };
 export const SINKS: Leave = { frames: SINK, ms: 160 };
@@ -134,7 +135,8 @@ export function leaveFrom(node: HTMLElement, { frames, ms, fold: folds }: Leave)
   queueMicrotask(() => {
     if (node.isConnected || !parent.isConnected) return;
     parent.insertBefore(copy, next?.parentNode === parent ? next : null);
-    const motions = [copy.animate(frames, { duration: ms, easing: EASE_OUT, fill: 'forwards' })];
+    const made = typeof frames === 'function' ? frames(copy) : frames;
+    const motions = [copy.animate(made, { duration: ms, easing: EASE_OUT, fill: 'forwards' })];
     if (folds) motions.push(shrink(copy, ms)!);
     const gone = () => copy.remove();
     void Promise.all(motions.map((motion) => motion.finished)).then(gone, gone);

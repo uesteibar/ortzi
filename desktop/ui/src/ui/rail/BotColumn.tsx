@@ -1,12 +1,13 @@
 // Column 1: a rail of faces (default) or a list of tall bot rows. It never holds sessions.
 import { Menu, Plus, Search } from 'lucide-react';
-import { useContext, useRef } from 'react';
+import { useContext, useLayoutEffect, useRef, useState } from 'react';
 import { useCore } from '../core';
 import { TopStrip } from '../frame';
 import { chord, shiftChord } from '../keys';
 import { LeavingContext } from '../leaving';
 import { setPrefs, usePrefs } from '../prefs';
-import { finder } from '../screen';
+import { play, reducedMotion } from '../motion';
+import { finder, signedIn } from '../screen';
 import { UpdateLine } from '../update/UpdateLine';
 import { BotRow } from './BotRow';
 import { NeedsYou } from './NeedsYou';
@@ -19,6 +20,35 @@ import { useSlide } from './useSlide';
 
 export const toggleBots = () => setPrefs((p) => ({ bots: p.bots === 'rail' ? 'list' : 'rail' }));
 
+const ARRIVE_MS = 240;
+const NEXT_MS = 40;
+/** All of them are in within 0.6 s: the rest come with this one. */
+const LAST_AT = 9;
+const RISE: Keyframe[] = [
+  { opacity: 0, transform: 'translateY(6px)' },
+  { opacity: 1, transform: 'none' },
+];
+
+/**
+ * After a sign-in, the first bots come in one after the other, then their signs open. At a start
+ * with the last list nothing moves. Gives whether the signs wait.
+ */
+function useArrival(list: React.RefObject<HTMLElement | null>, count: number) {
+  const signs = signedIn.use();
+  const [hushed, setHushed] = useState(() => signs && !reducedMotion());
+  useLayoutEffect(() => {
+    if (!signs || !count) return;
+    signedIn.set(false);
+    if (reducedMotion()) return;
+    const rows = list.current!.querySelectorAll('[data-bot]');
+    rows.forEach((row, at) => play(row, RISE, ARRIVE_MS, { delay: Math.min(at, LAST_AT) * NEXT_MS }));
+    const landed = Math.min(rows.length - 1, LAST_AT) * NEXT_MS + ARRIVE_MS;
+    const timer = setTimeout(() => setHushed(false), landed);
+    return () => clearTimeout(timer);
+  }, [signs, count, list]);
+  return hushed;
+}
+
 export function BotColumn() {
   const bots = useCore((s) => s.roster?.bots);
   const pinned = useCore((s) => !!s.roster?.pinned.length);
@@ -27,6 +57,7 @@ export function BotColumn() {
   const list = useRef<HTMLElement>(null);
   // The heading over the bots comes and goes with the pins, and moves them all at once.
   useSlide(list, bots?.map((bot) => bot.id).join(' ') ?? '', `${shape} ${pinned}`);
+  const hushed = useArrival(list, bots?.length ?? 0);
   const { card, handlers, hide } = useRailCard();
   const leaving = useContext(LeavingContext);
 
@@ -75,7 +106,7 @@ export function BotColumn() {
         {/* Alone in the column, the bots need no heading. */}
         {!rail && pinned && <h2 className="sec-h">Bots</h2>}
         {bots?.map((bot, index) => (
-          <BotRow key={bot.id} bot={bot} index={index} rail={rail} card={handlers} />
+          <BotRow key={bot.id} bot={bot} index={index} rail={rail} card={handlers} hushed={hushed} />
         ))}
       </section>
       <div className="c1foot">
