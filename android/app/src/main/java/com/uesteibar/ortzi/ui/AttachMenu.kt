@@ -258,9 +258,10 @@ private fun AttachLayer(button: AttachButton, onChoose: (AttachRow) -> Unit) {
     Box(
         Modifier.layout { measurable, constraints ->
             val menu = measurable.measure(constraints.copy(minWidth = 0, minHeight = 0))
-            // 2 dp inside the composer, and 10 dp over the circle of the paperclip.
+            // As the demo: 2 dp inside the composer, and 18 dp over the circle of the paperclip,
+            // which is 10 dp over the closed composer.
             val left = button.bounds.left - 1.dp.toPx()
-            val top = button.bounds.top - 6.dp.toPx() - menu.height
+            val top = button.bounds.top - 14.dp.toPx() - menu.height
             layout(constraints.maxWidth, constraints.maxHeight) {
                 menu.place(left.roundToInt(), top.roundToInt().coerceAtLeast(0))
             }

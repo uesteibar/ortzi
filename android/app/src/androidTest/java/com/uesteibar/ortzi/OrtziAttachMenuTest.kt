@@ -251,7 +251,8 @@ class OrtziAttachMenuTest {
         assertEquals(196f, menu.width.value, 1f)
         assertEquals("inside the composer", 2f, (menu.left - bounds("composer_box").left).value, 1f)
         // The circle of the paperclip stands 4 dp inside its 48 dp target.
-        assertEquals("over the circle", 10f, (clip.top + 4.dp - menu.bottom).value, 1f)
+        // As the demo draws it: 10 dp over the closed composer.
+        assertEquals("over the circle", 18f, (clip.top + 4.dp - menu.bottom).value, 1f)
         assertTrue("it lies over the field", menu.bottom > bounds(INPUT).top)
     }
 

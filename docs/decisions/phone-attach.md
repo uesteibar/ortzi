@@ -6,6 +6,8 @@ What the paperclip of the phone offers, and what happens to a picture. `docs/des
 **Decided by the owner**
 
 - **A menu at the paperclip,** not a sheet: the keyboard stays up. Photos, Camera, Files.
+- **The menu stands as the demo draws it,** its lower edge 10 dp over the closed composer, which is
+  18 dp over the circle of the paperclip.
 
 **Where `docs/design.md` leaves it open**
 
