@@ -362,23 +362,28 @@ class OrtziState(
         }
     }
 
-    private fun createGatewayCore(listener: CoreListener, gateway: StoredGateway): CoreClient =
-        RealCoreClient(
+    /** The core keeps the last roster in the app's private folder, which no backup takes. */
+    private fun createGatewayCore(listener: CoreListener, gateway: StoredGateway): CoreClient {
+        val folder = appContext.noBackupFilesDir.absolutePath
+        return RealCoreClient(
             when (val auth = gateway.auth) {
                 is GatewayAuth.Password -> OrtziCore.gatewayWithPassword(
                     listener,
                     gateway.address,
                     auth.username,
                     auth.password,
+                    folder,
                 )
 
                 is GatewayAuth.Token -> OrtziCore.gateway(
                     listener,
                     gateway.address,
                     auth.token,
+                    folder,
                 )
             },
         )
+    }
 
     private fun startStoredGateway(stored: StoredGateway) {
         val gen = ++coreGeneration
@@ -530,6 +535,8 @@ class OrtziState(
 
     fun disconnect() {
         credentialsStore.clear()
+        // What was kept for the next start goes with the gateway, before the core is closed.
+        core?.let { active -> coreWorker.enqueue { safeCore { active.forgetRoster() } } }
         closeActiveCores()
         resetSessionUi()
         discardShare()
@@ -611,7 +618,9 @@ class OrtziState(
                     if (link != ConnectionState.ONLINE && link != this@OrtziState.roster?.connection?.state) {
                         loadingOlderConversationId = null
                     }
+                    val waited = openConversationId?.takeIf { conversation?.id != it && listed(it) }
                     this@OrtziState.roster = roster
+                    if (waited != null && !listed(waited)) leaveIfGone(waited)
                     if (roster.bots.none { it.id == allSessions?.botId }) closeAllSessions()
                     refreshActiveDraft()
                 }
@@ -1359,6 +1368,27 @@ class OrtziState(
                         showRefused(refusedReason)
                     }
                 }
+            }
+        }
+    }
+
+    /**
+     * A chat that he asked for has left the lists before it came. It may be archived, and then it
+     * still comes. A gateway can also be without it, when the list that showed it was the one kept
+     * from the last run: then he is not left waiting for it.
+     */
+    private fun leaveIfGone(conversationId: String) {
+        val active = core ?: return
+        val gen = coreGeneration
+        coreWorker.enqueue {
+            if (gen != coreGeneration) return@enqueue
+            try {
+                active.openConversation(conversationId)
+            } catch (_: OrtziException.NotFound) {
+                postMain {
+                    if (gen == coreGeneration && openConversationId == conversationId) closeConversation()
+                }
+            } catch (_: OrtziException) {
             }
         }
     }
