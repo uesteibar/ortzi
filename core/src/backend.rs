@@ -320,6 +320,9 @@ pub(crate) type Stopper = Box<dyn FnOnce() -> Result<(), OrtziError> + Send>;
 /// Writes what is to be kept of the state on the device.
 pub(crate) type Keeping = Box<dyn FnOnce() + Send>;
 
+/// Waits until what he wrote has had its answer.
+pub(crate) type Finishing = Box<dyn FnOnce() + Send>;
+
 pub(crate) trait Backend: Send {
     /// What is to be kept of the state now, for the next start. The core calls it without a lock
     /// held, as it writes a file.
@@ -329,6 +332,12 @@ pub(crate) trait Backend: Send {
 
     /// Deletes what was kept, and keeps nothing from now on.
     fn forget(&mut self) {}
+
+    /// For a core that is about to end with its process. The core calls it without a lock held,
+    /// as the writes need it.
+    fn finishing(&mut self) -> Option<Finishing> {
+        None
+    }
 
     /// How a voice note for this bot becomes text. The core calls the transcriber without a lock
     /// held, as it may wait for the gateway.

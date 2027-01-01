@@ -1039,6 +1039,17 @@ impl OrtziCore {
         )
     }
 
+    /// For a shell whose process ends without dropping the core. Waits, a few seconds at most,
+    /// until what he wrote has had its answer from the gateway, and writes what the next start
+    /// shows. Not to be called from the listener, which is called where the writes are made.
+    pub fn finish(&self) {
+        let finishing = lock(&self.inner).backend.finishing();
+        if let Some(wait) = finishing {
+            wait();
+        }
+        self.keep();
+    }
+
     /// Writes what the next start shows, if there is anything new to keep.
     pub(crate) fn keep(&self) {
         let keeping = {
@@ -1530,7 +1541,7 @@ impl OrtziCore {
     pub fn open_conversation(&self, conversation_id: String) -> Result<(), OrtziError> {
         self.run(|inner, now_ms| {
             inner.open(&conversation_id)?;
-            inner.publish(now_ms);
+            // Before the snapshot goes out, which `run` does: a load forgets what it reads again.
             inner.command(Command::Load { conversation_id }, now_ms);
             Ok(())
         })

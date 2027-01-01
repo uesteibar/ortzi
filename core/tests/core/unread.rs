@@ -177,7 +177,8 @@ fn a_chat_that_he_leaves_before_it_is_read_again_stays_read() {
     wait_for("the unread mark", || harness.bot("alpha").chat.unread);
     {
         let mut state = gateway.state.lock().unwrap();
-        state.holding = vec!["session.transcript".to_string()];
+        // The mark that is asked again after he left waits too: the page alone must not turn it.
+        state.holding = vec!["session.transcript".to_string(), READ_MARK.to_string()];
         // Not a reply, to show when the page that is held has arrived.
         let rows = state.rows.get_mut(CHAT).unwrap().as_array_mut().unwrap();
         rows.push(at(7, "user", "Thanks.", 10.0));
@@ -188,12 +189,42 @@ fn a_chat_that_he_leaves_before_it_is_read_again_stays_read() {
         !gateway.state.lock().unwrap().held.is_empty()
     });
     harness.core.close_conversation(CHAT.into()).unwrap();
-    gateway.release();
+    gateway.let_go(false);
 
     wait_for("the page that was held", || {
         harness.conversation(CHAT).items.len() == 7
     });
     assert!(!harness.bot("alpha").chat.unread);
+}
+
+/// The row of the session in the roster.
+fn listed(harness: &Harness) -> ortzi_core::SessionRow {
+    harness.session("alpha", SESSION).expect("the session")
+}
+
+#[test]
+fn a_chat_that_he_leaves_before_its_first_rows_stays_read() {
+    let gateway = marked(SESSION, true, 100.0);
+    gateway.state.lock().unwrap().holding = vec!["session.transcript".to_string()];
+    let harness = connect(&gateway);
+    wait_for("the bot", || !harness.roster().bots.is_empty());
+    wait_for("the unread mark", || {
+        let row = harness.session("alpha", SESSION);
+        row.is_some_and(|row| row.unread)
+    });
+
+    harness.core.open_conversation(SESSION.into()).unwrap();
+    wait_for("the read of the chat", || {
+        !gateway.state.lock().unwrap().held.is_empty()
+    });
+    harness.core.close_conversation(SESSION.into()).unwrap();
+    assert_eq!(written(&gateway), (SESSION.to_string(), false));
+    gateway.release();
+
+    wait_for("the page that was held", || {
+        !harness.conversation(SESSION).items.is_empty()
+    });
+    assert!(!listed(&harness).unread);
 }
 
 #[test]

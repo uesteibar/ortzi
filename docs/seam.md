@@ -247,6 +247,8 @@ detail, disabled }`. A shell draws the rows and sends the choice of one with `se
 no rule of its own.
 
 - It is null until the gateway said how the bot and the chat are set. A shell then shows no value.
+  In a session or a bot chat that is opened it is null again from the first snapshot until the
+  switch is read again, so what was read before is not shown as read now.
 - In a bot chat the rows are `manual`, `smart` and `off`, and set the mode of the bot, which every
   chat of the bot follows. In a session and its draft they are `ask` and `off`, and set the switch
   of that chat. A bot set to `off` disables `ask`, with the reason in `detail`; `off` is in use then,
@@ -599,7 +601,8 @@ empty list draws no meter. A change of it is a new roster.
   ends in an open one, and for `markRead` and `markUnread`; while offline nothing is written. A
   session that was never marked counts as read by the gateway: for it the core remembers, until it
   stops. `firstNewItemId` is the first reply newer than the mark among the loaded items; a reply
-  that he saw begin counts as seen. A bot chat's mark is asked for after the roster is out, at a
+  that he saw begin counts as seen. A chat that is closed before its messages came is read up to
+  what the roster listed. A bot chat's mark is asked for after the roster is out, at a
   connect and then only after a new message, a turn that ends or a mark of this device, so its
   unread mark can follow as a roster change.
 - A project that the gateway made from a folder shows only with a session in it.
@@ -678,7 +681,10 @@ of the last run at once. The fixture keeps nothing.
   answers), and of each conversation its ids, title, time, unread, pinned and archived, and the
   last line of a bot chat. No message, request, status, task, folder, quota, model or
   credential, and of the address only a hash with the user. It is written when what it holds has
-  changed, at most every 2 seconds, and when the core is dropped. A file that is broken, of another
+  changed: as soon as the first whole listing of a run is in, then at most every 2 seconds, and
+  when the core is dropped. A shell whose process ends without dropping the core calls `finish()`
+  first (the Mac app as it quits, and `ortzi send` and `open`), which also waits, 5 seconds at most,
+  until what was asked for has had its answer from the gateway. A file that is broken, of another
   version or of another gateway or user is no file.
 
 ## The dev bridge

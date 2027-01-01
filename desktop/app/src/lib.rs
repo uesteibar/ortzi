@@ -17,7 +17,7 @@ use ortzi_core::OrtziError;
 use ortzi_core::bridge::Begun;
 use serde_json::Value;
 use tauri::ipc::{Invoke, InvokeBody, InvokeError};
-use tauri::{AppHandle, Builder, Emitter, Manager, Runtime, State};
+use tauri::{AppHandle, Builder, Emitter, Manager, RunEvent, Runtime, State};
 
 use crate::links::Browser;
 use crate::session::{Emit, Session, Status};
@@ -157,7 +157,13 @@ pub fn run() -> tauri::Result<()> {
             app.manage(Arc::new(session));
             Ok(())
         })
-        .run(tauri::generate_context!())
+        .build(tauri::generate_context!())?
+        .run(|app, event| {
+            if let RunEvent::Exit = event {
+                app.state::<Arc<Session>>().quit();
+            }
+        });
+    Ok(())
 }
 
 #[cfg(test)]

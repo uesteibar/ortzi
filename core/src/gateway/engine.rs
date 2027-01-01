@@ -10,7 +10,7 @@ use futures_util::future::{join_all, try_join_all};
 use futures_util::stream::{FuturesUnordered, StreamExt};
 use serde::Deserialize;
 use serde_json::{Value, json};
-use tokio::sync::{Notify, mpsc};
+use tokio::sync::{Notify, mpsc, watch};
 use tokio::task::{AbortHandle, JoinHandle};
 use tokio::time::{MissedTickBehavior, interval, sleep_until};
 use uuid::Uuid;
@@ -74,9 +74,10 @@ pub(super) const SILENCE: Duration = Duration::from_secs(10);
 pub(super) const CHECK: Duration = Duration::from_secs(2);
 pub(super) const SLEEP: Duration = Duration::from_secs(2);
 pub(super) const KEEP_GAP: Duration = Duration::from_secs(2);
-/// The gateway tells of changed sessions at most every 2 s, and only when they differ from what
-/// it told last: one that is undone within that is never told. It looks every 0.5 s.
-pub(super) const NOTICE_WINDOW: Duration = Duration::from_secs(4);
+/// The gateway keeps its list of sessions for 5 s, and can keep one that was read while a write
+/// landed. It also tells of changed sessions at most every 2 s, and only when they differ from
+/// what it told last: one that is undone within that is never told.
+pub(super) const NOTICE_WINDOW: Duration = Duration::from_secs(6);
 
 const STARTING: &str = "The gateway is starting";
 const UNREACHABLE: &str = "The gateway cannot be reached";
@@ -100,7 +101,7 @@ pub(super) mod quota;
 pub(super) mod roster;
 pub(super) mod said;
 pub(super) use approvals::Changing;
-use roster::{Bots, Rows};
+use roster::Bots;
 
 /// What the core asks for.
 pub(crate) enum Order {
@@ -112,6 +113,8 @@ pub(crate) enum Order {
     Resume,
     /// Read the quota anew.
     RefreshQuota,
+    /// Answers once what he wrote before it has had its answer from the gateway.
+    Finish(Sender<()>),
     SearchMessages {
         number: u64,
         query: String,
@@ -410,6 +413,25 @@ enum Note {
         submission_id: String,
         text: String,
     },
+}
+
+/// His writes that are on their way to the gateway. Each one holds an end of the channel while
+/// it runs, so that whoever ends the core can wait until none is left.
+#[derive(Clone, Default)]
+struct Writes(watch::Sender<()>);
+
+impl Writes {
+    fn spawn(&self, write: impl Future<Output = ()> + Send + 'static) -> JoinHandle<()> {
+        let under_way = self.0.subscribe();
+        tokio::spawn(async move {
+            write.await;
+            drop(under_way);
+        })
+    }
+
+    async fn done(&self) {
+        self.0.closed().await;
+    }
 }
 
 /// A connected gateway.
@@ -1115,12 +1137,12 @@ impl Gateway {
     async fn listing(
         &self,
         asked: Bots,
-        rows: Rows,
+        known: Vec<String>,
         listed: HashMap<String, i64>,
         first: Option<u64>,
     ) -> Result<Listing, LinkError> {
         let started = Instant::now();
-        let (profiles, read, sessions) = self.sessions_of(asked, &rows, &listed).await?;
+        let (profiles, read, sessions) = self.sessions_of(asked, &known, &listed).await?;
         let read_bots = profiles.iter().filter(|p| read.has(&p.name));
         let names: Vec<String> = read_bots.map(|p| p.name.clone()).collect();
         // The tree of all profiles at once folds equal folders into one project, so an empty
@@ -1372,6 +1394,7 @@ pub(crate) struct Engine {
     /// The last ask of each conversation that the next one waits for: a change of a setting, or
     /// a message behind one.
     in_line: HashMap<String, JoinHandle<()>>,
+    writes: Writes,
     marks: HashMap<String, Mark>,
     /// Which followed conversations are on their way to be let go.
     idle: follow::Idle,
@@ -1390,10 +1413,12 @@ pub(crate) struct Engine {
     stale: Bots,
     /// The ones that the listing under way reads.
     reading: Bots,
-    /// The bots that he wrote to, and when their part of the roster is read once more: a change
-    /// that undoes a write of his soon is not told.
+    /// The bots that changed, by a write of his or as the gateway told, and when their part of the
+    /// roster is read once more: the reading that follows at once may not show what holds.
     settling: Option<(Instant, Bots)>,
-    rows: Rows,
+    /// Those that changed while that reading waited. They are read once more after it, so that a
+    /// bot that goes on changing does not put it off.
+    changed_since: Bots,
     refreshing: bool,
     polling: bool,
     /// The models of the bots are asked for.
@@ -1435,6 +1460,7 @@ impl Engine {
             joining: HashMap::new(),
             unnamed: Vec::new(),
             in_line: HashMap::new(),
+            writes: Writes::default(),
             marks: HashMap::new(),
             idle: follow::Idle::default(),
             tasks: tasks::Reads::default(),
@@ -1446,7 +1472,7 @@ impl Engine {
             stale: Bots::All,
             reading: Bots::default(),
             settling: None,
-            rows: Rows::default(),
+            changed_since: Bots::default(),
             refreshing: false,
             polling: false,
             models_read: false,
@@ -1470,8 +1496,8 @@ impl Engine {
         });
     }
 
-    /// Runs until the core is gone.
-    pub async fn run(mut self, mut orders: mpsc::UnboundedReceiver<Order>) {
+    /// Runs until the core is gone, and until what he wrote with it has had its answer.
+    pub async fn run(mut self, mut orders: mpsc::UnboundedReceiver<(Order, Arc<OrtziCore>)>) {
         let (notes, mut inbox) = mpsc::unbounded_channel();
         self.dial(&notes);
         // It stays after a loss, so that what was under way can still say that it failed.
@@ -1482,11 +1508,14 @@ impl Engine {
         loop {
             tokio::select! {
                 order = orders.recv() => {
-                    let (Some(order), Some(core)) = (order, self.core.upgrade()) else {
-                        return;
+                    let Some((order, core)) = order else {
+                        break;
                     };
                     let reached = gateway.as_ref().filter(|_| self.online);
-                    let asks = !matches!(order, Order::Wake | Order::Pause | Order::Resume);
+                    let asks = !matches!(
+                        order,
+                        Order::Wake | Order::Pause | Order::Resume | Order::Finish(_)
+                    );
                     if asks && self.pause.on && reached.is_none() {
                         self.reach_out(&core, &notes);
                     }
@@ -1500,13 +1529,19 @@ impl Engine {
                         // Nothing is tried while paused.
                         Order::Wake if self.pause.on => {}
                         Order::Wake => self.wake(&core, reached),
+                        // A gap that holds nothing of his has nothing to wait for.
+                        Order::Finish(_)
+                            if self.gap.as_ref().is_some_and(|gap| gap.held.is_empty()) =>
+                        {
+                            self.order(&core, reached, order);
+                        }
                         _ if self.gap.is_some() => self.hold(&core, order),
                         _ => self.order(&core, reached, order),
                     }
                 }
                 note = inbox.recv() => {
                     let (Some(note), Some(core)) = (note, self.core.upgrade()) else {
-                        return;
+                        break;
                     };
                     match note {
                         // Of a try that was given up.
@@ -1544,7 +1579,7 @@ impl Engine {
                 // Paused, there is nothing to wake for but the end of a gap.
                 _ = tick.tick(), if !self.pause.on || self.gap.is_some() => {
                     let Some(core) = self.core.upgrade() else {
-                        return;
+                        break;
                     };
                     if self.pause.on {
                         if self.gap_over() {
@@ -1581,6 +1616,7 @@ impl Engine {
                 }
             }
         }
+        self.writes.done().await;
     }
 
     fn dial(&mut self, notes: &mpsc::UnboundedSender<Note>) {
@@ -1976,7 +2012,7 @@ impl Engine {
         });
         let gateway = gateway.clone();
         let conversation_id = conversation_id.to_string();
-        tokio::spawn(async move {
+        self.writes.spawn(async move {
             if let Some(unread) = unread {
                 let change = Change::unread(unread);
                 if let Err(error) = gateway.mutate(&profile, &conversation_id, &change).await {
@@ -2047,6 +2083,13 @@ impl Engine {
         match order {
             // Handled by the loop.
             Order::Wake | Order::Pause | Order::Resume => {}
+            Order::Finish(done) => {
+                let writes = self.writes.clone();
+                tokio::spawn(async move {
+                    writes.done().await;
+                    let _ = done.send(());
+                });
+            }
             Order::RefreshQuota => self.wish_quota(core),
             Order::SearchMessages { number, query } => {
                 self.search_messages(core, gateway, number, query);
@@ -2060,11 +2103,13 @@ impl Engine {
             Order::ReadCatalog { scope } => self.read_catalog(gateway, scope),
             Order::Load { conversation_id } => {
                 self.followed.insert(conversation_id.clone());
-                // It is read again, unless a catch up that reads it is on its way.
-                if !self.joining.contains_key(&conversation_id) {
-                    self.forget_switch(core, &conversation_id);
-                }
+                let joining = self.joining.contains_key(&conversation_id);
                 match gateway {
+                    Some(gateway) if joining => {
+                        if let Some(profile) = self.sessions().profile(&conversation_id) {
+                            gateway.read_switch_again(profile, &conversation_id);
+                        }
+                    }
                     Some(gateway) => self.catch_up(gateway, conversation_id),
                     // It is taken up when the gateway is back.
                     None => core.update(|world, _, _| {
@@ -2201,7 +2246,7 @@ impl Engine {
                 generation,
             } => match self.reach(gateway, &conversation_id) {
                 (Some(gateway), Some(profile)) => {
-                    tokio::spawn(async move {
+                    self.writes.spawn(async move {
                         gateway.stop(&profile, &conversation_id, generation).await;
                     });
                 }
@@ -2271,7 +2316,7 @@ impl Engine {
                 let live_id = self.tasks.live_id(&conversation_id).map(str::to_string);
                 match self.reach(gateway, &conversation_id) {
                     (Some(gateway), Some(profile)) => {
-                        tokio::spawn(async move {
+                        self.writes.spawn(async move {
                             // A new connection does not know it before the session is taken up.
                             let live_id = match live_id {
                                 Some(live_id) => Ok(live_id),
@@ -2305,7 +2350,7 @@ impl Engine {
                 reply,
             } => match self.reach(gateway, &conversation_id) {
                 (Some(gateway), Some(profile)) => {
-                    tokio::spawn(async move {
+                    self.writes.spawn(async move {
                         let done = gateway.mutate(&profile, &conversation_id, &change).await;
                         let _ = reply.send(done.is_ok());
                     });
@@ -2356,7 +2401,7 @@ impl Engine {
                         params["cwd_explicit"] = true.into();
                     }
                     let gateway = gateway.clone();
-                    tokio::spawn(async move {
+                    self.writes.spawn(async move {
                         let _ = reply.send(gateway.create(params).await.ok());
                     });
                 }
@@ -2406,7 +2451,7 @@ impl Engine {
                 generation,
             } => match self.reach(gateway, &conversation_id) {
                 (Some(gateway), Some(profile)) => {
-                    tokio::spawn(async move {
+                    self.writes.spawn(async move {
                         let sent = gateway
                             .respond(
                                 &profile,
@@ -2440,7 +2485,7 @@ impl Engine {
             },
             Order::ResumeQueue { conversation_id } => match self.reach(gateway, &conversation_id) {
                 (Some(gateway), Some(profile)) => {
-                    tokio::spawn(async move {
+                    self.writes.spawn(async move {
                         gateway.resume_queue(&profile, &conversation_id).await;
                     });
                 }
@@ -2477,7 +2522,7 @@ impl Engine {
         let before = self.in_line.remove(conversation_id);
         let before = before.filter(|before| !before.is_finished());
         let waited_for = waited_for || before.is_some();
-        let task = tokio::spawn(async move {
+        let task = self.writes.spawn(async move {
             if let Some(before) = before {
                 let _ = before.await;
             }
@@ -2667,6 +2712,7 @@ impl Engine {
                 }
                 let signal = event.signal();
                 if let Signal::RosterChanged(bots) = signal {
+                    self.settle(bots.clone());
                     self.stale.add(bots);
                     return;
                 }
@@ -2702,8 +2748,6 @@ impl Engine {
                 let profiles = &self.profiles;
                 self.statuses.retain(|bot, _| profiles.contains(bot));
                 self.statuses.extend(listing.statuses.clone());
-                self.rows
-                    .listed(&listing.profiles, &listing.read, &listing.sessions);
                 for (bot, _, sessions) in &listing.at_work {
                     self.at_work.answered(bot, !sessions.is_empty());
                 }
@@ -2722,6 +2766,7 @@ impl Engine {
                         Some((chat.id.clone(), p.name.clone(), last_ms))
                     })
                     .collect();
+                let had_whole = self.sessions().is_whole();
                 let read = core.update(|world, is_open, now_ms| {
                     let read = self
                         .sessions()
@@ -2735,6 +2780,10 @@ impl Engine {
                 });
                 if first {
                     self.go_online(core, gateway);
+                }
+                // The first of the run is kept now: a quit or a kill may not wait for the tick.
+                if !had_whole {
+                    core.keep();
                 }
                 for id in read {
                     self.read(gateway, id);
@@ -2914,7 +2963,7 @@ impl Engine {
                 self.tasks.stirred(&id);
                 let _ = reply.send(stopped);
             }
-            Note::Wrote(bot) => self.settle(&bot),
+            Note::Wrote(bot) => self.settle(Bots::one(&bot)),
             Note::Pinned {
                 conversation_id,
                 pinned,
@@ -3102,29 +3151,30 @@ impl Engine {
             self.refreshed = Instant::now();
             let gateway = gateway.clone();
             let listed = self.sessions().listed();
-            let rows = self.rows.clone();
+            let known = self.profiles.clone();
             let link = self.link;
             let first = (!self.listed).then_some(link);
             tokio::spawn(async move {
-                let listing = gateway.listing(asked, rows, listed, first).await;
+                let listing = gateway.listing(asked, known, listed, first).await;
                 gateway.note(Note::Listed(link, listing.map(Box::new)));
             });
         }
     }
 
-    fn settle(&mut self, bot: &str) {
-        let mut bots = self
-            .settling
-            .take()
-            .map_or_else(Bots::default, |(_, bots)| bots);
-        bots.add(Bots::one(bot));
-        self.settling = Some((Instant::now() + self.timing.notice_window, bots));
+    fn settle(&mut self, changed: Bots) {
+        if self.settling.is_some() {
+            self.changed_since.add(changed);
+        } else if !changed.is_none() {
+            self.settling = Some((Instant::now() + self.timing.notice_window, changed));
+        }
     }
 
     fn tick(&mut self, gateway: &Gateway) {
         let now = Instant::now();
         if let Some((_, bots)) = self.settling.take_if(|(due, _)| *due <= now) {
             self.stale.add(bots);
+            let since = std::mem::take(&mut self.changed_since);
+            self.settle(since);
         }
         self.list(gateway);
         if !self.polling && !self.profiles.is_empty() && self.polled.elapsed() >= self.timing.poll {
