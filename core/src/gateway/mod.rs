@@ -27,7 +27,7 @@ mod web;
 mod wire;
 mod words;
 
-use std::sync::{Arc, Mutex, MutexGuard};
+use std::sync::{Arc, Mutex, MutexGuard, OnceLock, Weak};
 use std::thread;
 use std::time::Duration;
 
@@ -45,8 +45,8 @@ use self::link::{Address, Credential};
 use self::session::Sessions;
 use self::tasks::Stopped;
 use crate::backend::{
-    Backend, Chunk, Command, Event, Keeping, PictureReader, Pinner, Renamer, SessionMaker, Stager,
-    Stopper, Transcriber,
+    Backend, Chunk, Command, Event, Finishing, Keeping, PictureReader, Pinner, Renamer,
+    SessionMaker, Stager, Stopper, Transcriber,
 };
 use crate::handle::{NOT_BUILT, refused};
 use crate::state::{Conv, World};
@@ -68,6 +68,9 @@ const _: () = assert!(CREATE_PATIENCE.as_secs() > link::TIMEOUT.as_secs());
 const TRANSCRIBE_PATIENCE: Duration = Duration::from_secs(25);
 const NOT_TRANSCRIBED: &str = "The gateway could not transcribe the note";
 const RENAME_PATIENCE: Duration = Duration::from_secs(4);
+/// How long an app that quits waits for what he wrote. A write takes far less, and with no
+/// gateway a longer wait would look like a quit that hangs.
+const FINISH_PATIENCE: Duration = Duration::from_secs(5);
 /// The longest title that the gateway takes.
 const TITLE_LIMIT: usize = 100;
 const TITLE_TOO_LONG: &str = "A name has 100 characters at most";
@@ -84,9 +87,26 @@ const BAD_ADDRESS: &str = "A gateway needs an http or https address and a token"
 const BAD_PASSWORD_ADDRESS: &str =
     "A gateway needs an http or https address, a username and a password";
 
+/// The way from the core to its engine. An order holds the core until the engine has taken it, so
+/// a core that is closed right after he asked for something is still there to send it.
+#[derive(Clone)]
+struct Orders {
+    sender: mpsc::UnboundedSender<(Order, Arc<OrtziCore>)>,
+    /// Set as soon as the core is built.
+    core: Arc<OnceLock<Weak<OrtziCore>>>,
+}
+
+impl Orders {
+    /// Fails when the core or its engine is gone.
+    fn send(&self, order: Order) -> Result<(), ()> {
+        let core = self.core.get().and_then(Weak::upgrade).ok_or(())?;
+        self.sender.send((order, core)).map_err(|_| ())
+    }
+}
+
 struct GatewayBackend {
     sessions: Arc<Mutex<Sessions>>,
-    orders: mpsc::UnboundedSender<Order>,
+    orders: Orders,
     /// How long a loss is not said.
     gap: Duration,
     /// Where the roster is kept, if the shell gave a folder.
@@ -217,6 +237,17 @@ impl Backend for GatewayBackend {
         if let Some(keeper) = &self.keeper {
             keeper.forget();
         }
+    }
+
+    fn finishing(&mut self) -> Option<Finishing> {
+        let orders = self.orders.clone();
+        Some(Box::new(move || {
+            let (done, finished) = std::sync::mpsc::channel();
+            if orders.send(Order::Finish(done)).is_ok() {
+                // A gap that does not end drops the sender, or the wait runs out.
+                let _ = finished.recv_timeout(FINISH_PATIENCE);
+            }
+        }))
     }
 
     fn command(&mut self, world: &mut World, command: Command, now_ms: i64) -> Vec<Event> {
@@ -811,7 +842,12 @@ fn connect(
     timing: GatewayTiming,
 ) -> Result<Arc<OrtziCore>, OrtziError> {
     let sessions = Arc::new(Mutex::new(Sessions::default()));
-    let (orders, inbox) = mpsc::unbounded_channel();
+    let (sender, inbox) = mpsc::unbounded_channel();
+    let orders = Orders {
+        sender,
+        core: Arc::default(),
+    };
+    let held = orders.core.clone();
     let folder = folder.filter(|folder| !folder.is_empty());
     let keeper = folder.map(|folder| Arc::new(Keeper::new(&folder, address.identity())));
     let kept = keeper.as_ref().and_then(|keeper| keeper.read());
@@ -824,6 +860,7 @@ fn connect(
         kept,
     };
     let core = OrtziCore::start(listener, clock, Box::new(backend));
+    held.set(Arc::downgrade(&core)).expect("it is set once");
     let mut engine = Engine::new(Arc::downgrade(&core), sessions, address, timing);
     if returning {
         engine.return_to_kept();

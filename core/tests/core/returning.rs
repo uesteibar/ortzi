@@ -545,3 +545,31 @@ fn a_refused_credential_is_said_in_the_gap_and_a_wake_does_not_try_it_again() {
     assert_eq!(get(&gateway, |state| state.dials), dials);
     assert!(is(&harness, ConnectionState::Offline));
 }
+
+/// Quits on a thread of its own, and says when that is done.
+fn quit(harness: &Harness) -> std::sync::mpsc::Receiver<()> {
+    let core = harness.core.clone();
+    let (done, quit) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        core.finish();
+        let _ = done.send(());
+    });
+    quit
+}
+
+#[test]
+fn a_quit_in_a_gap_waits_only_for_what_he_wrote_in_it() {
+    let gateway = FakeGateway::start(state(SLOW));
+    let harness = online_with(&gateway, PATIENT);
+    lose(&gateway, &harness);
+    // Nothing of his is on its way: it ends well before a quit gives up waiting.
+    let nothing_held = quit(&harness).recv_timeout(Duration::from_secs(3));
+    nothing_held.expect("it ends at once");
+
+    harness.core.mark_unread(SLOW.into()).unwrap();
+    let quit = quit(&harness);
+    assert!(quit.recv_timeout(SOON).is_err(), "it did not wait");
+    set(&gateway, |state| state.down = false);
+    quit.recv_timeout(PATIENCE).expect("it ends at the answer");
+    assert_eq!(gateway.called("session.mutate")["session_id"], SLOW);
+}

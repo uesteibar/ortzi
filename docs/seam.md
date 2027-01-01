@@ -683,7 +683,8 @@ of the last run at once. The fixture keeps nothing.
   credential, and of the address only a hash with the user. It is written when what it holds has
   changed: as soon as the first whole listing of a run is in, then at most every 2 seconds, and
   when the core is dropped. A shell whose process ends without dropping the core calls `finish()`
-  first (the Mac app as it quits). A file that is broken, of another
+  first (the Mac app as it quits, and `ortzi send` and `open`), which also waits, 5 seconds at most,
+  until what was asked for has had its answer from the gateway. A file that is broken, of another
   version or of another gateway or user is no file.
 
 ## The dev bridge

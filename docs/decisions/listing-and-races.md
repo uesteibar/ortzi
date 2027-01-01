@@ -18,3 +18,11 @@
 - **The failing test was the test's own fault.** The fake gateway did not store a read mark that it took, so its next listing said "unread" again. Hermes stores it. The fake stores it now.
 - **One fault of the app was next to it.** Closing a chat whose rows had not come told the gateway "read", but here only the rows that the core held counted, and it held none. The rows then came and marked the chat unread on this device. "Read" now also covers what the roster had listed for the session.
 - **It is recorded as he closes,** not when the engine gets to the order, so that a page of rows which the engine takes first cannot undo it.
+
+## A quit, or a closed core, does not drop what he wrote
+
+- **The engine knows which writes of his are on their way:** messages, stops, answers, marks, pins, names, archives, picks and new sessions. Reads are not waited for, but the one that follows a read mark.
+- **`finish()` waits for them,** behind what he asked for before it, for 5 seconds at most, and then writes the kept roster. In a gap that holds something of his it waits too; with no gateway the writes have failed already and it returns at once.
+- **A core that is closed goes on sending.** Its engine ends once the writes under way are done; each call keeps its own time limit. This covers the phone closing its core and the Mac app changing gateway, with no call of theirs. For that, a request holds the core until the engine has taken it, so closing the core right after asking drops nothing.
+- **Who calls `finish()`:** the Mac app as it quits, and `ortzi send` and `ortzi open` before they exit. `serve` runs until it is killed.
+- **Not covered:** a process that is killed, and the files of a message that are still uploading at a quit.

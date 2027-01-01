@@ -1039,8 +1039,14 @@ impl OrtziCore {
         )
     }
 
-    /// For a shell whose process ends without dropping the core: writes what the next start shows.
+    /// For a shell whose process ends without dropping the core. Waits, a few seconds at most,
+    /// until what he wrote has had its answer from the gateway, and writes what the next start
+    /// shows. Not to be called from the listener, which is called where the writes are made.
     pub fn finish(&self) {
+        let finishing = lock(&self.inner).backend.finishing();
+        if let Some(wait) = finishing {
+            wait();
+        }
         self.keep();
     }
 

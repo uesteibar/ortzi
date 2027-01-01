@@ -10,7 +10,7 @@ use futures_util::future::{join_all, try_join_all};
 use futures_util::stream::{FuturesUnordered, StreamExt};
 use serde::Deserialize;
 use serde_json::{Value, json};
-use tokio::sync::{Notify, mpsc};
+use tokio::sync::{Notify, mpsc, watch};
 use tokio::task::{AbortHandle, JoinHandle};
 use tokio::time::{MissedTickBehavior, interval, sleep_until};
 use uuid::Uuid;
@@ -109,6 +109,8 @@ pub(crate) enum Order {
     Resume,
     /// Read the quota anew.
     RefreshQuota,
+    /// Answers once what he wrote before it has had its answer from the gateway.
+    Finish(Sender<()>),
     SearchMessages {
         number: u64,
         query: String,
@@ -404,6 +406,25 @@ enum Note {
         submission_id: String,
         text: String,
     },
+}
+
+/// His writes that are on their way to the gateway. Each one holds an end of the channel while
+/// it runs, so that whoever ends the core can wait until none is left.
+#[derive(Clone, Default)]
+struct Writes(watch::Sender<()>);
+
+impl Writes {
+    fn spawn(&self, write: impl Future<Output = ()> + Send + 'static) -> JoinHandle<()> {
+        let under_way = self.0.subscribe();
+        tokio::spawn(async move {
+            write.await;
+            drop(under_way);
+        })
+    }
+
+    async fn done(&self) {
+        self.0.closed().await;
+    }
 }
 
 /// A connected gateway.
@@ -1347,6 +1368,7 @@ pub(crate) struct Engine {
     /// The last ask of each conversation that the next one waits for: a change of a setting, or
     /// a message behind one.
     in_line: HashMap<String, JoinHandle<()>>,
+    writes: Writes,
     marks: HashMap<String, Mark>,
     /// Which followed conversations are on their way to be let go.
     idle: follow::Idle,
@@ -1409,6 +1431,7 @@ impl Engine {
             joining: HashMap::new(),
             unnamed: Vec::new(),
             in_line: HashMap::new(),
+            writes: Writes::default(),
             marks: HashMap::new(),
             idle: follow::Idle::default(),
             tasks: tasks::Reads::default(),
@@ -1444,8 +1467,8 @@ impl Engine {
         });
     }
 
-    /// Runs until the core is gone.
-    pub async fn run(mut self, mut orders: mpsc::UnboundedReceiver<Order>) {
+    /// Runs until the core is gone, and until what he wrote with it has had its answer.
+    pub async fn run(mut self, mut orders: mpsc::UnboundedReceiver<(Order, Arc<OrtziCore>)>) {
         let (notes, mut inbox) = mpsc::unbounded_channel();
         self.dial(&notes);
         // It stays after a loss, so that what was under way can still say that it failed.
@@ -1456,11 +1479,14 @@ impl Engine {
         loop {
             tokio::select! {
                 order = orders.recv() => {
-                    let (Some(order), Some(core)) = (order, self.core.upgrade()) else {
-                        return;
+                    let Some((order, core)) = order else {
+                        break;
                     };
                     let reached = gateway.as_ref().filter(|_| self.online);
-                    let asks = !matches!(order, Order::Wake | Order::Pause | Order::Resume);
+                    let asks = !matches!(
+                        order,
+                        Order::Wake | Order::Pause | Order::Resume | Order::Finish(_)
+                    );
                     if asks && self.pause.on && reached.is_none() {
                         self.reach_out(&core, &notes);
                     }
@@ -1474,13 +1500,19 @@ impl Engine {
                         // Nothing is tried while paused.
                         Order::Wake if self.pause.on => {}
                         Order::Wake => self.wake(&core, reached),
+                        // A gap that holds nothing of his has nothing to wait for.
+                        Order::Finish(_)
+                            if self.gap.as_ref().is_some_and(|gap| gap.held.is_empty()) =>
+                        {
+                            self.order(&core, reached, order);
+                        }
                         _ if self.gap.is_some() => self.hold(&core, order),
                         _ => self.order(&core, reached, order),
                     }
                 }
                 note = inbox.recv() => {
                     let (Some(note), Some(core)) = (note, self.core.upgrade()) else {
-                        return;
+                        break;
                     };
                     match note {
                         // Of a try that was given up.
@@ -1518,7 +1550,7 @@ impl Engine {
                 // Paused, there is nothing to wake for but the end of a gap.
                 _ = tick.tick(), if !self.pause.on || self.gap.is_some() => {
                     let Some(core) = self.core.upgrade() else {
-                        return;
+                        break;
                     };
                     if self.pause.on {
                         if self.gap_over() {
@@ -1555,6 +1587,7 @@ impl Engine {
                 }
             }
         }
+        self.writes.done().await;
     }
 
     fn dial(&mut self, notes: &mpsc::UnboundedSender<Note>) {
@@ -1950,7 +1983,7 @@ impl Engine {
         });
         let gateway = gateway.clone();
         let conversation_id = conversation_id.to_string();
-        tokio::spawn(async move {
+        self.writes.spawn(async move {
             if let Some(unread) = unread {
                 let change = Change::unread(unread);
                 if let Err(error) = gateway.mutate(&profile, &conversation_id, &change).await {
@@ -2021,6 +2054,13 @@ impl Engine {
         match order {
             // Handled by the loop.
             Order::Wake | Order::Pause | Order::Resume => {}
+            Order::Finish(done) => {
+                let writes = self.writes.clone();
+                tokio::spawn(async move {
+                    writes.done().await;
+                    let _ = done.send(());
+                });
+            }
             Order::RefreshQuota => self.wish_quota(core),
             Order::SearchMessages { number, query } => {
                 self.search_messages(core, gateway, number, query);
@@ -2180,7 +2220,7 @@ impl Engine {
                 generation,
             } => match self.reach(gateway, &conversation_id) {
                 (Some(gateway), Some(profile)) => {
-                    tokio::spawn(async move {
+                    self.writes.spawn(async move {
                         gateway.stop(&profile, &conversation_id, generation).await;
                     });
                 }
@@ -2250,7 +2290,7 @@ impl Engine {
                 let live_id = self.tasks.live_id(&conversation_id).map(str::to_string);
                 match self.reach(gateway, &conversation_id) {
                     (Some(gateway), Some(profile)) => {
-                        tokio::spawn(async move {
+                        self.writes.spawn(async move {
                             // A new connection does not know it before the session is taken up.
                             let live_id = match live_id {
                                 Some(live_id) => Ok(live_id),
@@ -2284,7 +2324,7 @@ impl Engine {
                 reply,
             } => match self.reach(gateway, &conversation_id) {
                 (Some(gateway), Some(profile)) => {
-                    tokio::spawn(async move {
+                    self.writes.spawn(async move {
                         let done = gateway.mutate(&profile, &conversation_id, &change).await;
                         let _ = reply.send(done.is_ok());
                     });
@@ -2335,7 +2375,7 @@ impl Engine {
                         params["cwd_explicit"] = true.into();
                     }
                     let gateway = gateway.clone();
-                    tokio::spawn(async move {
+                    self.writes.spawn(async move {
                         let _ = reply.send(gateway.create(params).await.ok());
                     });
                 }
@@ -2385,7 +2425,7 @@ impl Engine {
                 generation,
             } => match self.reach(gateway, &conversation_id) {
                 (Some(gateway), Some(profile)) => {
-                    tokio::spawn(async move {
+                    self.writes.spawn(async move {
                         let sent = gateway
                             .respond(
                                 &profile,
@@ -2419,7 +2459,7 @@ impl Engine {
             },
             Order::ResumeQueue { conversation_id } => match self.reach(gateway, &conversation_id) {
                 (Some(gateway), Some(profile)) => {
-                    tokio::spawn(async move {
+                    self.writes.spawn(async move {
                         gateway.resume_queue(&profile, &conversation_id).await;
                     });
                 }
@@ -2456,7 +2496,7 @@ impl Engine {
         let before = self.in_line.remove(conversation_id);
         let before = before.filter(|before| !before.is_finished());
         let waited_for = waited_for || before.is_some();
-        let task = tokio::spawn(async move {
+        let task = self.writes.spawn(async move {
             if let Some(before) = before {
                 let _ = before.await;
             }
