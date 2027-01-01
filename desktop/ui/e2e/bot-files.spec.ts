@@ -281,6 +281,11 @@ test('on the Mac the viewer leaves the window buttons their room, and its top dr
   await page.goto(site);
   await page.getByRole('button', { name: 'Try the demo' }).click();
   await openFiled(page);
+  // The commands of the app, and not those of the bridge.
+  const report = chip(page, 'monday-load.pdf');
+  await report.getByRole('button', { name: /^Save/ }).click();
+  await expect(report.locator('small')).toHaveText(SAVED);
+
   await picture(page, 'board-before.png').click();
   const top = viewer(page).locator('header');
   await expect(top).toHaveAttribute('data-tauri-drag-region', 'deep');

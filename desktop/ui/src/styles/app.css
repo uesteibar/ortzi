@@ -343,7 +343,7 @@ button:disabled.gplus { cursor: default; }
 .fchip svg, .cfile svg { flex: none; color: var(--ink3); }
 .fsize { flex: none; color: var(--ink3); font-size: 12px; }
 .fchip :is(svg, .fsize) { color: rgba(255, 255, 255, .8); }
-.fopen { display: block; max-width: min(320px, 100%); border-radius: 19px; cursor: zoom-in; }
+.fopen { position: relative; display: block; max-width: min(320px, 100%); border-radius: 19px; cursor: zoom-in; }
 .fopen > .fpic { max-width: 100%; }
 /* The parts of what a bot says: words, pictures and files. */
 .parts { flex: 0 1 680px; min-width: 0; display: flex; flex-direction: column; align-items: flex-start; gap: 10px; }
@@ -352,10 +352,10 @@ button:disabled.gplus { cursor: default; }
 .pic { position: relative; display: block; min-width: 40px; width: min(var(--w), 480px, calc(360px * var(--r)), 100%); border-radius: var(--r3); background: var(--sunk); overflow: hidden; cursor: zoom-in; }
 .pic:disabled { cursor: default; }
 .pic:has(> img) { background: none; }
-.pic::after { content: ""; position: absolute; inset: 0; border-radius: inherit; box-shadow: inset 0 0 0 1px rgba(15, 15, 15, .09); transition: background-color var(--t1); }
+.pic::after, .fopen::after { content: ""; position: absolute; inset: 0; border-radius: inherit; box-shadow: inset 0 0 0 1px rgba(15, 15, 15, .09); transition: background-color var(--t1); }
 .pic > img { display: block; width: 100%; height: 100%; object-fit: cover; }
 .pics.many > .pic { width: auto; max-width: 100%; height: 150px; }
-@media (hover: hover) { .pic:enabled:hover::after { background: var(--hov); } }
+@media (hover: hover) { .pic:enabled:hover::after, .fopen:hover::after { background: var(--hov); } }
 /* A file as a chip: a press opens it, and the icon at its end saves it. */
 .bf { position: relative; max-width: min(100%, 440px); display: flex; align-items: stretch; min-height: 38px; border-radius: 19px; background: var(--sunk); font-size: 13.5px; }
 .bf + .bf { margin-top: -4px; }
