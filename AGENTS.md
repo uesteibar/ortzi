@@ -23,4 +23,4 @@ An opinionated client for a self-hosted Hermes Agent gateway, on Android and mac
 - Prove the result where a user touches it (CLI on a rig, real input in a browser, real touch on the emulator), with commands and output.
 - Commit each part when its tests pass. Do not push `main` or merge: the PM does that.
 - Rigs, emulators and dev servers are per worktree: stop yours (`just worktree-rm <name>` stops its rigs and emulator).
-- This repository is public: made-up data only, and check each picture yourself. If something private is already pushed, stop and tell the PM; do not rewrite history.
+- This repository is public: made-up data only, no private issue keys, hostnames or home paths, and check each picture yourself. If something private is already pushed, stop and tell the PM; do not rewrite history.
