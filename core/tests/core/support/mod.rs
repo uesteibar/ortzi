@@ -276,6 +276,7 @@ pub fn transcript(c: &Conversation) -> Vec<String> {
                 format!("{verb}{whom}: {first}")
             }
             ItemBody::Receipt { text } => format!("receipt: {text}"),
+            ItemBody::Failed { reason, .. } => format!("failed: {reason}"),
             ItemBody::Peer { from, markdown, .. } => format!("peer {from}: {markdown}"),
             ItemBody::Ran { command, line, .. } => format!("ran {command}: {line}"),
             ItemBody::Subagents { subagents, .. } => {

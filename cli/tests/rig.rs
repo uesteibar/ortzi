@@ -1664,6 +1664,65 @@ async fn a_message_that_a_rig_gateway_refuses_says_why_and_can_be_sent_again() {
     ran_once(&rig, &mut shell, &id, text, 1, "One too many.").await;
 }
 
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "needs a rig: just core-rig-test"]
+async fn a_turn_that_fails_on_a_rig_gateway_leaves_one_line_that_says_why() {
+    const LIMIT: &str = "HTTP 429: Your usage limit has been reached.";
+    const GONE: &str = "HTTP 404: The model does not exist.";
+    let rig = Rig::up();
+    let mut shell = Shell::start(&rig.url, &rig.token).await;
+    let id = ready_session(&mut shell).await;
+    let text = "[[fail 429 | Your usage limit has been reached. | 7200]]";
+    let before_ms = now_ms();
+    let params = json!({"text": text, "attachments": []});
+    shell.intent("send", &id, params).await;
+    let limited = format!("failed: custom is rate limiting: {LIMIT}");
+    shell
+        .until("the line of the limit", |s| {
+            s.lines(&id).last() == Some(&limited) && over(s.conversation(&id))
+        })
+        .await;
+    let resets = resets_ms(shell.conversation(&id)).expect("when it resets");
+    let wait = (resets - before_ms) / 1000;
+    assert!((7_000..=7_500).contains(&wait), "resets in {wait} s");
+
+    // A part of a reply and a step, then the model is gone.
+    let text = "Go. [[tool 1 | Reading first.]] [[fail 404 | The model does not exist.]]";
+    let params = json!({"text": text, "attachments": []});
+    shell.intent("send", &id, params).await;
+    let gone = format!("failed: custom does not have this model: {GONE}");
+    let told = |s: &Shell| {
+        let lines = s.lines(&id);
+        let mut last = lines.iter().rev();
+        // No sentence of the error is a reply, now or from the history.
+        lines
+            .iter()
+            .all(|l| !l.starts_with("reply: ") || !l.contains("HTTP "))
+            && last.next() == Some(&gone)
+            && lines.contains(&"reply: Reading first.".to_string())
+            && lines.contains(&limited)
+            && over(s.conversation(&id))
+    };
+    shell.until("the line after the reply", told).await;
+    let mut later = Shell::start(&rig.url, &rig.token).await;
+    later.open(&id).await;
+    later.until("the stored lines", told).await;
+    assert_eq!(later.lines(&id), shell.lines(&id));
+}
+
+/// When the limit of the first failure of a conversation resets.
+fn resets_ms(conversation: &Conversation) -> Option<i64> {
+    conversation.items.iter().find_map(|item| match item.body {
+        ItemBody::Failed { resets_ms, .. } => resets_ms,
+        _ => None,
+    })
+}
+
+fn now_ms() -> i64 {
+    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH);
+    i64::try_from(now.expect("after 1970").as_millis()).expect("a time")
+}
+
 /// Puts `held` messages into the queue of a session of Alpha, as another client would.
 async fn fill_queue(rig: &Rig, id: &str, held: usize) {
     let address = format!(

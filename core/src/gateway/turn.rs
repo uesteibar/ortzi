@@ -141,6 +141,8 @@ pub(super) struct Turn {
     /// The answer of a command that the gateway answered by itself, with no turn of the bot. It
     /// stores neither, so no row will ever be of this turn.
     pub ran: Option<String>,
+    /// The line of its failure, which stands where its reply would be.
+    pub failed: Option<ItemBody>,
 }
 
 impl Turn {
@@ -175,6 +177,7 @@ impl Turn {
             sent_as: Payload::default(),
             stopped: false,
             ran: None,
+            failed: None,
         }
     }
 
@@ -601,7 +604,10 @@ impl Turn {
         let stood = self.stood_for(from, end, saved, &calls, &mut through);
         let rows = &saved[shown..];
         let held = Held { rows, stood };
-        let said = self.said(from..end, above, last, held, &to, streaming);
+        let mut said = self.said(from..end, above, last, held, &to, streaming);
+        if let Some(line) = &self.failed {
+            said.push(Part::Said(self.heard_ms, line.clone()));
+        }
         items.extend(map::reply_items(after, said));
         items
     }

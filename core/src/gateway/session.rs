@@ -11,6 +11,7 @@ use super::attach;
 use super::catalog;
 use super::engine::roster::Bots;
 use super::face::{self, face};
+use super::failed;
 use super::map::{self, Kept};
 use super::notes;
 use super::pictures::Pictures;
@@ -2251,12 +2252,15 @@ impl Sessions {
                 thread.settled.insert(asked_id);
                 thread.asked = Some(Instant::now());
             }
-            Signal::Complete(Complete {
-                text,
-                status,
-                usage,
-                persisted_turn,
-            }) => {
+            Signal::Complete(end) => {
+                let mut line = failed::of(&end);
+                let Complete {
+                    text,
+                    status,
+                    usage,
+                    persisted_turn,
+                    ..
+                } = end;
                 thread.busy = false;
                 thread.free_ms = now_ms;
                 thread.ended = thread.ended.max(Some(at));
@@ -2291,7 +2295,14 @@ impl Sessions {
                             turn.final_row = persisted.final_assistant_row_id;
                             turn.row = persisted.user_row_id;
                             turn.user_rows = persisted.user_row_ids;
-                            turn.finish(&text.unwrap_or_default(), now_ms);
+                            match line.take().filter(|_| !turn.stopped) {
+                                // The text of a failure is Hermes's sentence of it, no reply.
+                                Some(line) => {
+                                    turn.failed = Some(line);
+                                    turn.heard_ms = now_ms;
+                                }
+                                None => turn.finish(&text.unwrap_or_default(), now_ms),
+                            }
                             turn.ended = Some(Instant::now());
                             read = true;
                         }

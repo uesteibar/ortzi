@@ -17,8 +17,8 @@ use crate::slash::Scope;
 use crate::state::{Conv, World};
 use crate::steps::Work;
 use crate::view::{
-    Approval, ApprovalDecision, Attachment, Effort, FileRef, PlaceRef, SubagentState, Task,
-    VoiceNote,
+    Approval, ApprovalDecision, Attachment, Effort, FileRef, ItemBody, PlaceRef, SubagentState,
+    Task, VoiceNote,
 };
 
 /// What he typed into a masked field. It goes to the gateway and nowhere else: it has no text form
@@ -272,6 +272,12 @@ pub(crate) enum Event {
     },
     TurnEnded {
         conversation_id: String,
+    },
+    /// The model failed: this line stands where the reply of the turn would be.
+    TurnFailed {
+        conversation_id: String,
+        item_id: String,
+        body: ItemBody,
     },
     /// The message with this id was a command that was answered with no turn of the bot.
     Ran {

@@ -31,6 +31,15 @@ const TRANSCRIPT: &str = "This is a sample voice note from the fixture backend."
 const UNSENT: &str = "unsent";
 const UNSENT_REASON: &str = "Hermes is restarting";
 
+/// A message whose first word this is gets a turn that fails. With `HALFWAY` after it, the bot
+/// has said a part of its reply by then. The provider's name is a long one, to see it wrap.
+const FAILS: &str = "fail";
+const HALFWAY: &str = "halfway";
+const HALF_REPLY: &str = "I read the notes first, and this is what they say about it.";
+const FAILED_REASON: &str = "ChatGPT or Codex Subscription has no quota left";
+const FAILED_SAID: &str = "HTTP 429: The usage limit has been reached.";
+const RESETS_IN_MS: i64 = 3 * 60 * 60 * 1_000;
+
 const THINKING_MS: i64 = 500;
 const STEER_MS: i64 = 300;
 const CHUNK_MS: i64 = 80;
@@ -93,6 +102,28 @@ impl FixtureBackend {
     /// Whether the message of this bubble is not to be taken.
     fn refuses(&mut self, item_id: &str, text: &str) -> bool {
         text.starts_with(UNSENT) && self.failed.insert(item_id.to_string())
+    }
+
+    /// A turn whose model fails, after a part of its reply when he asks for that.
+    fn fail(&mut self, conversation_id: &str, item_id: &str, text: &str, now_ms: i64) {
+        let mut over_ms = now_ms + THINKING_MS;
+        if text.split_whitespace().nth(1) == Some(HALFWAY) {
+            over_ms = self.say(conversation_id, over_ms, HALF_REPLY);
+        }
+        let line = Event::TurnFailed {
+            conversation_id: conversation_id.to_string(),
+            item_id: format!("failed:{item_id}"),
+            body: ItemBody::Failed {
+                reason: FAILED_REASON.to_string(),
+                resets_ms: Some(now_ms + RESETS_IN_MS),
+                said: FAILED_SAID.to_string(),
+            },
+        };
+        self.at(over_ms + END_MS, conversation_id, line);
+        let ended = Event::TurnEnded {
+            conversation_id: conversation_id.to_string(),
+        };
+        self.at(over_ms + END_MS, conversation_id, ended);
     }
 
     /// Says under his bubble that the message did not go, and keeps it to send it again.
@@ -385,6 +416,10 @@ impl Backend for FixtureBackend {
                         conversation_id: conversation_id.clone(),
                     };
                     self.at(now_ms + THINKING_MS, &conversation_id, ended);
+                    return Vec::new();
+                }
+                if text.split_whitespace().next() == Some(FAILS) {
+                    self.fail(&conversation_id, &item_id, &text, now_ms);
                     return Vec::new();
                 }
                 let bot = world.bot_name(&conversation_id);

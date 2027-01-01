@@ -31,7 +31,15 @@ parts: Array<Part>, streaming: boolean,
 /**
  * The display name of the bot that this reply answers. Without one, it answers him.
  */
-to: string | null, } | { "type": "receipt", text: string, } | { "type": "ran", 
+to: string | null, } | { "type": "receipt", text: string, } | { "type": "failed", 
+/**
+ * Why, such as "Anthropic is rate limiting".
+ */
+reason: string, 
+/**
+ * When the limit resets, if Hermes says it.
+ */
+resetsMs: number | null, said: string, } | { "type": "ran", 
 /**
  * What he typed, on one line.
  */

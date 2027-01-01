@@ -416,6 +416,16 @@ impl Inner {
                     conv.end_subagent(&subagent_id, state, found, now_ms);
                 }
             }
+            Event::TurnFailed {
+                conversation_id,
+                item_id,
+                body,
+            } => {
+                if let Some(conv) = self.world.conv_mut(&conversation_id) {
+                    conv.close_reply();
+                    conv.push_item(item_id, now_ms, body);
+                }
+            }
             Event::TurnEnded { conversation_id } => {
                 let open = self.open.contains_key(&conversation_id);
                 let Some(conv) = self.world.conv_mut(&conversation_id) else {

@@ -5,6 +5,7 @@ use std::time::{Duration, Instant};
 
 use super::attach;
 use super::dm::{self, Asked};
+use super::failed;
 use super::notes::{self, Ends, Note, Peer, STEER};
 use super::silent;
 use super::subagents::Delegation;
@@ -19,7 +20,9 @@ use crate::view::{FileRef, Item, ItemBody, STAYED_SILENT};
 
 pub(super) const USER: &str = "user";
 const ASSISTANT: &str = "assistant";
-const UNSHOWN_KINDS: [&str; 3] = ["hidden", "internal_notification", "failed_turn"];
+/// The row that the gateway keeps of a turn that did not end well.
+pub(super) const FAILED_TURN: &str = "failed_turn";
+const UNSHOWN_KINDS: [&str; 3] = ["hidden", "internal_notification", FAILED_TURN];
 
 /// What the quiet line says of a message to another bot that brought no answer.
 const NO_REPLY_FROM: &str = "No reply from ";
@@ -686,10 +689,15 @@ pub(crate) fn items(
             Part::Said(_, ItemBody::Reply { to, .. }) => Some(to),
             _ => None,
         });
-        match first {
-            Some(to) => *to = answers,
+        let had_said = first.is_some();
+        if let Some(to) = first {
+            *to = answers;
+        }
+        let failed = |part: &Part| matches!(part, Part::Said(_, ItemBody::Failed { .. }));
+        match had_said || parts.iter().any(failed) {
+            true => {}
             // Every row of it was the marker: the turn leaves one quiet line.
-            None => {
+            false => {
                 let text = STAYED_SILENT.to_string();
                 parts.push(Part::Said(began_ms, ItemBody::Receipt { text }));
             }
@@ -834,6 +842,21 @@ pub(crate) fn items(
                     parts.push(Part::Said(time_ms, body));
                 }
             }
+            ASSISTANT if kind == Some(FAILED_TURN) => {
+                // Without an error it is one that he stopped while Hermes was trying again.
+                let about = row.display_metadata.as_ref();
+                if let Some((about, error)) =
+                    about.and_then(|about| Some((about, about.error.as_deref()?)))
+                {
+                    turn.last_ms = turn.last_ms.max(row.timestamp.map(millis));
+                    reply.get_or_insert_with(|| {
+                        let after = last_user.clone().unwrap_or_else(|| format!("r{row_id}"));
+                        (after, time_ms, answering.take())
+                    });
+                    let line = failed::line(about.error_surface.as_ref(), None, error);
+                    parts.push(Part::Said(time_ms, line));
+                }
+            }
             _ => {}
         }
     }
@@ -935,6 +958,7 @@ mod tests {
                 }
                 ItemBody::Reply { markdown, .. } => format!("reply: {markdown}"),
                 ItemBody::Receipt { text } => format!("receipt: {text}"),
+                ItemBody::Failed { reason, .. } => format!("failed: {reason}"),
                 ItemBody::Peer { from, markdown, .. } => format!("peer {from}: {markdown}"),
                 ItemBody::Ran { command, line, .. } => format!("ran {command}: {line}"),
                 ItemBody::Subagents { subagents, .. } => format!("{} subagents", subagents.len()),

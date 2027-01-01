@@ -597,6 +597,15 @@ pub enum ItemBody {
     },
     /// What is left of an answered request, such as "Allowed once".
     Receipt { text: String },
+    /// A turn that failed: one line where its reply would be, which opens to what the provider
+    /// said.
+    Failed {
+        /// Why, such as "Anthropic is rate limiting".
+        reason: String,
+        /// When the limit resets, if Hermes says it.
+        resets_ms: Option<i64>,
+        said: String,
+    },
     /// A command that the gateway answered by itself, with no turn of the bot: one quiet line,
     /// which opens to the whole answer. The gateway stores neither, so it goes with the app.
     Ran {

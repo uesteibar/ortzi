@@ -443,10 +443,11 @@ impl Worked {
             .iter()
             .rposition(|item| matches!(item.body, ItemBody::Reply { .. }))
             .filter(|_| self.replied);
-        // A command that the gateway answered by itself came after the turn.
+        // A command that the gateway answered by itself came after the turn. The line of a
+        // failure stands where the reply would be, after what the turn did.
         let end = of_turn
             .iter()
-            .rposition(|item| !matches!(item.body, ItemBody::Ran { .. }))
+            .rposition(|item| !matches!(item.body, ItemBody::Ran { .. } | ItemBody::Failed { .. }))
             .map_or(0, |last| last + 1);
         let time_ms = match reply {
             Some(reply) => of_turn[reply].time_ms,

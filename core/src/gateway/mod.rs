@@ -8,6 +8,7 @@ mod catalog;
 mod dm;
 mod engine;
 mod face;
+mod failed;
 mod kept;
 mod link;
 mod map;

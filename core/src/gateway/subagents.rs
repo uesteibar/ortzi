@@ -13,6 +13,7 @@ use std::time::{Duration, Instant};
 use serde::Deserialize;
 use serde_json::Value;
 
+use super::map::FAILED_TURN;
 use super::map::millis;
 use super::notes::FOOTER;
 use super::tasks;
@@ -31,7 +32,6 @@ const TOLD: usize = 500;
 
 const ASSISTANT: &str = "assistant";
 /// The display kind of what stands in the place of an answer that failed.
-const FAILED_TURN: &str = "failed_turn";
 /// What the gateway puts in the place of the answer of one that was stopped.
 const INTERRUPTED: &str = "Operation interrupted";
 

@@ -6,6 +6,7 @@ mod bot_files;
 mod changes;
 mod connection;
 mod faces;
+mod failed;
 mod fallback;
 mod files;
 mod finder;
