@@ -109,14 +109,6 @@ class OrtziSessionPinTest {
         rule.onNodeWithText("Send a push when a session waits for an answer.").assertIsDisplayed()
         rule.onAllNodes(hasTestTag("composer_box")).assertCountEquals(0)
 
-        // Back from a new session that was started here returns to this chat.
-        rule.onNodeWithTag("chat_plus").performClick()
-        await("draft_screen")
-        rule.onNodeWithTag("draft_up").performClick()
-        await("chat_archived")
-        awaitGone("draft_screen")
-        assertTrue(appState().openConversationId == "s_mer90")
-
         rule.onNodeWithTag("chat_restore").performClick()
         await("composer_box")
         rule.onAllNodes(hasTestTag("chat_archived")).assertCountEquals(0)

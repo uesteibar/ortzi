@@ -227,16 +227,13 @@ class OrtziAllSessionsTest {
         rule.onNodeWithTag("draft_up").performClick()
         await("all_list")
 
-        openInSeeAll("s_mer342")
-        rule.onNodeWithTag("chat_plus").performClick()
+        rule.onNodeWithTag("all_plus").performClick()
         await("draft_screen")
         rule.onNodeWithTag("composer_input").performTextInput("Look at the plan")
         rule.onNodeWithTag("composer_action").performClick()
         rule.waitUntil(5_000) { appState().openConversationId?.startsWith("s_new") == true }
 
         Espresso.closeSoftKeyboard()
-        rule.pressBack()
-        rule.waitUntil(5_000) { appState().openConversationId == "s_mer342" }
         rule.pressBack()
         await("all_list")
         assertEquals(null, appState().openConversationId)

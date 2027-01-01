@@ -84,17 +84,16 @@ class OrtziReturningTest : ReturningScreen() {
             appState().deliverOpenedAsCoreForTest(shown.copy(title = long))
         }
         rule.waitForIdle()
-        val before = listOf(placeOfText(long), placeOf("chat_up"), placeOf("chat_plus"), placeOf("transcript_list"))
+        val before = listOf(placeOfText(long), placeOf("chat_up"), placeOf("transcript_list"))
 
         say(ConnectionState.RETURNING)
         waitFor("return_sign")
         rule.onNode(hasText("Connecting…"), useUnmergedTree = true).assertIsDisplayed()
         val sign = placeOf("return_sign")
         assertTrue("$sign is clear of the title ${before[0]}", !sign.overlaps(before[0]))
-        assertTrue("$sign is clear of the buttons", !sign.overlaps(before[2]))
         assertEquals(
             before,
-            listOf(placeOfText(long), placeOf("chat_up"), placeOf("chat_plus"), placeOf("transcript_list")),
+            listOf(placeOfText(long), placeOf("chat_up"), placeOf("transcript_list")),
         )
         assertTrue(!shows("connection_bar"))
     }

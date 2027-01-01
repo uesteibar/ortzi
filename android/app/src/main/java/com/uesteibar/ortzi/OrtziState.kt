@@ -62,7 +62,6 @@ data class ActiveDraft(
     val effort: Effort,
     val modelPicked: Boolean = false,
     val effortPicked: Boolean = false,
-    val returnToConversationId: String? = null,
     /** Off, or null: a new session asks unless he says otherwise. */
     val approval: Approval? = null,
 ) {
@@ -1143,7 +1142,7 @@ class OrtziState(
         )
     }
 
-    fun openDraft(place: PlaceRef, returnToConversationId: String? = null) {
+    fun openDraft(place: PlaceRef) {
         val active = core ?: return
         val fetched = try {
             active.draft(place)
@@ -1175,7 +1174,6 @@ class OrtziState(
             modelId = fetched.composer.modelId,
             modelName = fetched.composer.modelName,
             effort = fetched.composer.effort,
-            returnToConversationId = returnToConversationId,
         )
         consumeShareInto(Formatting.draftPlaceKey(fetched.place.botId, fetched.place.projectId))
     }
@@ -1228,17 +1226,9 @@ class OrtziState(
     }
 
     fun closeDraft() {
-        val current = activeDraft ?: return
+        if (activeDraft == null) return
         discardVoiceRecording()
-        val returnId = current.returnToConversationId
-        when {
-            returnId == null -> activeDraft = null
-            exists(returnId) -> openConversation(returnId)
-            else -> {
-                activeDraft = null
-                back()
-            }
-        }
+        activeDraft = null
     }
 
     /** Back from a chat: to the chat he came from, else to the list that he left. */
@@ -1266,11 +1256,6 @@ class OrtziState(
     /** A move that starts at Home or at "See all" starts a new trail. */
     private fun forgetTrailAtHome() {
         if (openConversationId == null && activeDraft == null) trail = emptyList()
-    }
-
-    /** The draft became a session: the chat that it was started from is now under it. */
-    private fun leaveTrailBehindDraft() {
-        activeDraft?.returnToConversationId?.let { trail = BackTrail.push(trail, it) }
     }
 
     fun draftTextForPlace(place: Place): String =
@@ -1361,7 +1346,6 @@ class OrtziState(
                         Formatting.draftPlaceKey(it.draft.place.botId, it.draft.place.projectId) == placeKey
                     } == true
                     if (stillOnDraft) {
-                        leaveTrailBehindDraft()
                         activeDraft = null
                         searchOpen = false
                         closedForBackground = false
@@ -2284,7 +2268,6 @@ class OrtziState(
                                 Formatting.draftPlaceKey(it.draft.place.botId, it.draft.place.projectId) == target.placeKey
                             } == true
                             if (stillOnDraft) {
-                                leaveTrailBehindDraft()
                                 activeDraft = null
                                 searchOpen = false
                                 closedForBackground = false
