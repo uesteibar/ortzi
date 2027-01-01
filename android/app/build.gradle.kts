@@ -4,6 +4,7 @@ import com.android.build.api.variant.ScopedArtifacts
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.compose)
+    alias(libs.plugins.androidx.baselineprofile)
 }
 
 // Each build of a newer commit must install as an update over the one before it, and "App info"
@@ -143,6 +144,21 @@ androidComponents.onVariants { variant ->
     variant.sources.assets?.addGeneratedSourceDirectory(task, CopyChangelog::assets)
 }
 
+baselineProfile {
+    // The profile is made by hand (`just android-profile`) and kept in the repository, so that a
+    // release build needs no device.
+    automaticGenerationDuringBuild = false
+}
+
+// The builds that the profile is made from run on the emulator, which is x86_64.
+androidComponents.finalizeDsl { app ->
+    app.buildTypes.matching { it.name.startsWith("nonMinified") || it.name.startsWith("benchmark") }
+        .configureEach {
+            ndk.abiFilters += "x86_64"
+            signingConfig = app.signingConfigs.getByName("debug")
+        }
+}
+
 // The keep rules that only the shrunk test build adds (`just android-shrunk-test`): the app code that the
 // tests call, as R8's tracer reads it from what the debug tests refer to in the debug app. Rules for the
 // bindings and for JNA are left out, so that a product rule which misses one fails the tests.
@@ -207,6 +223,9 @@ androidComponents.onVariants(androidComponents.selector().withName("debug")) { v
 dependencies {
     // R8 as this version of the Android Gradle plugin carries it.
     r8Tracer("com.android.tools.build:builder:${libs.versions.agp.get()}") { isTransitive = false }
+    // Installs the baseline profile: the APK comes from GitHub, and no store does it.
+    implementation(libs.androidx.profileinstaller)
+    baselineProfile(project(":baselineprofile"))
     // The empty activity that the tests draw into, which the debug build has.
     if (shrunkTest) releaseImplementation(libs.compose.ui.test.manifest)
 

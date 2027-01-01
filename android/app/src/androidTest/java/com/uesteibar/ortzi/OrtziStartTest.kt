@@ -1,0 +1,112 @@
+package com.uesteibar.ortzi
+
+import android.os.Looper
+import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
+import com.uesteibar.ortzi.theme.OrtziTheme
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import org.junit.After
+import org.junit.Assert.assertNotEquals
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+
+/** A start with a stored sign-in, whose read takes as long as the key store takes. */
+@RunWith(AndroidJUnit4::class)
+class OrtziStartTest {
+
+    @get:Rule
+    val rule = createComposeRule()
+
+    /** It answers when the test lets it, or after [PATIENCE_S] seconds, so that no test hangs. */
+    private class SlowStore(private val stored: StoredGateway?) : CredentialsStore {
+        val answer = CountDownLatch(1)
+
+        @Volatile
+        var readOn: Thread? = null
+
+        @Volatile
+        var answered = false
+
+        override fun hasStored(): Boolean = true
+
+        override fun load(): StoredGateway? {
+            readOn = Thread.currentThread()
+            answer.await(PATIENCE_S, TimeUnit.SECONDS)
+            answered = true
+            return stored
+        }
+
+        override fun save(gateway: StoredGateway) = Unit
+
+        override fun clear() = Unit
+    }
+
+    private var state: OrtziState? = null
+
+    @After
+    fun shutDown() {
+        rule.runOnUiThread { state?.shutdown() }
+    }
+
+    private fun start(store: SlowStore): OrtziState {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        rule.runOnUiThread { state = OrtziState(context, credentialsStore = store) }
+        val started = checkNotNull(state)
+        rule.setContent { OrtziTheme { OrtziRoot(started) } }
+        return started
+    }
+
+    private fun waitFor(tag: String) = rule.waitUntil(5_000) {
+        rule.onAllNodes(hasTestTag(tag)).fetchSemanticsNodes().isNotEmpty()
+    }
+
+    @Test
+    fun aSignedInStartShowsNoScreenUntilTheSignInIsRead() {
+        val store = SlowStore(StoredGateway("http://127.0.0.1:1", GatewayAuth.Token("test-token")))
+        start(store)
+
+        rule.onNodeWithTag("connect_screen").assertDoesNotExist()
+        rule.onNodeWithTag("home_list").assertDoesNotExist()
+
+        store.answer.countDown()
+        waitFor("home_list")
+        rule.onNodeWithTag("connect_screen").assertDoesNotExist()
+        assertNotEquals(Looper.getMainLooper().thread, store.readOn)
+    }
+
+    @Test
+    fun aStoredSignInThatCannotBeReadGivesTheConnectScreen() {
+        val store = SlowStore(stored = null)
+        start(store)
+
+        rule.onNodeWithTag("connect_screen").assertDoesNotExist()
+
+        store.answer.countDown()
+        waitFor("connect_screen")
+    }
+
+    @Test
+    fun theDemoThatIsOpenedFirstStays() {
+        val store = SlowStore(StoredGateway("http://127.0.0.1:1", GatewayAuth.Token("test-token")))
+        val started = start(store)
+
+        rule.runOnUiThread { started.enterDemoMode() }
+        store.answer.countDown()
+        waitFor("bot_row_orbit")
+        rule.waitUntil(5_000) { store.answered }
+        // Nothing shows that an answer was dropped, so it gets the time it would take to act.
+        Thread.sleep(300)
+        rule.waitForIdle()
+
+        rule.runOnUiThread { check(started.sessionMode == SessionMode.Demo) { "${started.sessionMode}" } }
+    }
+
+    private companion object {
+        const val PATIENCE_S = 3L
+    }
+}

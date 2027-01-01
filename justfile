@@ -280,6 +280,16 @@ android-shrunk-test *args: android-shrunk-build android-emulator
     export ANDROID_SERIAL="$(/usr/bin/python3 -B tools/dev.py emulator-serial)"
     cd android && ./gradlew -PortziShrunkTest :app:connectedReleaseAndroidTest {{args}}
 
+# The releases address leads nowhere: the profile is made from the fixture, with nothing from outside.
+# Make the baseline profile again on this worktree's emulator, then commit what changed.
+android-profile: android-lib android-emulator
+    #!/usr/bin/env bash
+    set -euo pipefail
+    export ANDROID_HOME="${ANDROID_HOME:-$HOME/Android/Sdk}"
+    export JAVA_HOME="${JAVA_HOME:-$HOME/.gradle/jdks/eclipse_adoptium-17-amd64-linux.2}"
+    export ANDROID_SERIAL="$(/usr/bin/python3 -B tools/dev.py emulator-serial)"
+    cd android && ./gradlew :app:generateReleaseBaselineProfile -PortziReleasesUrl=http://127.0.0.1:9/
+
 # `build` is `debug` or `shrunk` (see `android-shrunk-build`).
 # Live instrumented tests on this worktree's emulator against a throwaway rig, stopped at the end.
 android-rig-test ref="" build="debug": android-emulator

@@ -47,6 +47,8 @@ import uniffi.ortzi_core.VoiceNote
 import uniffi.ortzi_core.forgetKeptRoster
 
 sealed interface SessionMode {
+    /** A stored sign-in is being read: which screen comes is not known yet. */
+    data object Restoring : SessionMode
     data object Disconnected : SessionMode
     data object Demo : SessionMode
     data class Gateway(val address: String) : SessionMode
@@ -366,9 +368,21 @@ class OrtziState(
             AndroidVoiceRecorderFactory.cleanupOrphanedFiles(appContext)
         }
         initializeUpdatesOnStartup()
-        val stored = credentialsStore.load()
-        if (stored != null) {
-            startStoredGateway(stored)
+        restoreStoredGateway()
+    }
+
+    /** The key store is slow, so the sign-in is read on the worker, not in the first frame. */
+    private fun restoreStoredGateway() {
+        if (!credentialsStore.hasStored()) return
+        sessionMode = SessionMode.Restoring
+        val gen = coreGeneration
+        coreWorker.enqueue {
+            val stored = credentialsStore.load()
+            postMain {
+                // The demo, a disconnect or a shutdown came first.
+                if (gen != coreGeneration) return@postMain
+                if (stored != null) startStoredGateway(stored) else sessionMode = SessionMode.Disconnected
+            }
         }
     }
 
