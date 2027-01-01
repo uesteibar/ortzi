@@ -25,8 +25,11 @@ screen beside the stored one.
 
 Limits
 
-- A chat opened while a long turn runs shows the newest page. The message of the turn is above it:
-  one scroll up reads to it.
+- A chat opened while a long turn runs shows the newest page, with the message of the turn above it.
+  What was said between is one scroll up.
+- When a long turn ends, each device shows the newest page of the stored rows. The message of the
+  turn leaves the screen, also where it was sent, and one scroll up reads to it. To keep it there
+  would take more reads at the end of each long turn.
 - One ask reads 25 pages at most, about 5,000 stored rows. For a turn longer than that the shells
   may not ask again until the chat is opened again.
 - A turn taken up before its own message is stored, right after a long turn, can hide the rows of
