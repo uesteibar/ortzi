@@ -16,6 +16,7 @@
 - **The baseline profile is made by hand** (`just android-profile`) on the fixture backend, and committed. A release build needs no device. It goes stale slowly: make it again after a large change of the start, Home or a chat. `androidx.profileinstaller` installs it, as no store does.
 - **No startup profile.** It only orders the one DEX file, for 1.5 MB of text in the repository.
 - **The sign-in is read on the core's worker.** Whether one is stored is read at once, without the key store. Until it is read the screen is plain background (`SessionMode.Restoring`): `docs/design.md` names no screen for this. It is outside the crossfade, so the first real screen comes whole.
+- **The read opens the session.** A share, a picked file or a camera photo that reaches the app during the read is part of that session, and stays when the core starts.
 
 ## The shrunk test build
 
