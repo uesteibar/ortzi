@@ -13,10 +13,8 @@ use super::wire::Row;
 use super::words::words;
 use crate::backend::Attached;
 use crate::state::Bot;
+use crate::steps::{self, Work, Worked};
 use crate::view::{FileRef, Item, ItemBody, STAYED_SILENT};
-
-pub(crate) const WORKING: &str = "Working";
-pub(crate) const WRITING: &str = "Writing the reply";
 
 const USER: &str = "user";
 const ASSISTANT: &str = "assistant";
@@ -24,28 +22,6 @@ const UNSHOWN_KINDS: [&str; 3] = ["hidden", "internal_notification", "failed_tur
 
 /// What the quiet line says of a message to another bot that brought no answer.
 const NO_REPLY_FROM: &str = "No reply from ";
-
-/// What the status line says while a tool runs.
-pub(crate) fn status_phrase(tool: &str) -> &'static str {
-    match tool {
-        "terminal" | "process" => "Running a command",
-        "execute_code" => "Running code",
-        "read_file" => "Reading a file",
-        "write_file" | "patch" => "Editing a file",
-        "search_files" => "Searching files",
-        "session_search" => "Searching past conversations",
-        "web_search" => "Searching the web",
-        "web_extract" => "Reading a web page",
-        "delegate_task" => "Delegating",
-        "todo" => "Planning",
-        "memory" => "Updating its memory",
-        "skill_view" | "skills_list" => "Reading a skill",
-        "vision_analyze" => "Looking at a picture",
-        "image_generate" => "Making a picture",
-        _ if tool.starts_with("browser_") => "Using the browser",
-        _ => WORKING,
-    }
-}
 
 pub(crate) fn millis(seconds: f64) -> i64 {
     (seconds * 1000.0) as i64
@@ -86,6 +62,128 @@ pub(crate) fn stored_after(rows: &BTreeMap<i64, Row>, own: i64) -> Vec<Stored<'_
             .chain(row.called.iter().map(Stored::Called))
     });
     its_calls.map(Stored::Called).chain(after).collect()
+}
+
+/// What came before the held rows.
+#[derive(Default)]
+pub(crate) struct Before<'a> {
+    /// What the bot did between the row before them and the first of them.
+    pub steps: &'a [Work],
+    /// There are older rows: the turn that the held ones begin in may have begun there.
+    pub more: bool,
+    /// That turn still runs, and the status line has its steps.
+    pub runs: bool,
+}
+
+/// Whether the gateway says who sent this message, as it does for one that starts a turn. A steer
+/// that it takes as a correction of the reply is stored as any other message, but without that.
+fn has_owner(row: &Row) -> bool {
+    let data = row.display_metadata.as_ref();
+    data.is_some_and(|data| data.gateway_input_owner.is_some())
+}
+
+/// Whether a turn begins with this row. `owned`: see [`has_owner`], of the row that began the one
+/// before it.
+fn begins_turn(id: i64, row: &Row, owned: bool, kept: &Kept) -> bool {
+    let kind = row.display_kind.as_deref();
+    if row.role != USER || kind == Some(STEER) || kept.names.contains_key(&id) {
+        return false;
+    }
+    let text = words(row.text.as_deref().unwrap_or_default());
+    if notes::peer(kind, &text).is_some() {
+        return true;
+    }
+    match notes::note(kind, &text) {
+        Some(note) => note == Note::StartsTurn,
+        None => !owned || has_owner(row),
+    }
+}
+
+/// What the rows say that the bot did in the turn that began with the row `own`. Without it, in
+/// the one that began before the held rows and goes on in all of them.
+pub(crate) fn stored_steps(
+    rows: &BTreeMap<i64, Row>,
+    own: Option<i64>,
+    before: &[Work],
+    kept: &Kept,
+) -> Vec<Work> {
+    let first = own.and_then(|own| rows.get(&own));
+    let mut steps = first.map_or(before, |row| &row.steps).to_vec();
+    let owned = first.is_some_and(has_owner);
+    for (id, row) in rows.range(own.map_or(i64::MIN, |own| own + 1)..) {
+        if begins_turn(*id, row, owned, kept) {
+            return if own.is_some() { steps } else { Vec::new() };
+        }
+        steps.extend_from_slice(&row.steps);
+    }
+    steps
+}
+
+/// The turn that the rows read last are of.
+#[derive(Default)]
+struct Current<'a> {
+    /// Where its items begin.
+    from: usize,
+    steps: Vec<Work>,
+    /// What this device saw of them.
+    seen: &'a [Work],
+    began_ms: Option<i64>,
+    /// When the bot last said or did something in it.
+    last_ms: Option<i64>,
+    /// The row that it began with is held, or there is none.
+    whole: bool,
+    /// See [`Before::runs`].
+    runs: bool,
+    /// See [`has_owner`].
+    owned: bool,
+    /// The bot said something after its last step.
+    replied: bool,
+}
+
+impl<'a> Current<'a> {
+    fn before(before: &Before) -> Self {
+        Self {
+            steps: before.steps.to_vec(),
+            whole: !before.more,
+            runs: before.runs,
+            ..Self::default()
+        }
+    }
+
+    fn began(id: i64, row: &Row, kept: &'a Kept) -> Self {
+        Self {
+            seen: kept.steps.get(&id).map_or(&[], Vec::as_slice),
+            began_ms: row.timestamp.map(millis),
+            whole: true,
+            owned: has_owner(row),
+            ..Self::default()
+        }
+    }
+
+    /// It is over: what comes now is of the next one.
+    fn next(&mut self, next: Self, items: &mut Vec<Item>) {
+        std::mem::replace(self, next).end(items);
+        self.from = items.len();
+    }
+
+    fn did(&mut self, steps: &[Work]) {
+        let Some(last) = steps.last() else {
+            return;
+        };
+        self.steps.extend_from_slice(steps);
+        self.last_ms = self.last_ms.max(last.step.ended_ms);
+        self.replied = false;
+    }
+
+    fn end(self, items: &mut Vec<Item>) {
+        let worked = Worked {
+            steps: steps::as_seen(self.steps, self.seen),
+            took_ms: self.began_ms.zip(self.last_ms).map(|(from, to)| to - from),
+            whole: self.whole,
+            replied: self.replied,
+        };
+        worked.put(items, self.from);
+    }
 }
 
 /// A part of a reply: a message, or a call that started subagents.
@@ -319,6 +417,14 @@ pub(crate) struct Mark {
     items: Vec<Item>,
 }
 
+impl Mark {
+    /// Its items are a turn of the bot, and not something that stood in one.
+    fn is_turn(&self) -> bool {
+        let ran = |item: &Item| matches!(item.body, ItemBody::Ran { .. });
+        self.unstored.is_some() && !self.items.iter().any(ran)
+    }
+}
+
 /// What this device knows about finished turns beside their rows.
 #[derive(Default)]
 pub(crate) struct Kept {
@@ -327,6 +433,9 @@ pub(crate) struct Kept {
     /// Row of a note without a submission id → the id that its bubble had while the answer to
     /// it was live.
     answered: HashMap<i64, String>,
+    /// The row that a turn began with → its steps as they were seen. Only that says how long they
+    /// took and which failed.
+    steps: HashMap<i64, Vec<Work>>,
     /// In row order.
     marks: Vec<Mark>,
     /// What the files that were sent from here show, by the key that a stored copy of the
@@ -403,6 +512,7 @@ impl Kept {
     pub fn forget_the_gone(&mut self, rows: &BTreeMap<i64, Row>, last: Option<i64>) {
         self.names.retain(|row, _| rows.contains_key(row));
         self.answered.retain(|row, _| rows.contains_key(row));
+        self.steps.retain(|row, _| rows.contains_key(row));
         let end = rows.keys().next_back().copied().unwrap_or(0);
         // A mark after no row at all stood in a transcript that had none yet.
         self.marks.retain_mut(|mark| {
@@ -423,10 +533,14 @@ impl Kept {
         let Some(own) = message_row(rows, &turn.sent(), self) else {
             let last = rows.keys().next_back().copied().unwrap_or_default();
             // Without rows there is nothing to say about the other bots.
-            let items = turn.items(&Asked::default(), &[], &[]);
+            let mut items = turn.items(&Asked::default(), &[], &[]);
+            turn.worked(Vec::new(), true).put(&mut items, 0);
             self.mark(last, usize::MAX, Some(turn.sent()), items);
             return;
         };
+        if !turn.steps.is_empty() {
+            self.steps.insert(own, turn.steps.clone());
+        }
         if rows.get(&own).and_then(submission) != sent {
             self.answered.insert(own, turn.bubble_id().to_string());
         }
@@ -508,6 +622,7 @@ impl Kept {
 /// the row of its message. `bots` give the names of the ones that answered.
 pub(crate) fn items(
     rows: &BTreeMap<i64, Row>,
+    before: &Before,
     running: Option<i64>,
     kept: &Kept,
     bots: &[Bot],
@@ -571,15 +686,22 @@ pub(crate) fn items(
         bubble.or(mark.items.last()).map(|i| i.id.clone())
     };
 
+    let mut turn = Current::before(before);
     // The calls after the last row read.
     let mut called: &[Delegation] = &[];
+    // What the bot did after it.
+    let mut did: &[Work] = &[];
     for (row_id, row) in rows {
+        turn.did(std::mem::replace(&mut did, &row.steps));
         let mut passed = 0;
         while let Some(mark) = marks.next_if(|m| m.after_row < *row_id) {
             let above = mark.after_calls.clamp(passed, called.len());
             parts.extend(called[passed..above].iter().map(Part::Called));
             passed = above;
             close(&mut parts, &mut reply, &mut items);
+            if mark.is_turn() {
+                turn.next(Current::before(&Before::default()), &mut items);
+            }
             items.extend(mark.items.iter().cloned());
             last_user = after(mark);
         }
@@ -597,6 +719,7 @@ pub(crate) fn items(
             // What ran after it is of the live turn, which does not count its own.
             ran_after = None;
             called = &[];
+            did = &[];
             break;
         }
         let stored = row.text.as_deref().unwrap_or_default();
@@ -617,6 +740,7 @@ pub(crate) fn items(
         in_rules += ruled.elapsed();
         if let Some(peer) = peer {
             close(&mut parts, &mut reply, &mut items);
+            turn.next(Current::began(*row_id, row, kept), &mut items);
             // Named as the live turn of it was, when this device saw it.
             let seen = kept.answered.get(row_id).cloned();
             let id = seen
@@ -633,6 +757,7 @@ pub(crate) fn items(
         match row.role.as_str() {
             USER if note == Some(Note::StartsTurn) => {
                 close(&mut parts, &mut reply, &mut items);
+                turn.next(Current::began(*row_id, row, kept), &mut items);
                 // The bot worked on the message before this note: what follows answers the note.
                 if ran.is_some() {
                     answering = None;
@@ -655,6 +780,9 @@ pub(crate) fn items(
                 asked.he_spoke();
                 // Kept names are those of steers: a steer may be stored as any other message.
                 let steer = kind == Some(STEER) || kept.names.contains_key(row_id);
+                if !steer && (!turn.owned || has_owner(row)) {
+                    turn.next(Current::began(*row_id, row, kept), &mut items);
+                }
                 let id = kept
                     .names
                     .get(row_id)
@@ -670,6 +798,8 @@ pub(crate) fn items(
                 items.push(named_item(id, time_ms, stored, steer, &kept.files));
             }
             ASSISTANT if is_said(row) => {
+                turn.last_ms = turn.last_ms.max(row.timestamp.map(millis));
+                turn.replied |= !silent::is_silent(stored);
                 reply.get_or_insert_with(|| {
                     let after = last_user.clone().unwrap_or_else(|| format!("r{row_id}"));
                     (after, time_ms, answering.take())
@@ -686,16 +816,23 @@ pub(crate) fn items(
             _ => {}
         }
     }
+    turn.did(did);
     let mut passed = 0;
     for mark in marks {
         let above = mark.after_calls.clamp(passed, called.len());
         parts.extend(called[passed..above].iter().map(Part::Called));
         passed = above;
         close(&mut parts, &mut reply, &mut items);
+        if mark.is_turn() {
+            turn.next(Current::before(&Before::default()), &mut items);
+        }
         items.extend(mark.items.iter().cloned());
     }
     parts.extend(called[passed..].iter().map(Part::Called));
     close(&mut parts, &mut reply, &mut items);
+    if !turn.runs {
+        turn.end(&mut items);
+    }
     for target in ran_after.into_iter().flatten() {
         asked.wrote_to(target);
     }
@@ -780,6 +917,7 @@ mod tests {
                 ItemBody::Peer { from, markdown } => format!("peer {from}: {markdown}"),
                 ItemBody::Ran { command, line, .. } => format!("ran {command}: {line}"),
                 ItemBody::Subagents { subagents, .. } => format!("{} subagents", subagents.len()),
+                ItemBody::Worked { line, .. } => format!("worked: {line}"),
             })
             .collect()
     }
@@ -810,7 +948,8 @@ mod tests {
         for version in recorded::VERSIONS {
             let parts: Vec<String> = (1..=20).map(|n| format!("part{n}")).collect();
 
-            let (items, _) = items(&stored(version, "c-steer"), None, &Kept::default(), &[]);
+            let rows = stored(version, "c-steer");
+            let (items, _) = items(&rows, &Before::default(), None, &Kept::default(), &[]);
 
             assert_eq!(
                 lines(&items),
@@ -840,6 +979,7 @@ mod tests {
             tool_call_id: None,
             called: Vec::new(),
             called_before: Vec::new(),
+            steps: Vec::new(),
             reports: Vec::new(),
         }
     }
@@ -856,7 +996,7 @@ mod tests {
         ]);
 
         assert_eq!(
-            lines(&items(&rows, None, &Kept::default(), &[]).0),
+            lines(&items(&rows, &Before::default(), None, &Kept::default(), &[]).0),
             ["user: Go.", "reply: Checking.", "reply: Done."]
         );
     }

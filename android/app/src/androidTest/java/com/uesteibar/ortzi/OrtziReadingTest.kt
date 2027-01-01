@@ -106,7 +106,7 @@ class OrtziReadingTest {
                         conversationId = conv.id,
                         revision = conv.revision + 1UL,
                         change = Change.StatusChanged(
-                            StatusLine("Checking the site", System.currentTimeMillis(), emptyList()),
+                            StatusLine("Working", false, "Working", System.currentTimeMillis(), emptyList()),
                         ),
                     ),
                 ),

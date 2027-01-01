@@ -4,13 +4,16 @@ mod asks;
 mod catalog;
 mod data;
 mod plans;
+mod work;
 
 use std::collections::HashMap;
 
+use self::work::Played;
 use crate::backend::{Attached, Backend, Command, Event, Stager, Stopper, Transcriber};
 use crate::said::{Hit, Words};
 use crate::slash::Scope;
 use crate::state::{Conv, World};
+use crate::steps::{STAYS_MS, WRITING};
 use crate::view::{ApprovalDecision, Attachment, Item, Request, SubagentState, Task, VoiceNote};
 use crate::{OrtziError, files};
 
@@ -150,15 +153,53 @@ impl FixtureBackend {
         self.at(due_ms, conversation_id, event);
     }
 
+    /// The steps of a turn, with ids that start with `turn_id`. When the last of them ends.
+    fn play(&mut self, conversation_id: &str, turn_id: &str, now_ms: i64, steps: &[Played]) -> i64 {
+        let id = || conversation_id.to_string();
+        let mut over_ms = now_ms;
+        for (number, step) in steps.iter().enumerate() {
+            let step_id = format!("{turn_id}/{number}");
+            let began_ms = now_ms + step.at_ms;
+            let ended_ms = began_ms + step.took_ms.unwrap_or_default();
+            over_ms = over_ms.max(ended_ms);
+            let began = Event::StepBegan {
+                conversation_id: id(),
+                step: step.work(&step_id),
+            };
+            let ended = Event::StepEnded {
+                conversation_id: id(),
+                step_id: step_id.clone(),
+                failed: step.failed,
+            };
+            let rests = Event::StepRests {
+                conversation_id: id(),
+                step_id,
+            };
+            self.at(began_ms, conversation_id, began);
+            self.at(ended_ms, conversation_id, ended);
+            self.at(ended_ms + STAYS_MS, conversation_id, rests);
+        }
+        over_ms
+    }
+
     /// The reply in word chunks from `start_ms`, then the end of the turn.
     fn reply(&mut self, conversation_id: &str, start_ms: i64, text: &str) {
+        let said_ms = self.say(conversation_id, start_ms, text);
+        let ended = Event::TurnEnded {
+            conversation_id: conversation_id.to_string(),
+        };
+        self.at(said_ms + END_MS, conversation_id, ended);
+    }
+
+    /// What the bot says, in word chunks from `start_ms`. When it has said it.
+    fn say(&mut self, conversation_id: &str, start_ms: i64, text: &str) -> i64 {
         let id = || conversation_id.to_string();
         self.at(
             start_ms,
             conversation_id,
             Event::Status {
                 conversation_id: id(),
-                text: "Writing the reply".to_string(),
+                text: WRITING.to_string(),
             },
         );
         let mut due_ms = start_ms;
@@ -173,13 +214,7 @@ impl FixtureBackend {
             );
             due_ms += CHUNK_MS;
         }
-        self.at(
-            due_ms + END_MS,
-            conversation_id,
-            Event::TurnEnded {
-                conversation_id: id(),
-            },
-        );
+        due_ms
     }
 
     /// Puts the next request on screen. `false` when there is none.
@@ -278,9 +313,19 @@ impl Backend for FixtureBackend {
                 let mut asks = asks::asked_for(&text, &item_id, &bot, now_ms);
                 asks.reverse();
                 self.asks.insert(conversation_id.clone(), asks);
-                if !self.ask_next(world, &conversation_id) {
-                    self.reply(&conversation_id, now_ms + THINKING_MS, PROMPT_REPLY);
+                if self.ask_next(world, &conversation_id) {
+                    return Vec::new();
                 }
+                if let Some(steps) = work::asked_for(&text) {
+                    let (between_ms, between) = work::BETWEEN;
+                    if steps.iter().any(|step| step.at_ms > between_ms) {
+                        self.say(&conversation_id, now_ms + between_ms, between);
+                    }
+                    let over_ms = self.play(&conversation_id, &item_id, now_ms, &steps);
+                    self.reply(&conversation_id, over_ms + THINKING_MS, work::AFTER);
+                    return Vec::new();
+                }
+                self.reply(&conversation_id, now_ms + THINKING_MS, PROMPT_REPLY);
                 Vec::new()
             }
             Command::CreateSession {
@@ -315,12 +360,23 @@ impl Backend for FixtureBackend {
             } => {
                 self.cancel(&conversation_id);
                 self.reply(&conversation_id, now_ms + STEER_MS, STEER_REPLY);
-                vec![Event::SteerAccepted {
+                // As on a gateway: the bot hears it once what it does now is over.
+                let status = world.conv(&conversation_id).and_then(|c| c.status.as_ref());
+                let running = status.iter().flat_map(|s| &s.steps).filter(|s| s.runs());
+                let mut events: Vec<Event> = running
+                    .map(|step| Event::StepEnded {
+                        conversation_id: conversation_id.clone(),
+                        step_id: step.id().to_string(),
+                        failed: false,
+                    })
+                    .collect();
+                events.push(Event::SteerAccepted {
                     conversation_id,
                     item_id,
                     text,
                     voice_seconds,
-                }]
+                });
+                events
             }
             Command::Stop { conversation_id } => {
                 self.cancel(&conversation_id);
@@ -336,6 +392,24 @@ impl Backend for FixtureBackend {
                 "Continuing without the command",
                 DENIED_REPLY,
             ),
+            // The command that waited for his yes runs.
+            Command::AnswerApproval {
+                conversation_id,
+                request_id,
+                ..
+            } if conversation_id == work::PUSH_ID => {
+                self.reply(&conversation_id, now_ms + THINKING_MS, ALLOWED_REPLY);
+                let ended = Event::StepEnded {
+                    conversation_id: conversation_id.clone(),
+                    step_id: request_id.clone(),
+                    failed: false,
+                };
+                self.at(now_ms + THINKING_MS / 2, &conversation_id, ended);
+                vec![Event::StepBegan {
+                    conversation_id,
+                    step: work::push(&request_id),
+                }]
+            }
             Command::AnswerApproval {
                 conversation_id, ..
             } => self.after_answer(

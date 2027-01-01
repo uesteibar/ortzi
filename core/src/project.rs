@@ -7,6 +7,7 @@ use crate::files;
 use crate::finder::{Kind, Query};
 use crate::said::Search;
 use crate::state::{Bot, Conv, Model, World};
+use crate::steps::Doing;
 use crate::view::*;
 
 /// How many idle sessions an open bot shows, and how long one counts as recent.
@@ -47,6 +48,7 @@ fn preview(conv: &Conv) -> String {
         ItemBody::Receipt { .. }
         | ItemBody::Peer { .. }
         | ItemBody::Subagents { .. }
+        | ItemBody::Worked { .. }
         | ItemBody::Ran { .. } => None,
     });
     first_line(last.as_deref().unwrap_or_default())
@@ -413,8 +415,8 @@ fn of_all(count: usize, all: usize, word: &str) -> String {
 }
 
 /// While a request waits there is no status line, though its turn still runs.
-pub(crate) fn status(conv: &Conv) -> Option<StatusLine> {
-    conv.status.clone().filter(|_| conv.request.is_none())
+pub(crate) fn status(conv: &Conv) -> Option<&Doing> {
+    conv.status.as_ref().filter(|_| conv.request.is_none())
 }
 
 fn model_name(world: &World, id: &str) -> String {
@@ -443,7 +445,7 @@ pub(crate) fn conversation(world: &World, conv: &Conv) -> Conversation {
         items: items(conv).cloned().collect(),
         has_older: conv.has_older,
         first_new_item_id: conv.first_new_item_id.clone(),
-        status: status(conv),
+        status: status(conv).map(Doing::line),
         queue: queue(conv),
         request: conv.request.clone(),
         composer: composer(world, conv),

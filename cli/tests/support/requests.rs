@@ -39,7 +39,8 @@ async fn answered(
     ends(shell, id, "reply: rig: done.").await;
     let said = format!("{:?}{:?}", shell.conversation(id), shell.roster());
     assert!(!said.contains(VALUE), "a value is on show");
-    let lines = shell.lines(id);
+    let mut lines = shell.lines(id);
+    lines.retain(|line| !line.starts_with("worked: "));
     let receipt_and_reply = lines[lines.len() - 2..].to_vec();
     println!("  {receipt_and_reply:?}");
     (request, receipt_and_reply)

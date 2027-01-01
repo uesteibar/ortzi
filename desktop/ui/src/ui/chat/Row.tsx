@@ -7,6 +7,7 @@ import { clock, duration } from '../format';
 import { splitAddresses } from './address';
 import { MessageFiles } from './FileViews';
 import { Reply } from './Reply';
+import { type Press, Worked } from './Steps';
 import { Subagents } from './Subagents';
 
 /** A fenced block, with the empty lines around it: the block has space of its own. */
@@ -78,13 +79,14 @@ export const HIM = 'You';
 
 interface Props {
   item: Item;
-  /** The messages from other bots, the answers of commands, the groups and the subagents that
-   *  he has open. */
+  /** The messages from other bots, the answers of commands, the groups, the subagents and the
+   *  steps that he has open. */
   opened: ReadonlySet<string>;
   toggle(id: string, within?: Item): void;
+  press: Press;
 }
 
-export const Row = memo(function Row({ item, opened, toggle }: Props) {
+export const Row = memo(function Row({ item, opened, toggle, press }: Props) {
   const { body, timeMs } = item;
   const open = opened.has(item.id);
   const botName = useCore((s) => s.conversation!.botName);
@@ -148,6 +150,8 @@ export const Row = memo(function Row({ item, opened, toggle }: Props) {
       );
     case 'subagents':
       return <Subagents item={item} body={body} opened={opened} toggle={toggle} />;
+    case 'worked':
+      return <Worked body={body} opened={opened} press={press} />;
     case 'receipt':
       return (
         <div className="row receipt">

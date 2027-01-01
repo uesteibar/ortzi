@@ -402,3 +402,35 @@ for (const side of ['left', 'right'] as const) {
     await expectOn(page, 'Where does the Harbor site build?', ['build']);
   });
 }
+
+test('what a step says is no match, also while the steps are open', async ({ page, wire }) => {
+  void wire;
+  await openSession(page, 'Orbit', 'Bug bash');
+  const line = view(page).locator('.steps-h');
+  await line.click();
+  await expect(view(page).locator('.step', { hasText: 'cargo test' }).first()).toBeVisible();
+  await page.keyboard.press('Control+f');
+  await page.keyboard.type('cargo');
+  await expect(count(page)).toHaveText('No match');
+  expect(await marks(page)).toBe(0);
+});
+
+test('a match that he goes to just after he opened the steps stays in sight', async ({ page, wire }) => {
+  void wire;
+  await openSession(page, 'Orbit', SITE);
+  await composer(page).fill('work 60');
+  await composer(page).press('Enter');
+  const line = view(page).locator('.steps-h');
+  await expect(line).toBeVisible({ timeout: 25_000 });
+  await page.keyboard.press('Control+f');
+  await page.keyboard.type('Write down how to publish');
+  await expect(count(page)).toHaveText('1 of 1');
+  await composer(page).focus();
+  await view(page).evaluate((node) => (node.scrollTop = node.scrollHeight));
+  await line.click();
+  await field(page).press('Enter');
+  await field(page).fill('Write down how');
+  await expectOn(page, 'Write down how to publish', ['write', 'down', 'how']);
+  await page.waitForTimeout(1_200);
+  await expectOn(page, 'Write down how to publish', ['write', 'down', 'how']);
+});
