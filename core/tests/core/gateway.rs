@@ -337,6 +337,7 @@ fn a_plain_turn_streams_into_one_reply_and_ends_as_the_store_has_it() {
                     ItemBody::User { .. } => "his bubble".to_string(),
                     ItemBody::Reply { streaming, .. } => format!("reply, streaming {streaming}"),
                     ItemBody::Receipt { text } => text,
+                    ItemBody::Failed { reason, .. } => reason,
                     ItemBody::Peer { from, .. } => format!("message from {from}"),
                     ItemBody::Ran { command, .. } => command,
                     ItemBody::Subagents { .. } => "subagents".to_string(),

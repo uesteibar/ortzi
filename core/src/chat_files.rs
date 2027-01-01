@@ -223,7 +223,7 @@ impl ChatFiles {
                     }
                 }
                 ItemBody::User { files, .. } => self.show_his(files),
-                ItemBody::Receipt { .. } | ItemBody::Worked { .. } => {}
+                ItemBody::Receipt { .. } | ItemBody::Failed { .. } | ItemBody::Worked { .. } => {}
             }
             true
         });
@@ -244,7 +244,7 @@ impl ChatFiles {
                     subagents.iter_mut().for_each(|one| again(&mut one.parts));
                 }
                 ItemBody::User { files, .. } => self.show_his(files),
-                ItemBody::Receipt { .. } | ItemBody::Worked { .. } => {}
+                ItemBody::Receipt { .. } | ItemBody::Failed { .. } | ItemBody::Worked { .. } => {}
             }
         }
     }
@@ -465,7 +465,10 @@ fn parts_of(item: &Item) -> Vec<&Part> {
         ItemBody::Subagents { subagents, .. } => {
             subagents.iter().flat_map(|one| &one.parts).collect()
         }
-        ItemBody::User { .. } | ItemBody::Receipt { .. } | ItemBody::Worked { .. } => Vec::new(),
+        ItemBody::User { .. }
+        | ItemBody::Receipt { .. }
+        | ItemBody::Failed { .. }
+        | ItemBody::Worked { .. } => Vec::new(),
     }
 }
 

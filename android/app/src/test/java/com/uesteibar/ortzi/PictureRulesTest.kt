@@ -77,16 +77,4 @@ class PictureRulesTest {
         assertEquals("IMG_3.JPEG", PictureRules.convertedName("IMG_3.JPEG", PictureRules.JPEG))
         assertEquals("shot.png", PictureRules.convertedName("shot.png", PictureRules.PNG))
     }
-
-    @Test
-    fun aMessageTakesTenFiles() {
-        val held = (1..8).toList()
-
-        assertEquals(Capped(held + listOf(9, 10), dropped = false), PictureRules.capped(held, listOf(9, 10)))
-        assertEquals(Capped(held + listOf(9, 10), dropped = true), PictureRules.capped(held, listOf(9, 10, 11)))
-        assertEquals(Capped((1..10).toList(), dropped = true), PictureRules.capped(emptyList<Int>(), (1..12).toList()))
-        assertEquals(2, PictureRules.roomLeft(8))
-        assertEquals(0, PictureRules.roomLeft(10))
-        assertEquals("A message takes at most 10 files", PictureRules.TOO_MANY_FILES)
-    }
 }

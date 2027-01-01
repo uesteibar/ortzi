@@ -274,6 +274,44 @@ class OrtziMomentsTest {
         val open = rule.workedRoom()
         assertTrue("the Worked line opens: $opening, then $open", opening + 10.dp < open)
     }
+
+    @Test
+    fun aTurnThatFails_letsItsStatusLineGo_andOpensItsFailedLine() {
+        rule.openCivic()
+        rule.sendHeld("fail")
+        rule.waitUntil(20_000) {
+            rule.state.conversation?.status == null &&
+                rule.state.conversation?.items?.lastOrNull()?.body is ItemBody.Failed
+        }
+        rule.mainClock.advanceTimeByFrame()
+        rule.waitForIdle()
+        // Its room: from its upper edge to the status line under it, which is on its way out.
+        val id = rule.state.conversation!!.items.last().id
+        val room = {
+            rule.onNodeWithTag("status_line").getUnclippedBoundsInRoot().top -
+                rule.onNodeWithTag("failed_toggle_$id").getUnclippedBoundsInRoot().top
+        }
+        val opening = room()
+        rule.frames(100)
+        val open = room()
+        assertTrue("the Failed line opens: $opening, then $open", opening + 10.dp < open)
+        rule.frames(400)
+        assertFalse(rule.shows("status_line"))
+
+        // What the provider said folds open and shut under it.
+        val shut = rule.height("failed_$id")
+        rule.onNodeWithTag("failed_toggle_$id").performClick()
+        rule.frames(64)
+        val unfolding = rule.height("failed_$id")
+        rule.frames(400)
+        val unfolded = rule.height("failed_$id")
+        assertTrue("it folds open: $shut, $unfolding, $unfolded", shut < unfolding && unfolding + 10.dp < unfolded)
+        rule.onNodeWithTag("failed_toggle_$id").performClick()
+        rule.frames(64)
+        assertTrue("it folds shut: ${rule.height("failed_$id")}", rule.height("failed_$id") in (shut + 1.dp)..(unfolded - 1.dp))
+        rule.frames(400)
+        assertFalse(rule.shows("failed_said_$id"))
+    }
 }
 
 /** The system's animations are off: each moment is where it ends at once. */

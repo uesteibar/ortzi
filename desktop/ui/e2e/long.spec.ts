@@ -33,7 +33,7 @@ function item(i: number): Item {
   const at = { id: `long-${i}`, timeMs: 0 };
   if (i % 8 === 2) {
     const text = `Look at ${i}, please.`;
-    return { ...at, body: { type: 'user', text, steer: false, voiceSeconds: null, files: [] } };
+    return { ...at, body: { type: 'user', text, steer: false, voiceSeconds: null, files: [], notSent: null } };
   }
   if (i % 8 === 6) return { ...at, body: { type: 'receipt', text: `Ran ${i} commands` } };
   const markdown = i === ROWS - 1 ? 'The newest message.' : longReply(i);

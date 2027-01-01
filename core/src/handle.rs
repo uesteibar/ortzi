@@ -11,7 +11,7 @@ use std::time::{Duration, Instant};
 
 use serde_json::json;
 
-use crate::backend::{Attached, Backend, Command, Event, Secret, Stager, Transcriber};
+use crate::backend::{Attached, Backend, Command, Event, Secret, Stager, Transcriber, Unsent};
 use crate::clock::{Clock, ManualClock, SystemClock};
 use crate::fixture::FixtureBackend;
 use crate::slash::Scope;
@@ -59,8 +59,17 @@ impl Said {
             steer,
             voice_seconds: self.voice_seconds,
             files: self.attached.files.clone(),
+            not_sent: None,
         }
     }
+}
+
+/// A message that did not go, taken out of its conversation.
+struct Failed {
+    text: String,
+    steer: bool,
+    voice_seconds: Option<u32>,
+    unsent: Unsent,
 }
 
 /// What a queued message came with, besides the text that the queue shows.
@@ -298,6 +307,7 @@ impl Inner {
                             steer: true,
                             voice_seconds,
                             files: Vec::new(),
+                            not_sent: None,
                         },
                     );
                     self.came(&conversation_id, &item_id);
@@ -407,6 +417,17 @@ impl Inner {
             } => {
                 if let Some(conv) = self.world.conv_mut(&conversation_id) {
                     conv.end_subagent(&subagent_id, state, found, now_ms);
+                }
+            }
+            Event::TurnFailed {
+                conversation_id,
+                item_id,
+                body,
+            } => {
+                if let Some(conv) = self.world.conv_mut(&conversation_id) {
+                    conv.close_reply();
+                    conv.push_item(item_id.clone(), now_ms, body);
+                    self.came(&conversation_id, &item_id);
                 }
             }
             Event::TurnEnded { conversation_id } => {
@@ -591,7 +612,14 @@ impl Inner {
         }
         let bot_id = conv.bot_id.clone();
         files::check(&files)?;
-        self.backend.stager(&bot_id, files)
+        // Kept as he attached them, for a message that does not go.
+        let originals = Arc::new(files.clone());
+        let stage = self.backend.stager(&bot_id, files)?;
+        Ok(Box::new(move |conversation_id| {
+            let mut attached = stage(conversation_id)?;
+            attached.originals = originals;
+            Ok(attached)
+        }))
     }
 
     /// Takes a typed message: at once, or behind the voice note that is before it, where it
@@ -611,7 +639,7 @@ impl Inner {
             return Ok(());
         }
         if queued {
-            self.put_later(id, text, None, now_ms);
+            self.put_later(id, Said::typed(text), None, None, now_ms);
             return Ok(());
         }
         self.put(id, Said::typed(text), None, now_ms)
@@ -641,6 +669,7 @@ impl Inner {
                     steer: conv.status.is_some(),
                     voice_seconds: None,
                     files: Vec::new(),
+                    not_sent: None,
                 },
             });
         }
@@ -661,7 +690,8 @@ impl Inner {
             let held = conv.held_queued.iter().position(|m| m.id == message_id);
             if let Some(at) = held {
                 let message = conv.held_queued.remove(at);
-                self.put_later(id, message.text, Some(message.id), now_ms);
+                let said = Said::typed(message.text);
+                self.put_later(id, said, Some(message.id), None, now_ms);
             }
             return;
         }
@@ -734,8 +764,68 @@ impl Inner {
         }
     }
 
-    /// A message for after this turn: it waits when something runs, else it is sent.
-    fn put_later(&mut self, id: &str, text: String, shown: Option<String>, now_ms: i64) {
+    /// Sends a message that did not go again, in the bubble it has, which goes to the end.
+    fn retry(&mut self, id: &str, item_id: &str, now_ms: i64) -> Result<(), OrtziError> {
+        self.open_to_input(id)?;
+        let failed = self.take_failed(id, item_id)?;
+        self.world.moved_on(id);
+        for picture in &failed.unsent.attached.shown {
+            self.world.held.put(picture.clone());
+        }
+        let message_id = failed.unsent.message_id;
+        // Under its id only where it can go as the same message.
+        let bubble = message_id.is_some().then(|| item_id.to_string());
+        let said = Said {
+            text: failed.unsent.text.unwrap_or(failed.text),
+            voice_seconds: failed.voice_seconds,
+            attached: failed.unsent.attached,
+        };
+        if failed.steer {
+            return self.put(id, said, bubble, now_ms);
+        }
+        self.put_later(id, said, message_id, bubble, now_ms);
+        Ok(())
+    }
+
+    /// Takes a message that did not go out of the conversation.
+    fn take_failed(&mut self, id: &str, item_id: &str) -> Result<Failed, OrtziError> {
+        let conv = live(&mut self.world, id)?;
+        let found = conv.items.iter().find_map(|item| match &item.body {
+            ItemBody::User {
+                text,
+                steer,
+                voice_seconds,
+                not_sent: Some(_),
+                ..
+            } if item.id == item_id => Some((text.clone(), *steer, *voice_seconds)),
+            _ => None,
+        });
+        let (text, steer, voice_seconds) = found.ok_or_else(|| not_found(item_id))?;
+        let unsent = self
+            .backend
+            .take_unsent(&mut self.world, id, item_id)
+            .ok_or_else(|| not_found(item_id))?;
+        live(&mut self.world, id)?
+            .items
+            .retain(|item| item.id != item_id);
+        Ok(Failed {
+            text,
+            steer,
+            voice_seconds,
+            unsent,
+        })
+    }
+
+    /// A message for after this turn: it waits when something runs, else it is sent. `shown` is
+    /// its id in the queue, `bubble` the one of its bubble, where it has them already.
+    fn put_later(
+        &mut self,
+        id: &str,
+        said: Said,
+        shown: Option<String>,
+        bubble: Option<String>,
+        now_ms: i64,
+    ) {
         let Some(conv) = self.world.conv(id) else {
             return;
         };
@@ -744,9 +834,9 @@ impl Inner {
             || conv.queue.held
             || self.backend.sends_to_queue(conv);
         if waits {
-            self.enqueue(id, Said::typed(text), shown, now_ms);
+            self.enqueue(id, said, shown, now_ms);
         } else {
-            self.prompt(id, Said::typed(text), None, now_ms);
+            self.prompt(id, said, bubble, now_ms);
         }
     }
 
@@ -904,6 +994,9 @@ impl Inner {
 
     /// Turns the difference between the state and what the listener has into pushes.
     fn publish(&mut self, now_ms: i64) {
+        for (conversation_id, item_id) in std::mem::take(&mut self.world.came) {
+            self.came(&conversation_id, &item_id);
+        }
         // A fold goes with its card: one that has the same id later is open.
         let World { folded, convs, .. } = &mut self.world;
         folded.retain(|id, card| {
@@ -1683,6 +1776,40 @@ impl OrtziCore {
     /// A message for after this turn. When nothing runs it is sent at once.
     pub fn queue(&self, conversation_id: String, text: String) -> Result<(), OrtziError> {
         self.run(|inner, now_ms| inner.type_in(&conversation_id, &text, true, now_ms))
+    }
+
+    /// Sends a message that did not go again. A queued one is queued again, and a steer goes as
+    /// a send would go now.
+    pub fn retry(&self, conversation_id: String, item_id: String) -> Result<(), OrtziError> {
+        self.run(|inner, now_ms| inner.retry(&conversation_id, &item_id, now_ms))
+    }
+
+    /// Throws a message that did not go away.
+    pub fn discard(&self, conversation_id: String, item_id: String) -> Result<(), OrtziError> {
+        self.run(|inner, _| inner.take_failed(&conversation_id, &item_id).map(drop))
+    }
+
+    /// Takes a message that did not go back into the composer, which has `files_in_composer`
+    /// files already. `refused` when the files of both are too many; the message then stays.
+    pub fn take_back(
+        &self,
+        conversation_id: String,
+        item_id: String,
+        files_in_composer: u32,
+    ) -> Result<TakenBack, OrtziError> {
+        self.run(|inner, _| {
+            let conv = live(&mut inner.world, &conversation_id)?;
+            let its = |item: &&Item| item.id == item_id;
+            if let Some(ItemBody::User { files, .. }) = conv.items.iter().find(its).map(|i| &i.body)
+            {
+                files::fit(files_in_composer as usize + files.len())?;
+            }
+            let failed = inner.take_failed(&conversation_id, &item_id)?;
+            Ok(TakenBack {
+                text: failed.unsent.text.unwrap_or(failed.text),
+                files: failed.unsent.attached.originals.to_vec(),
+            })
+        })
     }
 
     pub fn edit_queued(

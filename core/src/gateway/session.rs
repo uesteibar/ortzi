@@ -11,6 +11,7 @@ use super::attach;
 use super::catalog;
 use super::engine::roster::Bots;
 use super::face::{self, face};
+use super::failed;
 use super::map::{self, Kept};
 use super::notes;
 use super::pictures::Pictures;
@@ -19,12 +20,13 @@ use super::silent;
 use super::subagents::{self, Delegation, Step, Subagents, Told};
 use super::tasks::{self, Commands};
 use super::turn::Turn;
+use super::unsent::{self, Failure, Payload};
 use super::wire::{
     Capability, Complete, Guard, Info, ModelOptions, Notice, PendingInput, Profile, ProviderModels,
     ReadState, Row, Signal, StoredSession, TextPlace, Transcript, TreeProject, UsedModel,
 };
 use super::words::words;
-use crate::backend::Attached;
+use crate::backend::{Attached, Unsent};
 use crate::chat_files::{ChatFiles, cut_in_words};
 use crate::project;
 use crate::state::{Bot, Conv, Fallback, Model, Offer, Project, Question, World};
@@ -286,6 +288,8 @@ struct Thread {
     /// What the gateway has taken in and not finished.
     pending: Vec<PendingInput>,
     queue: Waiting,
+    /// Bubble id → what a message that did not go was sent with.
+    unsent: HashMap<String, Payload>,
     /// Submission id → what the queue calls name it by.
     admissions: HashMap<String, String>,
     /// Which run of the session the gateway is at: calls that act on it name it.
@@ -734,12 +738,13 @@ impl Thread {
     }
 
     /// The turn that the status line is about: the one that runs, or waits to, else the last one
-    /// that waits for its rows.
+    /// that waits for its rows. One that he stopped, or that failed, is none of these: what it did
+    /// is its "Worked" line at once.
     fn at_work(&self) -> Option<&Turn> {
         let mut turns = self
             .turns
             .iter()
-            .filter(|turn| turn.live() && !turn.stopped);
+            .filter(|turn| turn.live() && !turn.stopped && turn.failed.is_none());
         let receives = |turn: &&Turn| turn.receives();
         let started = turns.clone().find(|turn| turn.receives() && turn.started);
         started
@@ -826,6 +831,11 @@ impl Thread {
 
     fn running(&self) -> Option<&Turn> {
         self.turns.iter().find(|t| t.live())
+    }
+
+    /// Whether a turn is still to come to an end: a queued message, or one that was sent.
+    fn goes_on(&self) -> bool {
+        self.queue.next_comes() || self.turns.iter().any(Turn::receives)
     }
 
     /// The turn that the events are about: the one that started, else the one that waits to.
@@ -923,11 +933,11 @@ impl Thread {
         let at = match self.turns.iter().position(|t| t.submission_id == id) {
             Some(at) => at,
             None => {
-                let (typed, files) = queued.unzip();
+                let (typed, attached) = queued.unzip();
                 let text = input.text.clone().or(typed).unwrap_or_default();
                 let mut bubble = map::user_item(map::bubble_id(&id), now_ms, &text, false);
                 // The text of a waiting input does not name its pictures.
-                map::show_files(&mut bubble, files.unwrap_or_default());
+                map::show_files(&mut bubble, attached.unwrap_or_default().files);
                 self.retire_the_over();
                 let mut turn = Turn::new(bubble, id.clone());
                 turn.mine = mine;
@@ -1229,11 +1239,12 @@ impl Sessions {
     }
 
     /// He sent a message. Its bubble is in the conversation already.
-    pub fn begin(&mut self, id: &str, submission_id: &str, bubble: Item) {
+    pub fn begin(&mut self, id: &str, submission_id: &str, bubble: Item, sent_as: Payload) {
         let thread = self.threads.entry(id.to_string()).or_default();
         thread.retire_the_over();
         let mut turn = Turn::new(bubble, submission_id.to_string());
         turn.mine = true;
+        turn.sent_as = sent_as;
         turn.after_row = thread.newest_held();
         thread.turns.push(turn);
     }
@@ -1377,26 +1388,92 @@ impl Sessions {
         }
     }
 
+    /// The gateway took his message: its files are not needed to attach them again.
+    pub fn taken(&mut self, id: &str, submission_id: &str) {
+        let Some(thread) = self.threads.get_mut(id) else {
+            return;
+        };
+        let its = |turn: &&mut Turn| turn.submission_id == submission_id;
+        for turn in thread.turns.iter_mut().filter(its) {
+            turn.sent_as = Payload::default();
+        }
+        thread.queue.taken(submission_id);
+    }
+
     pub fn admission(&self, id: &str, submission_id: &str) -> Option<String> {
         let thread = self.threads.get(id)?;
         thread.admissions.get(submission_id).cloned()
     }
 
     /// A queued message did not reach the gateway: it becomes a bubble that says so.
-    pub fn queue_failed(&mut self, world: &mut World, id: &str, submission_id: &str, now_ms: i64) {
+    pub fn queue_failed(
+        &mut self,
+        world: &mut World,
+        id: &str,
+        submission_id: &str,
+        failure: Failure,
+        now_ms: i64,
+    ) {
         let Some(thread) = self.threads.get_mut(id) else {
             return;
         };
-        let Some((text, files)) = thread.queue.take(submission_id) else {
+        let Some((text, attached)) = thread.queue.take(submission_id) else {
             return;
         };
         let mut bubble = map::user_item(map::bubble_id(submission_id), now_ms, &text, false);
-        map::show_files(&mut bubble, files);
+        map::show_files(&mut bubble, attached.files.clone());
+        unsent::mark(&mut bubble, Some(failure.reason));
+        let payload = Payload {
+            text,
+            attached,
+            spent: failure.spent,
+        };
+        thread.unsent.insert(bubble.id.clone(), payload);
         let mut turn = Turn::new(bubble, submission_id.to_string());
         turn.over = true;
-        turn.failed = true;
         thread.turns.push(turn);
         self.compose(world, id);
+    }
+
+    /// Takes a message that did not go out of the conversation, with what it was sent with.
+    /// `None` when there is no such message.
+    pub fn take_unsent(&mut self, world: &mut World, id: &str, item_id: &str) -> Option<Unsent> {
+        let thread = self.threads.get_mut(id)?;
+        let is_it = |item: &Item| item.id == item_id && unsent::is_marked(item);
+        let mut found = thread.kept.forget_unsent(item_id);
+        if let Some(at) = thread.turns.iter().position(|t| is_it(&t.bubble)) {
+            thread.turns.remove(at);
+            found = true;
+        }
+        let steered = |turn: &&mut Turn| turn.cuts.iter().any(|cut| is_it(&cut.item));
+        for turn in thread.turns.iter_mut().filter(steered) {
+            turn.uncut(item_id);
+            found = true;
+        }
+        if !found {
+            return None;
+        }
+        let payload = thread.unsent.remove(item_id);
+        let spent = payload.as_ref().is_some_and(|payload| payload.spent);
+        let submission_id = map::submission_of(item_id);
+        if !spent {
+            // It may go under this id again: news of it is news once more.
+            thread.done.remove(submission_id);
+        }
+        self.compose(world, id);
+        let message_id = (!spent).then(|| submission_id.to_string());
+        Some(match payload {
+            Some(payload) => Unsent {
+                text: Some(payload.text),
+                attached: payload.attached,
+                message_id,
+            },
+            None => Unsent {
+                text: None,
+                attached: Attached::default(),
+                message_id,
+            },
+        })
     }
 
     pub fn resume_queue(&mut self, world: &mut World, id: &str) {
@@ -1413,13 +1490,13 @@ impl Sessions {
         }
     }
 
-    pub fn steer_failed(&mut self, world: &mut World, id: &str, item_id: &str) {
+    pub fn steer_failed(&mut self, world: &mut World, id: &str, item_id: &str, failure: Failure) {
         let Some(thread) = self.threads.get_mut(id) else {
             return;
         };
         let cuts = thread.turns.iter_mut().flat_map(|t| t.cuts.iter_mut());
         for cut in cuts.filter(|c| c.item.id == item_id) {
-            cut.failed = true;
+            unsent::mark(&mut cut.item, Some(failure.reason.clone()));
         }
         self.compose(world, id);
     }
@@ -1441,7 +1518,11 @@ impl Sessions {
             turn.uncut(&item_id);
         }
         let bubble = map::user_item(item_id, now_ms, text, false);
-        self.begin(id, submission_id, bubble);
+        let sent_as = Payload {
+            text: text.to_string(),
+            ..Payload::default()
+        };
+        self.begin(id, submission_id, bubble, sent_as);
         if let Some(conv) = world.conv_mut(id) {
             conv.set_status(now_ms, WORKING);
         }
@@ -1449,20 +1530,13 @@ impl Sessions {
     }
 
     /// Closes the turns that `which` picks: no more comes for them.
-    fn give_up(
-        &mut self,
-        world: &mut World,
-        id: &str,
-        failed: bool,
-        which: impl Fn(&Turn) -> bool,
-    ) {
+    fn give_up(&mut self, world: &mut World, id: &str, which: impl Fn(&Turn) -> bool) {
         let Some(thread) = self.threads.get_mut(id) else {
             return;
         };
         let mut any = false;
         for turn in thread.turns.iter_mut().filter(|t| t.live() && which(t)) {
             turn.over = true;
-            turn.failed = failed;
             any = true;
         }
         if !any {
@@ -1477,14 +1551,40 @@ impl Sessions {
         self.compose(world, id);
     }
 
-    pub fn submit_failed(&mut self, world: &mut World, id: &str, submission_id: &str) {
-        self.give_up(world, id, true, |turn| turn.submission_id == submission_id);
+    pub fn submit_failed(
+        &mut self,
+        world: &mut World,
+        id: &str,
+        submission_id: &str,
+        failure: Failure,
+    ) {
+        let its = |turn: &Turn| turn.submission_id == submission_id;
+        if let Some(thread) = self.threads.get_mut(id) {
+            // Its turn began, so the gateway has it: only the answer was lost.
+            if failure.unheard && thread.turns.iter().any(|t| its(t) && t.started) {
+                return;
+            }
+            // One that is over already keeps what it shows.
+            if let Some(turn) = thread.turns.iter_mut().find(|t| t.live() && its(t)) {
+                unsent::mark(&mut turn.bubble, Some(failure.reason));
+                let mut payload = std::mem::take(&mut turn.sent_as);
+                payload.spent = failure.spent;
+                thread.unsent.insert(turn.bubble.id.clone(), payload);
+            }
+        }
+        self.give_up(world, id, its);
+    }
+
+    /// The gateway says that it ran this message already: no more comes of it, and what it did
+    /// is in the rows.
+    pub fn ran_already(&mut self, world: &mut World, id: &str, submission_id: &str) {
+        self.give_up(world, id, |turn| turn.submission_id == submission_id);
     }
 
     /// The rows asked for at `asked` were read, or could not be. A turn that had ended by then
     /// and is still not among them keeps what it showed.
     pub fn settle(&mut self, world: &mut World, id: &str, asked: Instant) {
-        self.give_up(world, id, false, |turn| {
+        self.give_up(world, id, |turn| {
             turn.ended.is_some_and(|ended| ended <= asked)
         });
     }
@@ -2037,6 +2137,7 @@ impl Sessions {
         let free_ms = thread.free_ms;
         let mut read = false;
         let mut guard = None;
+        let mut failed_live = false;
         match signal {
             Signal::TurnStarted {
                 admission_id,
@@ -2178,12 +2279,15 @@ impl Sessions {
                 thread.settled.insert(asked_id);
                 thread.asked = Some(Instant::now());
             }
-            Signal::Complete(Complete {
-                text,
-                status,
-                usage,
-                persisted_turn,
-            }) => {
+            Signal::Complete(end) => {
+                let mut line = failed::of(&end);
+                let Complete {
+                    text,
+                    status,
+                    usage,
+                    persisted_turn,
+                    ..
+                } = end;
                 thread.busy = false;
                 thread.free_ms = now_ms;
                 thread.ended = thread.ended.max(Some(at));
@@ -2205,7 +2309,7 @@ impl Sessions {
                         if first.is_some_and(|first| first.submission_id == id) {
                             thread.retire(0);
                         }
-                        if !thread.queue.next_comes() && !thread.turns.iter().any(Turn::receives) {
+                        if !thread.goes_on() {
                             conv.status = None;
                         }
                         // The command may have changed the session.
@@ -2218,9 +2322,22 @@ impl Sessions {
                             turn.final_row = persisted.final_assistant_row_id;
                             turn.row = persisted.user_row_id;
                             turn.user_rows = persisted.user_row_ids;
-                            turn.finish(&text.unwrap_or_default(), now_ms);
+                            match line.take().filter(|_| !turn.stopped) {
+                                // The text of a failure is Hermes's sentence of it, no reply.
+                                Some(line) => {
+                                    turn.failed = Some(line);
+                                    turn.heard_ms = now_ms;
+                                    failed_live = true;
+                                }
+                                None => turn.finish(&text.unwrap_or_default(), now_ms),
+                            }
                             turn.ended = Some(Instant::now());
                             read = true;
+                        }
+                        // Its line says how it ended. Nothing says that it works on while the
+                        // gateway has not yet said that the session is idle.
+                        if failed_live && !thread.goes_on() {
+                            conv.status = None;
                         }
                     }
                     None => {
@@ -2307,6 +2424,16 @@ impl Sessions {
             }
         }
         self.compose(world, id);
+        // The line of the turn that failed just now: the last one, in the reply that ran.
+        if failed_live && let Some(conv) = world.conv(id) {
+            let line = conv
+                .items
+                .iter()
+                .rfind(|i| matches!(i.body, ItemBody::Failed { .. }));
+            if let Some(line) = line.map(|line| line.id.clone()) {
+                world.came.push((id.to_string(), line));
+            }
+        }
         self.say_fallback(world, id);
         read
     }

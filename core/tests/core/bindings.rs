@@ -27,6 +27,8 @@ fn generate(dir: &Path) {
     ModelPrefs::export_all(&config).unwrap();
     ApprovalDecision::export_all(&config).unwrap();
     OrtziError::export_all(&config).unwrap();
+    TakenBack::export_all(&config).unwrap();
+    Fitting::export_all(&config).unwrap();
 }
 
 fn read(dir: &Path) -> BTreeMap<String, String> {

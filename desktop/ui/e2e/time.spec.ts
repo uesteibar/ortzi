@@ -20,7 +20,7 @@ const reply = (id: string, markdown: string): Item => ({
 const own = (id: string, text: string): Item => ({
   id,
   timeMs: 0,
-  body: { type: 'user', text, steer: false, voiceSeconds: null, files: [] },
+  body: { type: 'user', text, steer: false, voiceSeconds: null, files: [], notSent: null },
 });
 
 const ITEMS = [

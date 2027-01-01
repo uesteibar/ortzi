@@ -8,8 +8,10 @@ import android.webkit.MimeTypeMap
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import uniffi.ortzi_core.Attachment
+import uniffi.ortzi_core.FileSize
 import java.io.ByteArrayOutputStream
 import java.io.InputStream
+import java.nio.ByteBuffer
 import java.util.Base64
 import java.util.Locale
 import kotlin.math.roundToInt
@@ -121,7 +123,51 @@ data class PickedAttachment(
     val isImage: Boolean,
     val thumbnail: ImageBitmap? = null,
     val source: PickSource = PickSource.FILES,
-)
+    /** What goes up for it, where the app has it already: it is not read again. */
+    val held: Attachment? = null,
+    /** How large it is once it is written anew, where that was measured. */
+    val sentBytes: Long? = null,
+) {
+    /** It will be written anew, and how large it gets has not been measured. */
+    val sentSizeUnknown: Boolean
+        get() = held == null && sentBytes == null && PictureRules.mayConvert(source, name, mimeType)
+
+    /** What the core's limits are judged by: a picture counts as it will be sent. */
+    fun asSent(bytes: Long? = sentBytes ?: sizeBytes): FileSize =
+        FileSize(name, mimeType, (bytes ?: 0L).coerceAtLeast(0L).toULong())
+}
+
+private fun thumbnailOf(source: ImageDecoder.Source, maxPx: Int): ImageBitmap? = try {
+    ImageDecoder.decodeBitmap(source) { decoder, info, _ ->
+        var sample = 1
+        while ((info.size.width / sample) > maxPx * 2 || (info.size.height / sample) > maxPx * 2) {
+            sample *= 2
+        }
+        decoder.setTargetSampleSize(sample)
+    }.asImageBitmap()
+} catch (_: Throwable) {
+    null
+}
+
+/** A file of a message that did not go, on its way back into the composer. Its id is not given yet. */
+fun pickedFrom(attachment: Attachment): PickedAttachment {
+    val bytes = Base64.getDecoder().decode(attachment.dataBase64)
+    val isImage = AttachmentPolicy.isImageMime(attachment.mimeType)
+    return PickedAttachment(
+        id = "",
+        uriString = "",
+        name = attachment.name,
+        mimeType = attachment.mimeType,
+        sizeBytes = bytes.size.toLong(),
+        isImage = isImage,
+        thumbnail = if (isImage) {
+            thumbnailOf(ImageDecoder.createSource(ByteBuffer.wrap(bytes)), AttachmentPolicy.THUMBNAIL_MAX_PX)
+        } else {
+            null
+        },
+        held = attachment,
+    )
+}
 
 /**
  * Abstraction over Android [android.content.ContentResolver] so file size checks and off-main-thread
@@ -189,6 +235,10 @@ object AttachmentValidator {
     ): Result<List<Attachment>> {
         val encoded = ArrayList<Attachment>(files.size)
         for (file in files) {
+            if (file.held != null) {
+                encoded.add(file.held)
+                continue
+            }
             val knownSize = file.sizeBytes
             if (knownSize != null && knownSize > maxBytes) {
                 return Result.failure(IllegalArgumentException(AttachmentPolicy.tooLargeMessage(file.name)))
@@ -305,18 +355,8 @@ class AndroidAttachmentReader(context: Context) : AttachmentReader {
             ?: readBytes(file.uriString, maxBytes)
 
     /** ImageDecoder turns a camera photo the right way, as the row of the sent file does. */
-    override fun decodeThumbnail(uriString: String, maxPx: Int): ImageBitmap? = try {
-        val source = ImageDecoder.createSource(resolver, Uri.parse(uriString))
-        ImageDecoder.decodeBitmap(source) { decoder, info, _ ->
-            var sample = 1
-            while ((info.size.width / sample) > maxPx * 2 || (info.size.height / sample) > maxPx * 2) {
-                sample *= 2
-            }
-            decoder.setTargetSampleSize(sample)
-        }.asImageBitmap()
-    } catch (_: Throwable) {
-        null
-    }
+    override fun decodeThumbnail(uriString: String, maxPx: Int): ImageBitmap? =
+        thumbnailOf(ImageDecoder.createSource(resolver, Uri.parse(uriString)), maxPx)
 
     private fun guessMimeFromName(name: String): String? {
         val ext = name.substringAfterLast('.', "").lowercase(Locale.US)

@@ -42,7 +42,8 @@ export function play(node: Element, frames: Keyframe[], ms: number, timing: Timi
 export function grow(node: HTMLElement, ms: number, delay = 0) {
   if (reducedMotion()) return undefined;
   const from = stopFold(node);
-  const full = node.getBoundingClientRect().height;
+  // Not its box on the screen: a scale that moves it would make that smaller than its room.
+  const full = parseFloat(getComputedStyle(node).height);
   const frames = [folded(node, from), { ...box(node), height: `${full}px`, overflow: 'hidden' }];
   return node.animate(frames, { id: FOLD, duration: ms, delay, easing: EASE_OUT, fill: 'backwards' });
 }

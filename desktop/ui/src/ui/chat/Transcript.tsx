@@ -22,7 +22,7 @@ import { Day } from './Day';
 import { find } from './find';
 import { linesOf, messageLines } from './lines';
 import { createMarks } from './marks';
-import { comeIn, goOut, sized } from './moves';
+import { comeIn, goOn, goOut, sized } from './moves';
 import { Grown } from './Parts';
 import { ReplyNews } from './ReplyNews';
 import { Row } from './Row';
@@ -141,11 +141,12 @@ export function Transcript() {
   /** The item that began above the view and closes by itself: what follows it stays to the end. */
   const folds = useRef<{ key?: unknown; until: number }>({ until: 0 });
   const toggle = useCallback(
-    (id: string, within?: Item) => {
-      // He reads what he opened: the view must not run to the end past it.
-      atTail.current = false;
+    (id: string, within?: Item, keepsEnd?: boolean) => {
+      // He reads what he opened: the view must not run to the end past it. A few words that open
+      // under the last line are the exception, as they would stay out of sight.
+      if (!keepsEnd) atTail.current = false;
       pressed.current = within?.id ?? id;
-      if (!opened.has(id)) unfolds.current = performance.now() + UNFOLD_MS;
+      if (!opened.has(id) && !keepsEnd) unfolds.current = performance.now() + UNFOLD_MS;
       setOpened(toggled(opened, id, within));
     },
     [opened],
@@ -444,7 +445,9 @@ export function Transcript() {
       once, the first time it is drawn, and only at the tail. What was there at the start is not
       news. */
   const came = useCore((s) => s.conversation!.came);
-  const [moved] = useState(() => new Set([...came, ...waiting.map((note) => `note:${note.id}`)]));
+  const [moved] = useState(
+    () => new Set([...items.map((item) => item.id), ...came, ...waiting.map((note) => `note:${note.id}`)]),
+  );
   /** The dimmed rows of the last paint. */
   const notesBefore = useRef(waiting.length);
   const slotOf = (key: string) => {
@@ -464,7 +467,8 @@ export function Transcript() {
       if (!slot) continue;
       if (line.kind === 'note') comeIn(slot, 'sent');
       else if (line.kind !== 'item') continue;
-      else if (line.item.body.type === 'worked') comeIn(slot, 'worked');
+      // The line of a turn that ended, whether it worked or failed.
+      else if (line.item.body.type === 'worked' || line.item.body.type === 'failed') comeIn(slot, 'worked');
       else if (line.item.body.type === 'receipt') comeIn(slot, 'receipt');
       else if (line.item.body.type === 'user') comeIn(slot, landed ? 'landed' : 'sent');
     }
@@ -485,6 +489,7 @@ export function Transcript() {
   useLayoutEffect(() => {
     moveIn();
     for (const node of sizer.current!.children) {
+      goOn(node);
       // Not `measureElement`: it reads nothing while a scroll goes on, as when a reply streams.
       const index = virtualizer.indexFromElement(node as HTMLDivElement);
       virtualizer.resizeItem(index, sized(node, ROW_GAP));

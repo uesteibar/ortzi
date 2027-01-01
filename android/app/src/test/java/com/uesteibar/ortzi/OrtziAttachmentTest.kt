@@ -295,20 +295,20 @@ class OrtziAttachmentTest : AttachmentScreen() {
 
         openCivicChat()
 
-        // First attempt fails -> shows refusal reason with Try again and Discard
+        // First attempt fails -> shows refusal reason with Send again, Edit and Discard
         rule.attachFromFiles()
         rule.waitUntil(5_000) { appState().attachedFilesFor("c_civic").size == 1 }
         rule.onNodeWithTag("composer_action").performClick()
 
         rule.waitUntil(5_000) {
-            rule.onAllNodes(hasText("Restore it first")).fetchSemanticsNodes().isNotEmpty()
+            rule.onAllNodes(hasText("Restore it first", substring = true)).fetchSemanticsNodes().isNotEmpty()
         }
-        rule.onNodeWithText("Try again").assertIsDisplayed()
+        rule.onNodeWithText("Send again").assertIsDisplayed()
         rule.onNodeWithText("Discard").assertIsDisplayed()
 
         // Retry succeeds -> pending row settles cleanly into the transcript
         failNext.set(false)
-        rule.onNodeWithText("Try again").performClick()
+        rule.onNodeWithText("Send again").performClick()
         rule.waitUntil(5_000) {
             appState().pendingSendsForConversation("c_civic").isEmpty() &&
                 appState().conversation?.items?.any { item ->
@@ -316,7 +316,7 @@ class OrtziAttachmentTest : AttachmentScreen() {
                     u != null && u.files.any { it.name == "report.txt" }
                 } == true
         }
-        rule.onAllNodes(hasText("Restore it first")).assertCountEquals(0)
+        rule.onAllNodes(hasText("Restore it first", substring = true)).assertCountEquals(0)
 
         // Second failed send -> Discard removes the failed row
         failNext.set(true)
@@ -324,13 +324,13 @@ class OrtziAttachmentTest : AttachmentScreen() {
         rule.waitUntil(5_000) { appState().attachedFilesFor("c_civic").size == 1 }
         rule.onNodeWithTag("composer_action").performClick()
         rule.waitUntil(5_000) {
-            rule.onAllNodes(hasText("Restore it first")).fetchSemanticsNodes().isNotEmpty()
+            rule.onAllNodes(hasText("Restore it first", substring = true)).fetchSemanticsNodes().isNotEmpty()
         }
         rule.onNodeWithText("Discard").performClick()
         rule.waitUntil(5_000) {
             appState().pendingSendsForConversation("c_civic").isEmpty()
         }
-        rule.onAllNodes(hasText("Restore it first")).assertCountEquals(0)
+        rule.onAllNodes(hasText("Restore it first", substring = true)).assertCountEquals(0)
     }
 
     @Test

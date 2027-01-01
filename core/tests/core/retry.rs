@@ -153,7 +153,7 @@ fn what_he_sends_after_a_press_fails_when_no_gateway_came() {
 
     wait_for("told", || {
         let lines = crate::support::transcript(&harness.conversation(SLOW));
-        lines.iter().any(|line| line.contains("Not sent"))
+        lines.iter().any(|line| line.contains("[not sent"))
     });
     assert_eq!(says(&harness), offline(UNREACHABLE));
 }

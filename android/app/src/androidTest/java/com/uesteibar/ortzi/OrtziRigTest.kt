@@ -365,7 +365,7 @@ class OrtziRigTest {
         connectToRig(url, token)
 
         val appState = appState()
-        createAtlasSession(appState, "[[say Ready.]]", expectedReply = "Ready.")
+        val session = createAtlasSession(appState, "[[say Ready.]]", expectedReply = "Ready.")
 
         sendInOpenChat("[[tool 25 | Checking.]] [[say First done.]]")
         waitUntilOrExplain(45_000, "the command in the status line before queuing") {
@@ -430,11 +430,65 @@ class OrtziRigTest {
                 is ItemBody.Ran -> b.markdown
                 is ItemBody.Subagents -> b.subagents.joinToString { it.goal }
                 is ItemBody.Worked -> b.line
+                is ItemBody.Failed -> b.reason
             }
         }
         assertTrue("Expected Edited queued. in transcript:\n$allText", allText.contains("Edited queued."))
         assertFalse("Removed message must never appear:\n$allText", allText.contains("Second dropped"))
         assertFalse("Original unedited text must never appear:\n$allText", allText.contains("First queued"))
+
+        aRefusedMessageGoesOnSendAgain(url, token, session)
+        aFailedTurnSaysWhy()
+    }
+
+    /** A message that Hermes has no room for keeps its bubble, and "Send again" sends it. */
+    private fun aRefusedMessageGoesOnSendAgain(url: String, token: String, session: String) {
+        val appState = appState()
+        sendInOpenChat("[[tool 25 | Checking.]]")
+        waitUntilOrExplain(45_000, "the command in the status line") {
+            appState.conversation?.status?.text == "sleep 25 && echo rig-tool-finished"
+        }
+        // As many as Hermes holds for one session.
+        fillQueue(url, token, session, "alpha", held = 32)
+
+        val refused = "[[say One too many.]]"
+        queueInOpenChat(refused)
+        waitUntilOrExplain(30_000, "the refused message") {
+            appState.conversation?.items.orEmpty().any {
+                (it.body as? ItemBody.User)?.notSent?.reason == "Too many messages are waiting"
+            }
+        }
+
+        // The first line of the held messages answers for them all. Until they run, their tray has
+        // the screen, and then their one long bubble takes the refused message out of view.
+        waitTurnEnded(appState, expectedReplySubstring = "Held 0.", timeoutMs = 60_000)
+        rule.onNodeWithTag("transcript_list").performScrollToNode(hasText("Send again"))
+        rule.onNode(hasText("Not sent · Too many messages are waiting"), useUnmergedTree = true)
+            .assertIsDisplayed()
+        rule.onNodeWithText("Send again").performClick()
+        waitTurnEnded(appState, expectedReplySubstring = "One too many.")
+        rule.onAllNodes(hasText("Not sent", substring = true)).assertCountEquals(0)
+        rule.onAllNodes(hasText(refused)).assertCountEquals(1)
+    }
+
+    /** A turn whose model call fails leaves one line, and a press shows what the provider said. */
+    private fun aFailedTurnSaysWhy() {
+        val appState = appState()
+        sendInOpenChat("[[fail 429 | Your usage limit has been reached. | 7200]]")
+        waitUntilOrExplain(45_000, "the line of the failed turn") {
+            appState.conversation?.items?.lastOrNull()?.body is ItemBody.Failed &&
+                appState.conversation?.status == null
+        }
+
+        rule.onNode(hasText("Failed · custom is rate limiting · resets", substring = true), useUnmergedTree = true)
+            .assertIsDisplayed()
+        // No sentence of the error stands as a reply.
+        rule.onAllNodes(hasText("HTTP 429", substring = true)).assertCountEquals(0)
+
+        val line = checkNotNull(appState.conversation?.items?.lastOrNull()?.id)
+        rule.onNodeWithTag("failed_toggle_$line").performClick()
+        rule.onNode(hasText("HTTP 429: Your usage limit has been reached."), useUnmergedTree = true)
+            .assertIsDisplayed()
     }
 
     private fun appState(): OrtziState =
@@ -559,6 +613,7 @@ class OrtziRigTest {
                 is ItemBody.Ran -> "Ran(${b.command}, md=${b.markdown.take(80)})"
                 is ItemBody.Subagents -> "Subagents(${b.subagents.joinToString { "${it.goal} ${it.state}" }})"
                 is ItemBody.Worked -> "Worked(${b.line})"
+                is ItemBody.Failed -> "Failed(${b.reason}, ${b.said.take(80)})"
             }
             "${item.id}:$bodyStr"
         }

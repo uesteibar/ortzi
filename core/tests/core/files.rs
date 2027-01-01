@@ -344,3 +344,56 @@ fn a_picture_that_he_just_sent_is_not_fetched_back() {
     );
     assert_eq!(gateway.calls(READ_DATA_URL), 0);
 }
+
+const MB: u64 = 1024 * 1024;
+
+fn sized(name: &str, mime_type: &str, size_bytes: u64) -> ortzi_core::FileSize {
+    ortzi_core::FileSize {
+        name: name.to_string(),
+        mime_type: mime_type.to_string(),
+        size_bytes,
+    }
+}
+
+/// What the composer takes of `added` to `held`, and what it says of the rest.
+fn fits(
+    held: &[ortzi_core::FileSize],
+    added: &[ortzi_core::FileSize],
+) -> (Vec<bool>, Option<String>) {
+    let fitting = ortzi_core::fit_files(held.to_vec(), added.to_vec());
+    (fitting.taken, fitting.refusal)
+}
+
+#[test]
+fn the_composer_takes_files_up_to_ten_and_says_why_it_takes_no_more() {
+    let held = vec![sized("a.txt", "text/plain", 1); 9];
+    let added = [
+        sized("b.txt", "text/plain", 1),
+        sized("c.txt", "text/plain", 1),
+    ];
+    let words = Some("A message takes at most 10 files".to_string());
+    assert_eq!(fits(&held, &added), (vec![true, false], words));
+    assert_eq!(fits(&held, &added[..1]), (vec![true], None));
+}
+
+#[test]
+fn the_composer_takes_no_picture_over_the_limit_of_a_picture() {
+    let added = [
+        sized("fotos/big.png", "image/png", 25 * MB + 1),
+        sized("big.bin", "application/octet-stream", 25 * MB + 1),
+        sized("fits.jpg", "image/jpeg", 25 * MB),
+    ];
+    let words = Some("big.png is larger than 25 MB".to_string());
+    assert_eq!(fits(&[], &added), (vec![false, true, true], words));
+}
+
+#[test]
+fn the_composer_takes_no_file_that_would_pass_the_limit_of_a_message() {
+    let held = [sized("a.bin", "application/octet-stream", 64 * MB)];
+    let added = [
+        sized("b.bin", "application/octet-stream", 64 * MB),
+        sized("c.bin", "application/octet-stream", 1),
+    ];
+    let words = Some("A message takes at most 128 MB".to_string());
+    assert_eq!(fits(&held, &added), (vec![true, false], words));
+}

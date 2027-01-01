@@ -5,10 +5,12 @@ use std::time::{Duration, Instant};
 
 use super::attach;
 use super::dm::{self, Asked};
+use super::failed;
 use super::notes::{self, Ends, Note, Peer, STEER};
 use super::silent;
 use super::subagents::Delegation;
-use super::turn::{Turn, not_sent};
+use super::turn::Turn;
+use super::unsent;
 use super::wire::Row;
 use super::words::words;
 use crate::backend::Attached;
@@ -18,7 +20,9 @@ use crate::view::{FileRef, Item, ItemBody, STAYED_SILENT};
 
 pub(super) const USER: &str = "user";
 const ASSISTANT: &str = "assistant";
-const UNSHOWN_KINDS: [&str; 3] = ["hidden", "internal_notification", "failed_turn"];
+/// The row that the gateway keeps of a turn that did not end well.
+pub(super) const FAILED_TURN: &str = "failed_turn";
+const UNSHOWN_KINDS: [&str; 3] = ["hidden", "internal_notification", FAILED_TURN];
 
 /// What the quiet line says of a message to another bot that brought no answer.
 const NO_REPLY_FROM: &str = "No reply from ";
@@ -438,6 +442,7 @@ fn named_item(
             steer,
             voice_seconds: None,
             files: files.collect(),
+            not_sent: None,
         },
     }
 }
@@ -590,6 +595,19 @@ impl Kept {
         });
     }
 
+    /// Takes out a message that did not go.
+    pub fn forget_unsent(&mut self, item_id: &str) -> bool {
+        let mut found = false;
+        self.marks.retain_mut(|mark| {
+            let held = mark.items.len();
+            mark.items
+                .retain(|item| item.id != item_id || !unsent::is_marked(item));
+            found |= mark.items.len() < held;
+            !mark.items.is_empty()
+        });
+        found
+    }
+
     /// Takes over what the rows of a turn do not say: the ids of its steers, where its receipts
     /// stood, and the steers that the gateway dropped. `own`: the row of its message, or what
     /// stands for it when a long turn has more rows than are held.
@@ -658,9 +676,14 @@ impl Kept {
                         self.names.insert(*id, cut.item.id.clone());
                         floor = *id;
                     }
-                    None if all_steers_held => {
-                        let items = vec![cut.item.clone(), not_sent(&cut.item)];
-                        self.mark(last, usize::MAX, None, items);
+                    // One that did not go is kept, and one that the gateway took and then
+                    // dropped says so too, with no reason.
+                    None if all_steers_held || unsent::is_marked(&cut.item) => {
+                        let mut item = cut.item.clone();
+                        if !unsent::is_marked(&item) {
+                            unsent::mark(&mut item, None);
+                        }
+                        self.mark(last, usize::MAX, None, vec![item]);
                     }
                     None => {}
                 }
@@ -751,10 +774,15 @@ pub(crate) fn items(
             Part::Said(_, ItemBody::Reply { to, .. }) => Some(to),
             _ => None,
         });
-        match first {
-            Some(to) => *to = answers,
+        let had_said = first.is_some();
+        if let Some(to) = first {
+            *to = answers;
+        }
+        let failed = |part: &Part| matches!(part, Part::Said(_, ItemBody::Failed { .. }));
+        match had_said || parts.iter().any(failed) {
+            true => {}
             // Every row of it was the marker: the turn leaves one quiet line.
-            None => {
+            false => {
                 let text = STAYED_SILENT.to_string();
                 parts.push(Part::Said(began_ms, ItemBody::Receipt { text }));
             }
@@ -899,6 +927,21 @@ pub(crate) fn items(
                     parts.push(Part::Said(time_ms, body));
                 }
             }
+            ASSISTANT if kind == Some(FAILED_TURN) => {
+                // Without an error it is one that he stopped while Hermes was trying again.
+                let about = row.display_metadata.as_ref();
+                if let Some((about, error)) =
+                    about.and_then(|about| Some((about, about.error.as_deref()?)))
+                {
+                    turn.last_ms = turn.last_ms.max(row.timestamp.map(millis));
+                    reply.get_or_insert_with(|| {
+                        let after = last_user.clone().unwrap_or_else(|| format!("r{row_id}"));
+                        (after, time_ms, answering.take())
+                    });
+                    let line = failed::line(about.error_surface.as_ref(), None, error);
+                    parts.push(Part::Said(time_ms, line));
+                }
+            }
             _ => {}
         }
     }
@@ -1000,6 +1043,7 @@ mod tests {
                 }
                 ItemBody::Reply { markdown, .. } => format!("reply: {markdown}"),
                 ItemBody::Receipt { text } => format!("receipt: {text}"),
+                ItemBody::Failed { reason, .. } => format!("failed: {reason}"),
                 ItemBody::Peer { from, markdown, .. } => format!("peer {from}: {markdown}"),
                 ItemBody::Ran { command, line, .. } => format!("ran {command}: {line}"),
                 ItemBody::Subagents { subagents, .. } => format!("{} subagents", subagents.len()),

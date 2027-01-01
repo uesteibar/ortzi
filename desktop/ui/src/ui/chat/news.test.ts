@@ -9,7 +9,7 @@ const asked = (id: string) =>
   ({
     id,
     timeMs: 0,
-    body: { type: 'user', text: 'x', steer: false, voiceSeconds: null, files: [] },
+    body: { type: 'user', text: 'x', steer: false, voiceSeconds: null, files: [], notSent: null },
   }) as Item;
 
 const ids = (was: Item[], now: Item[]) => newReplies(was, now).map((item) => item.id);

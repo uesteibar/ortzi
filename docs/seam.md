@@ -290,8 +290,8 @@ no rule of its own.
 | `statusChanged`, `queueChanged`, `requestChanged`, `composerChanged`, `archiveChanged` | replace that field |
 
 `came` names the rows that came while the conversation is open: his message sent from this device
-(a steer too), the receipt of his answer here and the "Worked" line of a turn that ends. They move in as they come; every other
-row, and all of an opening snapshot, is history and stands still. A shell moves a row once, the
+(a steer too), the receipt of his answer here and the "Worked" or "Failed" line of a turn that ends.
+They move in as they come; every other row, and all of an opening snapshot, is history and stands still. A shell moves a row once, the
 first time it draws it.
 
 A patch never removes or moves an item: when that happens, a new `conversation` snapshot comes

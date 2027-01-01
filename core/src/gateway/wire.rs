@@ -324,6 +324,21 @@ pub(crate) struct Complete {
     /// What the turn of the bot used. Absent when no turn ran: the gateway answered by itself.
     pub usage: Option<Value>,
     pub persisted_turn: Option<PersistedTurn>,
+    /// Of a turn that failed.
+    #[serde(deserialize_with = "if_known")]
+    pub failure_reason: Option<String>,
+    #[serde(deserialize_with = "if_known")]
+    pub error_surface: Option<ErrorSurface>,
+}
+
+/// What the gateway says of the error of a turn that failed.
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(default)]
+pub(crate) struct ErrorSurface {
+    pub code: Option<String>,
+    pub provider_label: Option<String>,
+    /// Seconds: when the limit resets.
+    pub resets_at: Option<f64>,
 }
 
 #[derive(Debug, Default, Deserialize)]
@@ -1019,11 +1034,15 @@ pub(crate) struct DisplayMetadata {
     /// Of a turn that failed.
     #[serde(default, deserialize_with = "if_known")]
     pub error: Option<String>,
+    #[serde(default, deserialize_with = "if_known")]
+    pub error_surface: Option<ErrorSurface>,
 }
 
 #[derive(Debug, Deserialize)]
 pub(crate) struct Submitted {
     pub status: Option<String>,
+    /// How an admission that is over ended.
+    pub outcome: Option<String>,
     pub admission_id: Option<String>,
 }
 
