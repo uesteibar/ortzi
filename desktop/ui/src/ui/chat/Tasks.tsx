@@ -6,7 +6,7 @@ import type { Task } from '../../core/types';
 import { useCore, useCoreStore } from '../core';
 import { elapsed } from '../format';
 import { Mark } from '../Mark';
-import { DROPS, useLeave } from '../motion';
+import { DROPS, useLeave, whileFolds } from '../motion';
 import { stops } from '../screen';
 import { useEscape } from '../useEscape';
 import { useNow } from '../useNow';
@@ -68,7 +68,8 @@ function TaskItem({ task }: { task: Task }) {
   const row = useRef<HTMLLIElement>(null);
   // Opened text comes into view. A row taller than the list starts at its line. It does not glide.
   useLayoutEffect(() => {
-    if (open) row.current!.scrollIntoView({ block: 'nearest' });
+    const own = row.current!;
+    if (open) return whileFolds(own, () => own.scrollIntoView({ block: 'nearest' }));
   }, [open]);
   // The focus of a task that ends goes to the row beside it.
   useLayoutEffect(() => {

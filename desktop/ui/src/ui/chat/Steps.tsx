@@ -7,6 +7,7 @@ import { elapsed } from '../format';
 import { Mark } from '../Mark';
 import { useNow } from '../useNow';
 import { Fold } from '../Fold';
+import { whileFolds } from '../motion';
 
 /** How long the steps take to open or close: `--t3`, and a frame. */
 export const UNFOLD_MS = 340;
@@ -61,10 +62,11 @@ const StepRow = memo(function StepRow({ step, open, press }: RowProps) {
     const block = full.current;
     if (!open || !block) return;
     const list = block.closest('.steps-in')!;
-    // As it will stand once it is open.
-    const bottom = block.getBoundingClientRect().top + block.scrollHeight;
-    const below = bottom - list.getBoundingClientRect().bottom;
-    if (below > 0) list.scrollTop += below;
+    // With the fold as it opens: the list has no room to scroll to before.
+    return whileFolds(block, () => {
+      const below = block.getBoundingClientRect().bottom - list.getBoundingClientRect().bottom;
+      if (below > 0) list.scrollTop += below;
+    });
   }, [open]);
   // Not the time that counts, as in the line.
   const spoken = [line, failed && 'failed', time === null ? 'running' : time];

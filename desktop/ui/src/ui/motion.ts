@@ -47,6 +47,22 @@ export function grow(node: HTMLElement, ms: number, delay = 0) {
   return node.animate(frames, { id: FOLD, duration: ms, delay, easing: EASE_OUT, fill: 'backwards' });
 }
 
+/**
+ * Runs `then` now and at each frame while a fold in `node` moves, so that what hangs on its room
+ * (a scroll that brings it into view) follows it. Returns what stops it.
+ */
+export function whileFolds(node: Element, then: () => void) {
+  let frame = 0;
+  const folds = () =>
+    node.getAnimations({ subtree: true }).some((one) => one.id === FOLD && one.playState === 'running');
+  const tick = () => {
+    then();
+    frame = folds() ? requestAnimationFrame(tick) : 0;
+  };
+  tick();
+  return () => cancelAnimationFrame(frame);
+}
+
 /** Closes `node` to no height. It is for the caller to take it away at the end. */
 export function shrink(node: HTMLElement, ms: number) {
   if (reducedMotion()) return undefined;
