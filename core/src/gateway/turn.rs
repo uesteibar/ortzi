@@ -31,6 +31,13 @@ pub(super) struct Segment {
     heard_ms: i64,
 }
 
+/// What the rows hold between two places of a reply.
+struct Held<'s, 'a> {
+    rows: &'s [Stored<'a>],
+    /// The streamed messages that they hold too.
+    stood: BTreeSet<Offset>,
+}
+
 /// Something that stands inside the reply. The text that had arrived is above it, the text that
 /// came later is below it.
 pub(super) struct Cut {
@@ -395,8 +402,7 @@ impl Turn {
     /// of a reply that was only the marker. `cut`: the one that the first place is of. `places`:
     /// the calls between the two, each of which goes where it was made. `streaming`: whether the
     /// text that is last may still grow. A message that may yet be the marker is left out.
-    /// `saved`: what the rows hold between the two, which comes before what only streamed.
-    /// `stood`: the streamed messages that the rows hold.
+    /// `held`: what the rows hold between the two, which comes before what only streamed.
     fn said<'a>(
         &self,
         Range {
@@ -405,8 +411,7 @@ impl Turn {
         }: Range<(Offset, usize)>,
         cut: Option<&Cut>,
         places: impl Iterator<Item = &'a Place>,
-        saved: &[Stored<'a>],
-        stood: &BTreeSet<Offset>,
+        held: Held<'_, 'a>,
         replies_to: &Option<String>,
         streaming: bool,
     ) -> Vec<Part<'a>> {
@@ -426,7 +431,7 @@ impl Turn {
                 Part::Said(time_ms, body)
             })
         };
-        for row in saved {
+        for row in held.rows {
             match row {
                 Stored::Said(time_ms, text) => {
                     if !silent::is_silent(text) {
@@ -447,7 +452,7 @@ impl Turn {
             let time_ms = below.and_then(|c| c.below_ms).unwrap_or(segment.heard_ms);
             let is_last = Some(number) == last;
             let complete = segment.whole || self.complete(number);
-            if stood.contains(&number) {
+            if held.stood.contains(&number) {
                 continue;
             }
             let grows = growing && !complete && is_last;
@@ -490,7 +495,7 @@ impl Turn {
             false => (&[][..], self.missed_places(stored)),
         };
         // A call that the rows show stands where they have it.
-        let held: Vec<&str> = saved
+        let shown_calls: Vec<&str> = saved
             .iter()
             .filter_map(|row| match row {
                 Stored::Called(call) => Some(call.call_id.as_str()),
@@ -500,7 +505,7 @@ impl Turn {
         let mut places: Vec<&Place> = self
             .places
             .iter()
-            .filter(|place| !held.contains(&place.call.call_id.as_str()))
+            .filter(|place| !shown_calls.contains(&place.call.call_id.as_str()))
             .chain(&missed)
             .collect();
         places.sort_by_key(|place| (place.cuts, place.above));
@@ -517,7 +522,8 @@ impl Turn {
             let end = cut.saved_above.max(through).clamp(shown, saved.len());
             let rows = &saved[shown..end];
             shown = end;
-            let said = self.said(from..to_here, above, of(number), rows, &stood, &to, false);
+            let held = Held { rows, stood };
+            let said = self.said(from..to_here, above, of(number), held, &to, false);
             // Only the first message of a reply says whom it replies to. What follows a steer
             // answers him.
             if said.iter().any(is_message) || cut.is_steer() {
@@ -538,7 +544,8 @@ impl Turn {
         let calls = self.calls_above(self.cuts.len());
         let stood = self.stood_for(from, end, saved, &calls, &mut through);
         let rows = &saved[shown..];
-        let said = self.said(from..end, above, last, rows, &stood, &to, streaming);
+        let held = Held { rows, stood };
+        let said = self.said(from..end, above, last, held, &to, streaming);
         items.extend(map::reply_items(after, said));
         if self.failed && !self.unsaid {
             items.push(not_sent(&self.bubble));
