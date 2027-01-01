@@ -786,7 +786,9 @@ fn transcripts() -> Vec<(&'static str, i64, ItemBody)> {
         // A turn in which the bot said nothing.
         ("s_cron", 4_321, user("Note that the cleanup runs on Sundays now. No need to answer.")),
         ("s_cron", 4_320, ItemBody::Receipt { text: STAYED_SILENT.to_string() }),
-        (ARCHIVED_ID, 11_530, user("Send a push when a session waits for an answer. Its sound is the call of a heron at dawn.")),
+        (ARCHIVED_ID, 11_550, user("Can a push have a sound of its own? I like the call of a heron.")),
+        (ARCHIVED_ID, 11_540, reply("Yes, any short file.")),
+        (ARCHIVED_ID, 11_530, user("Send a push when a session waits for an answer.")),
         (ARCHIVED_ID, 11_520, reply("It works behind a setting: a waiting session sends one push, and the answer clears it. The relay keeps no message text.")),
         // The turn that another model took.
         ("s_disk", 2_895, user("What fills the data disk?")),
