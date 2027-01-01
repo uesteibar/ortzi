@@ -1,6 +1,6 @@
 // Column 1: a rail of faces (default) or a list of tall bot rows. It never holds sessions.
 import { Menu, Plus, Search } from 'lucide-react';
-import { useContext, useLayoutEffect, useRef, useState } from 'react';
+import { useContext, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useCore } from '../core';
 import { TopStrip } from '../frame';
 import { chord, shiftChord } from '../keys';
@@ -36,6 +36,9 @@ const RISE: Keyframe[] = [
 function useArrival(list: React.RefObject<HTMLElement | null>, count: number) {
   const signs = signedIn.use();
   const [hushed, setHushed] = useState(() => signs && !reducedMotion());
+  const timer = useRef<number>(undefined);
+  // Not when `signs` goes: the signs open all the same.
+  useEffect(() => () => clearTimeout(timer.current), []);
   useLayoutEffect(() => {
     if (!signs || !count) return;
     signedIn.set(false);
@@ -43,8 +46,7 @@ function useArrival(list: React.RefObject<HTMLElement | null>, count: number) {
     const rows = list.current!.querySelectorAll('[data-bot]');
     rows.forEach((row, at) => play(row, RISE, ARRIVE_MS, { id: 'arrive', delay: Math.min(at, LAST_AT) * NEXT_MS }));
     const landed = Math.min(rows.length - 1, LAST_AT) * NEXT_MS + ARRIVE_MS;
-    const timer = setTimeout(() => setHushed(false), landed);
-    return () => clearTimeout(timer);
+    timer.current = window.setTimeout(() => setHushed(false), landed);
   }, [signs, count, list]);
   return hushed;
 }

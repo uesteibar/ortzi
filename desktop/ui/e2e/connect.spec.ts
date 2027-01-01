@@ -180,14 +180,18 @@ test('after a sign-in the bots come in one after the other; the next start shows
   const seen = await watch(page, 900);
   await connect(page).click();
   await expect(botRow(page, 'Orbit')).toBeVisible();
+  // Their signs wait until the rows are in, then open.
+  const signs = bots(page).locator(
+    '[data-bot] [data-st="work"], [data-bot] [data-st="needs"], [data-bot] [data-st="unread"]',
+  );
+  expect(await signs.count()).toBe(0);
   const rows = (await seen()).moved.filter((one) => one.startsWith('bot '));
   const delays = rows.map((one) => Number(one.split(' ')[2]));
   expect(delays.length).toBeGreaterThan(2);
   expect(delays).toEqual([...delays].sort((a, b) => a - b));
   expect(new Set(delays).size).toBe(delays.length);
   expect(Math.max(...delays) + 240).toBeLessThanOrEqual(600);
-  // Their signs open once they are in.
-  await expect(bots(page).locator('[data-st="work"], [data-st="needs"], [data-st="unread"]').first()).toBeVisible();
+  await expect(signs.first()).toBeVisible();
 
   await page.reload();
   await expect(botRow(page, 'Orbit')).toBeVisible();
