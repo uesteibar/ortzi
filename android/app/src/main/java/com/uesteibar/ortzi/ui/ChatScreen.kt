@@ -320,6 +320,7 @@ fun ChatScreen(
     }
 
     var listPlace by remember { mutableStateOf<LayoutCoordinates?>(null) }
+    val transcriptList = remember { { listPlace } }
     // A picture gets its size while he reads. The list keeps the lower end of an item, so what he
     // sees over the picture would go up: it stays. With the upper edge of the picture out of sight
     // he sees only what is under it, and at the end of the chat he looks at the end: both stay by
@@ -743,6 +744,7 @@ fun ChatScreen(
                             CompositionLocalProvider(
                                 LocalSaidMarks provides saidMarks.takeIf { item.id == sought?.itemId },
                                 LocalMessageActs provides acts,
+                                LocalTranscriptList provides transcriptList,
                             ) {
                                 TranscriptRow(
                                     item = item,
@@ -1108,6 +1110,7 @@ private fun TranscriptRow(
         is ItemBody.User -> {
             val clockText = remember(item.timeMs) { Formatting.formatClock(item.timeMs) }
             val drag = rememberTimeDrag(item.id)
+            val timePlace = remember { TimePlace() }
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -1116,6 +1119,7 @@ private fun TranscriptRow(
                     // Inside the drag, so that it starts beside the column too.
                     .inColumn(TRANSCRIPT_MARGIN)
                     .heightIn(min = 48.dp)
+                    .onGloballyPositioned { timePlace.message = it }
                     .semantics { stateDescription = clockText }
                     .testTag("msg_${item.id}"),
                 contentAlignment = Alignment.CenterEnd,
@@ -1202,6 +1206,7 @@ private fun TranscriptRow(
                         clockText = clockText,
                         revealOffsetPx = drag.offsetPx,
                         maxRevealPx = drag.maxRevealPx,
+                        place = timePlace,
                         modifier = Modifier.align(Alignment.CenterEnd),
                     )
                 }
@@ -1211,6 +1216,7 @@ private fun TranscriptRow(
         is ItemBody.Reply -> {
             val clockText = remember(item.timeMs) { Formatting.formatClock(item.timeMs) }
             val drag = rememberTimeDrag(item.id)
+            val timePlace = remember { TimePlace() }
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -1219,6 +1225,7 @@ private fun TranscriptRow(
                     .then(drag.modifier)
                     .inColumn(TRANSCRIPT_MARGIN)
                     .padding(top = 20.dp)
+                    .onGloballyPositioned { timePlace.message = it }
                     .semantics { stateDescription = clockText }
                     .testTag("msg_${item.id}"),
             ) {
@@ -1248,6 +1255,7 @@ private fun TranscriptRow(
                         clockText = clockText,
                         revealOffsetPx = drag.offsetPx,
                         maxRevealPx = drag.maxRevealPx,
+                        place = timePlace,
                         modifier = Modifier
                             .align(Alignment.TopEnd)
                             .padding(top = 4.dp),
@@ -1416,9 +1424,12 @@ private fun MessageGutterTime(
     clockText: String,
     revealOffsetPx: () -> Float,
     maxRevealPx: Float,
+    place: TimePlace,
     modifier: Modifier = Modifier,
 ) {
     val gutterSlidePx = with(LocalDensity.current) { 46.dp.toPx() }
+    val gapPx = with(LocalDensity.current) { 8.dp.toPx() }
+    val list = LocalTranscriptList.current
     Text(
         text = clockText,
         fontSize = 12.sp,
@@ -1427,11 +1438,15 @@ private fun MessageGutterTime(
         maxLines = 1,
         modifier = modifier
             .padding(end = 12.dp)
+            // Its usual spot: the layer under this does not move what is asked here.
+            .onGloballyPositioned { place.usual = it }
             .graphicsLayer {
                 val off = revealOffsetPx()
                 val revealed = (-off).coerceIn(0f, maxRevealPx)
                 translationX = (gutterSlidePx - revealed).coerceAtLeast(0f)
-                alpha = TranscriptTimeDragMath.revealAlpha(off, maxRevealPx)
+                val down = place.shift(list(), gapPx)
+                translationY = down ?: 0f
+                alpha = if (down == null) 0f else TranscriptTimeDragMath.revealAlpha(off, maxRevealPx)
             }
             .testTag("msg_time_$itemId"),
     )
@@ -1461,7 +1476,9 @@ private fun GoToBottomButton(
         ) {
             Box(
                 contentAlignment = Alignment.Center,
-                modifier = Modifier.size(32.dp),
+                modifier = Modifier
+                    .size(32.dp)
+                    .then(rememberCover()),
             ) {
                 Surface(
                     modifier = Modifier.size(32.dp),
