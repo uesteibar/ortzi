@@ -404,12 +404,6 @@ impl ChatFiles {
             .map(|(id, _)| id.as_str())
     }
 
-    /// The pictures whose content it knows.
-    pub fn image_ids(&self) -> impl Iterator<Item = &str> {
-        let images = self.known.values().filter_map(|known| known.image.as_ref());
-        images.map(|image| image.id.as_str())
-    }
-
     /// Nobody looks at the conversation any more: what the gateway has is asked for again when he
     /// comes back. The sizes stay, so that each has its place at once.
     pub fn ask_again(&mut self) {
@@ -446,12 +440,13 @@ pub(crate) fn cut_in_words(text: &str, begun: bool) -> String {
         Some(at) if begun => &text[at + 1..],
         _ => text,
     };
-    let tag = TAGS.iter().filter_map(|tag| text.rfind(tag)).max();
-    let cut = tag.filter(|at| {
+    // A name at the end without an ending of its own is a piece of a name.
+    let last = TAGS.iter().filter_map(|tag| text.rfind(tag)).max();
+    let last = last.filter(|at| {
         let path = text[*at..].trim_end_matches(['.', '…']);
         !path.contains(char::is_whitespace) && !files::is_known(path)
     });
-    in_words(&text[..cut.unwrap_or(text.len())])
+    in_words(&text[..last.unwrap_or(text.len())])
 }
 
 /// Whether a text can name a file or a picture at all. Most do not, and are not read.
@@ -474,8 +469,8 @@ fn parts_of(item: &Item) -> Vec<&Part> {
     }
 }
 
-/// The file of this id that an item shows, his or a bot's.
-pub(crate) fn of_item<'a>(item: &'a Item, file_id: &str) -> Option<&'a FileRef> {
+/// The files that an item shows, his or a bot's.
+fn files_of(item: &Item) -> impl Iterator<Item = &FileRef> {
     let his: &[FileRef] = match &item.body {
         ItemBody::User { files, .. } => files,
         _ => &[],
@@ -485,7 +480,17 @@ pub(crate) fn of_item<'a>(item: &'a Item, file_id: &str) -> Option<&'a FileRef> 
         Part::File { file } => std::slice::from_ref(file),
         Part::Markdown { .. } | Part::Unloaded { .. } => &[],
     });
-    his.iter().chain(shown).find(|file| file.id == file_id)
+    his.iter().chain(shown)
+}
+
+/// The file of this id that an item shows.
+pub(crate) fn of_item<'a>(item: &'a Item, file_id: &str) -> Option<&'a FileRef> {
+    files_of(item).find(|file| file.id == file_id)
+}
+
+/// The ids of the pictures that an item shows.
+pub(crate) fn images_of(item: &Item) -> impl Iterator<Item = &str> {
+    files_of(item).filter_map(|file| Some(file.image.as_ref()?.id.as_str()))
 }
 
 /// Whether an item has a picture of this id that is not there.
@@ -669,6 +674,7 @@ mod tests {
             ("Done. MEDIA:/home/ada/a.png...", false, "Done. a.png..."),
             ("Done. MEDIA:/home/ad...", false, "Done. "),
             ("Done. MEDIA:/home/ada/char", false, "Done. "),
+            ("Done. MEDIA:/home/ada/a cha", false, "Done. a cha"),
             ("me/ada/a.png is the chart", true, "a.png is the chart"),
             ("either/or is fine", false, "either/or is fine"),
             ("it is done", true, "it is done"),

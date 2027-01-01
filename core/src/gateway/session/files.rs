@@ -88,7 +88,9 @@ impl Sessions {
 
     /// The conversation that shows a picture, and what to ask for to have it again.
     pub fn with_image(&self, image_id: &str) -> Option<(String, Place, Wanted)> {
-        self.threads.iter().find_map(|(id, thread)| {
+        // One that was let go shows nothing.
+        let mut shown = self.threads.iter().filter(|(_, t)| !t.rows.is_empty());
+        shown.find_map(|(id, thread)| {
             let file_id = thread.files.with_image(image_id)?;
             let wanted = Wanted {
                 id: file_id.to_string(),

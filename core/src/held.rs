@@ -1,7 +1,7 @@
 //! The content of the pictures that messages show. It is held for a while only: a shell keeps what
 //! it draws, and what it asks for again can be read from the gateway again.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 use crate::picture::Picture;
@@ -44,7 +44,14 @@ impl Held {
         Some(picture.clone())
     }
 
-    pub fn let_go(&mut self, id: &str) {
+    /// Lets go of every picture but these.
+    pub fn keep_only(&mut self, shown: &HashSet<&str>) {
+        self.pictures.retain(|id, _| shown.contains(id.as_str()));
+        let held = self.pictures.values().map(|(_, p)| p.bytes.len());
+        self.bytes = held.sum();
+    }
+
+    fn let_go(&mut self, id: &str) {
         if let Some((_, picture)) = self.pictures.remove(id) {
             self.bytes -= picture.bytes.len();
         }
@@ -84,9 +91,10 @@ mod tests {
         let mut held = Held::default();
         held.put(picture(1, 4));
         held.put(picture(1, 4));
-        assert_eq!(held.bytes, 4 * 1024 * 1024);
+        held.put(picture(2, 1));
+        assert_eq!(held.bytes, 5 * 1024 * 1024);
 
-        held.let_go(&picture(1, 4).id);
-        assert_eq!(held.bytes, 0);
+        held.keep_only(&[picture(2, 1).id.as_str()].into());
+        assert_eq!(held.bytes, 1024 * 1024);
     }
 }

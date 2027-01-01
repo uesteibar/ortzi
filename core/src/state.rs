@@ -3,6 +3,7 @@
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
+use crate::chat_files;
 use crate::held::Held;
 use crate::picture::Picture;
 use crate::project;
@@ -362,6 +363,13 @@ impl World {
         let mut bots = self.bots.iter().filter_map(|b| b.picture.as_ref());
         let shown = bots.find(|p| p.id == id).cloned();
         shown.or_else(|| self.held.get(id))
+    }
+
+    /// Lets go of the pictures that no conversation shows any more.
+    pub fn drop_pictures(&mut self) {
+        let items = self.convs.iter().flat_map(|conv| &conv.items);
+        let shown = items.flat_map(chat_files::images_of).collect();
+        self.held.keep_only(&shown);
     }
 
     pub fn conv_mut(&mut self, id: &str) -> Option<&mut Conv> {

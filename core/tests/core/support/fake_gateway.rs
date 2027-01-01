@@ -9,7 +9,7 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use base64::Engine;
-use base64::engine::general_purpose::URL_SAFE_NO_PAD;
+use base64::engine::general_purpose::{STANDARD, URL_SAFE_NO_PAD};
 use futures_util::{SinkExt, StreamExt};
 use serde_json::{Value, json};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
@@ -88,8 +88,12 @@ pub struct State {
     pub refuses_host: bool,
     /// Method → the answer to give in place of the usual one.
     pub answers: HashMap<String, Value>,
-    /// Path → the data URL that `GET /api/fs/read-data-url` answers with. An upload puts it here.
+    /// Path → the file there, as a data URL. An upload puts it here. By its address, a picture
+    /// that the gateway reads from the web.
     pub files: HashMap<String, String>,
+    pub sending: Sending,
+    /// How many downloads that stall were hung up by the other end.
+    pub hung_up: u32,
     /// The methods whose calls get no answer.
     pub unanswered: Vec<String>,
     /// Set: the gateway takes `USERNAME` with this password, and no token.
@@ -281,6 +285,20 @@ pub const LISTING: &str = "listing";
 /// The names by which the calls of the two file routes are recorded.
 pub const IMAGE_UPLOAD: &str = "image upload";
 pub const READ_DATA_URL: &str = "read data url";
+pub const STAT: &str = "stat";
+pub const DOWNLOAD: &str = "download";
+pub const PROXY: &str = "proxy";
+
+/// What becomes of a download.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+pub enum Sending {
+    #[default]
+    Whole,
+    /// The connection ends in the middle.
+    BreaksOff,
+    /// Nothing comes after the middle.
+    Stalls,
+}
 /// The name by which a search of the messages is recorded, and in `holding` waits, answering as
 /// it was when asked for.
 pub const SEARCH: &str = "search";
@@ -633,6 +651,8 @@ async fn http(
     let request = head.to_ascii_lowercase();
     // Set for a transcription that is held: it answers at the next release.
     let mut slow = None;
+    // The content of a file, and what becomes of its sending.
+    let mut raw: Option<(Vec<u8>, Sending)> = None;
     let mut keeps_alive = false;
     let (status, headers, body) = {
         let mut state = state.lock().unwrap();
@@ -711,12 +731,16 @@ async fn http(
                 .cloned()
                 .unwrap_or_else(|| json!([]));
             ("200 OK", String::new(), json!({"models": rows}))
-        } else if request.starts_with("get /api/fs/read-data-url") {
+        } else if request.starts_with("get /api/fs/") {
+            let (status, body, bytes) = file(&state, &head, seen);
+            raw = bytes;
+            (status, String::new(), body)
+        } else if request.starts_with("get /api/media/proxy") {
             let params = query(&head);
-            let _ = seen.send((READ_DATA_URL.to_string(), json!(params)));
-            match params.get("path").and_then(|path| state.files.get(path)) {
-                Some(data) => ("200 OK", String::new(), json!({"dataUrl": data})),
-                None => ("404 Not Found", String::new(), json!({})),
+            let _ = seen.send((PROXY.to_string(), json!(params)));
+            match params.get("url").and_then(|url| state.files.get(url)) {
+                Some(data) => ("200 OK", String::new(), json!({"data_url": data})),
+                None => ("502 Bad Gateway", String::new(), json!({})),
             }
         } else if request.starts_with("post /api/audio/transcribe") {
             let target = head.split(' ').nth(1).unwrap_or_default();
@@ -757,6 +781,24 @@ async fn http(
             tokio::time::sleep(Duration::from_millis(5)).await;
         }
     }
+    if let Some((bytes, sending)) = raw {
+        let head = format!(
+            "HTTP/1.1 {status}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+            bytes.len()
+        );
+        let sent = match sending {
+            Sending::Whole => &bytes[..],
+            Sending::BreaksOff | Sending::Stalls => &bytes[..bytes.len() / 2],
+        };
+        let _ = stream.write_all(head.as_bytes()).await;
+        let _ = stream.write_all(sent).await;
+        if sending == Sending::Stalls {
+            // Until the other end hangs up.
+            let _ = stream.read(&mut [0; 1]).await;
+            state.lock().unwrap().hung_up += 1;
+        }
+        return false;
+    }
     // An answer that says "not changed" has no body.
     let body = match body {
         Value::Null if status.starts_with("304") => String::new(),
@@ -769,6 +811,40 @@ async fn http(
         body.len()
     );
     stream.write_all(response.as_bytes()).await.is_ok() && keeps_alive
+}
+
+/// As the file routes of a real gateway: each by the path, a secret refused, a name that it does
+/// not have not found. The content goes as it is with a download, else within JSON.
+fn file(
+    state: &State,
+    head: &str,
+    seen: &mpsc::Sender<(String, Value)>,
+) -> (&'static str, Value, Option<(Vec<u8>, Sending)>) {
+    let params = query(head);
+    let route = head.split(['?', ' ']).nth(1).unwrap_or_default();
+    let name = match route {
+        "/api/fs/stat" => STAT,
+        "/api/fs/download" => DOWNLOAD,
+        _ => READ_DATA_URL,
+    };
+    let _ = seen.send((name.to_string(), json!(params)));
+    let path = params.get("path").map(String::as_str).unwrap_or_default();
+    if state.refusals.contains_key(name) {
+        return ("500 Internal Server Error", json!({}), None);
+    }
+    if path.ends_with("/.env") {
+        return ("403 Forbidden", json!({}), None);
+    }
+    let Some(data) = state.files.get(path) else {
+        return ("404 Not Found", json!({}), None);
+    };
+    let (_, encoded) = data.split_once(',').unwrap();
+    let bytes = STANDARD.decode(encoded).unwrap();
+    match name {
+        STAT => ("200 OK", json!({"path": path, "size": bytes.len()}), None),
+        DOWNLOAD => ("200 OK", Value::Null, Some((bytes, state.sending))),
+        _ => ("200 OK", json!({"dataUrl": data}), None),
+    }
 }
 
 /// As the image upload of a real gateway: it keeps the picture under a name of its own.

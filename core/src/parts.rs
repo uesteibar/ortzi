@@ -365,7 +365,7 @@ fn path_in(text: &str, alone: bool, open: bool) -> Path<'_> {
         }
         if files::is_known(&text[..at]) {
             // Of a full stop it is not known yet whether an ending follows it.
-            let decided = !open || rest.trim_start_matches(['.', '*', '_']) != "";
+            let decided = !open || !rest.trim_start_matches(['.', '*', '_']).is_empty();
             return if decided {
                 Path::Found(&text[..at], at)
             } else {

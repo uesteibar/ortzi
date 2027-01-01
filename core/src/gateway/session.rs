@@ -1491,9 +1491,6 @@ impl Sessions {
             ..Thread::default()
         };
         thread.files.ask_again();
-        for image_id in thread.files.image_ids() {
-            world.held.let_go(image_id);
-        }
         let Some(conv) = world.conv_mut(id) else {
             return;
         };
@@ -1513,6 +1510,7 @@ impl Sessions {
             *status = Doing::since(status.started_at_ms);
             status.say(WORKING);
         }
+        world.drop_pictures();
     }
 
     /// Whether this device has something under way in a conversation: a turn that he started or
@@ -2729,12 +2727,14 @@ impl Sessions {
 
         // What is no longer listed goes, unless he looks at it or a turn of ours runs in it.
         let bots: HashSet<&str> = world.bots.iter().map(|b| b.id.as_str()).collect();
+        let mut went = false;
         for (id, conv) in before {
             let running = self.threads.get(&id).and_then(Thread::running).is_some();
             if bots.contains(conv.bot_id.as_str()) && (running || is_open(&id)) {
                 world.convs.push(conv);
             } else {
                 self.threads.remove(&id);
+                went = true;
             }
         }
         if !kept.is_empty() {
@@ -2744,6 +2744,9 @@ impl Sessions {
             world
                 .convs
                 .sort_by_key(|c| bots.iter().position(|bot| bot.id == c.bot_id));
+        }
+        if went {
+            world.drop_pictures();
         }
         for (profile, asked, sessions) in &listing.at_work {
             self.apply_at_work(world, profile, *asked, sessions);

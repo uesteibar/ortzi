@@ -1243,6 +1243,9 @@ impl OrtziCore {
             let reader = inner.backend.picture_reader(&id);
             drop(inner);
             picture = reader.and_then(|read| read());
+            if let Some(picture) = &picture {
+                lock(&self.inner).world.held.put(picture.clone());
+            }
         } else {
             drop(inner);
         }

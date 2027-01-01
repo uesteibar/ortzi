@@ -255,6 +255,7 @@ pub fn transcript(c: &Conversation) -> Vec<String> {
                 markdown,
                 streaming,
                 to,
+                ..
             } => {
                 let first = markdown.lines().next().unwrap_or_default();
                 let verb = if *streaming { "replying" } else { "reply" };
@@ -264,7 +265,7 @@ pub fn transcript(c: &Conversation) -> Vec<String> {
                 format!("{verb}{whom}: {first}")
             }
             ItemBody::Receipt { text } => format!("receipt: {text}"),
-            ItemBody::Peer { from, markdown } => format!("peer {from}: {markdown}"),
+            ItemBody::Peer { from, markdown, .. } => format!("peer {from}: {markdown}"),
             ItemBody::Ran { command, line, .. } => format!("ran {command}: {line}"),
             ItemBody::Subagents { subagents, .. } => {
                 let one = |s: &Subagent| format!("{} {:?}", s.goal, s.state);

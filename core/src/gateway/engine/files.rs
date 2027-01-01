@@ -162,10 +162,7 @@ impl Gateway {
             match timeout(TIMEOUT, response.chunk()).await {
                 Ok(Ok(Some(bytes))) => {
                     size += bytes.len() as u64;
-                    // He stopped it: the connection ends with the response.
-                    if chunks.send(Chunk::Bytes(bytes.into())).await.is_err() {
-                        return Told::Failed(NOT_LOADED);
-                    }
+                    let _ = chunks.send(Chunk::Bytes(bytes.into())).await;
                 }
                 Ok(Ok(None)) => return Told::Size(size),
                 _ => return Told::Failed(NOT_LOADED),
@@ -233,7 +230,11 @@ impl Engine {
             return;
         };
         tokio::spawn(async move {
-            let told = gateway.give(&place, &source, &chunks).await;
+            // Nobody reads it any more when he stopped it: the connection ends too.
+            let told = tokio::select! {
+                told = gateway.give(&place, &source, &chunks) => told,
+                () = chunks.closed() => return,
+            };
             let end = match told {
                 Told::Gone(why) | Told::Failed(why) => Chunk::Failed(why),
                 _ => Chunk::End,
