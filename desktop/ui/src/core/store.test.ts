@@ -207,7 +207,8 @@ describe('a chat that left the lists before it came', () => {
       {
         id: 'p',
         name: 'Meridian',
-        counts: orbit.sessions,
+        count: 1,
+        mark: 'none',
         sessions: [session as BotRow['projects'][number]['sessions'][number]],
       },
     ];
