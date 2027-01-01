@@ -16,3 +16,4 @@ dependencyResolutionManagement {
 
 rootProject.name = "ortzi"
 include(":app")
+include(":baselineprofile")

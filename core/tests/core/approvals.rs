@@ -3,7 +3,7 @@
 use crate::support::Harness;
 use crate::support::fake_gateway::{FakeGateway, NEW_SESSION};
 use crate::support::scene::*;
-use ortzi_core::{Approval, Approvals, Effort, PlaceRef};
+use ortzi_core::{Approval, Approvals, Effort, PlaceRef, Push};
 use serde_json::json;
 
 const SESSION: &str = "slow";
@@ -305,6 +305,49 @@ fn nothing_is_shown_until_the_switch_is_read() {
     assert_eq!(shown(&harness, SESSION), None);
     gateway.state.lock().unwrap().holding.clear();
     gateway.release();
+    waits_for(&harness, SESSION, Approval::Off);
+}
+
+/// What was read before he left a chat is not shown as read when he comes back to it.
+#[test]
+fn a_chat_that_opens_again_shows_no_approvals_until_they_are_read() {
+    let gateway = set_to("manual", &[SESSION]);
+    let harness = opened(&gateway, SESSION);
+    waits_for(&harness, SESSION, Approval::Off);
+    harness.core.close_conversation(SESSION.into()).unwrap();
+    // Another device turns the switch off while he is away.
+    gateway.state.lock().unwrap().unasked.clear();
+    gateway.state.lock().unwrap().holding = vec!["config.get".into()];
+    let before = harness.pushes().len();
+    harness.core.open_conversation(SESSION.into()).unwrap();
+
+    let opening = harness.pushes().split_off(before);
+    let opening = opening.into_iter().find_map(|push| match push {
+        Push::Conversation(c) if c.id == SESSION => Some(c),
+        _ => None,
+    });
+    // The first that the shell gets of it, before anything could be asked.
+    assert_eq!(opening.expect("a snapshot").composer.approvals, None);
+    gateway.state.lock().unwrap().holding.clear();
+    gateway.release();
+    waits_for(&harness, SESSION, Approval::Ask);
+}
+
+/// The catch up that is on its way has read the switch already, and will not read it again.
+#[test]
+fn a_chat_that_opens_again_while_it_is_caught_up_gets_its_approvals() {
+    let gateway = set_to("manual", &[SESSION]);
+    let harness = mid_turn(&gateway, SESSION);
+    waits_for(&harness, SESSION, Approval::Off);
+    // The catch up of the next connection stays on its way, after it has read the settings.
+    gateway.state.lock().unwrap().holding = vec!["session.events.since".into()];
+    gateway.drop_clients();
+    gateway.called("session.events.since");
+    waits_for(&harness, SESSION, Approval::Off);
+
+    harness.core.close_conversation(SESSION.into()).unwrap();
+    open(&harness, SESSION);
+
     waits_for(&harness, SESSION, Approval::Off);
 }
 

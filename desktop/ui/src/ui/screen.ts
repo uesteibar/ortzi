@@ -45,6 +45,12 @@ export const QUOTA = 'Quota';
 /** The Settings panel is open. */
 export const settings = value(false);
 
+/**
+ * The chat whose approvals page he asked for before its approvals were read: the page opens when
+ * they are. Whatever he does before that ends the wait.
+ */
+export const approvalsAwaited = value<string | null>(null);
+
 /** The help sheet: the group that it shows first. */
 export const help = value<GroupId | null>(null);
 

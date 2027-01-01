@@ -5,6 +5,7 @@ A tag makes a release. GitHub Actions builds, signs and publishes it: `release-m
 ## Cut a release
 
 - Add the version at the top of `changelog.json` (its date, and at most eight changes of one line each), and merge that into `main`. A tag without it fails.
+- A release runs the phone tests on the shrunk build: before a phone tag, `just android-shrunk-test` and `just android-rig-test "" shrunk` pass on `main`.
 - Mac: `git switch main && git pull && git tag desktop-v1.2.3 && git push origin desktop-v1.2.3`
 - Phone: `git switch main && git pull && git tag android-v1.2.3 && git push origin android-v1.2.3`
 - One version number can serve both apps. Never use a number again.

@@ -58,6 +58,13 @@ impl Sessions {
             *self.approval.switches.entry(id.to_string()).or_default() += 1;
         }
     }
+
+    /// The switch of a conversation that is about to be read again is not known until then.
+    pub(in crate::gateway) fn forget_switch(&self, world: &mut World, id: &str) {
+        if !self.approval.switches.contains_key(id) {
+            set_switch(world, id, None);
+        }
+    }
 }
 
 /// What the gateway said about the settings.
@@ -129,6 +136,19 @@ impl Gateway {
             );
             gateway.note(Note::Approvals(Told::Mode(profile, mode)));
             gateway.note(Note::Approvals(Told::Switch(id, on)));
+        });
+    }
+
+    /// For a conversation whose catch up is on its way and may have read the switch already. The
+    /// mode of the bot is not forgotten, and a second read of it could undo what was heard since.
+    pub(super) fn read_switch_again(&self, profile: &str, id: &str) {
+        let gateway = self.clone();
+        let (profile, id) = (profile.to_string(), id.to_string());
+        tokio::spawn(async move {
+            if let Ok(resumed) = gateway.attach(&profile, &id).await {
+                let on = gateway.switch(&profile, &resumed.session_id).await;
+                gateway.note(Note::Approvals(Told::Switch(id, on)));
+            }
         });
     }
 
@@ -245,15 +265,6 @@ impl Engine {
             };
             if !sessions.approval.modes.contains_key(bot) {
                 set_mode(world, bot, Some(mode));
-            }
-        });
-    }
-
-    /// The switch of a conversation that is about to be read again is not known until then.
-    pub(super) fn forget_switch(&mut self, core: &OrtziCore, id: &str) {
-        core.update(|world, _, _| {
-            if !self.sessions().approval.switches.contains_key(id) {
-                set_switch(world, id, None);
             }
         });
     }
