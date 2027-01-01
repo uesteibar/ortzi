@@ -170,8 +170,8 @@ fn what_is_used_is_never_told_better_or_worse_than_it_is() {
         (0.0, 0, 0, false, false),
         (0.2, 1, 1, false, false),
         (37.0, 37, 7, false, false),
-        (79.4, 79, 16, false, false),
-        (80.0, 80, 16, true, false),
+        (74.4, 74, 15, false, false),
+        (75.0, 75, 15, true, false),
         (99.8, 99, 19, true, false),
         (100.0, 100, 20, true, true),
         (104.0, 100, 20, true, true),
@@ -288,6 +288,132 @@ fn a_limit_is_gone_once_its_reset_has_passed() {
         |blocks| lines(blocks) == ["Aster: none"],
     );
     assert!(scene.quota()[0].limits.is_empty());
+}
+
+// ---- the colour
+
+#[test]
+fn each_limit_and_each_login_says_how_tight_it_is() {
+    use QuotaLevel::{Mid, Plain, Tight};
+    let cases = [
+        (0.0, Plain),
+        (49.4, Plain),
+        (49.6, Mid),
+        (74.4, Mid),
+        (74.6, Tight),
+        (100.0, Tight),
+    ];
+    let windows = cases.map(|(used, _)| window(&format!("{used}"), used, Some(HOUR)));
+    // A login is as tight as its tightest limit.
+    let mid = [
+        window("Session", 20.0, Some(HOUR)),
+        window("Weekly", 60.0, Some(HOUR)),
+    ];
+    let providers = [
+        plan("aster", &windows),
+        plan("birch", &mid),
+        plan("cedar", &[window("Weekly", 49.0, None)]),
+    ];
+    let scene = scene(&[("alpha", &providers)]);
+
+    let blocks = scene.quota();
+    let limits: Vec<QuotaLevel> = blocks[0].limits.iter().map(|l| l.level).collect();
+    assert_eq!(limits, cases.map(|(_, level)| level));
+    let logins: Vec<QuotaLevel> = blocks.iter().map(|b| b.level).collect();
+    assert_eq!(logins, [Tight, Mid, Plain]);
+}
+
+#[test]
+fn an_old_reading_has_no_colour() {
+    let windows = [window("Weekly", 90.0, None)];
+    let scene = scene(&[("alpha", &[plan("aster", &windows)])]);
+    let levels = || {
+        let block = scene.quota().remove(0);
+        (block.level, block.limits[0].level, block.limits[0].low)
+    };
+    assert_eq!(levels(), (QuotaLevel::Tight, QuotaLevel::Tight, true));
+    offer(&scene.gateway, "alpha", &[silent("aster")]);
+
+    scene.clock.advance(15 * MINUTE + 1);
+
+    // The bold stays.
+    assert_eq!(levels(), (QuotaLevel::Plain, QuotaLevel::Plain, true));
+}
+
+// ---- whose a login is
+
+/// A core with these bots beside the three, each on the login that is named with it.
+fn on_logins(logins: &[(&str, f64)]) -> Scene {
+    let of = |used| [plan("aster", &[window("Weekly", used, None)])];
+    let offered: Vec<_> = logins.iter().map(|&(bot, used)| (bot, of(used))).collect();
+    let offered: Vec<(&str, &[Value])> = offered.iter().map(|(b, p)| (*b, &p[..])).collect();
+    let scene = scene_with(&offered, |state| {
+        let known = ["alpha", "beta", "default"];
+        let more = logins.iter().filter(|(bot, _)| !known.contains(bot));
+        state
+            .profiles
+            .extend(more.map(|(bot, _)| profile(bot, None)));
+    });
+    scene.until("the answer of every bot", |b| {
+        let names = b.iter().filter_map(|b| b.account.as_ref());
+        names.flat_map(|a| a.split(", ")).count() == logins.len()
+    });
+    scene
+}
+
+#[test]
+fn logins_that_are_told_apart_by_bots_give_their_faces_in_the_order_of_the_names() {
+    let scene = on_logins(&[("alpha", 20.0), ("beta", 40.0), ("default", 20.0)]);
+
+    let blocks = scene.quota();
+    let faces =
+        |bots: &[&str]| -> Vec<Face> { bots.iter().map(|id| scene.harness.bot(id).face).collect() };
+    assert_eq!(blocks[0].account.as_deref(), Some("Alpha, Hermes"));
+    assert_eq!(blocks[0].faces, faces(&["alpha", "default"]));
+    assert_eq!(blocks[1].faces, faces(&["beta"]));
+    assert_eq!((blocks[0].more_faces, blocks[1].more_faces), (0, 0));
+}
+
+#[test]
+fn six_bots_show_all_their_faces_and_seven_show_five_and_a_number() {
+    for (bots, faces, more) in [(6, 6, 0), (7, 5, 2), (9, 5, 4)] {
+        let many = ["alpha", "beta", "c1", "c2", "c3", "c4", "c5", "c6", "c7"];
+        let mut logins: Vec<(&str, f64)> = many[..bots].iter().map(|&b| (b, 20.0)).collect();
+        logins.push(("default", 40.0));
+        let scene = on_logins(&logins);
+
+        let blocks = scene.quota();
+        assert_eq!((blocks[0].faces.len(), blocks[0].more_faces), (faces, more));
+        // The names are all told, also of those whose face is not shown.
+        let names = blocks[0].account.as_deref().unwrap();
+        assert_eq!(names.split(", ").count(), bots);
+    }
+}
+
+#[test]
+fn a_login_that_is_not_told_apart_by_bots_has_no_face() {
+    let scene = scene(&[(
+        "alpha",
+        &[
+            plan("aster", &[window("Weekly", 20.0, None)]),
+            provider(
+                "birch",
+                json!({"accounts": [
+                    account("a1", "Work", Some(10.0)),
+                    account("a2", "Home", Some(20.0)),
+                ]}),
+            ),
+        ],
+    )]);
+
+    for block in scene.quota() {
+        assert_eq!(
+            (block.faces, block.more_faces),
+            (Vec::new(), 0),
+            "{}",
+            block.name
+        );
+    }
 }
 
 // ---- the age of a reading
@@ -797,6 +923,20 @@ fn the_fixture_shows_every_state() {
     assert!(has(|b| b.note.is_some() && b.note_until_ms.is_some()));
     assert!(has(|b| b.limits.iter().any(|l| l.low && !l.out)));
     assert!(has(|b| b.limits.iter().any(|l| l.out)));
+    for level in [QuotaLevel::Plain, QuotaLevel::Mid, QuotaLevel::Tight] {
+        assert!(
+            blocks
+                .iter()
+                .any(|b| b.limits.iter().any(|l| l.level == level))
+        );
+    }
+    // A provider with two logins that bots tell apart: one with many bots, one with one.
+    assert!(has(|b| b.more_faces > 0));
+    assert!(blocks.iter().any(|b| b.faces.len() == 1 && {
+        blocks
+            .iter()
+            .any(|other| other.name == b.name && other.more_faces > 0)
+    }));
 
     // It stays so however long a demo runs, as he opens the tally.
     h.advance(HOUR);
