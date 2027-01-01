@@ -27,6 +27,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -56,6 +59,7 @@ import com.uesteibar.ortzi.theme.OrtziColors
 import com.uesteibar.ortzi.theme.OrtziMotion
 import com.uesteibar.ortzi.theme.OrtziWeights
 import uniffi.ortzi_core.QuotaBlock
+import uniffi.ortzi_core.QuotaLevel
 import uniffi.ortzi_core.QuotaLimit
 import uniffi.ortzi_core.QuotaState
 
@@ -73,10 +77,22 @@ private val Off = OrtziColors.Ink.copy(alpha = 0.13f)
 private val RowText = OrtziBaseTextStyle.copy(fontSize = 15.sp, lineHeight = 20.sp)
 private val StrokesWidth = 118.dp
 
+/** The faces of bots on the line of the provider: half stacked, each with a white edge. */
+private val FaceSize = 22.dp
+private val FaceOverlap = 4.dp
+private val FaceEdge = 1.5.dp
+
 /** Under this the strokes cannot be told apart, and the words take their room. */
 private val LeastStrokesWidth = 60.dp
 private val LeastNameWidth = 90.dp
 private val ColumnGap = 10.dp
+
+/** [plain] when the core gives no colour. */
+private fun colourOf(level: QuotaLevel, plain: Color): Color = when (level) {
+    QuotaLevel.PLAIN -> plain
+    QuotaLevel.MID -> OrtziColors.Mid
+    QuotaLevel.TIGHT -> OrtziColors.Bad
+}
 
 /** The meter, read aloud. */
 private fun said(blocks: List<QuotaBlock>): String = blocks.joinToString(", ", prefix = "Quota. ") { block ->
@@ -99,14 +115,14 @@ internal fun QuotaMeter(blocks: List<QuotaBlock>, onClick: () -> Unit) {
     ) {
         Row(horizontalArrangement = Arrangement.spacedBy(2.25.dp)) {
             for (block in shown) {
-                key(block.id) { Bar(block.used?.toInt(), old = block.state is QuotaState.Old) }
+                key(block.id) { Bar(block.used?.toInt(), block.level, old = block.state is QuotaState.Old) }
             }
         }
     }
 }
 
 @Composable
-private fun Bar(used: Int?, old: Boolean) {
+private fun Bar(used: Int?, level: QuotaLevel, old: Boolean) {
     val share by animateFloatAsState(
         targetValue = (used ?: 0) / 100f,
         animationSpec = tween(OrtziMotion.ROW_MS, easing = OrtziMotion.Out),
@@ -122,7 +138,7 @@ private fun Bar(used: Int?, old: Boolean) {
         if (used > 0) {
             // What is used never reads as nothing.
             val height = (share * size.height).coerceAtLeast(size.width)
-            val color = if (old) OrtziColors.Ink4 else OrtziColors.Ink2
+            val color = colourOf(level, plain = if (old) OrtziColors.Ink4 else OrtziColors.Ink2)
             drawRoundRect(color, Offset(0f, size.height - height), Size(size.width, height), round)
         }
     }
@@ -239,28 +255,87 @@ private fun noteOf(block: QuotaBlock, nowMs: Long): String? {
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun Block(block: QuotaBlock, nowMs: Long, columns: Columns) {
+    // The names of the bots that the faces stand for. Null: an account is said in words.
+    val bots = block.account?.takeIf { block.faces.isNotEmpty() }
+    var named by remember { mutableStateOf(false) }
     Column(Modifier.padding(top = 14.dp).testTag("quota_block_${block.id}")) {
         FlowRow(
             horizontalArrangement = Arrangement.SpaceBetween,
             modifier = Modifier.fillMaxWidth().semantics(mergeDescendants = true) { heading() },
         ) {
-            Text(
-                text = buildAnnotatedString {
-                    withStyle(SpanStyle(fontWeight = OrtziWeights.SemiBold)) { append(block.name) }
-                    block.account?.let { account ->
-                        withStyle(SpanStyle(color = OrtziColors.Ink3)) { append("  $account") }
-                    }
-                },
-                fontSize = 15.5.sp,
-                lineHeight = 26.sp,
-                modifier = Modifier.padding(end = ColumnGap),
-            )
-            noteOf(block, nowMs)?.let { note ->
-                Text(note, fontSize = 14.sp, lineHeight = 26.sp, color = OrtziColors.Ink3)
+            // The faces stay with the name, and go under it when there is no room.
+            FlowRow(Modifier.align(Alignment.CenterVertically)) {
+                Text(
+                    text = buildAnnotatedString {
+                        withStyle(SpanStyle(fontWeight = OrtziWeights.SemiBold)) { append(block.name) }
+                        block.account?.takeIf { bots == null }?.let { account ->
+                            withStyle(SpanStyle(color = OrtziColors.Ink3)) { append("  $account") }
+                        }
+                    },
+                    fontSize = 15.5.sp,
+                    lineHeight = 26.sp,
+                    modifier = Modifier.align(Alignment.CenterVertically).padding(end = ColumnGap),
+                )
+                if (bots != null) {
+                    Faces(
+                        block,
+                        bots,
+                        onClick = { named = !named },
+                        Modifier.align(Alignment.CenterVertically).padding(end = ColumnGap),
+                    )
+                }
             }
+            noteOf(block, nowMs)?.let { note ->
+                Text(
+                    text = note,
+                    fontSize = 14.sp,
+                    lineHeight = 26.sp,
+                    color = OrtziColors.Ink3,
+                    modifier = Modifier.align(Alignment.CenterVertically),
+                )
+            }
+        }
+        if (bots != null && named) {
+            Text(
+                text = bots,
+                fontSize = 13.sp,
+                lineHeight = 18.sp,
+                color = OrtziColors.Ink3,
+                modifier = Modifier.padding(bottom = 3.dp),
+            )
         }
         for (limit in block.limits) {
             Limit(limit, old = block.state is QuotaState.Old, nowMs, columns)
+        }
+    }
+}
+
+/**
+ * The pictures of the bots of a login, and how many more there are. A press shows their names. The
+ * place that takes a touch is 48 dp, as for all that is pressed, and takes no room in the layout.
+ */
+@Composable
+private fun Faces(block: QuotaBlock, names: String, onClick: () -> Unit, modifier: Modifier) {
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = modifier
+            .clickable(role = Role.Button, onClick = onClick)
+            .semantics { contentDescription = names }
+            .testTag("quota_faces"),
+    ) {
+        Row(horizontalArrangement = Arrangement.spacedBy(-FaceOverlap)) {
+            for (face in block.faces) {
+                BotFace(face, FaceSize, Modifier.testTag("quota_face"), edge = FaceEdge)
+            }
+        }
+        if (block.moreFaces > 0u) {
+            Text(
+                text = "+${block.moreFaces}",
+                fontSize = 13.sp,
+                lineHeight = 26.sp,
+                color = OrtziColors.Ink3,
+                modifier = Modifier.padding(start = 5.dp),
+            )
         }
     }
 }
@@ -284,8 +359,15 @@ private fun Limit(limit: QuotaLimit, old: Boolean, nowMs: Long, columns: Columns
         if (columns.stacked) name(Modifier)
         Row(verticalAlignment = Alignment.CenterVertically) {
             if (columns.stacked) Spacer(Modifier.weight(1f)) else name(Modifier.weight(1f))
-            columns.strokes?.let { Strokes(limit.strokes.toInt(), old, Modifier.padding(start = ColumnGap).width(it)) }
-            Number("${limit.used}%", columns.used, OrtziColors.Ink, if (limit.low) OrtziWeights.Strong else OrtziWeights.Medium)
+            columns.strokes?.let {
+                Strokes(limit.strokes.toInt(), limit.level, old, Modifier.padding(start = ColumnGap).width(it))
+            }
+            Number(
+                text = "${limit.used}%",
+                width = columns.used,
+                color = colourOf(limit.level, plain = OrtziColors.Ink),
+                weight = if (limit.low) OrtziWeights.Strong else OrtziWeights.Medium,
+            )
             Number(
                 text = time.orEmpty(),
                 width = columns.resets,
@@ -311,12 +393,13 @@ private fun Number(text: String, width: Dp, color: Color, weight: FontWeight) {
 
 /** Twenty strokes, and one comes on for each 5 % that is used. The core counts them. */
 @Composable
-private fun Strokes(on: Int, old: Boolean, modifier: Modifier) {
+private fun Strokes(on: Int, level: QuotaLevel, old: Boolean, modifier: Modifier) {
     Canvas(modifier.height(12.dp)) {
         val stroke = Size(2.5.dp.toPx(), size.height)
         val step = (size.width - stroke.width) / (STROKES - 1)
+        val lit = colourOf(level, plain = if (old) OrtziColors.Ink4 else OrtziColors.Ink)
         repeat(STROKES) { i ->
-            val color = if (i >= on) Off else if (old) OrtziColors.Ink4 else OrtziColors.Ink
+            val color = if (i >= on) Off else lit
             drawRoundRect(color, Offset(i * step, 0f), stroke, CornerRadius(stroke.width / 2))
         }
     }

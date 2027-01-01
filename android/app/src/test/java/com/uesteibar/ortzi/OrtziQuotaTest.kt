@@ -2,7 +2,10 @@ package com.uesteibar.ortzi
 
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertHasClickAction
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.assertWidthIsAtLeast
 import androidx.compose.ui.test.hasAnyAncestor
@@ -28,6 +31,9 @@ class OrtziQuotaTest {
     val rule = createDemoComposeRule()
 
     private fun appState(): OrtziState = (rule.activity.application as OrtziApp).ortziState
+
+    /** The bots that share a login of Claude in the fixture. Vesta has one of its own. */
+    private val sharers = "Juno, Orbit, Sentinel, Civic, Ledger, Mirren, Tinker"
 
     private fun openSheet() {
         rule.awaitShown("home_quota")
@@ -61,8 +67,9 @@ class OrtziQuotaTest {
             .assertHeightIsAtLeast(48.dp)
         assertEquals(
             listOf(
-                "Quota. Claude 62 % used, Codex Work 100 % used, Codex Home 48 % used, Gemini 84 % used, " +
-                    "Mistral no reading, OpenCode Go no reading, Kimi no reading",
+                "Quota. Claude $sharers 62 % used, Claude Vesta 91 % used, Codex Work 100 % used, " +
+                    "Codex Home 48 % used, Gemini 84 % used, Mistral no reading, OpenCode Go no reading, " +
+                    "Kimi no reading",
             ),
             rule.spokenOn("home_quota"),
         )
@@ -82,6 +89,8 @@ class OrtziQuotaTest {
             "Session: 37 % used, resets $time",
             """Week: 62 % used, resets \w{3} \d\d:\d\d""",
             """Opus week: 97 % used, resets \w{3} \d\d:\d\d""",
+            "Session: 91 % used, resets $time",
+            """Week: 46 % used, resets \w{3} \d\d:\d\d""",
             "Session: 100 % used, resets $time",
             """Week: 26 % used, resets \w{3} \d\d:\d\d""",
             "Session: 0 % used",
@@ -98,6 +107,57 @@ class OrtziQuotaTest {
                 hasText(text, substring = true) and hasAnyAncestor(hasTestTag("quota_list")),
             ).performScrollTo().assertExists()
         }
+    }
+
+    @Test
+    fun botsShowAsFacesAndAPressNamesThem() {
+        openSheet()
+        val faces = rule.onAllNodes(hasTestTag("quota_faces"))
+        // The two logins of Claude. An account with a label of its own stays text.
+        faces.assertCountEquals(2)
+        assertEquals(listOf(sharers, "Vesta"), spokenFaces())
+        // From seven bots on, five faces and a number.
+        assertEquals(listOf(5, 1), listOf(0, 1).map { facesIn(it) })
+        rule.onNode(hasText("+2"), useUnmergedTree = true).assertExists()
+        rule.onNode(hasText("Codex  Work")).assertExists()
+
+        rule.onNodeWithText(sharers).assertDoesNotExist()
+        faces[0].performClick()
+        rule.onNodeWithText(sharers).assertExists()
+        faces[0].performClick()
+        rule.onNodeWithText(sharers).assertDoesNotExist()
+    }
+
+    @Test
+    fun theFacesAreEasyToTouchAndTheTouchTakesNoRoom() {
+        openSheet()
+        val density = rule.activity.resources.displayMetrics.density
+        for (node in rule.onAllNodes(hasTestTag("quota_faces")).fetchSemanticsNodes()) {
+            val touch = node.touchBoundsInRoot
+            assertTrue("$touch", touch.width >= 48 * density - 1 && touch.height >= 48 * density - 1)
+            assertEquals(22 * density, node.size.height.toFloat(), 1f)
+        }
+        // The line of the provider is no higher than the faces: the first limit comes right under them.
+        for (block in checkNotNull(appState().roster).quota.orEmpty().filter { it.faces.isNotEmpty() }) {
+            val at = rule.onNodeWithTag("quota_block_${block.id}").fetchSemanticsNode().positionInRoot.y
+            val limit = rule.onAllNodes(
+                hasTestTag("quota_limit") and hasAnyAncestor(hasTestTag("quota_block_${block.id}")),
+            ).fetchSemanticsNodes().first()
+            assertEquals(22 * density, limit.positionInRoot.y - at, 1f)
+        }
+    }
+
+    private fun spokenFaces(): List<String> =
+        rule.onAllNodes(hasTestTag("quota_faces")).fetchSemanticsNodes().map {
+            it.config.getOrNull(SemanticsProperties.ContentDescription).orEmpty().joinToString()
+        }
+
+    private fun facesIn(block: Int): Int {
+        val id = rule.onAllNodes(hasTestTag("quota_faces")).fetchSemanticsNodes()[block].id
+        return rule.onAllNodes(
+            hasTestTag("quota_face") and hasAnyAncestor(SemanticsMatcher("that block") { it.id == id }),
+            useUnmergedTree = true,
+        ).fetchSemanticsNodes().size
     }
 
     @Test
