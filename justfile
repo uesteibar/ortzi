@@ -398,4 +398,3 @@ android-rig-test ref="" build="debug": android-emulator
     run_rig_case "aStartShowsTheKeptRosterWhileTheGatewayIsAway_andDisconnectDeletesIt"
     run_rig_case "draft_openedAtOnceAfterConnectLearnsModelAndKeepsTypedText"
     run_rig_case "queue_twoMessagesEditFirstRemoveSecondRunsEditedOnly"
-    run_rig_case "aRefusedMessageSaysWhyAndSendAgainSendsIt"

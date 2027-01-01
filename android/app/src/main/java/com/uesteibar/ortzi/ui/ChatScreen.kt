@@ -610,7 +610,7 @@ fun ChatScreen(
         is ItemBody.Receipt -> tailBody.text.length
         is ItemBody.Peer -> tailBody.markdown.length
         is ItemBody.Ran -> tailBody.markdown.length
-        is ItemBody.Subagents, is ItemBody.Worked, null -> 0
+        is ItemBody.Subagents, is ItemBody.Worked, is ItemBody.Failed, null -> 0
     }
     var lastObservedTailId by remember(conversation.id) { mutableStateOf(tailItemId) }
     var lastObservedTailLength by remember(conversation.id) { mutableIntStateOf(tailTextLength) }
@@ -747,6 +747,7 @@ fun ChatScreen(
                                 is ItemBody.Ran -> "ran"
                                 is ItemBody.Subagents -> "subagents"
                                 is ItemBody.Worked -> "worked"
+                                is ItemBody.Failed -> "failed"
                             }
                         },
                     ) { idx ->
@@ -1109,6 +1110,8 @@ private fun TranscriptRow(
 ) {
     when (val body = item.body) {
         is ItemBody.Worked -> WorkedSteps(item.id, body, openSteps, onHoldStep, STEPS_MODIFIER)
+
+        is ItemBody.Failed -> FailedItem(item.id, body, peerOpen, onTogglePeer)
 
         is ItemBody.Subagents -> SubagentsItem(
             itemId = item.id,
