@@ -7,6 +7,7 @@ An opinionated client for a self-hosted Hermes Agent gateway, on Android and mac
 - `docs/product.md`: the product contract. If your task seems to need a change to it, stop and tell the PM.
 - UI: your screen's section of `docs/design.md`, its mocks (`docs/mocks/r4/` look, `r3/` screens and flows) and `docs/decisions/`.
 - Core, gateway or bridge: `docs/architecture.md`, `docs/seam.md`. Rigs: `docs/rig.md`. Releases: `docs/release.md`.
+- Tests of the core or the phone: `.claude/skills/testing/SKILL.md`. In short: each test goes in the lowest layer that proves it (core, unit, Robolectric), and the emulator keeps only the critical path, the common happy cases and what needs a real device.
 
 ## Rules
 
@@ -18,7 +19,7 @@ An opinionated client for a self-hosted Hermes Agent gateway, on Android and mac
 - No gateway or relay address in code; it comes from configuration.
 - Do not copy code from the official Hermes apps (licence); reading them is fine.
 - Write decisions to `docs/decisions/<topic>.md`, not `docs/decisions.md`: parallel branches conflict there.
-- While you work, run only the tests you write or break. When done, run `just verify` once, plus: `core/src/gateway/` → `just core-rig-test`; `desktop/app/` → `just desktop-app-check`; `desktop/ui/` or `android/` → the e2e specs or instrumented tests of your screens (and `just android-test`).
+- While you work, run only the tests you write or break. When done, run `just verify` once, plus: `core/src/gateway/` → `just core-rig-test`; `desktop/app/` → `just desktop-app-check`; `desktop/ui/` → the e2e specs of your screens; `android/` → `just android-test`, and emulator tests only where the testing skill says.
 - Whole phone, rig and e2e suites and stress runs are for releases, a failed test or speed work, not each pull request: they take hours.
 - Prove the result where a user touches it (CLI on a rig, real input in a browser, real touch on the emulator), with commands and output.
 - Commit each part when its tests pass. Do not push `main` or merge: the PM does that.
