@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -261,7 +262,6 @@ private fun Block(block: QuotaBlock, nowMs: Long, columns: Columns) {
     var named by remember { mutableStateOf(false) }
     Column(Modifier.padding(top = 14.dp).testTag("quota_block_${block.id}")) {
         FlowRow(
-            horizontalArrangement = Arrangement.SpaceBetween,
             modifier = Modifier.fillMaxWidth().semantics(mergeDescendants = true) { heading() },
         ) {
             // The faces stay with the name, and go under it when there is no room.
@@ -286,14 +286,18 @@ private fun Block(block: QuotaBlock, nowMs: Long, columns: Columns) {
                     )
                 }
             }
+            // The note is at the right, also when it has a line of its own: it takes the rest of its
+            // line, and asks for all its width before it is broken.
             noteOf(block, nowMs)?.let { note ->
-                Text(
-                    text = note,
-                    fontSize = 14.sp,
-                    lineHeight = 26.sp,
-                    color = OrtziColors.Ink3,
-                    modifier = Modifier.align(Alignment.CenterVertically),
-                )
+                Box(Modifier.weight(1f).align(Alignment.CenterVertically), contentAlignment = Alignment.CenterEnd) {
+                    Text(
+                        text = note,
+                        fontSize = 14.sp,
+                        lineHeight = 26.sp,
+                        color = OrtziColors.Ink3,
+                        modifier = Modifier.width(IntrinsicSize.Max),
+                    )
+                }
             }
         }
         if (bots != null && named) {

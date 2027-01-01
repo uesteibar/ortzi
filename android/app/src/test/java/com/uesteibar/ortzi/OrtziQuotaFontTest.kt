@@ -67,8 +67,9 @@ class OrtziQuotaFontTest {
         limits: List<QuotaLimit>,
         faces: Int = 0,
         moreFaces: Int = 0,
+        id: String = name,
     ) = QuotaBlock(
-        id = name,
+        id = id,
         name = name,
         account = account,
         faces = List(faces) { Face(FaceShape.CIRCLE, "#7a5af5", emptyList(), null) },
@@ -124,6 +125,57 @@ class OrtziQuotaFontTest {
                 rule.onNodeWithTag("quota_block_Aster").performScrollTo()
             }
         }
+    }
+
+    @Test
+    fun aHeadingThatDoesNotFitGoesToASecondLineWithTheNoteAtTheRight() {
+        val old = QuotaState.Old(now)
+        val week = listOf(limit("Week", 20, now))
+        val long = "ChatGPT or Codex Subscription"
+        fun botsOf(name: String, faces: Int, moreFaces: Int, id: String, state: QuotaState = old) =
+            block(name, "Alpha, Beta, Gamma", state, week, faces, moreFaces, id)
+        val blocks = listOf(
+            botsOf("Claude Code (subscription)", 5, 2, "code"),
+            botsOf(long, 5, 2, "chatgpt"),
+            botsOf(long, 1, 0, "one", QuotaState.Live).copy(note = "Limited", noteUntilMs = now),
+            block(long, "sam.rivera.and.the.night.shift@example.com", old, week, id = "label"),
+            // A name and a note that have room beside each other.
+            block("Codex", "Work", old, week, id = "short"),
+        )
+        rule.setContent {
+            OrtziTheme { QuotaTally(blocks, now, Modifier.size(411.dp, 900.dp)) }
+        }
+
+        fun inBlock(id: String, what: SemanticsMatcher) = rule.onAllNodes(
+            hasAnyAncestor(hasTestTag("quota_block_$id")) and what,
+            useUnmergedTree = true,
+        ).fetchSemanticsNodes()
+        fun textsOf(id: String) = inBlock(id, SemanticsMatcher.keyIsDefined(SemanticsActions.GetTextLayoutResult))
+            .associateWith { layoutOf(it) }
+        fun noteOf(id: String) = textsOf(id).entries.single { (_, layout) ->
+            layout.layoutInput.text.text.let { it.startsWith("read at ") || it.startsWith("Limited until ") }
+        }
+        fun nameOf(id: String) = textsOf(id).entries.first().key
+
+        val edge = whole(noteOf("short").key).right
+        val sheet = rule.onNodeWithTag("quota_sheet").fetchSemanticsNode().boundsInRoot
+        for (block in blocks) {
+            val (node, layout) = noteOf(block.id)
+            assertEquals("${block.id}: the note is at the right", edge, whole(node).right, 1f)
+            assertEquals("${block.id}: the note is on one line", 1, layout.lineCount)
+            assertTrue("${block.id}: the note is whole", layout.getLineRight(0) <= layout.size.width + 1)
+            for ((text, _) in textsOf(block.id)) {
+                assertTrue("${block.id} is inside the sheet", whole(text).right <= sheet.right)
+            }
+        }
+        for (id in listOf("code", "chatgpt")) {
+            val name = whole(nameOf(id))
+            val faces = whole(inBlock(id, hasTestTag("quota_faces")).single())
+            assertEquals("$id: the faces stay beside the name", name.center.y, faces.center.y, 4f)
+            assertTrue("$id: the note goes under them", whole(noteOf(id).key).top >= name.bottom - 1)
+        }
+        val short = whole(nameOf("short"))
+        assertEquals("one line, as before", short.center.y, whole(noteOf("short").key).center.y, 1f)
     }
 
     private fun expectWhole(phone: Phone) {
