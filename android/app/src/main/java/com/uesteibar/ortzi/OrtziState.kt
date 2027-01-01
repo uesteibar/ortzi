@@ -1756,27 +1756,27 @@ class OrtziState(
         showRefused(VoiceNoteDefaults.PERMISSION_DENIED_MESSAGE)
     }
 
-    fun startVoiceRecordingForConversation(conversationId: String) {
+    /** True when the microphone really records. */
+    fun startVoiceRecordingForConversation(conversationId: String): Boolean =
         startVoiceRecording(VoiceTarget.Conversation(conversationId))
-    }
 
-    fun startVoiceRecordingForDraft(place: Place) {
-        startVoiceRecording(
-            VoiceTarget.Draft(Formatting.draftPlaceKey(place.botId, place.projectId)),
-        )
-    }
+    fun startVoiceRecordingForDraft(place: Place): Boolean = startVoiceRecording(
+        VoiceTarget.Draft(Formatting.draftPlaceKey(place.botId, place.projectId)),
+    )
 
-    private fun startVoiceRecording(target: VoiceTarget) {
+    private fun startVoiceRecording(target: VoiceTarget): Boolean {
         val token = ++voicePollToken
-        when (val result = voiceController.start(target)) {
+        return when (val result = voiceController.start(target)) {
             VoiceStartResult.Started -> {
                 voiceRecording = voiceController.state
                 scheduleVoiceLevelPoll(token)
+                true
             }
 
             is VoiceStartResult.Failed -> {
                 voiceRecording = voiceController.state
                 showRefused(result.message)
+                false
             }
         }
     }
