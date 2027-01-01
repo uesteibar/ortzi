@@ -1,7 +1,17 @@
 // What a bot says: its words, with its pictures and files where it put them. The core cuts a text
 // into these parts. docs/design.md, "Files and pictures in a message".
 import { Image as ImageIcon } from 'lucide-react';
-import { useEffect, useMemo, useReducer, useState, type CSSProperties } from 'react';
+import {
+  createContext,
+  useContext,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useReducer,
+  useRef,
+  useState,
+  type CSSProperties,
+} from 'react';
 import type { Reveal } from '../../core/reveals';
 import type { FileRef, Item, Part } from '../../core/types';
 import { useContent } from '../content';
@@ -164,6 +174,10 @@ export const Said = ({ itemId, body, reveal = null }: Props) =>
     <Words body={body} reveal={reveal} />
   );
 
+/** The list measures its rows again. A reply that comes in grows without the list drawing, and the
+ *  rows below would stand over it until the browser reported its new height. */
+export const Grown = createContext(() => {});
+
 /** A reply, at its pace if it came faster than that. */
 export function PacedSaid({ item, body }: { item: Item; body: Props['body'] }) {
   const { reveals } = useCoreStore();
@@ -175,5 +189,14 @@ export function PacedSaid({ item, body }: { item: Item; body: Props['body'] }) {
     const frame = requestAnimationFrame(() => draw());
     return () => cancelAnimationFrame(frame);
   });
+  const grown = useContext(Grown);
+  /** The characters that show. None when no reveal goes on. */
+  const step = reveal?.shown;
+  const last = useRef(step);
+  // Before this frame is painted: after each step of the reveal, and after its last one.
+  useLayoutEffect(() => {
+    if (step !== undefined || last.current !== undefined) grown();
+    last.current = step;
+  }, [grown, step]);
   return <Said itemId={item.id} body={body} reveal={reveal} />;
 }

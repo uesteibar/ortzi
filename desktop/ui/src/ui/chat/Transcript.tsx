@@ -21,6 +21,7 @@ import { Day } from './Day';
 import { find } from './find';
 import { linesOf, messageLines } from './lines';
 import { createMarks } from './marks';
+import { Grown } from './Parts';
 import { ReplyNews } from './ReplyNews';
 import { Row } from './Row';
 import { shownNotes } from './sentNotes';
@@ -506,36 +507,38 @@ export function Transcript() {
           ref={sizer}
           style={{ height: virtualizer.getTotalSize() }}
         >
-          {virtualizer.getVirtualItems().map((row) => {
-            const line = lines[row.index]!;
-            return (
-              <div
-                key={row.key}
-                className={line.kind === 'day' ? 'dayslot' : 'slot'}
-                data-index={row.index}
-                data-item={line.kind === 'item' ? line.at : undefined}
-                ref={virtualizer.measureElement}
-                style={{ transform: `translateY(${row.start}px)` }}
-              >
-                {line.kind === 'day' ? (
-                  <Day timeMs={line.timeMs} />
-                ) : line.kind === 'item' ? (
-                  <>
-                    {line.item.id === firstNewId && (
-                      <div className="newline" role="separator">
-                        <span>New</span>
-                      </div>
-                    )}
-                    <Row item={line.item} opened={opened} toggle={toggle} press={press} />
-                  </>
-                ) : line.kind === 'note' ? (
-                  <SentRow note={line.note} textKey={id} conversationId={id} />
-                ) : (
-                  status && <Status status={status} opened={opened} press={press} />
-                )}
-              </div>
-            );
-          })}
+          <Grown.Provider value={redraw}>
+            {virtualizer.getVirtualItems().map((row) => {
+              const line = lines[row.index]!;
+              return (
+                <div
+                  key={row.key}
+                  className={line.kind === 'day' ? 'dayslot' : 'slot'}
+                  data-index={row.index}
+                  data-item={line.kind === 'item' ? line.at : undefined}
+                  ref={virtualizer.measureElement}
+                  style={{ transform: `translateY(${row.start}px)` }}
+                >
+                  {line.kind === 'day' ? (
+                    <Day timeMs={line.timeMs} />
+                  ) : line.kind === 'item' ? (
+                    <>
+                      {line.item.id === firstNewId && (
+                        <div className="newline" role="separator">
+                          <span>New</span>
+                        </div>
+                      )}
+                      <Row item={line.item} opened={opened} toggle={toggle} press={press} />
+                    </>
+                  ) : line.kind === 'note' ? (
+                    <SentRow note={line.note} textKey={id} conversationId={id} />
+                  ) : (
+                    status && <Status status={status} opened={opened} press={press} />
+                  )}
+                </div>
+              );
+            })}
+          </Grown.Provider>
         </div>
         {/* Also there when he is near: ⌘↓ clicks it. */}
         <div className="down" hidden={!far}>

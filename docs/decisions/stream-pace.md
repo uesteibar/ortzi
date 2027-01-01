@@ -14,6 +14,7 @@ A provider can hold the text that follows a tool result and then send all of it 
 - One linear rate from the shown point to the new end, worked out again each time text arrives. The shown point moves to the end of a word.
 - The edge is counted in characters of the markdown and applied to the words as drawn.
 - Only the reply that is coming in parses its markdown per frame, past the cache.
+- On the Mac the list draws again at each step of a reveal and measures its rows before the frame is painted, as for a stream: else the rows below stand over the growing reply until the browser reports its new height.
 
 ## Scrolling
 

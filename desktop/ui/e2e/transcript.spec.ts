@@ -297,6 +297,38 @@ for (const up of [0, 600]) {
   });
 }
 
+test('the rows below a reply that comes in at a pace move down with it', async ({ page, wire }) => {
+  await open(page);
+  await expect.poll(() => below(page)).toBeLessThan(2);
+  // No new size is reported: the list has to measure what it draws itself.
+  await page.evaluate(() => void ((window as { hidden_?: boolean }).hidden_ = true));
+  wire.push({ type: 'itemAdded', item: reply('grows', 'Short.', true) });
+  wire.push({ type: 'textAppended', itemId: 'grows', text: `\n\n${TALL}` });
+  wire.push({ type: 'itemAdded', item: reply('last', 'The end.') });
+
+  const grows = main(page).locator('.slot', { hasText: 'Short.' });
+  await expect(grows).toContainText('Paragraph 0 of a long reply.');
+  // Every frame until the reply is all in.
+  const over = await grows.evaluate(
+    (slot) =>
+      new Promise<number>((done) => {
+        let most = 0;
+        const look = () => {
+          const next = slot.parentElement!.lastElementChild!;
+          most = Math.max(
+            most,
+            slot.getBoundingClientRect().bottom - next.getBoundingClientRect().top,
+          );
+          const coming = slot.querySelector('span[style]');
+          if (coming || !slot.textContent!.includes('Paragraph 11')) requestAnimationFrame(look);
+          else done(most);
+        };
+        requestAnimationFrame(look);
+      }),
+  );
+  expect(over).toBeLessThan(1);
+});
+
 test('rows that changed while the view was hidden are not drawn over each other', async ({
   page,
   wire,
