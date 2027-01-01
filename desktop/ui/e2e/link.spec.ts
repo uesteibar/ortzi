@@ -228,6 +228,29 @@ test('the core is woken from a browser too', async ({ page, link }) => {
   await wakes(page, link);
 });
 
+/** As the window tells it: minimized or hidden is out of sight, another app in front is not. */
+async function visibility(page: Page, state: DocumentVisibilityState) {
+  await page.evaluate((next) => {
+    Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => next });
+    document.dispatchEvent(new Event('visibilitychange'));
+  }, state);
+}
+
+test('the core is paused while the window is hidden, and not when it only loses focus', async ({
+  page,
+  link,
+}) => {
+  // A page says at its start that it is in sight, also one that was loaded again.
+  await expect.poll(() => link.calls('resume')).toBe(1);
+  await page.evaluate(() => window.dispatchEvent(new Event('blur')));
+  await visibility(page, 'hidden');
+  await expect.poll(() => link.calls('pause')).toBe(1);
+  expect(link.calls('resume')).toBe(1);
+  await visibility(page, 'visible');
+  await expect.poll(() => link.calls('resume')).toBe(2);
+  expect(link.calls('pause')).toBe(1);
+});
+
 test('older rows that a loss took with it are asked for again', async ({ page, link }) => {
   link.refuse('loadOlder');
   await botRow(page, 'Sentinel').click();
