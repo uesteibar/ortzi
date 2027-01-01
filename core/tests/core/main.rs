@@ -16,6 +16,7 @@ mod intents;
 mod kept_roster;
 mod late;
 mod let_go;
+mod long_turn;
 mod messages;
 mod models;
 mod notes;

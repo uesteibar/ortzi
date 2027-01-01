@@ -49,6 +49,8 @@ const USAGE_PATH: &str = "api/analytics/models";
 const USAGE_DAYS: &str = "90";
 /// The rows that an opened conversation starts with, and that each older page adds.
 const NEWEST_ROWS: u32 = 200;
+/// The most pages of older rows that one ask reads, while they show nothing above the chat.
+const OLDER_PAGES: u32 = 25;
 /// The rows that show first: some screens of them, a fraction of the whole page to send.
 const FIRST_ROWS: u32 = 40;
 /// The rows that say how a subagent ended.
@@ -290,8 +292,9 @@ enum Note {
     Marked(String, u64, ReadState),
     /// A conversation's rows, whether they are a whole page, and when they were asked for.
     Read(String, bool, Instant, Result<Transcript, LinkError>),
-    /// The rows before the held ones, and the cursor that they were read from.
-    Older(String, String, Result<Transcript, LinkError>),
+    /// The rows before the held ones: the conversation, the cursor that they were read from, how
+    /// many more pages may be read on, and the page.
+    Older(String, String, u32, Result<Transcript, LinkError>),
     /// What the search of the messages gave.
     Said(said::Found),
     /// What the messages say of the chats that were read for the search of this number.
@@ -1159,6 +1162,14 @@ impl Gateway {
             Err(error) => log::warn!("the read mark was not read: {error:?}"),
         }
     }
+}
+
+/// Reads the rows before `cursor`. `left`: how many more pages may follow it.
+fn read_older(gateway: Gateway, profile: String, id: String, cursor: String, left: u32) {
+    tokio::spawn(async move {
+        let page = gateway.older(&profile, &id, &cursor).await;
+        gateway.note(Note::Older(id, cursor, left, page));
+    });
 }
 
 /// Asks the gateway for the pictures of a conversation, one after another.
@@ -2035,10 +2046,7 @@ impl Engine {
                     }
                     return;
                 };
-                tokio::spawn(async move {
-                    let page = gateway.older(&profile, &conversation_id, &cursor).await;
-                    gateway.note(Note::Older(conversation_id, cursor, page));
-                });
+                read_older(gateway, profile, conversation_id, cursor, OLDER_PAGES - 1);
             }
             Order::Submit {
                 conversation_id,
@@ -2691,14 +2699,25 @@ impl Engine {
             Note::SaidRead(number, hits) => {
                 core.update(|world, _, _| world.said.add(number, hits, true));
             }
-            Note::Older(id, cursor, page) => {
+            Note::Older(id, cursor, left, page) => {
                 let came = page.is_ok();
-                let wanted = core.update(|world, _, _| {
+                // The apps ask again only when the top of the chat changes, and a page of a long
+                // turn can leave it as it is: then the one before it is read at once.
+                let (next, wanted) = core.update(|world, _, _| {
                     let mut sessions = self.sessions();
-                    sessions.apply_older(world, &id, &cursor, page.ok());
-                    sessions.wanted_pictures(&id)
+                    let same_top = sessions.apply_older(world, &id, &cursor, page.ok());
+                    let next = (same_top && left > 0)
+                        .then(|| sessions.read_older(&id))
+                        .flatten();
+                    (next, sessions.wanted_pictures(&id))
                 });
-                core.older_read(&id, came);
+                let profile = self.sessions().profile(&id).map(str::to_string);
+                match next.zip(profile) {
+                    Some((cursor, profile)) => {
+                        read_older(gateway.clone(), profile, id.clone(), cursor, left - 1);
+                    }
+                    None => core.older_read(&id, came),
+                }
                 fetch_pictures(gateway, id, wanted);
             }
             Note::FileRead(id, path, picture) => core.update(|world, _, _| {

@@ -329,6 +329,10 @@ pub(crate) struct Complete {
 pub(crate) struct PersistedTurn {
     pub submission_id: Option<String>,
     pub final_assistant_row_id: Option<i64>,
+    /// The row of the message that started the turn.
+    pub user_row_id: Option<i64>,
+    /// That row and the ones of the steers.
+    pub user_row_ids: Vec<i64>,
 }
 
 #[derive(Default, Deserialize)]

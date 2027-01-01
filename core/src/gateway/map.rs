@@ -41,10 +41,10 @@ fn is_said(row: &Row) -> bool {
         && row.text.as_deref().is_some_and(|t| !t.trim().is_empty())
 }
 
-/// What a row holds of a turn: a message of the bot with its time, or a call that started
-/// subagents.
+/// What a row holds of a turn: a message of the bot with its row and its time, or a call that
+/// started subagents.
 pub(crate) enum Stored<'a> {
-    Said(i64, &'a str),
+    Said(i64, i64, &'a str),
     Called(&'a Delegation),
 }
 
@@ -53,12 +53,11 @@ pub(crate) fn stored_after(rows: &BTreeMap<i64, Row>, own: i64) -> Vec<Stored<'_
     let its_calls = rows.get(&own).into_iter().flat_map(|row| &row.called);
     let after = rows
         .range(own + 1..)
-        .map(|(_, row)| row)
-        .take_while(|row| row.role != USER || row.display_kind.as_deref() == Some(STEER));
-    let after = after.flat_map(|row| {
+        .take_while(|(_, row)| row.role != USER || row.display_kind.as_deref() == Some(STEER));
+    let after = after.flat_map(|(id, row)| {
         let time_ms = row.timestamp.map(millis).unwrap_or_default();
         let text = row.text.as_deref().unwrap_or_default();
-        let said = is_said(row).then_some(Stored::Said(time_ms, text));
+        let said = is_said(row).then_some(Stored::Said(*id, time_ms, text));
         said.into_iter()
             .chain(row.called.iter().map(Stored::Called))
     });
@@ -85,7 +84,7 @@ fn has_owner(row: &Row) -> bool {
 
 /// Whether a turn begins with this row. `owned`: see [`has_owner`], of the row that began the one
 /// before it.
-fn begins_turn(id: i64, row: &Row, owned: bool, kept: &Kept) -> bool {
+pub(crate) fn begins_turn(id: i64, row: &Row, owned: bool, kept: &Kept) -> bool {
     let kind = row.display_kind.as_deref();
     if row.role != USER || kind == Some(STEER) || kept.names.contains_key(&id) {
         return false;
@@ -100,8 +99,8 @@ fn begins_turn(id: i64, row: &Row, owned: bool, kept: &Kept) -> bool {
     }
 }
 
-/// What the rows say that the bot did in the turn that began with the row `own`. Without it, in
-/// the one that began before the held rows and goes on in all of them.
+/// What the rows say that the bot did in the turn that began with the row `own`, which need not be
+/// held. Without it, in the one that began before the held rows and goes on in all of them.
 pub(crate) fn stored_steps(
     rows: &BTreeMap<i64, Row>,
     own: Option<i64>,
@@ -110,7 +109,8 @@ pub(crate) fn stored_steps(
 ) -> Vec<Work> {
     let first = own.and_then(|own| rows.get(&own));
     let mut steps = first.map_or(before, |row| &row.steps).to_vec();
-    let owned = first.is_some_and(has_owner);
+    // A message of this gateway's turn says who sent it, also when its row is not held.
+    let owned = first.map_or(own.is_some(), has_owner);
     for (id, row) in rows.range(own.map_or(i64::MIN, |own| own + 1)..) {
         if begins_turn(*id, row, owned, kept) {
             return if own.is_some() { steps } else { Vec::new() };
@@ -244,7 +244,7 @@ fn stored_replies(
     running: Option<i64>,
 ) -> impl Iterator<Item = (bool, i64)> {
     rows.iter()
-        .take_while(move |(id, _)| Some(**id) != running)
+        .take_while(move |(id, _)| running.is_none_or(|from| **id < from))
         .filter(|(_, row)| is_said(row))
         .filter_map(|(_, row)| {
             let text = row.text.as_deref().unwrap_or_default();
@@ -517,10 +517,13 @@ impl Kept {
     /// The transcript was read anew: what is about rows that are no longer in it goes. A command's
     /// line that stood after `last`, the newest row until now, stands after the newest one:
     /// `/compress` writes the rows anew under its own line.
-    pub fn forget_the_gone(&mut self, rows: &BTreeMap<i64, Row>, last: Option<i64>) {
-        self.names.retain(|row, _| rows.contains_key(row));
-        self.answered.retain(|row, _| rows.contains_key(row));
-        self.steps.retain(|row, _| rows.contains_key(row));
+    /// `more`: the transcript has older rows than the held ones, which are not gone.
+    pub fn forget_the_gone(&mut self, rows: &BTreeMap<i64, Row>, last: Option<i64>, more: bool) {
+        let first = rows.keys().next().copied().filter(|_| more);
+        let there = |row: &i64| rows.contains_key(row) || first.is_some_and(|first| *row < first);
+        self.names.retain(|row, _| there(row));
+        self.answered.retain(|row, _| there(row));
+        self.steps.retain(|row, _| there(row));
         let end = rows.keys().next_back().copied().unwrap_or(0);
         // A mark after no row at all stood in a transcript that had none yet.
         self.marks.retain_mut(|mark| {
@@ -529,16 +532,20 @@ impl Kept {
             }
             let ran = |item: &Item| matches!(item.body, ItemBody::Ran { .. });
             let stays = Some(mark.after_row) == last && mark.items.iter().any(ran);
+            if !stays && there(&mark.after_row) {
+                return true;
+            }
             mark.after_row = end;
             stays
         });
     }
 
     /// Takes over what the rows of a turn do not say: the ids of its steers, where its receipts
-    /// stood, and the steers that the gateway dropped.
-    pub fn keep(&mut self, rows: &BTreeMap<i64, Row>, turn: &Turn) {
+    /// stood, and the steers that the gateway dropped. `own`: the row of its message, or what
+    /// stands for it when a long turn has more rows than are held.
+    pub fn keep(&mut self, rows: &BTreeMap<i64, Row>, own: Option<i64>, turn: &Turn) {
         let sent = Some(turn.submission_id.as_str());
-        let Some(own) = message_row(rows, &turn.sent(), self) else {
+        let Some(own) = own else {
             let last = rows.keys().next_back().copied().unwrap_or_default();
             // Without rows there is nothing to say about the other bots.
             let mut items = turn.items(&Asked::default(), &[], &[]);
@@ -546,12 +553,20 @@ impl Kept {
             self.mark(last, usize::MAX, Some(turn.sent()), items);
             return;
         };
-        if !turn.steps.is_empty() {
-            self.steps.insert(own, turn.steps.clone());
+        let held = rows.contains_key(&own);
+        // What only stands for the message is no row to keep anything by.
+        if held || turn.row == Some(own) {
+            if !turn.steps.is_empty() {
+                self.steps.insert(own, turn.steps.clone());
+            }
+            if rows.get(&own).and_then(submission) != sent {
+                self.answered.insert(own, turn.bubble_id().to_string());
+            }
         }
-        if rows.get(&own).and_then(submission) != sent {
-            self.answered.insert(own, turn.bubble_id().to_string());
-        }
+        // A steer that no held row is may be in one before them.
+        let stored_here = |id: &i64| turn.row == Some(*id) || rows.contains_key(id);
+        let all_steers_held =
+            held || !turn.user_rows.is_empty() && turn.user_rows.iter().all(stored_here);
         let end = turn.final_row.unwrap_or(i64::MAX);
         let is_named_steer = |row: &Row| {
             let id = submission(row);
@@ -593,10 +608,11 @@ impl Kept {
                         self.names.insert(*id, cut.item.id.clone());
                         floor = *id;
                     }
-                    None => {
+                    None if all_steers_held => {
                         let items = vec![cut.item.clone(), not_sent(&cut.item)];
                         self.mark(last, usize::MAX, None, items);
                     }
+                    None => {}
                 }
             } else {
                 // It stays after the text and the calls that were above it.
@@ -608,7 +624,13 @@ impl Kept {
                 for (id, row) in &of_turn {
                     if is_said(row) {
                         said.push(row.text.as_deref().unwrap_or_default());
-                        if !above.starts_with(&paragraphs(said.iter().copied())) {
+                        let told = paragraphs(said.iter().copied());
+                        // Rows that are not held can be above the first that is.
+                        let stood = match held {
+                            true => above.starts_with(&told),
+                            false => above.contains(&told),
+                        };
+                        if !stood {
                             break;
                         }
                     } else if !row.called.iter().any(|call| stood_above(&call)) {
@@ -627,7 +649,7 @@ impl Kept {
 
 /// The items of the stored rows, in row order, and whom this bot has asked where they end. The
 /// rows from the first live turn on are left out: the live items stand for them. `running` is
-/// the row of its message. `bots` give the names of the ones that answered.
+/// the row of its message, or what stands for it. `bots` give the names of the ones that answered.
 pub(crate) fn items(
     rows: &BTreeMap<i64, Row>,
     before: &Before,
@@ -650,9 +672,12 @@ pub(crate) fn items(
     let mut asked = Asked::default();
     // The tools that ran after the last row read: see [`Row::ran_after`].
     let mut ran_after: Option<&[String]> = None;
+    // What stood among rows that are not held waits for them.
+    let first = rows.keys().next().copied().filter(|_| before.more);
     let mut marks = kept
         .marks
         .iter()
+        .filter(|m| m.after_row == 0 || first.is_none_or(|first| m.after_row >= first))
         .filter(|m| {
             let stored = |sent| message_row(rows, sent, kept).is_some();
             !m.unstored.as_ref().is_some_and(stored)
@@ -723,7 +748,7 @@ pub(crate) fn items(
         for target in ran.into_iter().flatten() {
             asked.wrote_to(target);
         }
-        if running == Some(*row_id) {
+        if running.is_some_and(|from| *row_id >= from) {
             // What ran after it is of the live turn, which does not count its own.
             ran_after = None;
             called = &[];

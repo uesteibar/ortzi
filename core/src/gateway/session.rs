@@ -311,6 +311,8 @@ struct Thread {
     /// Where the rows before the held ones are read from, and whether that read is under way.
     older: Option<String>,
     reading_older: bool,
+    /// The newest row that ends a turn which is over: what comes after it is of a later one.
+    settled_row: i64,
     /// The gateway runs a turn.
     busy: bool,
     /// When the last one ended, by the clock of this device.
@@ -626,16 +628,38 @@ fn effort_named(name: &str) -> Option<Effort> {
 impl Thread {
     /// The row from which on the live turns stand for the rows.
     fn live_from(&self) -> Option<i64> {
-        self.turns.first().and_then(|turn| self.message_row(turn))
+        self.turns.first().and_then(|turn| self.from_row(turn))
     }
 
+    /// The row of the message that started a turn: the held one, else the one that the gateway
+    /// named when the turn ended, which may be older than the held rows.
     fn message_row(&self, turn: &Turn) -> Option<i64> {
-        map::message_row(&self.rows, &turn.sent(), &self.kept)
+        map::message_row(&self.rows, &turn.sent(), &self.kept).or(turn.row)
+    }
+
+    /// Where the rows of a turn begin: with its message, or what stands for it.
+    fn from_row(&self, turn: &Turn) -> Option<i64> {
+        self.message_row(turn).or_else(|| self.above_held(turn))
+    }
+
+    /// For a turn whose message is before all the held rows: no turn begins in them, and they
+    /// reach past what was there before this one.
+    fn above_held(&self, turn: &Turn) -> Option<i64> {
+        let first = *self.rows.keys().next()?;
+        let reaches_into = self.newest_held() > turn.after_row.max(self.settled_row);
+        let begins = |(id, row): (&i64, &Row)| map::begins_turn(*id, row, true, &self.kept);
+        let all_its =
+            turn.started && self.older.is_some() && reaches_into && !self.rows.iter().any(begins);
+        all_its.then_some(first - 1)
+    }
+
+    fn newest_held(&self) -> i64 {
+        self.rows.keys().next_back().copied().unwrap_or(0)
     }
 
     /// What the rows hold of the reply of a turn.
     fn saved(&self, turn: &Turn) -> Vec<map::Stored<'_>> {
-        let own = self.message_row(turn);
+        let own = self.from_row(turn);
         own.map_or_else(Vec::new, |own| map::stored_after(&self.rows, own))
     }
 
@@ -644,8 +668,8 @@ impl Thread {
         let Some(at) = self.receiving_at() else {
             return false;
         };
-        let saved = self.saved(&self.turns[at]).len();
-        self.turns[at].cut(item, saved);
+        let above_row = self.newest_held();
+        self.turns[at].cut(item, above_row);
         true
     }
 
@@ -666,12 +690,13 @@ impl Thread {
     /// Whether a turn began before the held rows: it was taken up in its middle, and they do not
     /// have its message.
     fn cut_off(&self, turn: &Turn) -> bool {
-        turn.began_ms.is_none() && self.message_row(turn).is_none()
+        let held = |row: i64| self.rows.contains_key(&row);
+        turn.began_ms.is_none() && !self.message_row(turn).is_some_and(held)
     }
 
     /// What the rows say that the bot did in a turn.
     fn stored_steps(&self, turn: &Turn) -> Vec<Work> {
-        let own = self.message_row(turn);
+        let own = self.from_row(turn);
         if own.is_none() && !self.cut_off(turn) {
             return Vec::new();
         }
@@ -681,7 +706,7 @@ impl Thread {
     /// When the turn of the status line began, and its steps.
     fn doing(&self) -> Option<(i64, Vec<Work>)> {
         let turn = self.at_work()?;
-        let own = self.message_row(turn).and_then(|own| self.rows.get(&own));
+        let own = self.from_row(turn).and_then(|own| self.rows.get(&own));
         let stored_ms = || own?.timestamp.map(map::millis);
         let began_ms = turn.began_ms.or_else(stored_ms);
         let steps = turn.did(self.stored_steps(turn));
@@ -690,13 +715,18 @@ impl Thread {
 
     fn items(&self, bots: &[Bot]) -> Vec<Item> {
         let at_work = self.at_work();
+        let live_from = self.live_from();
+        // A live turn that all the held rows are of: its own line counts what is before them.
+        let first = self.rows.keys().next();
+        let all_live = live_from
+            .zip(first)
+            .is_some_and(|(from, first)| from < *first);
         let before = map::Before {
             steps: &self.before,
             more: self.older.is_some(),
-            runs: at_work.is_some_and(|turn| self.cut_off(turn)),
+            runs: all_live || at_work.is_some_and(|turn| self.cut_off(turn)),
         };
-        let (mut items, asked) =
-            map::items(&self.rows, &before, self.live_from(), &self.kept, bots);
+        let (mut items, asked) = map::items(&self.rows, &before, live_from, &self.kept, bots);
         for turn in &self.turns {
             let stored = match turn.missed() {
                 true => self.saved(turn),
@@ -758,7 +788,7 @@ impl Thread {
         }
         match turn.final_row {
             Some(row) => self.rows.contains_key(&row),
-            None => self.message_row(turn).is_some(),
+            None => self.from_row(turn).is_some(),
         }
     }
 
@@ -767,7 +797,9 @@ impl Thread {
         let turn = self.turns.remove(index);
         self.done.insert(turn.submission_id.clone());
         if turn.ran.is_none() {
-            self.kept.keep(&self.rows, &turn);
+            let own = self.from_row(&turn);
+            self.kept.keep(&self.rows, own, &turn);
+            self.settled_row = self.settled_row.max(turn.final_row.unwrap_or(0));
             return;
         }
         // It stays where it came: after what is stored, and before what was sent after it.
@@ -1124,6 +1156,7 @@ impl Sessions {
         thread.retire_the_over();
         let mut turn = Turn::new(bubble, submission_id.to_string());
         turn.mine = true;
+        turn.after_row = thread.newest_held();
         thread.turns.push(turn);
     }
 
@@ -1750,23 +1783,27 @@ impl Sessions {
         }
     }
 
-    /// The rows that were read from `cursor`. `None`: the read failed.
+    /// The rows that were read from `cursor`. `None`: the read failed. `true`: the chat still
+    /// begins with the same item, and there are rows before.
     pub fn apply_older(
         &mut self,
         world: &mut World,
         id: &str,
         cursor: &str,
         page: Option<Transcript>,
-    ) {
+    ) -> bool {
+        let top = |world: &World| world.conv(id)?.items.first().map(|item| item.id.clone());
+        let was = top(world);
         let Some(thread) = self.threads.get_mut(id) else {
-            return;
+            return false;
         };
         thread.reading_older = false;
         // What is held was replaced meanwhile: these rows are not the ones before it.
         let Some(page) = page.filter(|_| thread.older.as_deref() == Some(cursor)) else {
-            return;
+            return false;
         };
         thread.older = page.next_cursor.clone();
+        let more = thread.older.is_some();
         page.calls().for_each(|call| thread.commands.learn(call));
         let first = thread.rows.keys().next().copied();
         let (steps, mut rows) = page.into_rows();
@@ -1779,6 +1816,7 @@ impl Sessions {
         thread.before = before;
         thread.rows.extend(rows);
         self.compose(world, id);
+        more && top(world) == was
     }
 
     /// The newest rows of a conversation, as they were asked for at `asked`. A `whole` page is as
@@ -1823,7 +1861,8 @@ impl Sessions {
             steps::join(held, steps);
             thread.rows.extend(rows);
             if reset {
-                thread.kept.forget_the_gone(&thread.rows, last);
+                let more = thread.older.is_some();
+                thread.kept.forget_the_gone(&thread.rows, last, more);
             }
         }
 
@@ -1957,6 +1996,12 @@ impl Sessions {
                         None => read = true,
                     },
                 }
+                // Heard as it begins: the rows held now were there before it.
+                let newest = thread.newest_held();
+                let replays = thread.replays;
+                if let Some(turn) = thread.receiving().filter(|_| !replays) {
+                    turn.after_row = turn.after_row.max(newest);
+                }
                 conv.set_status(now_ms, WORKING);
             }
             Signal::Delta(place) => {
@@ -2073,6 +2118,10 @@ impl Sessions {
                 let alone = status.as_deref() == Some(COMPLETED)
                     && usage.is_none()
                     && persisted_turn.is_none();
+                // Of a turn that is not followed here, the last row is all there is to keep.
+                let final_row = persisted_turn
+                    .as_ref()
+                    .and_then(|p| p.final_assistant_row_id);
                 match thread.receiving() {
                     Some(turn) if alone && turn.may_have_run_alone() => {
                         turn.ran = Some(text.unwrap_or_default());
@@ -2093,6 +2142,8 @@ impl Sessions {
                         let of = persisted.submission_id;
                         if of.is_none_or(|of| of == turn.submission_id) {
                             turn.final_row = persisted.final_assistant_row_id;
+                            turn.row = persisted.user_row_id;
+                            turn.user_rows = persisted.user_row_ids;
                             turn.finish(&text.unwrap_or_default(), now_ms);
                             turn.ended = Some(Instant::now());
                             read = true;
@@ -2102,6 +2153,7 @@ impl Sessions {
                         if !settling && !thread.queue.next_comes() {
                             conv.status = None;
                         }
+                        thread.settled_row = thread.settled_row.max(final_row.unwrap_or(0));
                         read = true;
                     }
                 }
