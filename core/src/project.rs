@@ -28,11 +28,17 @@ fn matches(query: &str, text: &str) -> bool {
         .all(|word| text.contains(word))
 }
 
-/// What a row of the roster says of a conversation: what it asks, else its last message.
+/// What a row of the roster says of a conversation: what it asks, or else its last line.
 fn preview(conv: &Conv) -> String {
-    if let Some(request) = &conv.request {
-        return request.title().to_string();
+    match &conv.request {
+        Some(request) => request.title().to_string(),
+        None => last_line(conv),
     }
+}
+
+/// The last message of a conversation as its row shows it: from its items, or else as it was
+/// listed.
+pub(crate) fn last_line(conv: &Conv) -> String {
     if !conv.loaded {
         return conv.stored_preview.clone();
     }

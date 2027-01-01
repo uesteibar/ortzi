@@ -12,6 +12,6 @@ offset runs on over the whole turn, and a `message.delta` with no text says wher
   then takes the saved messages of the turn from the rows, and reads them again when a tool starts.
   A saved message stands for the streamed one that it starts with, one to one and in order. This
   compares text, which rule 1 of the core says not to do: a streamed message has no row id.
-- **Not for a turn with a steer or a receipt.** Their place is in the streamed text, so such a turn
-  is told from that alone, as before.
+- **A turn with a steer or a receipt takes the rows too.** What they hold stays on the side of the
+  split where it was said (`steer-keeps-messages.md`).
 - **A message whose start was missed shows once it is complete,** as in a normal turn.

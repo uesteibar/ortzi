@@ -52,6 +52,9 @@ struct Backend {
     /// A file that holds the password, in place of ORTZI_PASSWORD.
     #[arg(long, global = true, requires = "user")]
     password_file: Option<PathBuf>,
+    /// A folder to keep the roster of the gateway in. The next run shows it at once.
+    #[arg(long, global = true, requires = "gateway")]
+    keep: Option<String>,
 }
 
 fn secret(file: Option<&PathBuf>, variable: &str, missing: &str) -> Result<String, String> {
@@ -79,11 +82,13 @@ impl Backend {
         let Some(url) = self.gateway.clone() else {
             return Ok(OrtziCore::fixture(listener));
         };
+        let keep = self.keep.clone();
         let core = match &self.user {
             Some(user) => {
-                OrtziCore::gateway_with_password(listener, url, user.clone(), self.password()?)
+                let (user, password) = (user.clone(), self.password()?);
+                OrtziCore::gateway_with_password(listener, url, user, password, keep)
             }
-            None => OrtziCore::gateway(listener, url, self.token()?),
+            None => OrtziCore::gateway(listener, url, self.token()?, keep),
         };
         core.map_err(|e| e.to_string())
     }

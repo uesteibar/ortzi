@@ -13,7 +13,7 @@ The decisions here come from `product.md`. The facts come from research notes wr
                                     daemon (Rust, on the core) ── Web Push ──▶ relay ── FCM ──▶ phone
 ```
 
-- **core:** a typed client for the gateway, the session and replay state machine, a local cache, and the view models that the shells draw. All rules live here, so both apps behave the same.
+- **core:** a typed client for the gateway, the session and replay state machine, a local cache, and the view models that the shells draw. All rules live here, so both apps behave the same. The cache is the last roster, in the app's private folder (the phone: `noBackupFilesDir`; the Mac: the app's data folder): what the list of bots needs, never a message or a credential (`seam.md`, "The kept roster").
 - **cli:** the core in a terminal, with JSON output. Agents test the product through it, with no UI.
 - **android:** a thin Compose shell on the core through UniFFI.
 - **desktop:** a web UI in a Tauri shell, with the core linked as a crate.
@@ -82,7 +82,7 @@ From the research notes, where each rule has its evidence.
 2. Keep `(replay_epoch, seq)` per session. On reconnect, hold live frames until the replay is applied, and apply only a higher `seq`.
 3. On `truncated`, `snapshot_required`, an epoch change or a replay gap, drop the tail and take a new snapshot. Assume this on the phone after any long time in the background: the ring holds 512 events.
 4. Apply deltas idempotently by `(turn_id, segment, offset)`. `message.interim` and `message.complete` carry the full text and overwrite. After a steer that ended a reply, the bot goes on in the same segment, and that full text is only the part below the steer. A one-shot turn (`finite`) sends no `message.interim`: its offsets run on over the turn, and a `message.delta` with no text ends a message.
-5. **An accepted steer is a bubble boundary.** Close the current reply, place the steer, and open a new reply for the next delta. Never key a bubble by `turn_id` alone: that is the bug of the official apps.
+5. **An accepted steer is a bubble boundary.** Close the current reply, place the steer, and open a new reply for the next delta. What the rows hold of the reply stays on the side where it was said: a split never drops a message. Never key a bubble by `turn_id` alone: that is the bug of the official apps.
 6. The gateway sends no event when a steer is accepted. The sender splits on its own steer result. A second device finds the steer as a stored row with `display_kind: "steer"`, and splits there.
 7. Queued prompts live in the queue tray. A queued prompt becomes a bubble when its turn starts.
 8. A `message.start` with a new `turn_id` always opens a new turn.

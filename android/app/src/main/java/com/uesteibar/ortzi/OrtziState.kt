@@ -45,6 +45,7 @@ import uniffi.ortzi_core.SearchResults
 import uniffi.ortzi_core.SlashList
 import uniffi.ortzi_core.TextRange
 import uniffi.ortzi_core.VoiceNote
+import uniffi.ortzi_core.forgetKeptRoster
 
 sealed interface SessionMode {
     data object Disconnected : SessionMode
@@ -377,23 +378,28 @@ class OrtziState(
         }
     }
 
-    private fun createGatewayCore(listener: CoreListener, gateway: StoredGateway): CoreClient =
-        RealCoreClient(
+    /** The core keeps the last roster in the app's private folder, which no backup takes. */
+    private fun createGatewayCore(listener: CoreListener, gateway: StoredGateway): CoreClient {
+        val folder = appContext.noBackupFilesDir.absolutePath
+        return RealCoreClient(
             when (val auth = gateway.auth) {
                 is GatewayAuth.Password -> OrtziCore.gatewayWithPassword(
                     listener,
                     gateway.address,
                     auth.username,
                     auth.password,
+                    folder,
                 )
 
                 is GatewayAuth.Token -> OrtziCore.gateway(
                     listener,
                     gateway.address,
                     auth.token,
+                    folder,
                 )
             },
         )
+    }
 
     private fun startStoredGateway(stored: StoredGateway) {
         val gen = ++coreGeneration
@@ -424,7 +430,7 @@ class OrtziState(
             }
             postMain {
                 if (gen != coreGeneration) {
-                    closeCoreQuietly(created)
+                    closeLateCore(created)
                     return@postMain
                 }
                 core = created
@@ -501,7 +507,7 @@ class OrtziState(
                     }
                     postMain {
                         if (gen != coreGeneration) {
-                            closeCoreQuietly(candidate)
+                            closeLateCore(candidate)
                             return@postMain
                         }
                         pendingCore = candidate
@@ -546,11 +552,26 @@ class OrtziState(
 
     fun disconnect() {
         credentialsStore.clear()
+        // What was kept for the next start goes with the gateway, before the core is closed.
+        core?.let { active -> coreWorker.enqueue { safeCore { active.forgetRoster() } } }
         closeActiveCores()
+        // With no core yet there is nothing to ask. Behind the closes, which write.
+        forgetKeptFile()
         resetSessionUi()
         discardShare()
         connectState = connectState.reset()
         sessionMode = SessionMode.Disconnected
+    }
+
+    private fun forgetKeptFile() {
+        val folder = appContext.noBackupFilesDir.absolutePath
+        coreWorker.enqueue { forgetKeptRoster(folder) }
+    }
+
+    /** A core that came too late. One that has heard the whole list writes it as it closes. */
+    private fun closeLateCore(late: CoreClient) {
+        closeCoreQuietly(late)
+        if (sessionMode == SessionMode.Disconnected) forgetKeptFile()
     }
 
     fun shutdown() {
@@ -629,7 +650,9 @@ class OrtziState(
                     if (link != ConnectionState.ONLINE && link != this@OrtziState.roster?.connection?.state) {
                         loadingOlderConversationId = null
                     }
+                    val waited = openConversationId?.takeIf { conversation?.id != it && listed(it) }
                     this@OrtziState.roster = roster
+                    if (waited != null && !listed(waited)) leaveIfGone(waited)
                     if (roster.bots.none { it.id == allSessions?.botId }) closeAllSessions()
                     refreshActiveDraft()
                 }
@@ -1390,6 +1413,27 @@ class OrtziState(
     internal fun useFileHostForTest(host: FileHost) {
         files.close()
         files = ChatFiles(host) { core }
+    }
+
+    /**
+     * A chat that he asked for has left the lists before it came. It may be archived, and then it
+     * still comes. A gateway can also be without it, when the list that showed it was the one kept
+     * from the last run: then he is not left waiting for it.
+     */
+    private fun leaveIfGone(conversationId: String) {
+        val active = core ?: return
+        val gen = coreGeneration
+        coreWorker.enqueue {
+            if (gen != coreGeneration) return@enqueue
+            try {
+                active.openConversation(conversationId)
+            } catch (_: OrtziException.NotFound) {
+                postMain {
+                    if (gen == coreGeneration && openConversationId == conversationId) closeConversation()
+                }
+            } catch (_: OrtziException) {
+            }
+        }
     }
 
     fun loadOlder(conversationId: String) {

@@ -85,12 +85,14 @@ export function createCoreStore(
   const refusals = new Set<(reason: string) => void>();
   /** Opened from outside the lists, as an archived session is from the finder: still places. */
   const unlisted = new Set<string>();
-  const listed = (conversationId: string) =>
-    !!state.roster?.bots.some(
+  /** The bot in whose lists a conversation is. */
+  const listing = (conversationId: string) =>
+    state.roster?.bots.find(
       (bot) =>
         bot.chat.conversationId === conversationId ||
         bot.projects.some((p) => p.sessions.some((s) => s.conversationId === conversationId)),
     );
+  const listed = (conversationId: string) => !!listing(conversationId);
   const history = createHistory({
     exists: (visit) => {
       if ('draft' in visit) {
@@ -220,16 +222,37 @@ export function createCoreStore(
     set({ draft: share(draft, { ...draft, composer: picked(fresh) }) });
   }
 
+  /**
+   * A conversation that he asked for can leave the lists before it comes. An archived one still
+   * comes. A gateway can also be without it, when the list that showed it was the one kept from
+   * the last run: then the chat of its bot takes its place.
+   */
+  async function leaveIfGone(conversationId: string, botId: string) {
+    const answer = await attempt({ method: 'openConversation', params: { conversationId } });
+    if ('result' in answer || !online || state.openId !== conversationId) return;
+    const bot = state.roster?.bots.find((b) => b.id === botId) ?? state.roster?.bots[0];
+    // There is nothing to close: the core no longer has it.
+    set({ openId: null, conversation: null });
+    if (bot) open(bot.chat.conversationId);
+  }
+
   function receive(push: Push) {
     switch (push.event) {
-      case 'roster':
+      case 'roster': {
         if (push.payload.revision < rosterRevision) return;
         rosterRevision = push.payload.revision;
         rosters += 1;
+        const { openId, conversation } = state;
+        const waited = openId !== null && conversation?.id !== openId ? openId : null;
+        const botId = waited === null ? undefined : listing(waited)?.id;
         set({ roster: share(state.roster, push.payload) });
+        if (waited !== null && botId !== undefined && !listed(waited)) {
+          void leaveIfGone(waited, botId);
+        }
         pictures.again();
         void refreshDraft();
         return;
+      }
       case 'conversation': {
         if (push.payload.id !== state.openId) return;
         const held = state.conversation;

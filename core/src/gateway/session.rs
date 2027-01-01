@@ -366,6 +366,8 @@ struct Thread {
     voices: HashMap<String, u32>,
     /// The files and pictures that its messages name.
     files: ChatFiles,
+    /// A listing of this run had it.
+    listed: bool,
     /// When its rows were let go, and how new the listing knew the chat to be then. What was read
     /// before that does not bring them back, and the roster keeps the line that they gave until
     /// the chat changes: the gateway's line can differ from it.
@@ -634,6 +636,22 @@ impl Thread {
         map::message_row(&self.rows, &turn.sent(), &self.kept)
     }
 
+    /// What the rows hold of the reply of a turn.
+    fn saved(&self, turn: &Turn) -> Vec<map::Stored<'_>> {
+        let own = self.message_row(turn);
+        own.map_or_else(Vec::new, |own| map::stored_after(&self.rows, own))
+    }
+
+    /// Splits the reply of the turn that the events are about, if there is one.
+    fn split_reply(&mut self, item: Item) -> bool {
+        let Some(at) = self.receiving_at() else {
+            return false;
+        };
+        let saved = self.saved(&self.turns[at]).len();
+        self.turns[at].cut(item, saved);
+        true
+    }
+
     /// The turn that the status line is about: the one that runs, or waits to, else the last one
     /// that waits for its rows.
     fn at_work(&self) -> Option<&Turn> {
@@ -683,8 +701,10 @@ impl Thread {
         let (mut items, asked) =
             map::items(&self.rows, &before, self.live_from(), &self.kept, bots);
         for turn in &self.turns {
-            let own = self.message_row(turn).filter(|_| turn.missed());
-            let stored = own.map_or_else(Vec::new, |own| map::stored_after(&self.rows, own));
+            let stored = match turn.missed() {
+                true => self.saved(turn),
+                false => Vec::new(),
+            };
             let from = items.len();
             items.extend(turn.items(&asked, bots, &stored));
             let waits = at_work.is_some_and(|at_work| std::ptr::eq(at_work, turn));
@@ -723,9 +743,13 @@ impl Thread {
 
     /// The turn that the events are about: the one that started, else the one that waits to.
     fn receiving(&mut self) -> Option<&mut Turn> {
-        let started = self.turns.iter().position(|t| t.receives() && t.started);
-        let at = started.or_else(|| self.turns.iter().position(Turn::receives))?;
+        let at = self.receiving_at()?;
         self.turns.get_mut(at)
+    }
+
+    fn receiving_at(&self) -> Option<usize> {
+        let started = self.turns.iter().position(|t| t.receives() && t.started);
+        started.or_else(|| self.turns.iter().position(Turn::receives))
     }
 
     /// Whether the rows reach the end of a turn.
@@ -1128,7 +1152,7 @@ impl Sessions {
         let generation = thread.generation;
         if let Some(turn) = thread.receiving() {
             turn.mine = true;
-            turn.cut(bubble);
+            thread.split_reply(bubble);
             self.compose(world, id);
         }
         generation
@@ -1457,6 +1481,7 @@ impl Sessions {
         let held = std::mem::take(thread);
         *thread = Thread {
             released: Some((Instant::now(), held.listed_ms)),
+            listed: held.listed,
             profile: held.profile,
             resolved_id: held.resolved_id,
             kept: held.kept,
@@ -1813,6 +1838,7 @@ impl Sessions {
             let new = thread.seen_ms.is_some_and(|seen| newest > seen) && !read_at_start;
             if new && !is_open(id) {
                 conv.unread = true;
+                conv.unsaid = false;
                 conv.seen_ms = conv.seen_ms.or(thread.seen_ms);
             }
             thread.seen_ms = thread.seen_ms.max(Some(newest));
@@ -2161,7 +2187,7 @@ impl Sessions {
         if next.is_some() {
             thread.open = open;
         }
-        let receives = thread.receiving().map(|turn| turn.cut(receipt)).is_some();
+        let receives = thread.split_reply(receipt);
         if let Some(conv) = world.conv_mut(id) {
             if next.is_some() {
                 conv.status = None;
@@ -2495,11 +2521,28 @@ impl Sessions {
 
     /// The read mark of a conversation that was asked for on its own.
     pub fn marked(&mut self, world: &mut World, id: &str, read: ReadState) {
-        if let (Some(thread), Some(conv), Some(mark)) =
-            (self.threads.get_mut(id), world.conv_mut(id), Mark::of(read))
-        {
-            thread.hear_mark(conv, mark);
+        let (Some(thread), Some(conv)) = (self.threads.get_mut(id), world.conv_mut(id)) else {
+            return;
+        };
+        match Mark::of(read) {
+            Some(mark) => thread.hear_mark(conv, mark),
+            // The gateway never marked it, so it is read there.
+            None if conv.unsaid => conv.unread = false,
+            None => {}
         }
+        conv.unsaid = false;
+    }
+
+    /// Whether a whole listing of this run is in.
+    pub fn is_whole(&self) -> bool {
+        self.start_ms.is_some()
+    }
+
+    /// Whether the gateway has listed a conversation in this run.
+    pub fn is_listed(&self, conversation_id: &str) -> bool {
+        self.threads
+            .get(conversation_id)
+            .is_some_and(|thread| thread.listed)
     }
 
     /// Brings bots, projects and conversations up to the listing. Returns the conversations whose
@@ -2511,7 +2554,18 @@ impl Sessions {
         is_open: &dyn Fn(&str) -> bool,
         now_ms: i64,
     ) -> Vec<String> {
-        let (bots, projects, wanted) = wanted(&listing, &self.pictures);
+        let (mut bots, projects, wanted) = wanted(&listing, &self.pictures);
+        // A picture that shows stays until the gateway has given it again: the list does not say
+        // whether it changed.
+        for profile in &listing.profiles {
+            if self.pictures.pending(profile)
+                && let Some(bot) = bots.iter_mut().find(|b| b.id == profile.name)
+                && let Some(shown) = world.bots.iter().find(|b| b.id == profile.name)
+                && bot.picture.is_none()
+            {
+                bot.show(shown.picture.clone());
+            }
+        }
         // The start is over once a whole listing is in.
         let first = self.start_ms.is_none();
         let newest = wanted.iter().map(|w| w.last_ms).max().unwrap_or_default();
@@ -2603,7 +2657,9 @@ impl Sessions {
                 stored_preview: String::new(),
                 tasks: Vec::new(),
                 subagents_run: false,
+                unsaid: false,
             });
+            thread.listed = true;
             // The tree leaves the archived sessions out: theirs is the project they were in.
             if wanted.project_id.is_some() || !wanted.archived {
                 conv.project_id = wanted.project_id;
@@ -2623,10 +2679,18 @@ impl Sessions {
             if thread.renamed.is_none_or(|at| at < listing.started) {
                 conv.title = wanted.title;
             }
-            if thread
+            // A kept line is the one that showed. It stays until there is more, or the rows are
+            // in: the gateway's own preview is cut otherwise.
+            let kept = !listing.whole
+                && conv.unsaid
+                && !conv.loaded
+                && conv.kind == ConversationKind::BotChat
+                && wanted.last_ms <= conv.updated_ms;
+            // So does the line that the rows gave before they were let go.
+            let told = thread
                 .released
-                .is_none_or(|(_, then)| wanted.last_ms > then)
-            {
+                .is_some_and(|(_, then)| wanted.last_ms <= then);
+            if !kept && !told {
                 conv.stored_preview = wanted.preview;
             }
             conv.updated_ms = wanted.last_ms;
@@ -2709,10 +2773,18 @@ impl Sessions {
                 }
             }
             // While he looks, he is the judge.
-            if let Some(mark) = wanted.mark
-                && !is_open(&id)
-            {
-                thread.hear_mark(&mut conv, mark);
+            let session = wanted.kind == ConversationKind::Session;
+            if !is_open(&id) {
+                match wanted.mark {
+                    Some(mark) => thread.hear_mark(&mut conv, mark),
+                    // The gateway never marked it, so it is read there.
+                    None if conv.unsaid && listing.whole && session => conv.unread = false,
+                    None => {}
+                }
+            }
+            // A whole listing says all there is of a session. The mark of a bot chat comes apart.
+            if listing.whole && (session || placeholder) {
+                conv.unsaid = false;
             }
             world.convs.push(conv);
         }
@@ -2725,12 +2797,14 @@ impl Sessions {
             );
         }
 
-        // What is no longer listed goes, unless he looks at it or a turn of ours runs in it.
+        // What is no longer listed goes, unless he looks at it or a turn of ours runs in it. What
+        // was only kept goes in any case.
         let bots: HashSet<&str> = world.bots.iter().map(|b| b.id.as_str()).collect();
         let mut went = false;
         for (id, conv) in before {
             let running = self.threads.get(&id).and_then(Thread::running).is_some();
-            if bots.contains(conv.bot_id.as_str()) && (running || is_open(&id)) {
+            let used = !conv.unsaid && (running || is_open(&id));
+            if bots.contains(conv.bot_id.as_str()) && used {
                 world.convs.push(conv);
             } else {
                 self.threads.remove(&id);

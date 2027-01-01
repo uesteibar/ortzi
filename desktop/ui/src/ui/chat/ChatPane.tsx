@@ -12,6 +12,9 @@ import { Transcript } from './Transcript';
 
 /** Most conversations arrive within this, and then nothing says that one was waited for. */
 const SOON_MS = 300;
+const LOADING = 'Loading…';
+/** While the gateway is away, nothing is on its way. */
+const WAITS = 'This chat opens when the gateway answers.';
 
 /** True once `id` has been waited for longer than a moment. */
 function useLate(id: string | null): boolean {
@@ -33,6 +36,7 @@ export function ChatPane() {
   // Asked for and not here. The core sends a conversation once it has its history.
   const loading = useLate(useCore((s) => (s.openId === s.conversation?.id ? null : s.openId)));
   const drafting = useCore((s) => s.draft !== null);
+  const offline = useCore((s) => s.roster?.connection?.state === 'offline');
   const store = useCoreStore();
   const openId = useCore((s) => s.openId);
   // The find is of one chat: it closes when he goes to another one, or to a draft.
@@ -53,7 +57,7 @@ export function ChatPane() {
         <div className="scroll">
           <div className="tr">
             <p className="blank" role="status">
-              Loading…
+              {offline ? WAITS : LOADING}
             </p>
           </div>
         </div>

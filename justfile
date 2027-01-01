@@ -332,5 +332,6 @@ android-rig-test ref="": android-lib android-emulator
     }
 
     run_rig_case "connectReadSendRestartAndDisconnect"
+    run_rig_case "aStartShowsTheKeptRosterWhileTheGatewayIsAway_andDisconnectDeletesIt"
     run_rig_case "draft_openedAtOnceAfterConnectLearnsModelAndKeepsTypedText"
     run_rig_case "queue_twoMessagesEditFirstRemoveSecondRunsEditedOnly"

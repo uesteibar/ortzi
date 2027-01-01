@@ -49,6 +49,12 @@ impl Pictures {
         }
     }
 
+    /// Whether the gateway stores a picture of a bot that is not in yet.
+    pub fn pending(&self, profile: &Profile) -> bool {
+        let answered = matches!(self.0.get(&profile.name), Some(Slot::Answered(_)));
+        profile.has_avatar && !answered
+    }
+
     /// The bots whose stored picture is to be fetched now. Each is given once. The picture of a
     /// bot that is not listed with one any more is let go.
     pub fn wanted(&mut self, profiles: &[Profile]) -> Vec<String> {

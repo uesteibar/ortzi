@@ -23,8 +23,8 @@ fn refused(reason: &str) -> Result<(), OrtziError> {
 fn connecting(url: &str, token: &str) -> Arc<OrtziCore> {
     let recorder = Arc::new(Recorder::default());
     let clock = Arc::new(SystemClock);
-    OrtziCore::gateway_with_timing(recorder, clock, url.to_string(), token.to_string(), FAST)
-        .expect("a core")
+    let (url, token) = (url.to_string(), token.to_string());
+    OrtziCore::gateway_with_timing(recorder, clock, url, token, None, FAST).expect("a core")
 }
 
 /// One client for the REST calls: what it holds open outlives the socket that was lost.

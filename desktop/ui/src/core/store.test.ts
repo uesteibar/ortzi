@@ -18,12 +18,15 @@ function fakeCore(pins?: () => readonly string[], models?: ModelStore) {
   const calls: Call[] = [];
   const answers: Partial<Record<Call['method'], unknown>> = {};
   let handlers!: CoreHandlers;
+  const refused = new Set<string>();
   const transport: CoreTransport = {
     start: (h) => {
       handlers = h;
     },
     call: (call) => {
       calls.push(call);
+      const id = 'params' in call && (call.params as { conversationId?: string }).conversationId;
+      if (refused.has(`${call.method} ${id}`)) return Promise.reject(new Error('Not found'));
       return Promise.resolve(answers[call.method] ?? null);
     },
     file: () => Promise.resolve(),
@@ -33,6 +36,8 @@ function fakeCore(pins?: () => readonly string[], models?: ModelStore) {
     store,
     calls,
     answers,
+    refuse: (method: Call['method'], conversationId: string) =>
+      void refused.add(`${method} ${conversationId}`),
     push: (push: Push) => handlers.push(push),
     connect: () => handlers.connected(),
     disconnect: () => handlers.disconnected(),
@@ -97,6 +102,9 @@ const patch = (revision: number, change: Change, conversationId = 'a'): Push => 
   event: 'patch',
   payload: { conversationId, revision, change },
 });
+
+/** Lets the store hear the answers of its calls. */
+const answered = () => new Promise((done) => setTimeout(done));
 
 function opened(items: Item[]) {
   const core = fakeCore();
@@ -235,6 +243,54 @@ describe('the roster', () => {
     expect(after[1]).toBe(juno);
     expect(after[0]).not.toBe(orbit);
     expect(after[0]!.face).toBe(orbit!.face);
+  });
+});
+
+describe('a chat that left the lists before it came', () => {
+  /** He is on a session of Orbit that is listed and has not come, as at a start. */
+  function waiting() {
+    const core = fakeCore();
+    core.connect();
+    const orbit = bot('orbit', 'hello');
+    const session = { conversationId: 's', title: 'S' };
+    orbit.projects = [
+      {
+        id: 'p',
+        name: 'Meridian',
+        count: 1,
+        mark: 'none',
+        sessions: [session as BotRow['projects'][number]['sessions'][number]],
+      },
+    ];
+    core.push({ event: 'roster', payload: roster(1, [bot('juno', 'hi'), orbit]) });
+    core.store.open('s');
+    core.calls.length = 0;
+    const gone = () =>
+      core.push({
+        event: 'roster',
+        payload: roster(2, [bot('juno', 'hi'), bot('orbit', 'hello')]),
+      });
+    return { ...core, gone };
+  }
+
+  it('gives way to the chat of its bot when the core no longer has it', async () => {
+    const core = waiting();
+    core.refuse('openConversation', 's');
+
+    core.gone();
+    await answered();
+
+    expect(core.store.getState().openId).toBe('c_orbit');
+    expect(core.methods()).toEqual(['openConversation', 'openConversation']);
+  });
+
+  it('stays when the core still has it, as an archived one', async () => {
+    const core = waiting();
+
+    core.gone();
+    await answered();
+
+    expect(core.store.getState().openId).toBe('s');
   });
 });
 
@@ -442,7 +498,6 @@ describe('a new session', () => {
   // A gateway lists its models after the draft may have opened, and then pushes a roster.
   const unlisted: Draft = { ...draft, composer: { ...draft.composer, modelId: '', modelName: '' } };
   const listed: Push = { event: 'roster', payload: roster(1, [bot('orbit', 'hi')]) };
-  const answered = () => new Promise((done) => setTimeout(done));
 
   async function draftingUnlisted() {
     const core = opened([]);

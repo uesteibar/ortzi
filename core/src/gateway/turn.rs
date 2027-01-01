@@ -31,6 +31,13 @@ pub(super) struct Segment {
     heard_ms: i64,
 }
 
+/// What the rows hold between two places of a reply.
+struct Held<'s, 'a> {
+    rows: &'s [Stored<'a>],
+    /// The streamed messages that they hold too.
+    stood: BTreeSet<Offset>,
+}
+
 /// Something that stands inside the reply. The text that had arrived is above it, the text that
 /// came later is below it.
 pub(super) struct Cut {
@@ -42,6 +49,8 @@ pub(super) struct Cut {
     /// The last message that had text, and how far its text had come.
     segment: Offset,
     at: usize,
+    /// So much of what the rows hold of the reply was said before it, see [`Turn::cut`].
+    saved_above: usize,
     /// When the first text below it arrived.
     below_ms: Option<i64>,
 }
@@ -213,10 +222,9 @@ impl Turn {
 
     /// Whether the stored rows have to say what the bot said before: something of the turn did
     /// not reach this device, and no full text of it is to come. That is so in a one-shot turn,
-    /// and in a turn that was not heard from its start, which may be one. A cut stands in the
-    /// streamed text, so a turn with one is told from that alone.
+    /// and in a turn that was not heard from its start, which may be one.
     pub fn needs_rows(&self) -> bool {
-        self.missed && (self.one_shot || !self.heard_from_start()) && self.cuts.is_empty()
+        self.missed && (self.one_shot || !self.heard_from_start())
     }
 
     /// The bot starts subagents, here. Told again, the call stays where it was.
@@ -349,11 +357,52 @@ impl Turn {
         map::paragraphs(parts.map(|(_, _, text)| text))
     }
 
+    /// The streamed messages between two places that the rows hold too: each saved message
+    /// stands for one of the stream, in their order. `through` counts the entries of `saved` up
+    /// to the last one that stands for something of the stream, here or above. `calls`: the ones
+    /// that were heard above the second place.
+    fn stood_for(
+        &self,
+        from: (Offset, usize),
+        to: (Offset, usize),
+        saved: &[Stored],
+        calls: &[&str],
+        through: &mut usize,
+    ) -> BTreeSet<Offset> {
+        let last = self.segments.keys().next_back().copied();
+        let mut stood = BTreeSet::new();
+        let mut next = *through;
+        for (number, segment, text) in self.parts_between(from, to) {
+            let part = text.trim();
+            if part.is_empty() {
+                continue;
+            }
+            // Of a complete one this device may hold only the start. The one that streams may be
+            // saved already, and then it reads the same.
+            let complete = segment.whole || self.complete(number);
+            let is_last = Some(number) == last;
+            let found = saved.iter().skip(next).position(|row| {
+                matches!(row, Stored::Said(_, saved)
+                    if saved.trim() == part && (complete || is_last)
+                        || complete && saved.trim().starts_with(part))
+            });
+            if let Some(found) = found {
+                next += found + 1;
+                stood.insert(number);
+            }
+        }
+        let heard = saved.iter().rposition(
+            |row| matches!(row, Stored::Called(call) if calls.contains(&call.call_id.as_str())),
+        );
+        *through = next.max(heard.map_or(0, |at| at + 1));
+        stood
+    }
+
     /// What the bot said between two places, each with its time: its messages, or the quiet line
     /// of a reply that was only the marker. `cut`: the one that the first place is of. `places`:
     /// the calls between the two, each of which goes where it was made. `streaming`: whether the
     /// text that is last may still grow. A message that may yet be the marker is left out.
-    /// `saved`: what the rows hold, which stands for the same of the stream.
+    /// `held`: what the rows hold between the two, which comes before what only streamed.
     fn said<'a>(
         &self,
         Range {
@@ -362,7 +411,7 @@ impl Turn {
         }: Range<(Offset, usize)>,
         cut: Option<&Cut>,
         places: impl Iterator<Item = &'a Place>,
-        saved: &[Stored<'a>],
+        held: Held<'_, 'a>,
         replies_to: &Option<String>,
         streaming: bool,
     ) -> Vec<Part<'a>> {
@@ -383,26 +432,17 @@ impl Turn {
                 Part::Said(time_ms, body)
             })
         };
-        let mut messages = Vec::new();
-        let mut called = Vec::new();
-        for row in saved {
+        for row in held.rows {
             match row {
                 Stored::Said(time_ms, text) => {
-                    messages.push(*text);
                     if !silent::is_silent(text) {
                         parts.extend(message(*time_ms, text, false));
                     }
                 }
-                Stored::Called(call) => {
-                    called.push(call.call_id.as_str());
-                    parts.push(Part::Called(call));
-                }
+                Stored::Called(call) => parts.push(Part::Called(call)),
             }
         }
-        let mut places = places
-            .filter(|place| !called.contains(&place.call.call_id.as_str()))
-            .peekable();
-        let mut unmatched = messages.iter();
+        let mut places = places.peekable();
         for (number, segment, text) in self.parts_between(from, to) {
             let start = if number == from.0 { from.1 } else { 0 };
             while let Some(place) = places.next_if(|p| p.above <= Some((number, start))) {
@@ -413,20 +453,8 @@ impl Turn {
             let time_ms = below.and_then(|c| c.below_ms).unwrap_or(segment.heard_ms);
             let is_last = Some(number) == last;
             let complete = segment.whole || self.complete(number);
-            // Each saved message stands for one of the stream, in their order. Of a complete one
-            // this device may hold only the start. The one that streams may be saved already,
-            // and then it reads the same.
-            let part = text.trim();
-            if !part.is_empty() {
-                let mut later = unmatched.clone();
-                let found = later.any(|saved| {
-                    let saved = saved.trim();
-                    saved == part && (complete || is_last) || complete && saved.starts_with(part)
-                });
-                if found {
-                    unmatched = later;
-                    continue;
-                }
+            if held.stood.contains(&number) {
+                continue;
             }
             let grows = growing && !complete && is_last;
             // The last one of an ended turn counts as streaming until the rows are there.
@@ -467,15 +495,36 @@ impl Turn {
             true => (stored, Vec::new()),
             false => (&[][..], self.missed_places(stored)),
         };
-        let mut places: Vec<&Place> = self.places.iter().chain(&missed).collect();
+        // A call that the rows show stands where they have it.
+        let shown_calls: Vec<&str> = saved
+            .iter()
+            .filter_map(|row| match row {
+                Stored::Called(call) => Some(call.call_id.as_str()),
+                Stored::Said(..) => None,
+            })
+            .collect();
+        let mut places: Vec<&Place> = self
+            .places
+            .iter()
+            .filter(|place| !shown_calls.contains(&place.call.call_id.as_str()))
+            .chain(&missed)
+            .collect();
         places.sort_by_key(|place| (place.cuts, place.above));
         let of = |cuts: usize| {
             let places = places.iter().copied();
             places.filter(move |place| place.cuts == cuts)
         };
+        // How far in `saved` the items are, and what of it the stream has reached.
+        let (mut shown, mut through) = (0, 0);
         for (number, cut) in self.cuts.iter().enumerate() {
             let to_here = (cut.segment, cut.at);
-            let said = self.said(from..to_here, above, of(number), &[], &to, false);
+            let calls = self.calls_above(number);
+            let stood = self.stood_for(from, to_here, saved, &calls, &mut through);
+            let end = cut.saved_above.max(through).clamp(shown, saved.len());
+            let rows = &saved[shown..end];
+            shown = end;
+            let held = Held { rows, stood };
+            let said = self.said(from..to_here, above, of(number), held, &to, false);
             // Only the first message of a reply says whom it replies to. What follows a steer
             // answers him.
             if said.iter().any(is_message) || cut.is_steer() {
@@ -493,7 +542,11 @@ impl Turn {
         let streaming = !self.over && !self.stopped;
         let end = ((u32::MAX, usize::MAX), usize::MAX);
         let last = of(self.cuts.len());
-        let said = self.said(from..end, above, last, saved, &to, streaming);
+        let calls = self.calls_above(self.cuts.len());
+        let stood = self.stood_for(from, end, saved, &calls, &mut through);
+        let rows = &saved[shown..];
+        let held = Held { rows, stood };
+        let said = self.said(from..end, above, last, held, &to, streaming);
         items.extend(map::reply_items(after, said));
         if self.failed && !self.unsaid {
             items.push(not_sent(&self.bubble));
@@ -501,15 +554,20 @@ impl Turn {
         items
     }
 
-    /// Splits the reply where it is now.
-    pub fn cut(&mut self, item: Item) {
+    /// Splits the reply where it is now. `saved`: how much the rows hold of it, all of which was
+    /// said before. So was a message that is being written and of which nothing is held here,
+    /// though its row is still to come.
+    pub fn cut(&mut self, item: Item, saved: usize) {
         let (segment, at) = self.end();
+        let last = self.segments.values().next_back();
+        let unheld = last.is_some_and(|segment| segment.text.is_empty());
         self.cuts.push(Cut {
             item,
             failed: false,
             stored_as: None,
             segment,
             at,
+            saved_above: saved + usize::from(unheld),
             below_ms: None,
         });
     }
