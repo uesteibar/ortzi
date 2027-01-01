@@ -1021,6 +1021,8 @@ pub(crate) struct DisplayMetadata {
 #[derive(Debug, Deserialize)]
 pub(crate) struct Submitted {
     pub status: Option<String>,
+    /// How an admission that is over ended.
+    pub outcome: Option<String>,
     pub admission_id: Option<String>,
 }
 

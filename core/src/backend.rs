@@ -63,6 +63,17 @@ pub(crate) struct Attached {
     /// The content of those that are shown as pictures.
     pub shown: Vec<Arc<Picture>>,
     pub carried: Carried,
+    /// As he attached them, to put them into the composer again.
+    pub originals: Arc<Vec<Attachment>>,
+}
+
+/// A message that did not go, as it was sent, to send it again.
+pub(crate) struct Unsent {
+    /// His words, where the item may not show them as they were.
+    pub text: Option<String>,
+    pub attached: Attached,
+    /// The id to send it under again. `None`: it cannot go under its old ids.
+    pub message_id: Option<String>,
 }
 
 /// How the message that goes to the gateway refers to its files.
@@ -431,6 +442,17 @@ pub(crate) trait Backend: Send {
     /// The id of the bubble of a message he sends now.
     fn bubble_id(&mut self, world: &mut World) -> String {
         world.mint("i")
+    }
+
+    /// Takes a message that did not go out of the conversation. `None` when there is no such
+    /// message.
+    fn take_unsent(
+        &mut self,
+        _world: &mut World,
+        _conversation_id: &str,
+        _item_id: &str,
+    ) -> Option<Unsent> {
+        None
     }
 
     /// The id of a message he queues now.

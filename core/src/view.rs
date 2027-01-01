@@ -29,6 +29,22 @@ impl std::fmt::Debug for VoiceNote {
     }
 }
 
+/// Why a message of his did not go.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS, uniffi::Record)]
+#[serde(rename_all = "camelCase")]
+pub struct NotSent {
+    /// In words, to say after "Not sent". `None` when nothing is known of it.
+    pub reason: Option<String>,
+}
+
+/// A message that did not go, to put into the composer again.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS, uniffi::Record)]
+#[serde(rename_all = "camelCase")]
+pub struct TakenBack {
+    pub text: String,
+    pub files: Vec<Attachment>,
+}
+
 /// A file that he attaches to a message, for `send` and `createSession`.
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize, TS, uniffi::Record)]
 #[serde(rename_all = "camelCase")]
@@ -47,6 +63,26 @@ impl std::fmt::Debug for Attachment {
             .field("mime_type", &self.mime_type)
             .finish_non_exhaustive()
     }
+}
+
+/// The size of a file that he wants to attach, for `fit_files`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS, uniffi::Record)]
+#[serde(rename_all = "camelCase")]
+pub struct FileSize {
+    pub name: String,
+    pub mime_type: String,
+    /// As it will be sent.
+    pub size_bytes: u64,
+}
+
+/// What a composer takes of the files that he added.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS, uniffi::Record)]
+#[serde(rename_all = "camelCase")]
+pub struct Fitting {
+    /// One for each file that he added.
+    pub taken: Vec<bool>,
+    /// Why one was not taken.
+    pub refusal: Option<String>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS, uniffi::Enum)]
@@ -543,6 +579,10 @@ pub enum ItemBody {
         /// The files that he attached, in his order. `text` is empty when the message is only
         /// files.
         files: Vec<FileRef>,
+        /// Set while the gateway has not taken the message: it can be sent again, thrown away
+        /// or, with `take_back`, put into the composer again.
+        #[uniffi(default = None)]
+        not_sent: Option<NotSent>,
     },
     /// The bot's reply.
     Reply {

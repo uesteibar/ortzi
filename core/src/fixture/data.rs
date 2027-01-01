@@ -680,6 +680,7 @@ fn user_with_files(text: &str, files: Vec<FileRef>) -> ItemBody {
         steer: false,
         voice_seconds: None,
         files,
+        not_sent: None,
     }
 }
 
@@ -754,6 +755,7 @@ fn steer(text: &str) -> ItemBody {
         steer: true,
         voice_seconds: None,
         files: Vec::new(),
+        not_sent: None,
     }
 }
 

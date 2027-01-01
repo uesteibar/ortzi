@@ -438,7 +438,8 @@ fn a_message_whose_answer_was_lost_is_not_called_unsent_when_the_store_has_it() 
     let sent = gateway.called("prompt.submit");
 
     cut(&gateway, &harness);
-    wait_for_lines(&harness, "slow", &["user: Go.", "receipt: Not sent"]);
+    let unsent = "user: Go. [not sent: The gateway cannot be reached]";
+    wait_for_lines(&harness, "slow", &[unsent]);
 
     let mut stored = row(1, "user", "Go.");
     stored["display_metadata"] = json!({"submission_id": sent["submission_id"]});

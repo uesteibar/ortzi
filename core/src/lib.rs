@@ -30,6 +30,7 @@ mod steps;
 mod view;
 
 pub use clock::{Clock, ManualClock, SystemClock};
+pub use files::{fit_files, most_files};
 #[doc(hidden)]
 pub use gateway::GatewayTiming;
 pub use handle::OrtziCore;

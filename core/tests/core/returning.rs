@@ -403,7 +403,7 @@ fn what_he_does_in_the_gap_fails_once_when_the_gap_ends() {
 
     let unsent = |id: &str| {
         let lines = crate::support::transcript(&harness.conversation(id));
-        lines.iter().filter(|l| l.contains("Not sent")).count()
+        lines.iter().filter(|l| l.contains("[not sent")).count()
     };
     wait_for("each told", || unsent(SLOW) == 2 && unsent(CHAT) == 1);
     set(&gateway, |state| state.down = false);

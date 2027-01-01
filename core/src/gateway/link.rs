@@ -77,6 +77,8 @@ pub(crate) enum LinkError {
     Address,
     /// The gateway answered with something else than asked for.
     Failed,
+    /// No answer came in time. The gateway may have taken the call.
+    Unanswered,
     /// The gateway refused the call, with this reason.
     Refused(String),
     /// The call named a state of the session that has passed. These are the present numbers.
@@ -218,7 +220,10 @@ impl Rest {
                 request = request.header(CONTENT_TYPE, auth::JSON).body(json.clone());
             }
             let request = request.bearer_auth(bearer).send().await;
-            request.map_err(|_| LinkError::Unreachable)
+            request.map_err(|error| match error.is_timeout() && !error.is_connect() {
+                true => LinkError::Unanswered,
+                false => LinkError::Unreachable,
+            })
         };
         match &self.address.credential {
             Credential::Token(token) => send(token).await,
@@ -428,7 +433,7 @@ impl Rpc {
             if let Some(waiting) = &mut *self.waiting.lock().expect("the waiting calls") {
                 waiting.remove(&id);
             }
-            return Err(LinkError::Failed);
+            return Err(LinkError::Unanswered);
         };
         let answer = answer.map_err(|_| LinkError::Unreachable)?;
         let waited = asked.elapsed().saturating_sub(answer.parsed_in);

@@ -8,7 +8,8 @@ use super::dm::{self, Asked};
 use super::notes::{self, Ends, Note, Peer, STEER};
 use super::silent;
 use super::subagents::Delegation;
-use super::turn::{Turn, not_sent};
+use super::turn::Turn;
+use super::unsent;
 use super::wire::Row;
 use super::words::words;
 use crate::backend::Attached;
@@ -353,6 +354,7 @@ fn named_item(
             steer,
             voice_seconds: None,
             files: files.collect(),
+            not_sent: None,
         },
     }
 }
@@ -505,6 +507,19 @@ impl Kept {
         });
     }
 
+    /// Takes out a message that did not go.
+    pub fn forget_unsent(&mut self, item_id: &str) -> bool {
+        let mut found = false;
+        self.marks.retain_mut(|mark| {
+            let held = mark.items.len();
+            mark.items
+                .retain(|item| item.id != item_id || !unsent::is_marked(item));
+            found |= mark.items.len() < held;
+            !mark.items.is_empty()
+        });
+        found
+    }
+
     /// Takes over what the rows of a turn do not say: the ids of its steers, where its receipts
     /// stood, and the steers that the gateway dropped. `own`: the row of its message, or what
     /// stands for it when a long turn has more rows than are held.
@@ -573,9 +588,14 @@ impl Kept {
                         self.names.insert(*id, cut.item.id.clone());
                         floor = *id;
                     }
-                    None if all_steers_held => {
-                        let items = vec![cut.item.clone(), not_sent(&cut.item)];
-                        self.mark(last, usize::MAX, None, items);
+                    // One that did not go is kept, and one that the gateway took and then
+                    // dropped says so too, with no reason.
+                    None if all_steers_held || unsent::is_marked(&cut.item) => {
+                        let mut item = cut.item.clone();
+                        if !unsent::is_marked(&item) {
+                            unsent::mark(&mut item, None);
+                        }
+                        self.mark(last, usize::MAX, None, vec![item]);
                     }
                     None => {}
                 }
