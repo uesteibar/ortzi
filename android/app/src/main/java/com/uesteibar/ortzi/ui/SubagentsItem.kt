@@ -66,8 +66,8 @@ import uniffi.ortzi_core.Mark
 import uniffi.ortzi_core.Subagent
 import uniffi.ortzi_core.SubagentState
 
-/** From this font scale on, the time stands under the goal, which takes more lines. */
-private const val LARGE_FONT = 1.3f
+/** From this font scale on, a time stands under its words, which take more lines. */
+internal const val LARGE_FONT = 1.3f
 
 /** Inside a row. The rows begin that much before the messages, so the signs stand under the text. */
 internal val SUBAGENT_PADDING = 10.dp
@@ -186,10 +186,11 @@ private fun GroupLine(
     }
 }
 
+/** It points to what it opens: down, or with [opens] at -90 up. */
 @Composable
-private fun Chevron(open: Boolean) {
+internal fun Chevron(open: Boolean, opens: Float = 90f) {
     val rotation by animateFloatAsState(
-        targetValue = if (open) 90f else 0f,
+        targetValue = if (open) opens else 0f,
         animationSpec = tween(durationMillis = 180, easing = FastOutSlowInEasing),
         label = "subagent_chevron",
     )
@@ -204,7 +205,7 @@ private fun Chevron(open: Boolean) {
 
 /** Opens and closes [content]. With the animations of the system off it does so at once. */
 @Composable
-private fun Fold(open: Boolean, onResize: () -> Unit, content: @Composable () -> Unit) {
+internal fun Fold(open: Boolean, onResize: () -> Unit, content: @Composable () -> Unit) {
     var part by remember { mutableFloatStateOf(if (open) 1f else 0f) }
     val resize by rememberUpdatedState(onResize)
     LaunchedEffect(open) {

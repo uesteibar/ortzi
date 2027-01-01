@@ -16,7 +16,7 @@ use ortzi_core::{
 };
 use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
-use support::shell::{PATIENCE, Shell, over};
+use support::shell::{PATIENCE, Shell, as_history, over};
 
 pub struct Rig {
     url: String,
@@ -220,6 +220,7 @@ fn answer(conversation: &Conversation) -> (&str, Vec<&str>) {
     };
     let replies = conversation.items[start + 1..]
         .iter()
+        .filter(|item| !matches!(item.body, ItemBody::Worked { .. }))
         .map(|item| match &item.body {
             ItemBody::Reply {
                 markdown,
@@ -440,7 +441,7 @@ async fn the_note_of_a_background_process_is_no_message_of_his_on_a_rig_gateway(
         .await;
     shell
         .until("the answer to the note", |s| {
-            s.lines(&id).len() > 3 && over(s.conversation(&id))
+            s.lines(&id).len() > 4 && over(s.conversation(&id))
         })
         .await;
     let live = shell.lines(&id);
@@ -448,16 +449,17 @@ async fn the_note_of_a_background_process_is_no_message_of_his_on_a_rig_gateway(
 
     // The second reply is the answer to the note: he sent nothing that would start a turn. Where
     // the note was, one line says how the process ended.
-    assert_eq!(live.len(), 4, "{live:?}");
+    assert_eq!(live.len(), 5, "{live:?}");
     assert_eq!(
-        live[..3],
+        live[..4],
         [
             format!("user: {text}"),
+            "worked: 1".into(),
             "reply: Started.".into(),
             "receipt: Background process finished".into()
         ]
     );
-    assert!(live[3].starts_with("reply: rig: done."), "{}", live[3]);
+    assert!(live[4].starts_with("reply: rig: done."), "{}", live[4]);
     assert_eq!(support::shell::lines(&rig.conversation(&id)), live);
 }
 
@@ -512,6 +514,12 @@ async fn a_subagent_of_a_rig_gateway_is_over_after_a_restart() {
 
 #[tokio::test(flavor = "multi_thread")]
 #[ignore = "needs a rig: just core-rig-test"]
+async fn the_steps_of_a_turn_of_a_rig_gateway_show_as_they_run_and_stay() {
+    support::steps::each_shows_and_stays(&Rig::up()).await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "needs a rig: just core-rig-test"]
 async fn a_silent_reply_of_a_rig_gateway_leaves_a_quiet_line_and_no_unread_mark() {
     let rig = Rig::up();
     let mut shell = Shell::start(&rig.url, &rig.token).await;
@@ -544,16 +552,18 @@ async fn a_silent_reply_of_a_rig_gateway_leaves_a_quiet_line_and_no_unread_mark(
     shell.open(&id).await;
     shell
         .until("the quiet line", |s| {
-            s.lines(&id)
-                .last()
-                .is_some_and(|l| l.starts_with("receipt"))
+            s.lines(&id).iter().any(|l| l.starts_with("receipt"))
         })
         .await;
     let lines = shell.lines(&id);
     println!("lines: {lines:?}");
     assert_eq!(
         lines,
-        [format!("user: {text}"), "receipt: Stayed silent".into()]
+        [
+            format!("user: {text}"),
+            "receipt: Stayed silent".into(),
+            "worked: 1".into()
+        ]
     );
     assert_eq!(support::shell::lines(&rig.conversation(&id)), lines);
 }
@@ -863,7 +873,7 @@ async fn the_cli_reads_and_talks_to_a_rig_gateway() {
         .conversation_id
         .clone();
     let mut turn = rig.send(&session, "[[tool 4 | Checking.]] [[say Done.]]");
-    turn.until_status("Running a command");
+    turn.until_status("sleep 4 && echo rig-tool-finished");
     let during = rig.roster();
     let (live, _, _) = turn.end();
     let (alpha_before, alpha_during) = (bot(&before, "alpha"), bot(&during, "alpha"));
@@ -880,7 +890,7 @@ async fn the_cli_reads_and_talks_to_a_rig_gateway() {
     let (_, replies) = answer(&live);
     println!("tool turn: replies {replies:?}");
     assert_eq!(replies, ["Checking.", "Done."]);
-    assert_eq!(live.items, rig.conversation(&session).items);
+    assert_eq!(as_history(&live), as_history(&rig.conversation(&session)));
 
     support::intents::every_intent(&rig).await;
 }

@@ -502,6 +502,13 @@ pub enum ItemBody {
         took_ms: Option<i64>,
         subagents: Vec<Subagent>,
     },
+    /// What the bot did in a turn that is over: one quiet line, which opens to the steps.
+    Worked {
+        /// "Worked for 2m 18s · 9 steps". Only "Worked" while older rows hold the rest of them.
+        line: String,
+        /// The oldest first.
+        steps: Vec<Step>,
+    },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS, uniffi::Record)]
@@ -537,17 +544,38 @@ pub enum SubagentState {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS, uniffi::Record)]
 #[serde(rename_all = "camelCase")]
 pub struct StatusLine {
+    /// What the bot does now, on one line.
     pub text: String,
+    /// `text` is a command, to show as code.
+    pub command: bool,
+    /// What the line says in place of `text` while the steps are open over it.
+    pub open_text: String,
+    /// When the turn began.
     pub started_at_ms: i64,
-    /// Oldest first. The last one is what happens now.
+    /// What the turn did and does, the oldest first.
     pub steps: Vec<Step>,
 }
 
+/// One thing that the bot did in a turn, such as a command that it ran or a file that it read.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS, uniffi::Record)]
 #[serde(rename_all = "camelCase")]
 pub struct Step {
-    pub at_ms: i64,
-    pub text: String,
+    pub id: String,
+    /// `line` is a command, to show as code.
+    pub command: bool,
+    /// The command on one line, else what it does in words: "Reading views.md", and once it is
+    /// over "Read views.md".
+    pub line: String,
+    /// The whole command, path or query, line breaks kept. Without one, `line` is all of it.
+    pub text: Option<String>,
+    /// `text` is only the start of it, ending in "…".
+    pub text_cut: bool,
+    /// Not set when nothing says when it began.
+    pub started_ms: Option<i64>,
+    /// Not set while it runs.
+    pub ended_ms: Option<i64>,
+    /// It is over and did not work, as far as this device knows.
+    pub failed: bool,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, TS, uniffi::Record)]
@@ -856,8 +884,19 @@ pub enum Change {
     OlderChanged {
         has_older: bool,
     },
+    /// The status line comes, goes, or is that of another turn.
     StatusChanged {
         status: Option<StatusLine>,
+    },
+    /// The status line says something else.
+    StatusSaid {
+        text: String,
+        command: bool,
+        open_text: String,
+    },
+    /// Steps of the status line: each takes the place of the one with its id, else comes last.
+    StepsChanged {
+        steps: Vec<Step>,
     },
     QueueChanged {
         queue: Queue,

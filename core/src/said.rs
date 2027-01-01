@@ -189,7 +189,10 @@ pub(crate) fn shown(item: &Item) -> Option<String> {
     match &item.body {
         ItemBody::User { text, .. } => Some(typed(text)),
         ItemBody::Reply { markdown, .. } | ItemBody::Peer { markdown, .. } => Some(plain(markdown)),
-        ItemBody::Receipt { .. } | ItemBody::Ran { .. } | ItemBody::Subagents { .. } => None,
+        ItemBody::Receipt { .. }
+        | ItemBody::Ran { .. }
+        | ItemBody::Subagents { .. }
+        | ItemBody::Worked { .. } => None,
     }
 }
 

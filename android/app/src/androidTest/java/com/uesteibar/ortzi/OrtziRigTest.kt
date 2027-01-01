@@ -359,8 +359,8 @@ class OrtziRigTest {
         createAtlasSession(appState, "[[say Ready.]]", expectedReply = "Ready.")
 
         sendInOpenChat("[[tool 25 | Checking.]] [[say First done.]]")
-        waitUntilOrExplain(45_000, "'Running a command' status line before queuing") {
-            appState.conversation?.status?.text == "Running a command" &&
+        waitUntilOrExplain(45_000, "the command in the status line before queuing") {
+            appState.conversation?.status?.text == "sleep 25 && echo rig-tool-finished" &&
                 rule.onAllNodes(hasTestTag("status_line")).fetchSemanticsNodes().isNotEmpty()
         }
 
@@ -420,6 +420,7 @@ class OrtziRigTest {
                 is ItemBody.Peer -> b.markdown
                 is ItemBody.Ran -> b.markdown
                 is ItemBody.Subagents -> b.subagents.joinToString { it.goal }
+                is ItemBody.Worked -> b.line
             }
         }
         assertTrue("Expected Edited queued. in transcript:\n$allText", allText.contains("Edited queued."))
@@ -548,6 +549,7 @@ class OrtziRigTest {
                 is ItemBody.Peer -> "Peer(from=${b.from}, md=${b.markdown.take(80)})"
                 is ItemBody.Ran -> "Ran(${b.command}, md=${b.markdown.take(80)})"
                 is ItemBody.Subagents -> "Subagents(${b.subagents.joinToString { "${it.goal} ${it.state}" }})"
+                is ItemBody.Worked -> "Worked(${b.line})"
             }
             "${item.id}:$bodyStr"
         }

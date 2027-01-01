@@ -21,6 +21,7 @@ mod quota;
 mod said;
 mod slash;
 mod state;
+mod steps;
 mod view;
 
 pub use clock::{Clock, ManualClock, SystemClock};

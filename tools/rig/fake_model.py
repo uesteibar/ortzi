@@ -23,7 +23,7 @@ PAGES = {
               b"<input name=password type=password></form>",
     "/code": b"<!doctype html><title>Example code</title><form><input name=otp autocomplete=one-time-code></form>",
 }
-STEP = re.compile(r"\[\[(say|stream|tool|later|run|ask|pick|print|dm|echo|key|sudo|vault|page|write|background|delegate|fail)\b([^\]]*)\]\]")
+STEP = re.compile(r"\[\[(say|stream|tool|later|run|ask|pick|print|dm|echo|key|sudo|vault|page|write|background|delegate|together|fail)\b([^\]]*)\]\]")
 ECHO_CHARS = 1500
 STEER_LEAD = "[OUT-OF-BAND USER MESSAGE"
 CHUNK_CHARS = 8
@@ -129,6 +129,11 @@ def plan(messages):
             script = "[[fail]]" if seconds == "fail" else f"[[tool {float(seconds):g}]] [[say Checked. {goal}.]]"
             tasks.append({"goal": goal, "context": script})
         return {"chunks": [], "delay": 0.0, "tool": ("delegate_task", {"tasks": tasks})}
+    if kind == "together":
+        # Several calls in one answer of the model, parted by `||`. The gateway runs reads and searches
+        # at once, and commands one after the other.
+        calls = [part.strip().split(" ", 1) for part in rest.split("||")]
+        return {"chunks": [], "delay": 0.0, "tools": [together_call(tool, what) for tool, what in calls]}
     if kind == "fail":
         return {"chunks": [], "delay": 0.0, "refuse": True}
     if kind == "write":
@@ -150,6 +155,13 @@ def sudo_command(name):
     if shutil.which("sudo") != str(STAND_IN) or "NoNewPrivs:\t1" not in limits:
         return "echo rig: refused, the stand-in for sudo is not in place"
     return "sudo cat /etc/rig-" + re.sub(r"[^a-z0-9]", "", name.lower())[:32] + ".conf"
+
+
+def together_call(tool, what):
+    """One call of `[[together]]`: `run COMMAND`, `read PATH` or `search WORDS`."""
+    name, field = {"run": ("terminal", "command"), "read": ("read_file", "path"),
+                   "search": ("search_files", "pattern")}[tool]
+    return name, {field: what.strip()}
 
 
 def vault_call(action):
@@ -201,27 +213,26 @@ class Handler(BaseHTTPRequestHandler):
         if answer.get("refuse"):
             self.send_error(400, "rig: refused")
             return None
-        call = None
-        if "tool" in answer:
-            name, args = answer["tool"]
-            call = {"id": f"call_rig_{time.time_ns()}", "type": "function",
-                    "function": {"name": name, "arguments": json.dumps(args)}}
-        finish = "tool_calls" if call else "stop"
+        wanted = answer.get("tools") or ([answer["tool"]] if "tool" in answer else [])
+        calls = [{"id": f"call_rig_{time.time_ns()}_{index}", "type": "function",
+                  "function": {"name": name, "arguments": json.dumps(args)}}
+                 for index, (name, args) in enumerate(wanted)]
+        finish = "tool_calls" if calls else "stop"
         usage = {"prompt_tokens": 100, "completion_tokens": 20, "total_tokens": 120}
         if not request.get("stream"):
             time.sleep(answer["delay"] * len(answer["chunks"]))
             message = {"role": "assistant", "content": "".join(answer["chunks"])}
-            if call:
-                message["tool_calls"] = [call]
+            if calls:
+                message["tool_calls"] = calls
             return self._json({"id": "rig", "object": "chat.completion", "created": 0, "model": MODEL,
                                "usage": usage,
                                "choices": [{"index": 0, "message": message, "finish_reason": finish}]})
         try:
-            self._stream(answer, call, finish, usage)
+            self._stream(answer, calls, finish, usage)
         except (BrokenPipeError, ConnectionResetError):
             pass  # an interrupted turn closes the stream
 
-    def _stream(self, answer, call, finish, usage):
+    def _stream(self, answer, calls, finish, usage):
         self.send_response(200)
         self.send_header("Content-Type", "text/event-stream")
         self.end_headers()
@@ -236,8 +247,8 @@ class Handler(BaseHTTPRequestHandler):
         for piece in answer["chunks"]:
             time.sleep(answer["delay"])
             send({"content": piece})
-        if call:
-            send({"tool_calls": [{"index": 0, **call}]})
+        if calls:
+            send({"tool_calls": [{"index": index, **call} for index, call in enumerate(calls)]})
         send({}, finish, usage=usage)
         self.wfile.write(b"data: [DONE]\n\n")
 

@@ -140,9 +140,12 @@ impl Gateway {
         let id = &read.conversation_id;
         let page = timeout(PATIENCE, self.page(&read.profile, id, NEWEST_ROWS)).await;
         let page = page.ok().and_then(Result::ok);
-        let rows: BTreeMap<_, _> = page.into_iter().flat_map(|page| page.into_rows()).collect();
+        // What the bot did is no message, so the steps before the first row do not count.
+        let rows = page.map(|page| page.into_rows().1).unwrap_or_default();
+        let rows: BTreeMap<_, _> = rows.into_iter().collect();
         // The bots name who wrote a message, which a hit does not say.
-        let (items, _) = map::items(&rows, None, &map::Kept::default(), &[]);
+        let before = map::Before::default();
+        let (items, _) = map::items(&rows, &before, None, &map::Kept::default(), &[]);
         let newest = read.words.newest(&items, None);
         newest
             .and_then(|item| Hit::of(id, &read.words, item))

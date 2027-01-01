@@ -7,9 +7,11 @@ use std::sync::Arc;
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD;
 
+use super::work;
 use crate::picture::Picture;
 use crate::project;
 use crate::state::{Bot, Conv, Fallback, Model, Offer, OtherResult, Project, Question, World};
+use crate::steps::{WORKING, Worked};
 use crate::view::*;
 
 const MINUTE: i64 = 60_000;
@@ -811,6 +813,10 @@ fn transcripts() -> Vec<(&'static str, i64, ItemBody)> {
             streaming: true,
             to: None,
         }),
+        ("s_harbor_bug", 10_082, user("The order of saved views is wrong after a reorder. Fix it and run all the tests.")),
+        ("s_harbor_bug", 10_082, reply("I look at what changed there last, then I run its tests.")),
+        ("s_harbor_bug", 10_082, reply("The test fails for the same reason: the reorder route skips the first place. I fix that.")),
+        ("s_harbor_bug", 10_080, reply(work::AFTER)),
         ("s_mer377", 10, user("Rebase MER-377 on main and push it, the branch is behind.")),
         ("s_mer377", 4, reply("The branch is rebased on main with no conflicts. All checks pass on the rebased commits.\n\nThe remote still has the old commits, so the push must replace them.")),
         ("c_juno", 9, user("Book the car inspection for me, any morning in the next two weeks.")),
@@ -861,43 +867,6 @@ const WENT_ON: (&str, [(i64, &str); 2]) = (
         ),
     ],
 );
-
-/// A turn that runs: conversation, seconds since it started, steps as (seconds ago, text).
-type Running = (&'static str, i64, &'static [(i64, &'static str)]);
-
-const RUNNING: [Running; 5] = [
-    // These two wait for him: their turns run, and no status line shows until he answers.
-    ("s_mer377", 290, &[(290, "Rebasing the branch")]),
-    ("c_juno", 390, &[(390, "Looking for a free slot")]),
-    (
-        "s_mer378",
-        662,
-        &[
-            (660, "Read the contract and 6 source files"),
-            (600, "Wrote the views table and its routes"),
-            (420, "Ran the tests: 2 failed"),
-            (360, "Fixed the reorder route"),
-            (240, "Kept the old filter parameters"),
-            (120, "Running the server tests"),
-        ],
-    ),
-    (
-        "c_sentinel",
-        134,
-        &[
-            (134, "Listed last night's snapshots"),
-            (60, "Comparing the snapshot with the source"),
-        ],
-    ),
-    (
-        "s_ortzi_audit",
-        220,
-        &[
-            (220, "Opened the protocol file"),
-            (120, "Reading the gateway source"),
-        ],
-    ),
-];
 
 pub(super) fn world(now_ms: i64) -> World {
     let bots = BOTS
@@ -1125,20 +1094,24 @@ pub(super) fn world(now_ms: i64) -> World {
             body: reply(text),
         });
     }
-    for (id, started, steps) in RUNNING {
+    for (id, started, played) in work::RUNNING {
         let conv = world.conv_mut(id).expect("a seeded conversation");
-        conv.status = Some(StatusLine {
-            text: steps.last().map_or("", |s| s.1).to_string(),
-            started_at_ms: now_ms - started * 1000,
-            steps: steps
-                .iter()
-                .map(|(ago, text)| Step {
-                    at_ms: now_ms - ago * 1000,
-                    text: text.to_string(),
-                })
-                .collect(),
-        });
+        let began_ms = now_ms - started * 1000;
+        conv.set_status(began_ms, WORKING);
+        if let Some(status) = &mut conv.status {
+            status.steps = work::steps(id, began_ms, played);
+        }
     }
+    let (id, took, played) = work::WORKED;
+    let conv = world.conv_mut(id).expect("a seeded conversation");
+    let began_ms = conv.updated_ms - took * 1000;
+    let worked = Worked {
+        steps: work::steps(id, began_ms, played),
+        took_ms: Some(took * 1000),
+        whole: true,
+        replied: true,
+    };
+    worked.put(&mut conv.items, 0);
 
     world.hold(PICTURED_SESSION, sample_picture());
     world.hold(PHOTOGRAPHED, made(TURNED.to_vec()));
@@ -1182,7 +1155,7 @@ pub(super) fn world(now_ms: i64) -> World {
         .request = Some(Request::Approval {
         id: "r_mer377".to_string(),
         title: "Orbit wants to run a command".to_string(),
-        command: "git push --force-with-lease origin mer-377".to_string(),
+        command: work::PUSH.to_string(),
         reason: "The branch is rebased. The remote still has the old commits.".to_string(),
         choices: vec![
             ApprovalDecision::Deny,

@@ -16,6 +16,7 @@ use crate::clock::{Clock, ManualClock, SystemClock};
 use crate::fixture::FixtureBackend;
 use crate::slash::Scope;
 use crate::state::{Conv, World, remember};
+use crate::steps::WORKING;
 use crate::view::*;
 use crate::{CoreListener, OrtziError, Push, files, patch, project, slash};
 
@@ -312,6 +313,43 @@ impl Inner {
                     conv.set_status(now_ms, &text);
                 }
             }
+            Event::StepBegan {
+                conversation_id,
+                mut step,
+            } => {
+                if let Some(conv) = self.world.conv_mut(&conversation_id) {
+                    // What the bot says after it is a message of its own.
+                    conv.close_reply();
+                    conv.set_status(now_ms, WORKING);
+                    step.step.started_ms = Some(now_ms);
+                    conv.status
+                        .iter_mut()
+                        .for_each(|s| s.steps.push(step.clone()));
+                }
+            }
+            Event::StepEnded {
+                conversation_id,
+                step_id,
+                failed,
+            } => {
+                let conv = self.world.conv_mut(&conversation_id);
+                if let Some(status) = conv.and_then(|conv| conv.status.as_mut()) {
+                    let ended = status.steps.iter_mut().find(|step| step.id() == step_id);
+                    if let Some(step) = ended {
+                        step.end(now_ms, None, failed);
+                        status.ended(&step_id);
+                    }
+                }
+            }
+            Event::StepRests {
+                conversation_id,
+                step_id,
+            } => {
+                let conv = self.world.conv_mut(&conversation_id);
+                if let Some(status) = conv.and_then(|conv| conv.status.as_mut()) {
+                    status.rest(&step_id);
+                }
+            }
             Event::ReplyDelta {
                 conversation_id,
                 text,
@@ -362,8 +400,7 @@ impl Inner {
                 let Some(conv) = self.world.conv_mut(&conversation_id) else {
                     return;
                 };
-                conv.close_reply();
-                conv.status = None;
+                conv.end_turn(now_ms);
                 conv.updated_ms = now_ms;
                 conv.unread |= !open;
                 self.start_queued(&conversation_id, now_ms);
@@ -1591,8 +1628,7 @@ impl OrtziCore {
             if conv.status.is_none() {
                 return Ok(());
             }
-            conv.close_reply();
-            conv.status = None;
+            conv.end_turn(now_ms);
             conv.queue.held = !conv.queue.messages.is_empty();
             inner.command(Command::Stop { conversation_id }, now_ms);
             Ok(())
