@@ -24,6 +24,19 @@ fonts:
     target/font-venv/bin/pip install --quiet --disable-pip-version-check fonttools==4.69.1 brotli==1.2.0
     target/font-venv/bin/python -I tools/fonts.py
 
+# Push relay (relay/): typecheck, its tests and the deploy-script tests. Run `npm ci` in relay/ first. Not part of verify.
+relay-test:
+    cd relay && npm run typecheck && npm test
+    tools/test_relay_scripts.sh
+
+# Deploy the push relay to Cloudflare Workers on the host in ORTZI_PUSH_RELAY_HOST (deploy.env), then check GET /.
+relay-deploy:
+    tools/relay-deploy.sh
+
+# Put SEAL_KEY (generated once) and FCM_SERVICE_ACCOUNT on the relay Worker. Run after relay-deploy.
+relay-secrets:
+    tools/relay-secrets.sh
+
 # Rewrite the generated TypeScript types in core/bindings/ts.
 bindings:
     ORTZI_WRITE_BINDINGS=1 cargo test -p ortzi-core --locked --test core bindings
