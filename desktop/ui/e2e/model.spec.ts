@@ -475,8 +475,8 @@ test('search finds a model that he does not keep, to use it once', async ({ app 
   await orbit(app);
   await openModels(app);
   await app.keyboard.type('son');
-  await expect(rows(app)).toHaveText(['Sonnet 5.6Anthropic']);
-  await expect(groups(app)).toHaveCount(0);
+  await expect(groups(app)).toHaveText(['Anthropic']);
+  await expect(rows(app)).toHaveText(['Sonnet 5.6']);
   await app.keyboard.press('Enter');
   // It remembers no level: the chat keeps its own.
   await chipSays(app, 'Sonnet 5.6', 'Medium');
@@ -490,6 +490,123 @@ test('search finds a model that he does not keep, to use it once', async ({ app 
   await expect(rows(app)).toHaveCount(KEPT.length);
   await app.keyboard.type('zzz');
   await expect(picker(app).getByText('No model matches.')).toBeVisible();
+});
+
+test('search results are under their provider, with the effort that each remembers', async ({
+  app,
+}) => {
+  await orbit(app);
+  await openModels(app);
+  await app.keyboard.type('fable');
+  await expect(groups(app)).toHaveText(['Anthropic']);
+  await expect(rows(app)).toHaveText(['Fable 5.2X-high']);
+
+  await search(app).fill('5.6');
+  await expect(groups(app)).toHaveText(['Anthropic', 'OpenAI']);
+  await expect(rows(app)).toHaveText(['Opus 5.6', 'Sonnet 5.6', 'GPT-5.6 Sol', 'GPT-5.6 Tera']);
+  // The first result is highlighted, and the keys go over the rows in the order on screen.
+  const highlighted = picker(app).locator('.pm.sel');
+  await expect(highlighted).toHaveText('Opus 5.6');
+  await app.keyboard.press('ArrowDown');
+  await app.keyboard.press('ArrowDown');
+  await expect(highlighted).toHaveText('GPT-5.6 Sol');
+  await app.keyboard.press('ArrowUp');
+  await app.keyboard.press('ArrowDown');
+  await app.keyboard.press('Enter');
+  await chipSays(app, 'GPT-5.6 Sol', 'Medium');
+});
+
+/** Where the highlighted row is: wholly in the list, and not under its provider. */
+const highlightInSight = (app: Page) =>
+  picker(app)
+    .locator('.pm-list')
+    .evaluate((list) => {
+      const row = list.querySelector('.pm.sel')!;
+      const heading = row.closest('[role="group"]')!.querySelector('.pm-h')!;
+      const { top, bottom } = row.getBoundingClientRect();
+      const inList = bottom <= list.getBoundingClientRect().bottom + 0.5;
+      return inList && top >= heading.getBoundingClientRect().bottom - 0.5;
+    });
+
+test('a provider stays in sight while its models scroll, and no row of the keys is under it', async ({
+  app,
+}) => {
+  await orbit(app);
+  await openModels(app);
+  await picker(app).getByRole('button', { name: 'Edit list' }).click();
+  const list = picker(app).locator('.pm-list');
+  /** How far under the top of the list a provider's heading is. */
+  const under = async (provider: string) => {
+    const heading = groups(app).filter({ hasText: provider });
+    return Math.round((await heading.boundingBox())!.y - (await list.boundingBox())!.y);
+  };
+  await expect(groups(app)).toHaveText(['Anthropic', 'OpenAI', 'OpenRouter', 'Homelab']);
+  await box(app, 'Llama 5 405B').evaluate((row) => row.scrollIntoView({ block: 'center' }));
+  await expect.poll(() => under('OpenRouter')).toBe(0);
+
+  await search(app).fill('a');
+  await expect(groups(app).first()).toHaveText('Anthropic');
+  const count = await picker(app).getByRole('checkbox').count();
+  expect(count).toBeGreaterThan(20);
+  for (const key of ['ArrowDown', 'ArrowUp']) {
+    for (let step = 1; step < count; step++) {
+      await app.keyboard.press(key);
+      await expect.poll(() => highlightInSight(app), `${key} ${step}`).toBe(true);
+    }
+  }
+});
+
+/** Names as long as real ones, which the fixture does not have. */
+const LONG: Record<string, string> = {
+  'Opus 5.6': 'claude-sonnet-5-6[1m]-extended-context-preview',
+  'Sonnet 5.6': 'qwen/qwen3-coder-480b-a35b-instruct:free',
+};
+
+test('a long name is whole, on a second line', async ({ app, core }) => {
+  await app.routeWebSocket(core, (socket) => {
+    const server = socket.connectToServer();
+    const lists = new Set<number>();
+    socket.onMessage((sent) => {
+      const { id, method } = JSON.parse(String(sent)) as ListCall;
+      if (method === 'models') lists.add(id);
+      server.send(sent);
+    });
+    server.onMessage((received) => {
+      const message = JSON.parse(String(received)) as { id: number; result: ModelList };
+      if (lists.has(message.id)) {
+        for (const group of message.result.groups) {
+          if (group.provider === 'Anthropic') group.provider = 'Claude Code (subscription)';
+          for (const one of group.models) one.name = LONG[one.name] ?? one.name;
+        }
+      }
+      socket.send(JSON.stringify(message));
+    });
+  });
+  await app.reload();
+  await orbit(app);
+  await openModels(app);
+
+  /** Each long name has all of itself in sight, on more than one line. */
+  const whole = async (...names: string[]) => {
+    for (const name of names) {
+      const shown = picker(app).locator('.pmn').getByText(name, { exact: true });
+      await expect(shown).toBeVisible();
+      const { cut, lines } = await shown.evaluate((node) => {
+        const text = document.createRange();
+        text.selectNodeContents(node);
+        return {
+          cut: node.scrollWidth > node.clientWidth + 1,
+          lines: new Set([...text.getClientRects()].map((r) => Math.round(r.top))).size,
+        };
+      });
+      expect({ name, cut, lines }).toEqual({ name, cut: false, lines: 2 });
+    }
+  };
+  await whole(LONG['Opus 5.6']!);
+  await app.keyboard.type('n');
+  await whole(LONG['Opus 5.6']!, LONG['Sonnet 5.6']!);
+  await picker(app).getByRole('button', { name: 'Edit list' }).click();
+  await whole(LONG['Opus 5.6']!, LONG['Sonnet 5.6']!);
 });
 
 test('Edit list and Done pressed with the keyboard leave the keys working', async ({ app }) => {
@@ -551,6 +668,9 @@ test('in Edit list the search narrows the whole list, ↵ checks and Esc goes ba
   await picker(app).getByRole('button', { name: 'Edit list' }).click();
   await app.keyboard.type('sonnet');
   await expect(picker(app).getByRole('checkbox')).toHaveCount(1);
+  await expect(groups(app)).toHaveText(['Anthropic']);
+  // No level, and no provider on the row.
+  await expect(picker(app).getByRole('checkbox')).toHaveText('Sonnet 5.6');
   await app.keyboard.press('Enter');
   await expect(box(app, 'Sonnet 5.6')).toBeChecked();
 
@@ -602,6 +722,8 @@ test('a draft shows its own level on the model in use, not the remembered one', 
   await takeLevel(app, 'Low');
   await openModels(app);
   await expect(row(app, 'Fable 5.2')).toHaveText('Fable 5.2Low');
+  await app.keyboard.type('fable');
+  await expect(rows(app)).toHaveText(['Fable 5.2Low']);
 });
 
 test('a model that is refused is said with the reason, until his next choice or message', async ({
@@ -857,7 +979,7 @@ test('the models have one size, with their list, without one and while it loads'
     if (method !== 'models' || mode === 'normal') return undefined;
     if (mode === 'loading') return 'hold';
     // An empty list: he keeps none.
-    return { result: { groups: [], matches: [], efforts: [] } };
+    return { result: { groups: [], efforts: [] } };
   });
   await openModels(page);
   const size = async () => {
