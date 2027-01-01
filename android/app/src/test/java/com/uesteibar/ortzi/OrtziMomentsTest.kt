@@ -8,6 +8,7 @@ import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.AndroidComposeTestRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextInput
@@ -78,6 +79,15 @@ private fun Demo.workedRoom(): Dp {
     return reply.top - worked.top
 }
 
+/** Where the card's upper edge stands. */
+private fun Demo.cardTop(): Dp = onNodeWithTag("request_card").getUnclippedBoundsInRoot().top
+
+private fun Demo.cardComes() {
+    waitUntil(5_000) { state.conversation?.request != null }
+    mainClock.advanceTimeByFrame()
+    waitForIdle()
+}
+
 @RunWith(AndroidJUnit4::class)
 class OrtziMomentsTest {
     @get:Rule
@@ -95,6 +105,47 @@ class OrtziMomentsTest {
         assertTrue("it comes up from below: $first, $between, $end", first < between && between + 1.dp < end)
         // At the end of the chat it stands in sight, over the lower edge.
         assertTrue("$end", end >= 0.dp)
+    }
+
+    @Test
+    fun aRequest_risesIntoItsRoom_andLeavesForItsReceipt() {
+        rule.openCivic()
+        rule.sendHeld("ask edit")
+        rule.cardComes()
+        val first = rule.cardTop()
+        rule.frames(80)
+        val between = rule.cardTop()
+        rule.frames(300)
+        val end = rule.cardTop()
+        assertTrue("it rises into its room: $first, $between, $end", first > between && between > end + 1.dp)
+
+        rule.onNodeWithText("Allow once").performClick()
+        rule.waitUntil(5_000) { rule.state.conversation?.request == null }
+        rule.mainClock.advanceTimeByFrame()
+        rule.frames(60)
+        assertTrue("the answered card is on its way out", rule.shows("request_card"))
+        rule.frames(300)
+        assertFalse(rule.shows("request_card"))
+        val receipt = rule.state.conversation!!.items.last { it.body is ItemBody.Receipt }
+        assertTrue(rule.shows("receipt_${receipt.id}"))
+    }
+
+    @Test
+    fun aRequestThatWaitsWhenTheChatOpens_standsStill() {
+        rule.openCivic()
+        rule.sendHeld("ask edit")
+        rule.cardComes()
+        rule.frames(400)
+        rule.mainClock.autoAdvance = true
+        rule.pressBack()
+        rule.waitUntil(5_000) { rule.shows("home_list") }
+        rule.mainClock.autoAdvance = false
+        rule.onNodeWithTag("bot_hit_civic").performClick()
+        rule.waitUntil(5_000) { rule.state.conversation?.request != null }
+        rule.frames(32)
+        val first = rule.cardTop()
+        rule.frames(400)
+        assertEquals(first.value, rule.cardTop().value, 0.5f)
     }
 
     @Test

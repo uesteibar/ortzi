@@ -873,19 +873,42 @@ fun ChatScreen(
             val hasQueue = conversation.queue.messages.isNotEmpty() && !archived
             // Measured after what is below it, so neither a tall card nor a tall list pushes the
             // composer out. The list takes its height first, and the card has the rest.
+            val cards = remember(conversation.id) { CardArrivals(shownRequest?.id) }
+            cards.see(shownRequest?.id)
+            // An answered card leaves in place, folded or open as it was.
+            val card = rememberLeaving(
+                shownRequest?.let { it to conversation.requestFolded },
+                conversation.id,
+                OrtziMotion.CHANGE_MS,
+            )
             Column(modifier = Modifier.weight(1f, fill = false)) {
-                if (shownRequest != null) {
-                    OpensNoKeyboard(cursors.card) {
-                        RequestCard(
-                            state = state,
-                            conversationId = conversation.id,
-                            request = shownRequest,
-                            folded = conversation.requestFolded,
-                            cursor = cursors.card,
-                            modifier = Modifier.weight(1f, fill = false),
-                        )
+                val (request, folded) = card?.value ?: (null to false)
+                if (request != null) key(request.id) {
+                    val move = remember { cards.take(request.id) }
+                    val gone = card?.gone
+                    Column(
+                        modifier = Modifier
+                            .weight(1f, fill = false)
+                            .then(
+                                if (gone == null) {
+                                    Modifier.comesIn(move)
+                                } else {
+                                    Modifier.moving(Move.CardOut, { gone.value }, leaving = true).takesNoInput()
+                                },
+                            ),
+                    ) {
+                        OpensNoKeyboard(cursors.card) {
+                            RequestCard(
+                                state = state,
+                                conversationId = conversation.id,
+                                request = request,
+                                folded = folded,
+                                cursor = cursors.card,
+                                modifier = Modifier.weight(1f, fill = false),
+                            )
+                        }
+                        Spacer(modifier = Modifier.height(10.dp))
                     }
-                    Spacer(modifier = Modifier.height(10.dp))
                 }
             }
 

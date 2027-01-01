@@ -15,6 +15,8 @@ import androidx.compose.ui.MotionDurationScale
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.drawscope.clipRect
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -75,6 +77,19 @@ internal class Move(
         val StatusOut = Move(
             OrtziMotion.CHANGE_MS, room = Part(OrtziMotion.CHANGE_MS), fade = Part(OrtziMotion.QUICK_MS),
         )
+
+        /** A request comes: its room opens as it rises 10 dp. */
+        val CardIn = Move(
+            OrtziMotion.FOLD_MS, room = Part(OrtziMotion.FOLD_MS), fade = Part(OrtziMotion.FOLD_MS), rise = 10.dp,
+        )
+
+        /** An answered request, on its way out: it sinks 8 dp and its room closes. */
+        val CardOut = Move(
+            OrtziMotion.CHANGE_MS, room = Part(OrtziMotion.CHANGE_MS), fade = Part(OrtziMotion.CHANGE_MS), rise = 8.dp,
+        )
+
+        /** The next request of a series, in the same place: it fades in over the last. */
+        val CardNext = Move(OrtziMotion.CHANGE_MS, room = null, fade = Part(OrtziMotion.CHANGE_MS))
 
         /** What is dimmed while it is on its way. */
         const val PENDING = 0.65f
@@ -173,4 +188,26 @@ internal class Arrivals(items: List<Item>) {
 
     /** How the row moves, the first time it is asked. */
     fun take(id: String): Move? = toPlay.remove(id)
+}
+
+/** Which request cards come in moving: not the one that waits when the chat opens. */
+internal class CardArrivals(first: String?) {
+    private val seen = listOfNotNull(first).toMutableSet()
+    private var live = first
+    private val toPlay = mutableMapOf<String, Move>()
+
+    /** The card that the core shows now, at each draw. */
+    fun see(id: String?) {
+        if (id != null && seen.add(id)) toPlay[id] = if (live != null) Move.CardNext else Move.CardIn
+        live = id
+    }
+
+    fun take(id: String): Move? = toPlay.remove(id)
+}
+
+/** What leaves takes no press: it has been answered, or is gone. */
+internal fun Modifier.takesNoInput(): Modifier = pointerInput(Unit) {
+    awaitPointerEventScope {
+        while (true) awaitPointerEvent(PointerEventPass.Initial).changes.forEach { it.consume() }
+    }
 }
