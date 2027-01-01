@@ -10,6 +10,9 @@
 - **The folder of a new session in a project is read when the order goes out,** not when he sends it.
 - **One file per app, not per gateway.** It says which gateway and user it is of, as a hash. Another one is no file, and the next write takes its place.
 - **Written beside and renamed, mode 0600, outside the core's lock,** at most every 2 s and when the core is dropped. An unchanged roster is not written.
+- **A pause writes it too,** as no timer runs from then on and the app can be killed. What the events of a pause bring is written once he is back.
+- **A pause or a wake before the first listing keeps the start a return:** what he asks for waits, as it does after a listing.
+- **Letting a chat's rows go (`lighter-gateway.md`) does not take it out of the file.**
 
 ## The shells
 

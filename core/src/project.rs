@@ -28,7 +28,7 @@ fn matches(query: &str, text: &str) -> bool {
         .all(|word| text.contains(word))
 }
 
-/// What the row of a conversation says of it: what it asks, or else its last line.
+/// What a row of the roster says of a conversation: what it asks, or else its last line.
 fn preview(conv: &Conv) -> String {
     match &conv.request {
         Some(request) => request.title().to_string(),
@@ -36,12 +36,18 @@ fn preview(conv: &Conv) -> String {
     }
 }
 
-/// The last finished message as one line without markdown marks. A reply that is still streaming
-/// does not count, so the roster does not change with every word of it.
+/// The last message of a conversation as its row shows it: from its items, or else as it was
+/// listed.
 pub(crate) fn last_line(conv: &Conv) -> String {
     if !conv.loaded {
         return conv.stored_preview.clone();
     }
+    last_said(conv)
+}
+
+/// The last finished message as one line without markdown marks. A reply that is still streaming
+/// does not count, so the roster does not change with every word of it.
+pub(crate) fn last_said(conv: &Conv) -> String {
     let mut finished = items(conv).rev().filter(|i| !Conv::is_streaming(i));
     let last = finished.find_map(|item| match &item.body {
         // A message of files only is its files.

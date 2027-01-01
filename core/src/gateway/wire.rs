@@ -8,6 +8,7 @@ use serde_json::{Value, json};
 
 use super::asked::{Asked, OpenRequest};
 use super::dm;
+use super::engine::roster::Bots;
 use super::map::millis;
 use super::session::Change;
 use super::subagents::{self, Delegation, Dispatched, News, Report};
@@ -218,8 +219,8 @@ pub(crate) struct Event {
 /// What an event says, for the kinds that Ortzi reads.
 #[derive(Debug)]
 pub(crate) enum Signal {
-    /// Something in the roster changed.
-    RosterChanged,
+    /// Something in the roster of these bots changed.
+    RosterChanged(Bots),
     TurnStarted {
         admission_id: Option<String>,
         turn_id: Option<String>,
@@ -462,7 +463,9 @@ impl Event {
         }
         let kind = self.kind.as_str();
         match kind {
-            "sessions.changed" | "projects.changed" => Signal::RosterChanged,
+            "sessions.changed" | "projects.changed" => {
+                Signal::RosterChanged(Bots::changed(&self.payload))
+            }
             "session.updated" => {
                 let updated: Updated = read(&self.payload);
                 let renamed = updated.operation.as_deref() == Some(Change::RENAME);
@@ -1034,6 +1037,9 @@ pub(crate) struct StoredSession {
     pub pinned: Option<bool>,
     pub last_active: Option<f64>,
     pub model: Option<String>,
+    /// What a write of the session has to name.
+    pub runtime_revision: Option<u64>,
+    pub runtime_generation: Option<u64>,
     #[serde(flatten)]
     pub read: ReadState,
 }

@@ -307,7 +307,14 @@ fn the_kept_roster_changes_nothing_once_the_gateway_has_answered() {
     a_run(&before, &folder, all_of_it);
     let after = later();
     let url = before.url.clone();
-    *before.state.lock().unwrap() = after;
+    {
+        let mut state = before.state.lock().unwrap();
+        // The sockets of the run before can still be closing.
+        *state = State {
+            open: state.open,
+            ..after
+        };
+    }
     let read = |folder: Option<String>| {
         let harness = start_with(&url, TOKEN, folder, PATIENT);
         harness.core.wait_online(PATIENCE).expect("online");
@@ -577,6 +584,97 @@ fn a_wrong_token_is_said_at_once_over_the_kept_roster() {
     let roster = harness.roster();
     assert_eq!(roster.bots.len(), 3);
     assert!(roster.connection.unwrap().message.is_some());
+}
+
+#[test]
+fn a_chat_whose_rows_were_let_go_is_still_kept() {
+    let folder = Folder::new();
+    let gateway = FakeGateway::start(full());
+    let let_go = Duration::from_millis(100);
+    let timing = GatewayTiming { let_go, ..PATIENT };
+    let harness = start_with(&gateway.url, TOKEN, folder.path(), timing);
+    harness.core.wait_online(PATIENCE).expect("online");
+    wait_for("what the gateway says", || all_of_it(&harness.roster()));
+    open(&harness, "atlas-2");
+    harness
+        .core
+        .wait_loaded("atlas-2".into(), PATIENCE)
+        .unwrap();
+
+    harness.core.close_conversation("atlas-2".into()).unwrap();
+    sleep(let_go * 10);
+    drop(harness);
+
+    let at_once = kept(&gateway, &folder);
+    assert!(row(&at_once, "atlas-2").is_some());
+}
+
+#[test]
+fn what_the_roster_says_at_a_pause_is_written() {
+    let folder = Folder::new();
+    let gateway = FakeGateway::start(full());
+    let keep_gap = NEVER;
+    let timing = GatewayTiming {
+        keep_gap,
+        ..PATIENT
+    };
+    let harness = start_with(&gateway.url, TOKEN, folder.path(), timing);
+    harness.core.wait_online(PATIENCE).expect("online");
+    wait_for("what the gateway says", || all_of_it(&harness.roster()));
+
+    // The app can be killed at any time from here on.
+    harness.core.pause();
+
+    wait_until_kept(&gateway, &folder, all_of_it);
+}
+
+#[test]
+fn what_he_sends_after_a_pause_at_the_start_waits_for_the_roster() {
+    let folder = Folder::new();
+    let gateway = FakeGateway::start(full());
+    a_run(&gateway, &folder, all_of_it);
+    set(&gateway, |state| state.slow = NEVER);
+    let harness = start(&gateway, &folder);
+    harness.core.pause();
+    // The pause is taken in before the gateway can answer.
+    sleep(FAST.gap);
+    set(&gateway, |state| state.slow = Duration::ZERO);
+    hold(&gateway, LISTING);
+    gateway.arrived();
+
+    harness.core.resume();
+    harness
+        .core
+        .send("atlas-2".into(), "Go on.".into(), None)
+        .unwrap();
+    sleep(FAST.gap);
+    assert_eq!(connection(&harness.roster()), ConnectionState::Returning);
+    gateway.release();
+
+    wait_for("it goes out", || {
+        let mut arrived = gateway.arrived().into_iter();
+        arrived.any(|(method, params)| method == "prompt.submit" && params["text"] == "Go on.")
+    });
+}
+
+#[test]
+fn a_wake_over_a_kept_roster_that_is_offline_tries_as_a_return_does() {
+    let folder = Folder::new();
+    let gateway = FakeGateway::start(full());
+    a_run(&gateway, &folder, all_of_it);
+    set(&gateway, |state| state.down = true);
+    let gap = Duration::from_millis(500);
+    let timing = GatewayTiming { gap, ..FAST };
+    let harness = start_with(&gateway.url, TOKEN, folder.path(), timing);
+    wait_for("offline", || {
+        connection(&harness.roster()) == ConnectionState::Offline
+    });
+
+    harness.core.wake();
+
+    wait_for("a new try", || {
+        connection(&harness.roster()) == ConnectionState::Returning
+    });
 }
 
 #[test]

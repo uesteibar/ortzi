@@ -8,7 +8,7 @@ use std::time::{Duration, Instant};
 use base64::Engine as _;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use futures_util::{SinkExt, StreamExt};
-use reqwest::header::CONTENT_TYPE;
+use reqwest::header::{CONTENT_TYPE, ETAG, IF_NONE_MATCH};
 use reqwest::{Method as Verb, StatusCode, Url};
 use ring::digest;
 use serde::Deserialize;
@@ -41,6 +41,9 @@ const TICKET_PROTOCOL: &str = "hermes-gateway-ticket.";
 /// The JSON-RPC code with which a client says that it does not know a method.
 const METHOD_NOT_FOUND: i32 = -32601;
 pub(crate) const TIMEOUT: Duration = Duration::from_secs(30);
+/// How long a connection for REST is held for the next call: less than the 5 seconds after which
+/// a stock gateway ends it, so that no call goes out on one that a changed network left dead.
+const HELD: Duration = Duration::from_secs(4);
 const CLOSE_STARTING: u16 = 4513;
 const CLOSE_UNAUTHORIZED: u16 = 4401;
 /// The host or the origin of the request is not one that the gateway allows.
@@ -152,11 +155,19 @@ impl Address {
     }
 }
 
-/// The REST side.
+/// The REST side. The engine has one for its life, and its clones share the connections.
 #[derive(Clone)]
 pub(crate) struct Rest {
     client: reqwest::Client,
     address: Address,
+    /// Path → the last answer of it that the gateway tagged, for `get_tagged`.
+    tagged: Arc<Mutex<HashMap<String, Tagged>>>,
+}
+
+#[derive(Clone)]
+struct Tagged {
+    tag: HeaderValue,
+    body: Arc<[u8]>,
 }
 
 impl Rest {
@@ -164,31 +175,45 @@ impl Rest {
         let client = reqwest::Client::builder()
             .no_proxy()
             .timeout(TIMEOUT)
+            .pool_idle_timeout(HELD)
             .build()
             .expect("an HTTP client");
-        Self { client, address }
+        Self {
+            client,
+            address,
+            tagged: Arc::default(),
+        }
+    }
+
+    pub fn address(&self) -> &Address {
+        &self.address
     }
 
     /// A call with the bearer. A bearer that has ended is replaced, and the call made again.
     async fn ask(&self, method: Verb, path: &str) -> Result<reqwest::Response, LinkError> {
-        self.call(method, self.url(path)?, None, TIMEOUT).await
+        self.call(method, self.url(path)?, None, None, TIMEOUT)
+            .await
     }
 
     fn url(&self, path: &str) -> Result<Url, LinkError> {
         self.address.base.join(path).map_err(|_| LinkError::Failed)
     }
 
-    /// `json` is the body, if the call has one.
+    /// `json` is the body, if the call has one. `held` is the tag of an answer that is held.
     async fn call(
         &self,
         method: Verb,
         url: Url,
         json: Option<String>,
+        held: Option<&HeaderValue>,
         patience: Duration,
     ) -> Result<reqwest::Response, LinkError> {
         let send = async |bearer: &str| {
             let mut request = self.client.request(method.clone(), url.clone());
             request = request.timeout(patience);
+            if let Some(tag) = held {
+                request = request.header(IF_NONE_MATCH, tag.as_bytes());
+            }
             if let Some(json) = &json {
                 request = request.header(CONTENT_TYPE, auth::JSON).body(json.clone());
             }
@@ -244,17 +269,34 @@ impl Rest {
     pub async fn get<T: DeserializeOwned>(&self, path: &str) -> Result<T, LinkError> {
         let asked = Instant::now();
         let body = auth::body(self.ask(Verb::GET, path).await?).await?;
-        let waited = asked.elapsed();
-        let read = Instant::now();
-        let answer = serde_json::from_slice(body.as_ref()).map_err(|_| LinkError::Failed);
-        log::debug!(
-            "gateway GET {}: waited {} ms, answer {} bytes, read in {} ms",
-            path.split('?').next().unwrap_or_default(),
-            waited.as_millis(),
-            body.as_ref().len(),
-            read.elapsed().as_millis(),
-        );
-        answer
+        parsed(path, body.as_ref(), asked)
+    }
+
+    /// `get`, of an answer that the gateway tags: one that has not changed is not sent again,
+    /// and the held one is read.
+    pub async fn get_tagged<T: DeserializeOwned>(&self, path: &str) -> Result<T, LinkError> {
+        let asked = Instant::now();
+        let held = self.tagged.lock().expect("tags").get(path).cloned();
+        let tag = held.as_ref().map(|held| &held.tag);
+        let url = self.url(path)?;
+        let response = self.call(Verb::GET, url, None, tag, TIMEOUT).await?;
+        if let Some(held) = &held
+            && response.status() == StatusCode::NOT_MODIFIED
+        {
+            return parsed(path, &held.body, asked);
+        }
+        let tag = response.headers().get(ETAG);
+        let tag = tag.and_then(|tag| HeaderValue::from_bytes(tag.as_bytes()).ok());
+        let body: Arc<[u8]> = auth::body(response).await?.as_ref().into();
+        if let Some(tag) = tag {
+            let answer = Tagged {
+                tag,
+                body: body.clone(),
+            };
+            let mut tagged = self.tagged.lock().expect("tags");
+            tagged.insert(path.to_string(), answer);
+        }
+        parsed(path, &body, asked)
     }
 
     /// Reads `path`, which has no query of its own.
@@ -265,7 +307,7 @@ impl Rest {
     ) -> Result<T, LinkError> {
         let mut url = self.url(path)?;
         url.query_pairs_mut().extend_pairs(query);
-        auth::read(self.call(Verb::GET, url, None, TIMEOUT).await?).await
+        auth::read(self.call(Verb::GET, url, None, None, TIMEOUT).await?).await
     }
 
     /// Posts JSON. `path` has no query of its own. A large body is given longer than `TIMEOUT`.
@@ -279,8 +321,23 @@ impl Rest {
         let mut url = self.url(path)?;
         url.query_pairs_mut().extend_pairs(query);
         let body = Some(body.to_string());
-        auth::read(self.call(Verb::POST, url, body, patience).await?).await
+        auth::read(self.call(Verb::POST, url, body, None, patience).await?).await
     }
+}
+
+/// Reads the body of a GET. `asked` is when it was asked for.
+fn parsed<T: DeserializeOwned>(path: &str, body: &[u8], asked: Instant) -> Result<T, LinkError> {
+    let waited = asked.elapsed();
+    let read = Instant::now();
+    let answer = serde_json::from_slice(body).map_err(|_| LinkError::Failed);
+    log::debug!(
+        "gateway GET {}: waited {} ms, answer {} bytes, read in {} ms",
+        path.split('?').next().unwrap_or_default(),
+        waited.as_millis(),
+        body.len(),
+        read.elapsed().as_millis(),
+    );
+    answer
 }
 
 /// Calls methods of a connected gateway. Cheap to clone.
@@ -442,7 +499,8 @@ async fn dial(url: &Url, request: Request, pulse: &Pulse) -> Result<Socket, Sock
     Ok(socket)
 }
 
-async fn open(address: &Address, pulse: &Pulse) -> Result<Socket, LinkError> {
+async fn open(rest: &Rest, pulse: &Pulse) -> Result<Socket, LinkError> {
+    let address = rest.address();
     let mut url = address.socket_url();
     let mut protocols = None;
     match &address.credential {
@@ -452,7 +510,7 @@ async fn open(address: &Address, pulse: &Pulse) -> Result<Socket, LinkError> {
             url.query_pairs_mut().append_pair(TOKEN_PARAMETER, token);
         }
         Credential::Password(_) => {
-            let ticket = Rest::new(address.clone()).ticket().await?;
+            let ticket = rest.ticket().await?;
             protocols = Some(format!("{PROTOCOL}, {TICKET_PROTOCOL}{ticket}"));
         }
     }
@@ -471,7 +529,7 @@ async fn open(address: &Address, pulse: &Pulse) -> Result<Socket, LinkError> {
         Err(SocketError::Http(response))
             if matches!(response.status().as_u16(), 400 | 401 | 403) =>
         {
-            return Err(Rest::new(address.clone()).why_refused().await);
+            return Err(rest.why_refused().await);
         }
         Err(_) => return Err(LinkError::Unreachable),
     };
@@ -505,11 +563,11 @@ pub(crate) enum Incoming {
 /// Connects and says hello. What the gateway says then goes to `incoming`, which answers
 /// whether to go on. `Closed` is the last of it.
 pub(crate) async fn connect(
-    address: &Address,
+    rest: &Rest,
     incoming: impl Fn(Incoming) -> bool + Send + 'static,
 ) -> Result<Rpc, LinkError> {
     let pulse = Pulse::default();
-    let socket = timeout(TIMEOUT, open(address, &pulse))
+    let socket = timeout(TIMEOUT, open(rest, &pulse))
         .await
         .map_err(|_| LinkError::Unreachable)??;
     let (mut sink, mut stream) = socket.split();
