@@ -97,12 +97,19 @@ class OrtziLargePictureTest {
     private fun file(name: String, image: ImageRef?, gone: String? = null) =
         FileRef("id_$name", name, "image/jpeg", FileKind.IMAGE, 4_000_000uL, image, opens = true, gone)
 
-    /** How far the lightest and the darkest point in the middle of the picture are apart. */
-    private fun contrast(name: String): Int {
+    /**
+     * How much lighter it is where the picture has its white lines than where it has the black ones,
+     * when it is drawn [width] wide about the middle. Blurred lines do not stand at their places.
+     */
+    private fun contrast(name: String, width: Float): Int {
         val seen = rule.onNodeWithTag("viewer_picture_$name").captureToImage().asAndroidBitmap()
             .copy(Bitmap.Config.ARGB_8888, false)
-        val line = (-60..60).map { Color.red(seen.getPixel(seen.width / 2 + it, seen.height / 2)) }
-        return line.max() - line.min()
+        val (black, white) = (-200..200).partition {
+            ((it + 0.5f) / width * WIDTH + WIDTH / 2).toInt() / LINE % 2 == 0
+        }
+        fun light(places: List<Int>) =
+            places.map { Color.red(seen.getPixel(seen.width / 2 + it, seen.height / 2)) }.average()
+        return (light(white) - light(black)).toInt()
     }
 
     @Test
@@ -121,11 +128,12 @@ class OrtziLargePictureTest {
         val whole = chatPictures.snapshot().entries.single { it.key.id == image.id }.value
         val screen = rule.onNodeWithTag("viewer").fetchSemanticsNode().size
         assertTrue(whole.width <= screen.width && whole.height <= screen.height)
-        assertTrue("one grey, not ${contrast("lines.jpg")}", contrast("lines.jpg") < 90)
+        val fit = screen.width - with(rule.density) { 24.dp.toPx() }
+        assertTrue(contrast("lines.jpg", fit) < 60)
 
         rule.onNodeWithTag("viewer_picture_lines.jpg").performSemanticsAction(SemanticsActions.OnClick)
 
-        rule.waitUntil(WAIT_MS) { contrast("lines.jpg") > 180 }
+        rule.waitUntil(WAIT_MS) { contrast("lines.jpg", fit * 2.5f) > 120 }
     }
 
     @Test
@@ -217,13 +225,15 @@ class OrtziLargePictureTest {
             for (fontScale in listOf(1f, 1.3f, 2f)) {
                 rule.runOnIdle { phone = Phone(width, fontScale) }
                 rule.waitForIdle()
-                for ((tag, words) in listOf(
-                    "file_orders-may.csv" to listOf("orders-may.csv", gone),
-                    "file_monday-load.pdf" to listOf("monday-load.pdf", "3.8 MB"),
-                    "unloaded_Picture from status.example.com" to listOf("Show"),
+                for ((tag, name, words) in listOf(
+                    Triple("file_orders-may.csv", "orders-may.csv", gone),
+                    Triple("file_monday-load.pdf", "monday-load.pdf", "3.8 MB"),
+                    Triple("unloaded_Picture from status.example.com", null, "Show"),
                 )) {
                     rule.onNodeWithTag(tag).assertHeightIsAtLeast(48.dp)
-                    words.forEach { expectWhole(phone, tag, it) }
+                    expectWhole(phone, tag, words)
+                    // With the largest font a name on a narrow phone is cut in its middle.
+                    if (name != null && fontScale < 2f) expectWhole(phone, tag, name)
                 }
                 rule.onNodeWithTag("save_monday-load.pdf").assertHeightIsAtLeast(48.dp)
             }

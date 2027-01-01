@@ -358,6 +358,18 @@ test.describe('a picture that comes late', () => {
   });
 });
 
+test('a very high or wide picture keeps a place that can be seen whole', async ({
+  page,
+  site,
+  core,
+}) => {
+  const place = main(page).locator('.pic');
+  const send = await staged(page, site, core, [pictured({ id: 'p1', width: 40, height: 4000 })]);
+  await expect.poll(async () => (await box(place)).height).toBe(360);
+  send(pictured({ id: 'p1', width: 4000, height: 10 }));
+  await expect.poll(async () => (await box(place)).height).toBe(40);
+});
+
 /** Turns the wheel up, as he does, until the words are near the top of the view. */
 async function scrollTo(page: Page, words: Locator) {
   const view = await box(scroller(page));

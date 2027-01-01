@@ -117,9 +117,9 @@ private fun heightOf(parts: List<Part>, at: Int, room: Dp): Dp = gapOver(parts, 
 /** Where the parts of a message stand, for what he reads to stay when one gets another height. */
 internal class Places {
     private val places = mutableMapOf<Int, LayoutCoordinates>()
-    private var heights: List<Dp>? = null
+    private var heights: ((room: Dp) -> List<Dp>)? = null
 
-    /** The width that they had last. */
+    /** The width that they had last. The first layout finds it, after the first [Hold]. */
     var room = 0.dp
 
     fun at(index: Int) = Modifier.onGloballyPositioned { places[index] = it }
@@ -130,12 +130,11 @@ internal class Places {
         val acts = LocalMessageActs.current
         val density = LocalDensity.current
         SideEffect {
-            // At first there is no width, and nothing that he reads yet.
-            if (room == 0.dp) return@SideEffect
+            val before = heights?.invoke(room)
+            heights = heightsIn
             val now = heightsIn(room)
-            val before = heights
-            heights = now
-            if (before == null || before == now) return@SideEffect
+            // Without a width he has not seen it yet.
+            if (before == null || before == now || room == 0.dp) return@SideEffect
             val at = now.indices.firstOrNull { now[it] != before.getOrNull(it) } ?: now.size
             val grown = now.sumOf { it.value.toDouble() } - before.sumOf { it.value.toDouble() }
             acts.grow(places[at], with(density) { grown.toFloat().dp.roundToPx() })
@@ -239,7 +238,12 @@ private fun Picture(itemId: String, file: FileRef, size: DpSize, onShow: () -> U
         name = file.name,
         shape = shape,
         modifier = place.clip(shape).clickable(onClickLabel = "Open", role = Role.Button, onClick = onShow),
-        unread = { FileChip(itemId, file) },
+        // It keeps its place, and the file can be had all the same.
+        unread = {
+            Box(place.clip(shape).background(OrtziColors.Sunk), contentAlignment = Alignment.Center) {
+                FileChip(itemId, file)
+            }
+        },
     )
 }
 

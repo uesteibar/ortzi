@@ -314,13 +314,14 @@ fun ChatScreen(
     }
 
     var listPlace by remember { mutableStateOf<LayoutCoordinates?>(null) }
-    // A picture gets its size, or a file turns out to be gone, while he reads. The list keeps the
-    // lower end of an item, so what he sees over that place would go up: it stays. Under the last
-    // line he looks at the end, which stays by itself.
+    // A picture gets its size while he reads. The list keeps the lower end of an item, so what he
+    // sees over the picture would go up: it stays. With the upper edge of the picture out of sight
+    // he sees only what is under it, and at the end of the chat he looks at the end: both stay by
+    // themselves.
     val onGrow = { place: LayoutCoordinates?, by: Int ->
         val list = listPlace?.takeIf { it.isAttached }
         val over = list != null && place?.isAttached == true &&
-            list.localPositionOf(place, Offset(0f, place.size.height.toFloat())).y <= 0f
+            list.localPositionOf(place, Offset.Zero).y < 0f
         val count = latestPendingSends.size + (if (latestHasStatus) 1 else 0) + latestItems.size
         // With another number of items the places of the last layout do not count. An older page
         // that is on its way has one of its own.

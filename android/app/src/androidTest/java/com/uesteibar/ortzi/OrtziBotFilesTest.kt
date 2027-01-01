@@ -22,6 +22,7 @@ import androidx.compose.ui.test.assertHeightIsEqualTo
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertWidthIsAtLeast
 import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasAnyDescendant
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onNodeWithTag
@@ -146,7 +147,7 @@ class OrtziBotFilesTest {
     }
 
     private fun hasAnyDescendantWithTag(tag: String) =
-        hasTestTag(tag) or androidx.compose.ui.test.hasAnyDescendant(hasTestTag(tag))
+        hasTestTag(tag) or hasAnyDescendant(hasTestTag(tag))
 
     /** Presses the words of a chip, and not the icon at its end. */
     private fun press(name: String) =
@@ -359,13 +360,22 @@ class OrtziBotFilesTest {
 
     private fun back() {
         for (action in listOf(KeyEvent.ACTION_DOWN, KeyEvent.ACTION_UP)) {
-            instrumentation.uiAutomation.injectInputEvent(KeyEvent(action, KeyEvent.KEYCODE_BACK), true)
+            val now = SystemClock.uptimeMillis()
+            val event = KeyEvent(now, now, action, KeyEvent.KEYCODE_BACK, 0)
+            assertTrue(instrumentation.uiAutomation.injectInputEvent(event, true))
         }
         rule.waitForIdle()
     }
 
     private fun openViewer(name: String) {
-        scrollTo("picture_$name")
+        // The row goes on past the edge of the screen.
+        scrollTo("picture_${BOARD[0]}")
+        val message = app.ortziState.conversation!!.items.first { item ->
+            (item.body as? ItemBody.Reply)?.parts.orEmpty().filterIsInstance<Part.Pictures>()
+                .any { part -> part.pictures.any { it.name == name } }
+        }
+        rule.onNodeWithTag("pictures_${message.id}").performScrollToNode(hasTestTag("picture_$name"))
+        rule.waitForIdle()
         tap(middle("picture_$name"))
         awaitTag("viewer_picture_$name")
         rule.waitForIdle()
@@ -395,7 +405,7 @@ class OrtziBotFilesTest {
         assertEquals("1 of 3", place())
 
         back()
-        assertFalse(shown("viewer"))
+        rule.waitUntil(WAIT_MS) { !shown("viewer") }
         rule.onNodeWithTag("chat_screen").assertIsDisplayed()
         rule.onNodeWithTag("picture_${BOARD[0]}").assertIsDisplayed()
     }
@@ -494,7 +504,7 @@ class OrtziBotFilesTest {
 
     private fun made(image: ImageRef?) = reply(
         "made",
-        listOf(Part.Markdown(words.repeat(4)), Part.Pictures(listOf(file("late.png", image))), Part.Markdown(words.repeat(12))),
+        listOf(Part.Markdown(words.repeat(2)), Part.Pictures(listOf(file("late.png", image))), Part.Markdown(words.repeat(2))),
     )
 
     private fun apply(changes: List<Change>) = onMain {
@@ -543,7 +553,12 @@ class OrtziBotFilesTest {
         for (place in places) assertEquals(places.toString(), before, place, 2f)
     }
 
-    private val tall = ImageRef("tall", 900u, 1600u)
+    /** A picture that the core has, said to be high. */
+    private val tall by lazy {
+        val parts = app.ortziState.conversation!!.items.mapNotNull { (it.body as? ItemBody.Reply)?.parts }.flatten()
+        val held = parts.filterIsInstance<Part.Pictures>().first().pictures.first().image!!
+        ImageRef(held.id, 900u, 1600u)
+    }
 
     @Test
     fun aPictureInSightThatGetsItsSizeLeavesWhatIsOverIt() {
