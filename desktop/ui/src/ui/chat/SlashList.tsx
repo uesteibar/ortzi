@@ -179,7 +179,13 @@ function List({ id, rows, at, over, optionId, onAt, onTake }: ListProps) {
 
   return createPortal(
     // A press keeps the focus in the field.
-    <div className="slash" ref={pop} onMouseDown={(e) => e.preventDefault()}>
+    <div
+      className="slash"
+      ref={pop}
+      onMouseDown={(e) => e.preventDefault()}
+      // It grows into place: its upper edge is where it stays only now.
+      onAnimationEnd={placeTimes}
+    >
       <div className="slash-l" role="listbox" id={id} aria-label="Skills" ref={list}>
         {rows.map((row, i) => (
           <button

@@ -172,6 +172,12 @@ test('the time leaves the place where the skills list opens under a resting poin
   await hover(chat, asked);
   await timeAt(asked, async () => (await box(view(chat))).bottom - GAP, 'bottom');
 
+  // The list grows into place. Slowly here, and with the pointer above where it opens, so that
+  // nothing but its own end can place the time then.
+  await chat.addStyleTag({ content: '.slash { animation-duration: 600ms !important; }' });
+  const over = await box(asked);
+  await chat.mouse.move((over.left + over.right) / 2, over.top + 20);
+  await expect(asked.locator('.at')).toHaveCSS('opacity', '1');
   await chat.getByRole('main').getByRole('textbox').focus();
   await chat.keyboard.type('/');
   const list = chat.getByRole('listbox', { name: 'Skills' });
