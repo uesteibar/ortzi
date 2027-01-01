@@ -401,7 +401,7 @@ On the phone these lines take the place of the ones above. One name in the compo
 
 ## Approvals
 
-Whether a chat asks before a risky action, chosen in the composer (decided by the owner on 2026-12-30). A row and a page of the composer's drop-down on the desktop and a section of its sheet on the phone (decided by the owner on 2026-12-31), The composer itself shows no sign of them; a screen reader still hears them there (see "Composer" and "Model picker"). White and grey only: Off is not magenta and not red.
+Whether a chat asks before a risky action, chosen in the composer (decided by the owner on 2026-12-30). Approvals are a row and a page of the composer's drop-down on the desktop, and a section of its sheet on the phone (decided by the owner on 2026-12-31). The composer itself shows no sign of them; a screen reader still hears them there (see "Composer" and "Model picker"). White and grey only: Off is not magenta and not red.
 
 | Where | Title | Rows |
 | --- | --- | --- |
