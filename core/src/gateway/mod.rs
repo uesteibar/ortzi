@@ -23,6 +23,7 @@ mod subagents;
 mod tasks;
 mod turn;
 mod usage;
+mod web;
 mod wire;
 mod words;
 
@@ -44,7 +45,8 @@ use self::link::{Address, Credential};
 use self::session::Sessions;
 use self::tasks::Stopped;
 use crate::backend::{
-    Backend, Command, Event, Keeping, Pinner, Renamer, SessionMaker, Stager, Stopper, Transcriber,
+    Backend, Chunk, Command, Event, Keeping, PictureReader, Pinner, Renamer, SessionMaker, Stager,
+    Stopper, Transcriber,
 };
 use crate::handle::{NOT_BUILT, refused};
 use crate::state::{Conv, World};
@@ -161,6 +163,7 @@ fn world(connection: Connection) -> World {
         bots: Vec::new(),
         pinned: Vec::new(),
         projects: Vec::new(),
+        held: Default::default(),
         convs: Vec::new(),
         models: Vec::new(),
         bot_offers: Default::default(),
@@ -461,6 +464,15 @@ impl Backend for GatewayBackend {
             } => {
                 self.answer(world, conversation_id, request_id, Answer::Value(value));
             }
+            Command::ShowPicture {
+                conversation_id,
+                file_id,
+            } => {
+                let _ = self.orders.send(Order::ShowPicture {
+                    conversation_id,
+                    file_id,
+                });
+            }
             Command::ResumeQueue { conversation_id } => {
                 lock(&self.sessions).resume_queue(world, &conversation_id);
                 let _ = self.orders.send(Order::ResumeQueue { conversation_id });
@@ -617,6 +629,26 @@ impl Backend for GatewayBackend {
         }))
     }
 
+    fn get_file(&mut self, conversation_id: &str, file_id: &str, chunks: mpsc::Sender<Chunk>) {
+        let _ = self.orders.send(Order::GetFile {
+            conversation_id: conversation_id.to_string(),
+            file_id: file_id.to_string(),
+            chunks,
+        });
+    }
+
+    fn picture_reader(&mut self, image_id: &str) -> Option<PictureReader> {
+        let (reply, answer) = std::sync::mpsc::channel();
+        let _ = self.orders.send(Order::ReadPicture {
+            image_id: image_id.to_string(),
+            reply,
+        });
+        // The size and the content are two calls.
+        Some(Box::new(move || {
+            answer.recv_timeout(link::TIMEOUT.saturating_mul(2)).ok()
+        }))
+    }
+
     fn bubble_id(&mut self, _world: &mut World) -> String {
         map::bubble_id(&new_submission())
     }
@@ -683,6 +715,8 @@ pub struct GatewayTiming {
     pub typed: Duration,
     /// The least time between two writes of the kept roster.
     pub keep_gap: Duration,
+    /// How long after a write of this app a change that undoes it may go untold.
+    pub notice_window: Duration,
 }
 
 impl Default for GatewayTiming {
@@ -707,6 +741,7 @@ impl Default for GatewayTiming {
             step_stays: Duration::from_millis(STAYS_MS as u64),
             typed: engine::said::TYPED,
             keep_gap: engine::KEEP_GAP,
+            notice_window: engine::NOTICE_WINDOW,
         }
     }
 }

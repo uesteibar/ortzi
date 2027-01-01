@@ -126,6 +126,8 @@ pub(super) struct Turn {
     pub user_rows: Vec<i64>,
     /// The rows up to this one were there before it began.
     pub after_row: i64,
+    /// He read it after it ended: the row that stores its reply is no news.
+    pub read: bool,
     /// No more will come: it was not sent, or the connection or the last read was lost.
     pub over: bool,
     pub failed: bool,
@@ -163,6 +165,7 @@ impl Turn {
             row: None,
             user_rows: Vec::new(),
             after_row: 0,
+            read: false,
             over: false,
             failed: false,
             stopped: false,
@@ -456,6 +459,7 @@ impl Turn {
             (!markdown.is_empty()).then(|| {
                 let body = ItemBody::Reply {
                     markdown: markdown.to_string(),
+                    parts: Vec::new(),
                     streaming,
                     to: replies_to.take(),
                 };

@@ -14,6 +14,7 @@ import { SettingsPanel } from './Settings';
 import { Toast } from './Toast';
 import { useShortcuts } from './useShortcuts';
 import { useWake } from './useWake';
+import { Viewer } from './Viewer';
 
 /** Puts a conversation on screen at the start, and remembers which one it is. */
 function useOpenConversation() {
@@ -68,6 +69,7 @@ export function App() {
       <HelpSheet />
       <Toast />
       <SettingsPanel />
+      <Viewer />
     </>
   );
 }

@@ -11,7 +11,7 @@ const TALL = Array.from({ length: 12 }, (_, i) => `Paragraph ${i} of a long repl
 const reply = (id: string, markdown: string, streaming = false): Item => ({
   id,
   timeMs: 0,
-  body: { type: 'reply', markdown, streaming, to: null },
+  body: { type: 'reply', markdown, streaming, to: null, parts: [] },
 });
 
 /** Rows of very different heights, so that no guess of a height is right. */

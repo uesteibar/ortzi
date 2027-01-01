@@ -38,12 +38,15 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.uesteibar.ortzi.theme.OrtziColors
+import com.uesteibar.ortzi.theme.OrtziMotion
 import com.uesteibar.ortzi.theme.OrtziTheme
 import com.uesteibar.ortzi.theme.OrtziWeights
 import com.uesteibar.ortzi.ui.AllSessionsScreen
@@ -56,6 +59,7 @@ import com.uesteibar.ortzi.ui.HomeScreen
 import com.uesteibar.ortzi.ui.LocalPictureSource
 import com.uesteibar.ortzi.ui.ModelSheet
 import com.uesteibar.ortzi.ui.OrtziIconButton
+import com.uesteibar.ortzi.ui.PictureViewer
 import com.uesteibar.ortzi.ui.ReturnSign
 import com.uesteibar.ortzi.ui.SearchScreen
 import com.uesteibar.ortzi.ui.UpdateSheet
@@ -235,9 +239,16 @@ fun OrtziRoot(state: OrtziState) {
         }
     }
 
+    val viewed = state.viewed
     Box(modifier = Modifier.fillMaxSize()) {
         Crossfade(
             targetState = currentScreen,
+            // Under the viewer a screen reader and a keyboard find nothing.
+            modifier = if (viewed == null) {
+                Modifier
+            } else {
+                Modifier.clearAndSetSemantics {}.focusProperties { canFocus = false }
+            },
             animationSpec = tween(durationMillis = 160),
             label = "screen_transition",
         ) { screen ->
@@ -317,6 +328,21 @@ fun OrtziRoot(state: OrtziState) {
                         onOpenAllSessions = { botId -> state.openAllSessions(botId) },
                     )
                 }
+            }
+        }
+
+        Crossfade(
+            targetState = viewed,
+            animationSpec = tween(OrtziMotion.CHANGE_MS, easing = OrtziMotion.Out),
+            label = "viewer",
+        ) { seen ->
+            if (seen != null) {
+                PictureViewer(
+                    viewed = seen,
+                    files = state.files,
+                    there = seen === viewed,
+                    onClose = { state.viewed = null },
+                )
             }
         }
 

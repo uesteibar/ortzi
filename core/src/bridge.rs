@@ -32,6 +32,16 @@ pub enum Call {
     Picture {
         id: String,
     },
+    /// He wants to see a picture that is not there: the `id` of an `unloaded` part.
+    ShowPicture {
+        conversation_id: String,
+        item_id: String,
+        file_id: String,
+    },
+    /// Stops the file that the shell is getting.
+    StopFile {
+        file_id: String,
+    },
     Search {
         query: String,
         #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -317,7 +327,7 @@ impl Call {
                     core.begin_session(place, text, model_id, effort, voice, attachments, approval),
                 )
             }
-            // Waits for no gateway, but copies megabytes: not for the thread of the calls.
+            // Copies megabytes, and reads from the gateway what is not held any more.
             Call::Picture { id } => {
                 let core = core.clone();
                 Begun::Waits(Box::new(move || data_url(&core, id)))
@@ -358,6 +368,15 @@ impl Call {
             } => value(core.find_older(conversation_id, text, beyond)?),
             Call::FindMarks { texts, text } => value(core.find_marks(texts, text)),
             Call::Picture { id } => data_url(core, id),
+            Call::ShowPicture {
+                conversation_id,
+                item_id,
+                file_id,
+            } => done(core.show_picture(conversation_id, item_id, file_id)),
+            Call::StopFile { file_id } => {
+                core.stop_file(file_id);
+                Ok(Value::Null)
+            }
             Call::Places { query } => value(core.places(query)),
             Call::Slash {
                 text,

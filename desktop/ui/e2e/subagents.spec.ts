@@ -137,6 +137,7 @@ function subagents(states: SubagentState[], found = 'It is done.'): Item {
       startedMs: Date.now() - 60_000,
       endedMs: state === 'running' ? null : Date.now(),
       found: state === 'running' ? null : found,
+      parts: [],
     }),
   );
   const over = !states.includes('running');

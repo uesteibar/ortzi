@@ -1,19 +1,13 @@
 // A file of a message of his, and of one that he has not sent. docs/design.md, "Attached files".
 import { File as FileIcon } from 'lucide-react';
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
 import type { FileRef } from '../../core/types';
 import { useContent } from '../content';
 import { useCoreStore } from '../core';
 import type { Picked } from './attached';
-
-const UNITS = ['B', 'KB', 'MB'];
-
-export function sizeText(bytes: number) {
-  let size = bytes;
-  let unit = 0;
-  for (; size >= 1024 && unit < UNITS.length - 1; unit++) size /= 1024;
-  return `${unit < 2 ? Math.round(size) : Number(size.toFixed(1))} ${UNITS[unit]}`;
-}
+import { FileChip } from './FileChip';
+import { seen, useViewer } from './Parts';
+import { sizeText } from './size';
 
 /** A picture of the file, when its content is one and is read. */
 export const pictureOf = ({ mimeType, base64 }: Picked) =>
@@ -41,35 +35,49 @@ export function Named({ name, sizeBytes }: { name: string; sizeBytes: number | n
 
 interface ShownProps {
   name: string;
-  sizeBytes: number | null;
-  /** The picture to draw. Without one, or when it can not be read, the file is its name. */
+  /** The picture to draw. Without one, or when it can not be read, the file is its `chip`. */
   src: string | null;
   width?: number;
   height?: number;
+  chip: ReactNode;
+  /** Shows it large. */
+  onPress?(from: HTMLElement): void;
 }
 
-function Shown({ name, sizeBytes, src, width, height }: ShownProps) {
+function Shown({ name, src, width, height, chip, onPress }: ShownProps) {
   const [broken, setBroken] = useState<string | null>(null);
-  if (src !== null && src !== broken)
-    return (
-      <img
-        className="fpic"
-        src={src}
-        width={width}
-        height={height}
-        alt={name}
-        draggable={false}
-        onError={() => setBroken(src)}
-      />
-    );
+  if (src === null || src === broken) return chip;
+  const picture = (
+    <img
+      className="fpic"
+      src={src}
+      width={width}
+      height={height}
+      alt={name}
+      draggable={false}
+      onError={() => setBroken(src)}
+    />
+  );
+  if (!onPress) return picture;
   return (
-    <div className="fchip">
-      <Named name={name} sizeBytes={sizeBytes} />
-    </div>
+    <button
+      type="button"
+      className="fopen"
+      aria-label={`Open ${name}`}
+      onClick={(event) => onPress(event.currentTarget)}
+    >
+      {picture}
+    </button>
   );
 }
 
-function MessageFile({ file }: { file: FileRef }) {
+interface MessageFileProps {
+  itemId: string;
+  file: FileRef;
+  show(file: FileRef, from: HTMLElement): void;
+}
+
+function MessageFile({ itemId, file, show }: MessageFileProps) {
   const { image } = file;
   const content = useContent(image?.id ?? null, file);
   const { pictures } = useCoreStore();
@@ -77,21 +85,32 @@ function MessageFile({ file }: { file: FileRef }) {
   return (
     <Shown
       name={file.name}
-      sizeBytes={file.sizeBytes}
       src={src}
       width={image?.width}
       height={image?.height}
+      chip={<FileChip itemId={itemId} file={file} his />}
+      onPress={(from) => show(file, from)}
     />
   );
 }
 
-export function MessageFiles({ files }: { files: readonly FileRef[] }) {
-  return files.map((file, i) => <MessageFile key={i} file={file} />);
+export function MessageFiles({ itemId, files }: { itemId: string; files: readonly FileRef[] }) {
+  const show = useViewer(itemId, seen(files));
+  return files.map((file, i) => <MessageFile key={i} itemId={itemId} file={file} show={show} />);
 }
 
 /** The files of what he sent and the core does not have yet. */
 export function SentFiles({ files }: { files: readonly Picked[] }) {
   return files.map((file) => (
-    <Shown key={file.id} name={file.name} sizeBytes={file.sizeBytes} src={pictureOf(file)} />
+    <Shown
+      key={file.id}
+      name={file.name}
+      src={pictureOf(file)}
+      chip={
+        <div className="fchip">
+          <Named name={file.name} sizeBytes={file.sizeBytes} />
+        </div>
+      }
+    />
   ));
 }

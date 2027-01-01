@@ -35,7 +35,7 @@ function item(i: number): Item {
   }
   if (i % 8 === 6) return { ...at, body: { type: 'receipt', text: `Ran ${i} commands` } };
   const markdown = i === ROWS - 1 ? 'The newest message.' : longReply(i);
-  return { ...at, body: { type: 'reply', markdown, streaming: false, to: null } };
+  return { ...at, body: { type: 'reply', markdown, streaming: false, to: null, parts: [] } };
 }
 
 interface Wire {
@@ -170,7 +170,7 @@ const begin = (wire: Wire) =>
     item: {
       id: 'streamed',
       timeMs: 0,
-      body: { type: 'reply', markdown: 'It starts.', streaming: true, to: null },
+      body: { type: 'reply', markdown: 'It starts.', streaming: true, to: null, parts: [] },
     },
   });
 

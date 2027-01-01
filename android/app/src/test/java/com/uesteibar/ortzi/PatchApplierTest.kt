@@ -21,6 +21,7 @@ import uniffi.ortzi_core.Face
 import uniffi.ortzi_core.FaceShape
 import uniffi.ortzi_core.Item
 import uniffi.ortzi_core.ItemBody
+import uniffi.ortzi_core.Part
 import uniffi.ortzi_core.Place
 import uniffi.ortzi_core.Pin
 import uniffi.ortzi_core.Queue
@@ -195,6 +196,26 @@ class PatchApplierTest {
         assertEquals(nextReq, conv.request)
         assertEquals(nextComposer, conv.composer)
         assertEquals(nextArchive, conv.archive)
+    }
+
+    @Test
+    fun appendedTextGrowsTheLastPartToo() {
+        val picture = Part.Unloaded("f1", "Picture from a.example", reason = null, loads = false)
+        val reply = ItemBody.Reply(
+            "One. Tw",
+            parts = listOf(Part.Markdown("One."), picture, Part.Markdown("Tw")),
+            streaming = true,
+            to = null,
+        )
+        val conv = sampleConversation(revision = 5UL, items = listOf(Item("r1", 1000L, reply)))
+
+        val applied = PatchApplier.apply(
+            conv,
+            ConversationPatch(conv.id, 6UL, Change.TextAppended("r1", "o.")),
+        ) as PatchResult.Applied
+
+        val body = applied.conversation.items.single().body as ItemBody.Reply
+        assertEquals(listOf(Part.Markdown("One."), picture, Part.Markdown("Two.")), body.parts)
     }
 
     @Test

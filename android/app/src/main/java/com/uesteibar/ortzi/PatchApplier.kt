@@ -5,6 +5,7 @@ import uniffi.ortzi_core.Conversation
 import uniffi.ortzi_core.ConversationPatch
 import uniffi.ortzi_core.Item
 import uniffi.ortzi_core.ItemBody
+import uniffi.ortzi_core.Part
 import uniffi.ortzi_core.Roster
 import uniffi.ortzi_core.Step
 
@@ -74,8 +75,14 @@ object PatchApplier {
                     if (index < 0) return PatchResult.Gap
                     val target = list[index]
                     val reply = target.body as? ItemBody.Reply ?: return PatchResult.Gap
+                    val last = reply.parts.lastOrNull() as? Part.Markdown
+                    val parts = if (last == null) {
+                        reply.parts
+                    } else {
+                        reply.parts.dropLast(1) + Part.Markdown(last.text + change.text)
+                    }
                     list[index] = target.copy(
-                        body = reply.copy(markdown = reply.markdown + change.text),
+                        body = reply.copy(markdown = reply.markdown + change.text, parts = parts),
                     )
                 }
 

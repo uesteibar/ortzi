@@ -30,11 +30,12 @@ use super::tasks::{self, Processes, Stopped, Subagents};
 use super::usage;
 use super::wire::{
     ActiveSessions, Asset, Event, Guard, Method, ModelOptions, ModelUsage, Profile, ProjectTree,
-    ReadState, Replay, Resumed, SKILLS_CHANGED, ServedFile, Signal, StoredSession, SubagentRoster,
-    Submitted, Transcript, TreeProject, UsedModel,
+    ReadState, Replay, Resumed, SKILLS_CHANGED, Signal, StoredSession, SubagentRoster, Submitted,
+    Transcript, TreeProject, UsedModel,
 };
 use crate::OrtziCore;
-use crate::backend::{Attached, Carried, Secret};
+use crate::backend::{Attached, Carried, Chunk, Secret};
+use crate::chat_files;
 use crate::picture::Picture;
 use crate::said::Hit;
 use crate::slash::{Catalog, Scope};
@@ -72,6 +73,9 @@ pub(super) const SILENCE: Duration = Duration::from_secs(10);
 pub(super) const CHECK: Duration = Duration::from_secs(2);
 pub(super) const SLEEP: Duration = Duration::from_secs(2);
 pub(super) const KEEP_GAP: Duration = Duration::from_secs(2);
+/// The gateway tells of changed sessions at most every 2 s, and only when they differ from what
+/// it told last: one that is undone within that is never told. It looks every 0.5 s.
+pub(super) const NOTICE_WINDOW: Duration = Duration::from_secs(4);
 
 const STARTING: &str = "The gateway is starting";
 const UNREACHABLE: &str = "The gateway cannot be reached";
@@ -88,6 +92,7 @@ const TRANSCRIBE_PATH: &str = "api/audio/transcribe";
 
 mod approvals;
 mod catalogs;
+mod files;
 pub(super) mod follow;
 mod pause;
 pub(super) mod quota;
@@ -206,6 +211,22 @@ pub(crate) enum Order {
         kind: TaskKind,
         reply: Sender<Stopped>,
     },
+    /// He wants to see a picture that is not there.
+    ShowPicture {
+        conversation_id: String,
+        file_id: String,
+    },
+    /// Read a picture again whose content is not held any more.
+    ReadPicture {
+        image_id: String,
+        /// Takes the picture. Dropped without it: it is not to be had.
+        reply: Sender<Arc<Picture>>,
+    },
+    GetFile {
+        conversation_id: String,
+        file_id: String,
+        chunks: mpsc::Sender<Chunk>,
+    },
     Transcribe {
         /// The bot whose speech-to-text hears the note.
         profile: String,
@@ -288,6 +309,8 @@ enum Note {
     /// A whole listing, by the connection of this number.
     Listed(u64, Result<Box<Listing>, LinkError>),
     Polled(Option<BTreeMap<String, Statuses>>),
+    /// The gateway has taken a write to a session of this bot.
+    Wrote(String),
     /// The read mark of a bot chat, and the number of the ask that it answers.
     Marked(String, u64, ReadState),
     /// A conversation's rows, whether they are a whole page, and when they were asked for.
@@ -320,8 +343,9 @@ enum Note {
     TaskStopped(String, String, Stopped, Sender<Stopped>),
     /// A bot's stored picture. Not `Debug`: it is never written to a log.
     Picture(String, Result<Asset, LinkError>),
-    /// A file of a message, by conversation and path: the picture in it, if one can be shown.
-    FileRead(String, String, Result<Option<Arc<Picture>>, LinkError>),
+    /// What came of asking for a file, by its conversation and its id. Not `Debug`: it is never
+    /// written to a log.
+    FileTold(String, String, chat_files::Told),
     Pinned {
         conversation_id: String,
         pinned: bool,
@@ -596,8 +620,14 @@ impl Gateway {
                 Ok(said) => {
                     let revision = said["revision"].as_u64();
                     let generation = said["execution_generation"].as_u64();
-                    self.sessions().hear_fences(id, revision, generation);
-                    return Ok(Guard::of(&said));
+                    let guard = Guard::of(&said);
+                    let mut sessions = self.sessions();
+                    sessions.hear_fences(id, revision, generation);
+                    if guard.is_none() {
+                        sessions.wrote(id, change);
+                        self.note(Note::Wrote(profile.to_string()));
+                    }
+                    return Ok(guard);
                 }
                 Err(error) => return Err(error),
             }
@@ -672,11 +702,12 @@ impl Gateway {
     ) -> Result<Attached, String> {
         let mut attached = Attached::default();
         let mut live = None;
-        for upload in uploads {
+        for mut upload in uploads {
             let taken = self.take(profile, id, &upload, &mut live, &mut attached.carried);
-            if taken.await.is_err() {
+            let Ok(key) = taken.await else {
                 return Err(format!("{NOT_TAKEN} {}", upload.shown.name));
-            }
+            };
+            upload.shown.id = chat_files::id_of(&key);
             attached.files.push(upload.shown);
             attached.shown.extend(upload.picture);
         }
@@ -684,7 +715,8 @@ impl Gateway {
     }
 
     /// Takes one file, and notes in `carried` how the message is to refer to it. `live` is the
-    /// attachment to the session, made for the first file that needs one.
+    /// attachment to the session, made for the first file that needs one. Gives what the file is
+    /// known by from now on.
     async fn take(
         &self,
         profile: &str,
@@ -692,7 +724,7 @@ impl Gateway {
         upload: &Upload,
         live: &mut Option<String>,
         carried: &mut Carried,
-    ) -> Result<(), LinkError> {
+    ) -> Result<String, LinkError> {
         #[derive(Deserialize)]
         struct Picture {
             path: String,
@@ -713,8 +745,9 @@ impl Gateway {
                 .rest
                 .post(attach::IMAGE_UPLOAD_PATH, &query, &body, patience)
                 .await?;
+            let key = attach::key(&picture.path, true).to_string();
             carried.pictures.push((picture.path, picture.mime_type));
-            return Ok(());
+            return Ok(key);
         }
         let live_id = match live {
             Some(live_id) => live_id,
@@ -728,8 +761,12 @@ impl Gateway {
             .rpc
             .call_within(Method::FileAttach, params, patience)
             .await?;
-        carried.references.push(staged.ref_text);
-        Ok(())
+        let reference = staged.ref_text;
+        let key = attach::referred(&reference)
+            .unwrap_or(&reference)
+            .to_string();
+        carried.references.push(reference);
+        Ok(key)
     }
 
     async fn page(&self, profile: &str, id: &str, limit: u32) -> Result<Transcript, LinkError> {
@@ -1172,23 +1209,6 @@ fn read_older(gateway: Gateway, profile: String, id: String, cursor: String, lef
     });
 }
 
-/// Asks the gateway for the pictures of a conversation, one after another.
-fn fetch_pictures(gateway: &Gateway, id: String, wanted: Option<(String, Vec<String>)>) {
-    let Some((profile, paths)) = wanted else {
-        return;
-    };
-    let gateway = gateway.clone();
-    tokio::spawn(async move {
-        for path in paths {
-            let query = [("path", path.as_str()), ("profile", profile.as_str())];
-            let file = gateway.rest.get_with(attach::READ_PATH, &query).await;
-            // Decoded and hashed here, before the state is locked.
-            let picture = file.map(|file: ServedFile| attach::shown_picture(&file.data_url));
-            gateway.note(Note::FileRead(id.clone(), path, picture));
-        }
-    });
-}
-
 /// Puts a message and its files into the call that sends it.
 fn say(params: &mut Value, text: &str, carried: &Carried) {
     params["text"] = attach::composed(&carried.references, text).into();
@@ -1356,6 +1376,9 @@ pub(crate) struct Engine {
     stale: Bots,
     /// The ones that the listing under way reads.
     reading: Bots,
+    /// The bots that he wrote to, and when their part of the roster is read once more: a change
+    /// that undoes a write of his soon is not told.
+    settling: Option<(Instant, Bots)>,
     rows: Rows,
     refreshing: bool,
     polling: bool,
@@ -1407,6 +1430,7 @@ impl Engine {
             statuses: BTreeMap::new(),
             stale: Bots::All,
             reading: Bots::default(),
+            settling: None,
             rows: Rows::default(),
             refreshing: false,
             polling: false,
@@ -1497,6 +1521,7 @@ impl Engine {
                         note => {
                             if let Some(gateway) = &gateway {
                                 self.note(&core, gateway, note);
+                                self.ask_for_files(&core, gateway);
                             }
                         }
                     }
@@ -2175,6 +2200,9 @@ impl Engine {
                 conversation_id,
                 unread,
             } => {
+                if !unread {
+                    self.sessions().he_read(&conversation_id);
+                }
                 if let Some(gateway) = gateway {
                     self.mark_again(gateway, &conversation_id, Some(unread));
                 }
@@ -2321,6 +2349,24 @@ impl Engine {
                     let _ = reply.send(None);
                 }
             },
+            Order::ShowPicture {
+                conversation_id,
+                file_id,
+            } => {
+                core.update(|world, _, _| {
+                    let mut sessions = self.sessions();
+                    sessions.show_picture(world, &conversation_id, &file_id);
+                });
+                if let Some(gateway) = gateway {
+                    self.ask_for_files(core, gateway);
+                }
+            }
+            Order::ReadPicture { image_id, reply } => self.read_picture(gateway, image_id, reply),
+            Order::GetFile {
+                conversation_id,
+                file_id,
+                chunks,
+            } => self.get_file(gateway, conversation_id, file_id, chunks),
             Order::Transcribe {
                 profile,
                 note,
@@ -2684,16 +2730,13 @@ impl Engine {
                 }
             }
             Note::Read(id, whole, asked, page) => {
-                let wanted = core.update(|world, is_open, _| {
+                core.update(|world, is_open, _| {
                     let mut sessions = self.sessions();
                     if let Ok(page) = page {
                         sessions.apply_page(world, &id, page, whole, asked, is_open);
                     }
                     sessions.settle(world, &id, asked);
-                    // Pictures are only asked for where he looks.
-                    is_open(&id).then(|| sessions.wanted_pictures(&id))?
                 });
-                fetch_pictures(gateway, id, wanted);
             }
             Note::Said(found) => self.found_messages(core, gateway, found),
             Note::SaidRead(number, hits) => {
@@ -2703,13 +2746,12 @@ impl Engine {
                 let came = page.is_ok();
                 // The apps ask again only when the top of the chat changes, and a page of a long
                 // turn can leave it as it is: then the one before it is read at once.
-                let (next, wanted) = core.update(|world, _, _| {
+                let next = core.update(|world, _, _| {
                     let mut sessions = self.sessions();
                     let same_top = sessions.apply_older(world, &id, &cursor, page.ok());
-                    let next = (same_top && left > 0)
+                    (same_top && left > 0)
                         .then(|| sessions.read_older(&id))
-                        .flatten();
-                    (next, sessions.wanted_pictures(&id))
+                        .flatten()
                 });
                 let profile = self.sessions().profile(&id).map(str::to_string);
                 match next.zip(profile) {
@@ -2718,10 +2760,9 @@ impl Engine {
                     }
                     None => core.older_read(&id, came),
                 }
-                fetch_pictures(gateway, id, wanted);
             }
-            Note::FileRead(id, path, picture) => core.update(|world, _, _| {
-                self.sessions().picture_read(world, &id, &path, picture);
+            Note::FileTold(id, file_id, told) => core.update(|world, _, _| {
+                self.sessions().file_told(world, &id, &file_id, &told);
             }),
             Note::Attached {
                 conversation_id,
@@ -2799,6 +2840,7 @@ impl Engine {
                 self.tasks.stirred(&id);
                 let _ = reply.send(stopped);
             }
+            Note::Wrote(bot) => self.settle(&bot),
             Note::Pinned {
                 conversation_id,
                 pinned,
@@ -2996,7 +3038,20 @@ impl Engine {
         }
     }
 
+    fn settle(&mut self, bot: &str) {
+        let mut bots = self
+            .settling
+            .take()
+            .map_or_else(Bots::default, |(_, bots)| bots);
+        bots.add(Bots::one(bot));
+        self.settling = Some((Instant::now() + self.timing.notice_window, bots));
+    }
+
     fn tick(&mut self, gateway: &Gateway) {
+        let now = Instant::now();
+        if let Some((_, bots)) = self.settling.take_if(|(due, _)| *due <= now) {
+            self.stale.add(bots);
+        }
         self.list(gateway);
         if !self.polling && !self.profiles.is_empty() && self.polled.elapsed() >= self.timing.poll {
             self.polling = true;

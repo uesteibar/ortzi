@@ -2,7 +2,6 @@
 //! order of a live turn. No network here.
 
 use std::collections::{BTreeMap, HashMap, HashSet};
-use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use serde_json::{Value, json};
@@ -12,7 +11,6 @@ use super::attach;
 use super::catalog;
 use super::engine::roster::Bots;
 use super::face::{self, face};
-use super::link::LinkError;
 use super::map::{self, Kept};
 use super::notes;
 use super::pictures::Pictures;
@@ -27,11 +25,14 @@ use super::wire::{
 };
 use super::words::words;
 use crate::backend::Attached;
-use crate::picture::Picture;
+use crate::chat_files::{ChatFiles, cut_in_words};
 use crate::project;
 use crate::state::{Bot, Conv, Fallback, Model, Offer, Project, Question, World};
 use crate::steps::{self, Doing, WORKING, WRITING, Work};
 use crate::view::*;
+
+mod files;
+pub(super) use files::Place;
 
 /// How the gateway answered a change: taken, stopped by a guard, or refused, with the reason when
 /// it gave one.
@@ -323,6 +324,8 @@ struct Thread {
     seen_ms: Option<i64>,
     /// The gateway's read mark as it was heard last.
     mark: Option<Mark>,
+    /// When the gateway last took a mark of his.
+    mark_written: Option<Instant>,
     /// The next rows are the first of a bot chat that was there at start: he has read them.
     read_at_start: bool,
     /// The last activity that was read.
@@ -341,6 +344,8 @@ struct Thread {
     /// What the gateway said when the last turn switched to a fallback model.
     fell: Option<Notice>,
     heard_archived: Option<bool>,
+    /// When the gateway last took an archive or a restore of his.
+    archive_answered: Option<Instant>,
     /// The pin as the gateway last gave it, or as it was before he first asked for another.
     heard_pinned: Option<Option<bool>>,
     /// The pins of his that the gateway has not answered.
@@ -365,6 +370,8 @@ struct Thread {
     /// Bubble id → the seconds of the voice note that it was. The gateway stores the words only,
     /// so this core alone knows.
     voices: HashMap<String, u32>,
+    /// The files and pictures that its messages name.
+    files: ChatFiles,
     /// A listing of this run had it.
     listed: bool,
     /// When its rows were let go, and how new the listing knew the chat to be then. What was read
@@ -915,6 +922,8 @@ impl Thread {
 #[derive(Default)]
 pub(crate) struct Sessions {
     threads: HashMap<String, Thread>,
+    /// The conversations that may name files that the gateway was not asked about.
+    pub wanting: HashSet<String>,
     /// The newest activity at the first reading. What comes after it is new to him.
     start_ms: Option<i64>,
     /// Project id → its folder.
@@ -986,7 +995,8 @@ fn last_ms(items: &[Item]) -> Option<i64> {
 
 /// The first line of a preview or a name of the gateway, which it may have cut from a note.
 fn listed_line(text: Option<&str>) -> String {
-    let line = one_line(&words(attach::listed(text.unwrap_or_default())));
+    let text = words(attach::listed(text.unwrap_or_default()));
+    let line = one_line(&cut_in_words(&text, false));
     if notes::opens_note(&line) {
         String::new()
     } else {
@@ -1071,7 +1081,11 @@ impl Sessions {
             return;
         };
         thread.follow_subagents();
-        let items = thread.items(&world.bots);
+        let mut items = thread.items(&world.bots);
+        thread.files.dress(&mut items);
+        if thread.files.wants() {
+            self.wanting.insert(id.to_string());
+        }
         let Some(conv) = world.conv_mut(id) else {
             return;
         };
@@ -1207,7 +1221,7 @@ impl Sessions {
     pub fn files_sent(&mut self, id: &str, attached: &Attached) {
         if !attached.files.is_empty() {
             let thread = self.threads.entry(id.to_string()).or_default();
-            thread.kept.knows(attached);
+            thread.knows(attached);
         }
     }
 
@@ -1509,6 +1523,7 @@ impl Sessions {
             resolved_id: held.resolved_id,
             kept: held.kept,
             voices: held.voices,
+            files: held.files,
             done: held.done,
             settled: held.settled,
             open: held.open,
@@ -1518,6 +1533,7 @@ impl Sessions {
             renamed: held.renamed,
             seen_ms: held.seen_ms,
             mark: held.mark,
+            mark_written: held.mark_written,
             read_at_start: held.read_at_start,
             listed_ms: held.listed_ms,
             heard_model: held.heard_model,
@@ -1527,6 +1543,7 @@ impl Sessions {
             row: held.row,
             fell: held.fell,
             heard_archived: held.heard_archived,
+            archive_answered: held.archive_answered,
             heard_pinned: held.heard_pinned,
             pinning: held.pinning,
             pin_answered: held.pin_answered,
@@ -1537,7 +1554,7 @@ impl Sessions {
             chose: held.chose,
             ..Thread::default()
         };
-        thread.kept.forget_pictures();
+        thread.files.ask_again();
         let Some(conv) = world.conv_mut(id) else {
             return;
         };
@@ -1545,7 +1562,6 @@ impl Sessions {
             conv.stored_preview = project::last_said(conv);
         }
         conv.items = Vec::new();
-        conv.pictures.clear();
         conv.loaded = false;
         conv.partial = false;
         conv.has_older = false;
@@ -1558,6 +1574,7 @@ impl Sessions {
             *status = Doing::since(status.started_at_ms);
             status.say(WORKING);
         }
+        world.drop_pictures();
     }
 
     /// Whether this device has something under way in a conversation: a turn that he started or
@@ -1747,42 +1764,6 @@ impl Sessions {
         found.map(|(id, _)| id.clone())
     }
 
-    /// The pictures of his messages to ask the gateway for, with the bot whose they are.
-    pub fn wanted_pictures(&mut self, id: &str) -> Option<(String, Vec<String>)> {
-        let thread = self.threads.get_mut(id)?;
-        let paths = thread.kept.unseen_pictures(&thread.rows);
-        (!paths.is_empty()).then(|| (thread.profile.clone(), paths))
-    }
-
-    /// What came of asking for one of them. One that the gateway does not serve keeps its name.
-    pub fn picture_read(
-        &mut self,
-        world: &mut World,
-        id: &str,
-        path: &str,
-        answer: Result<Option<Arc<Picture>>, LinkError>,
-    ) {
-        let Some(thread) = self.threads.get_mut(id) else {
-            return;
-        };
-        match answer {
-            Ok(picture) => {
-                let Some(picture) = picture else {
-                    return;
-                };
-                // Asked before the chat was let go, it is dropped.
-                if thread.kept.pictured(path, &picture) {
-                    world.hold(id, picture);
-                    self.compose(world, id);
-                }
-            }
-            Err(LinkError::Unreachable | LinkError::Starting | LinkError::Busy) => {
-                thread.kept.not_asked(path);
-            }
-            Err(_) => {}
-        }
-    }
-
     /// The rows that were read from `cursor`. `None`: the read failed. `true`: the chat still
     /// begins with the same item, and there are rows before.
     pub fn apply_older(
@@ -1815,6 +1796,7 @@ impl Sessions {
         steps::join(last.unwrap_or(&mut before), held);
         thread.before = before;
         thread.rows.extend(rows);
+        thread.find_his_files();
         self.compose(world, id);
         more && top(world) == was
     }
@@ -1873,16 +1855,20 @@ impl Sessions {
                 let more = thread.older.is_some();
                 thread.kept.forget_the_gone(&thread.rows, last, more);
             }
+            thread.find_his_files();
         }
+        thread.files.retry();
 
         // The stored rows take the place of a turn once they reach its end.
         let mut settled = false;
+        let mut read = false;
         while let Some(index) = thread
             .turns
             .iter()
             // Also one that was given up, such as a message whose answer was lost.
             .position(|t| (t.ended.is_some() || t.over) && thread.stored(t))
         {
+            read |= thread.turns[index].read;
             thread.retire(index);
             settled = true;
         }
@@ -1905,7 +1891,7 @@ impl Sessions {
         conv.loaded = true;
         let read_at_start = std::mem::take(&mut thread.read_at_start);
         if let Some(newest) = map::last_reply_ms(&thread.rows, thread.live_from()) {
-            let new = thread.seen_ms.is_some_and(|seen| newest > seen) && !read_at_start;
+            let new = thread.seen_ms.is_some_and(|seen| newest > seen) && !read_at_start && !read;
             if new && !is_open(id) {
                 conv.unread = true;
                 conv.unsaid = false;
@@ -2429,6 +2415,17 @@ impl Sessions {
         }
     }
 
+    /// The gateway has taken a write of his.
+    pub fn wrote(&mut self, id: &str, change: &Change) {
+        if change.payload.get("unread").is_some()
+            && let Some(thread) = self.threads.get_mut(id)
+        {
+            // The gateway's mark is not the one that was heard: that one again is news.
+            thread.mark = None;
+            thread.mark_written = Some(Instant::now());
+        }
+    }
+
     /// He asked for another pin than `before`. It shows from now on.
     pub fn pin_asked(&mut self, id: &str, before: Option<bool>) {
         let thread = self.threads.entry(id.to_string()).or_default();
@@ -2504,11 +2501,19 @@ impl Sessions {
         thread.changing = thread.changing.saturating_sub(1);
         thread.saying_yes &= !change.is_yes();
         let done = matches!(outcome, Ok(None));
+        // Only his last choice is answered: an older one is over.
+        let last = thread.chose.get(change.operation) == Some(&change.choice());
+        // The gateway has it, so what it had before is news again: another device's undo of it.
+        if done
+            && last
+            && let Some(archived) = change.payload["archived"].as_bool()
+        {
+            thread.heard_archived = Some(archived);
+            thread.archive_answered = Some(answered);
+        }
         if !done {
             // A choice that waits for the turn to end is not given up by the refusal of another.
             thread.held.retain(|held| held != change);
-            // Only his last choice is answered: an older one is over.
-            let last = thread.chose.get(change.operation) == Some(&change.choice());
             match &outcome {
                 Err(reason) => {
                     if let Some(what) = change.called().filter(|_| last) {
@@ -2600,6 +2605,18 @@ impl Sessions {
             }
         }
         self.compose(world, id);
+    }
+
+    /// He read what is held here, or said so. A page that brings no later reply is no news, also
+    /// while the gateway's mark still says a time before.
+    pub fn he_read(&mut self, id: &str) {
+        if let Some(thread) = self.threads.get_mut(id) {
+            // A turn that has ended can still wait for its rows.
+            let ended = thread.turns.iter_mut().filter(|turn| turn.ended.is_some());
+            ended.for_each(|turn| turn.read = true);
+            let newest = map::last_reply_ms(&thread.rows, thread.live_from());
+            thread.seen_ms = thread.seen_ms.max(newest);
+        }
     }
 
     /// The read mark of a conversation that was asked for on its own.
@@ -2741,7 +2758,6 @@ impl Sessions {
                 tasks: Vec::new(),
                 subagents_run: false,
                 unsaid: false,
-                pictures: HashMap::new(),
             });
             thread.listed = true;
             // The tree leaves the archived sessions out: theirs is the project they were in.
@@ -2749,7 +2765,11 @@ impl Sessions {
                 conv.project_id = wanted.project_id;
             }
             // A listing can be from before his change: only news moves it.
-            if thread.heard_archived != Some(wanted.archived) {
+            if thread
+                .archive_answered
+                .is_none_or(|at| at < listing.started)
+                && thread.heard_archived != Some(wanted.archived)
+            {
                 thread.heard_archived = Some(wanted.archived);
                 conv.archived = wanted.archived;
             }
@@ -2858,7 +2878,8 @@ impl Sessions {
             }
             // While he looks, he is the judge.
             let session = wanted.kind == ConversationKind::Session;
-            if !is_open(&id) {
+            let marked_since = thread.mark_written.is_some_and(|at| at >= listing.started);
+            if !is_open(&id) && !marked_since {
                 match wanted.mark {
                     Some(mark) => thread.hear_mark(&mut conv, mark),
                     // The gateway never marked it, so it is read there.
@@ -2884,6 +2905,7 @@ impl Sessions {
         // What is no longer listed goes, unless he looks at it or a turn of ours runs in it. What
         // was only kept goes in any case.
         let bots: HashSet<&str> = world.bots.iter().map(|b| b.id.as_str()).collect();
+        let mut went = false;
         for (id, conv) in before {
             let running = self.threads.get(&id).and_then(Thread::running).is_some();
             let used = !conv.unsaid && (running || is_open(&id));
@@ -2891,6 +2913,7 @@ impl Sessions {
                 world.convs.push(conv);
             } else {
                 self.threads.remove(&id);
+                went = true;
             }
         }
         if !kept.is_empty() {
@@ -2900,6 +2923,9 @@ impl Sessions {
             world
                 .convs
                 .sort_by_key(|c| bots.iter().position(|bot| bot.id == c.bot_id));
+        }
+        if went {
+            world.drop_pictures();
         }
         for (profile, asked, sessions) in &listing.at_work {
             self.apply_at_work(world, profile, *asked, sessions);

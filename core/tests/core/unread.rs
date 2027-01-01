@@ -163,6 +163,69 @@ fn a_bot_chat_that_was_not_read_is_unread_after_a_start() {
     });
 }
 
+/// The mark of a bot chat is asked for on its own, so its answer, the time before he read, can
+/// come after the rows.
+#[test]
+fn a_chat_that_he_leaves_before_it_is_read_again_stays_read() {
+    let gateway = marked(CHAT, true, 100.0);
+    gateway.state.lock().unwrap().holding = vec![READ_MARK.to_string()];
+    let harness = online(&gateway);
+    wait_for("the rows of the chat", || {
+        harness.bot("alpha").chat.preview == "Second new."
+    });
+    gateway.release();
+    wait_for("the unread mark", || harness.bot("alpha").chat.unread);
+    {
+        let mut state = gateway.state.lock().unwrap();
+        state.holding = vec!["session.transcript".to_string()];
+        // Not a reply, to show when the page that is held has arrived.
+        let rows = state.rows.get_mut(CHAT).unwrap().as_array_mut().unwrap();
+        rows.push(at(7, "user", "Thanks.", 10.0));
+    }
+
+    harness.core.open_conversation(CHAT.into()).unwrap();
+    wait_for("the read of the chat", || {
+        !gateway.state.lock().unwrap().held.is_empty()
+    });
+    harness.core.close_conversation(CHAT.into()).unwrap();
+    gateway.release();
+
+    wait_for("the page that was held", || {
+        harness.conversation(CHAT).items.len() == 7
+    });
+    assert!(!harness.bot("alpha").chat.unread);
+}
+
+#[test]
+fn a_reply_that_he_watched_end_is_not_unread_when_its_rows_arrive() {
+    let gateway = FakeGateway::start(state("slow"));
+    let harness = mid_turn(&gateway, SESSION);
+    {
+        // Both after the time that the session was last active when it was listed.
+        let mut rows = [
+            at(1, "user", "Go.", -20.0),
+            at(2, "assistant", "First.", -30.0),
+        ];
+        let bubble = harness.conversation(SESSION).items[0].id.clone();
+        let submission = bubble.strip_prefix("u:").expect("his message");
+        rows[0]["display_metadata"] = json!({"submission_id": submission});
+        let mut state = gateway.state.lock().unwrap();
+        state.holding = vec!["session.transcript".to_string()];
+        state.rows.insert(SESSION.to_string(), json!(rows));
+    }
+    let ended = json!({"turn_id": "t1", "persisted_turn": {"final_assistant_row_id": 2}});
+    gateway.event(Some(SESSION), "message.complete", ended);
+    wait_for("the read of the session", || {
+        !gateway.state.lock().unwrap().held.is_empty()
+    });
+
+    harness.core.close_conversation(SESSION.into()).unwrap();
+    gateway.release();
+
+    wait_for_lines(&harness, SESSION, &["user: Go.", "reply: First."]);
+    assert!(!harness.session("alpha", SESSION).unwrap().unread);
+}
+
 #[test]
 fn closing_a_conversation_tells_the_gateway_that_he_read_it() {
     let gateway = marked(SESSION, false, 0.0);
