@@ -14,6 +14,7 @@ mod finder;
 mod fixture;
 mod gateway;
 mod handle;
+mod parts;
 mod patch;
 mod picture;
 mod project;
