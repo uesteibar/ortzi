@@ -16,6 +16,7 @@ mod notes;
 mod pictures;
 mod pulse;
 mod queue;
+pub(crate) mod reader;
 #[cfg(test)]
 mod recorded;
 mod session;

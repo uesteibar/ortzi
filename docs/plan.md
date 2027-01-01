@@ -135,9 +135,15 @@ Starts only after the owner approves the proof of concept at milestone 2. The ow
 2. The daemon: receive and check `hooks.outbound`, read the text, apply the rules, and send Web Push to the relay.
 3. The phone: register with the relay and the daemon, decrypt, show the notification, open the right conversation.
 4. Stretch: the actions Deny, Allow once and Reply on the notification. Not part of the gate.
+5. The Mac: a macOS notification for the same items and rules while Ortzi runs and its window is not active; no push reaches it.
+
+**The rules** (`push.md`, sections 2 and 5):
+- **Quiet while he is there.** While any device is active, nothing rings for a new item: it is held. When no device is active any more, every conversation that still has an open item rings once. Closing an item updates or clears the phone's notification at once, active or not.
+- **Active** is decided by the core, the same for both apps: the Ortzi window is in front (Mac: focused and not hidden; phone: in the foreground, screen on) and he gave it input in the last 3 minutes. Each app tells the daemon at once on a change, and every 30 seconds while in front; a device silent for 60 seconds is away.
+- One notification per conversation, alerting at most once in 2 minutes. Per bot, he can turn off the pushes of its bot chat or of its other sessions.
 
 **Exit gate**
-- **Gate 3, hooks:** on a rig, `on_session_prompt` and `on_session_end` reach the daemon, and the daemon gets the text.
+- **Gate 3, hooks:** on a rig, `on_session_prompt` and `on_session_end` reach the daemon, and the daemon gets the text. Met on a rig at Hermes 1.1.3 (`just daemon-rig-test`).
 - With the app killed on the emulator, an approval on the rig gives a notification, and a tap opens the conversation with the card.
 - The relay address comes from configuration in the app and in the daemon.
 

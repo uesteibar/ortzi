@@ -65,6 +65,15 @@ core-rig-test ref="":
     fi
     ORTZI_RIG="$name" ORTZI_RIG_REF="{{ref}}" cargo test -p ortzi-cli --locked --test rig -- --ignored --nocapture --test-threads=1
 
+# The push daemon's live proof: the daemon between a rig of its own and the fake relay, the rig
+# stopped at the end. The prompt hooks need Hermes 1.1.3 at least. Not part of verify.
+daemon-rig-test ref="v1.1.3":
+    #!/usr/bin/env bash
+    set -euo pipefail
+    name="daemon-test-$$"
+    trap 'just rig-down "$name"' EXIT
+    ORTZI_RIG="$name" ORTZI_RIG_REF="{{ref}}" cargo test -p ortzi-daemon --locked --test rig -- --ignored --nocapture
+
 # Does Ortzi still work with a Hermes release (default: the newest)? See docs/upgrade.md.
 drift *args:
     /usr/bin/python3 -B tools/drift.py {{args}}
