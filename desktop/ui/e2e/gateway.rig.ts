@@ -9,7 +9,7 @@ import { fileURLToPath } from 'node:url';
 import type { Locator, Page } from '@playwright/test';
 import type { Push } from '../src/core/types';
 import { botRow, expect, expectCalm, expectSteering, startCore, test as base } from './harness';
-import { sendAsAnother } from './other';
+import { fillQueue, sendAsAnother } from './other';
 
 const ROOT = fileURLToPath(new URL('../../..', import.meta.url));
 /** Longer than a scripted turn with a tool call takes. */
@@ -228,6 +228,28 @@ test('queued messages can be edited and removed, and then run', async ({ live: p
     '[[say Second, edited.]]',
   ]);
   await expect(main(page).getByText(/Dropped/)).toHaveCount(0);
+});
+
+test('a message that Hermes refuses says why, and Send again sends it', async ({ live: page }) => {
+  await newSession(page, 'Atlas', 'Ready to be refused.');
+  const session = await openRow(sessions(page)).getAttribute('data-session');
+  await type(page, '[[tool 15 | Checking.]]');
+  await expect(statusLine(page)).toContainText('sleep 15 && echo rig-tool-finished', TURN);
+  // As many as Hermes holds for one session.
+  await fillQueue(session!, 'alpha', 32);
+
+  await type(page, '[[say One too many.]]', 'Control+Enter');
+  const why = main(page).locator('.sent-why');
+  await expect(why).toHaveText('Not sent · Too many messages are waiting', TURN);
+  await picture(page, 'refused');
+
+  // The first line of the held messages answers for them all.
+  await expect(said(page, 'Held 0.')).toBeVisible(TURN);
+  await turnOver(page);
+  await main(page).getByRole('button', { name: 'Send again' }).click();
+  await expect(said(page, 'One too many.')).toBeVisible(TURN);
+  await expect(why).toHaveCount(0);
+  await expect(said(page, '[[say One too many.]]')).toHaveCount(1);
 });
 
 test('Stop holds the queue, and Resume runs it', async ({ live: page }) => {

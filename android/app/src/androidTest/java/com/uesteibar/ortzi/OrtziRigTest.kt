@@ -437,6 +437,40 @@ class OrtziRigTest {
         assertFalse("Original unedited text must never appear:\n$allText", allText.contains("First queued"))
     }
 
+    @Test
+    fun aRefusedMessageSaysWhyAndSendAgainSendsIt() {
+        val (url, token) = rigArgs()
+        connectToRig(url, token)
+
+        val appState = appState()
+        val session = createAtlasSession(appState, "[[say Ready.]]", expectedReply = "Ready.")
+        sendInOpenChat("[[tool 25 | Checking.]]")
+        waitUntilOrExplain(45_000, "the command in the status line") {
+            appState.conversation?.status?.text == "sleep 25 && echo rig-tool-finished"
+        }
+        // As many as Hermes holds for one session.
+        fillQueue(url, token, session, "alpha", held = 32)
+
+        val refused = "[[say One too many.]]"
+        queueInOpenChat(refused)
+        waitUntilOrExplain(30_000, "the refused message") {
+            appState.conversation?.items.orEmpty().any {
+                (it.body as? ItemBody.User)?.notSent?.reason == "Too many messages are waiting"
+            }
+        }
+
+        // The first line of the held messages answers for them all. Until they run, their tray has
+        // the screen, and then their one long bubble takes the refused message out of view.
+        waitTurnEnded(appState, expectedReplySubstring = "Held 0.", timeoutMs = 60_000)
+        rule.onNodeWithTag("transcript_list").performScrollToNode(hasText("Send again"))
+        rule.onNode(hasText("Not sent · Too many messages are waiting"), useUnmergedTree = true)
+            .assertIsDisplayed()
+        rule.onNodeWithText("Send again").performClick()
+        waitTurnEnded(appState, expectedReplySubstring = "One too many.")
+        rule.onAllNodes(hasText("Not sent", substring = true)).assertCountEquals(0)
+        rule.onAllNodes(hasText(refused)).assertCountEquals(1)
+    }
+
     private fun appState(): OrtziState =
         (rule.activity.application as OrtziApp).ortziState
 
