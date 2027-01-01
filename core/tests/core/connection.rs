@@ -4,7 +4,7 @@
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use crate::support::fake_gateway::FakeGateway;
+use crate::support::fake_gateway::{FakeGateway, State};
 use crate::support::recording::Recording;
 use crate::support::scene::*;
 use crate::support::{Harness, Recorder, transcript};
@@ -25,6 +25,33 @@ fn connecting(url: &str, token: &str) -> Arc<OrtziCore> {
     let clock = Arc::new(SystemClock);
     OrtziCore::gateway_with_timing(recorder, clock, url.to_string(), token.to_string(), FAST)
         .expect("a core")
+}
+
+/// One client for the REST calls: what it holds open outlives the socket that was lost.
+#[test]
+fn a_new_connection_reads_over_what_the_old_one_left_open() {
+    let gateway = FakeGateway::start(State {
+        keeps_alive: true,
+        ..state("atlas-2")
+    });
+    let _harness = online(&gateway);
+    wait_for_listing(&gateway);
+    let state = || gateway.state.lock().unwrap();
+    let last = state().dials;
+
+    // Away for a moment, so that no call of the lost connection is still on its way.
+    state().down = true;
+    gateway.drop_clients();
+    wait_for("a try to connect", || state().dials > last);
+    std::thread::sleep(Duration::from_millis(100));
+    let before = state().rest_over.len();
+    state().down = false;
+    wait_for("a REST call of the new connection", || {
+        state().rest_over.len() > before
+    });
+
+    let over = state().rest_over[before];
+    assert!(over <= last, "a connection of its own: {over} after {last}");
 }
 
 #[test]

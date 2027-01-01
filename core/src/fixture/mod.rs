@@ -440,6 +440,8 @@ impl Backend for FixtureBackend {
                 Vec::new()
             }
             Command::Wake
+            | Command::Pause
+            | Command::Resume
             | Command::Queue { .. }
             | Command::EditQueued { .. }
             | Command::RemoveQueued { .. }

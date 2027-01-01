@@ -278,6 +278,15 @@ impl Reads {
             .insert(conversation_id.to_string(), live_id.to_string());
     }
 
+    /// A conversation that is let go is read no more.
+    pub fn forget(&mut self, conversation_id: &str) {
+        self.live.remove(conversation_id);
+        self.due.remove(conversation_id);
+        self.out.remove(conversation_id);
+        self.asked.remove(conversation_id);
+        self.running.remove(conversation_id);
+    }
+
     /// The live session under which the tasks of this conversation are listed.
     pub fn live_id(&self, conversation_id: &str) -> Option<&str> {
         self.live.get(conversation_id).map(String::as_str)

@@ -10,6 +10,7 @@ use serde_json::{Value, json};
 use super::asked::{Asked, Way};
 use super::attach;
 use super::catalog;
+use super::engine::roster::Bots;
 use super::face::{self, face};
 use super::link::LinkError;
 use super::map::{self, Kept};
@@ -27,8 +28,9 @@ use super::wire::{
 use super::words::words;
 use crate::backend::Attached;
 use crate::picture::Picture;
+use crate::project;
 use crate::state::{Bot, Conv, Fallback, Model, Offer, Project, Question, World};
-use crate::steps::{self, WORKING, WRITING, Work};
+use crate::steps::{self, Doing, WORKING, WRITING, Work};
 use crate::view::*;
 
 /// How the gateway answered a change: taken, stopped by a guard, or refused, with the reason when
@@ -53,14 +55,18 @@ const COMPLETED: &str = "complete";
 /// Stored session id → the status that the gateway gives it.
 pub(crate) type Statuses = BTreeMap<String, String>;
 
-/// One reading of everything the roster shows.
+/// One reading of what the roster shows: of all bots, or of some.
 pub(crate) struct Listing {
+    /// All that there are, whatever was read.
     pub profiles: Vec<Profile>,
+    /// The bots that were read. What follows is theirs: of the others, everything stays.
+    pub read: Bots,
     pub sessions: Vec<StoredSession>,
     /// Bot → its projects. A bot is missing when its reading fails: then none of its sessions
     /// has a project.
     pub trees: HashMap<String, Vec<TreeProject>>,
-    pub statuses: Statuses,
+    /// Bot → what of it works and waits.
+    pub statuses: BTreeMap<String, Statuses>,
     /// What the waiting sessions ask, by conversation id.
     pub asked: HashMap<String, Vec<Asked>>,
     /// The conversations that are listed as starting only because their queue is held.
@@ -86,9 +92,10 @@ impl Listing {
     ) -> Self {
         Self {
             profiles,
+            read: Bots::All,
             sessions,
             trees,
-            statuses: Statuses::new(),
+            statuses: BTreeMap::new(),
             asked: HashMap::new(),
             held: HashSet::new(),
             at_work: Vec::new(),
@@ -120,6 +127,12 @@ impl Change {
     pub const SIDEBAR: &str = "sidebar";
     /// A new title. It is never held for later, and its answer is waited for.
     pub const RENAME: &str = "rename";
+
+    /// Whether it is a pick for the agent that the session runs with, and not something that the
+    /// gateway stores with the session.
+    pub fn picks(&self) -> bool {
+        self.operation == Self::MODEL || self.operation == Self::EFFORT
+    }
 
     pub fn rename(title: &str) -> Self {
         Change {
@@ -228,6 +241,21 @@ pub(crate) fn is_placeholder(conversation_id: &str) -> bool {
     conversation_id.starts_with(PLACEHOLDER_CHAT)
 }
 
+/// What a write of a session has to name. The gateway only counts them up.
+#[derive(Debug, Clone, Copy, Default)]
+pub(crate) struct Fences {
+    pub revision: u64,
+    pub generation: u64,
+}
+
+impl Fences {
+    /// Takes in what is said of them. Word that is older takes nothing back.
+    fn hear(&mut self, revision: Option<u64>, generation: Option<u64>) {
+        self.revision = self.revision.max(revision.unwrap_or_default());
+        self.generation = self.generation.max(generation.unwrap_or_default());
+    }
+}
+
 /// What `session.resume` or `session.create` answered. The answer can arrive after newer news.
 #[derive(Clone)]
 pub struct Reported {
@@ -261,6 +289,8 @@ struct Thread {
     admissions: HashMap<String, String>,
     /// Which run of the session the gateway is at: calls that act on it name it.
     generation: Option<u64>,
+    /// What a write of the session names: the latest from the list and from the gateway's words.
+    fences: Fences,
     /// The turn id of the last turn that started.
     turn_id: Option<String>,
     /// The requests that are answered or over: news that is older must not show them again.
@@ -333,6 +363,10 @@ struct Thread {
     /// Bubble id → the seconds of the voice note that it was. The gateway stores the words only,
     /// so this core alone knows.
     voices: HashMap<String, u32>,
+    /// When its rows were let go, and how new the listing knew the chat to be then. What was read
+    /// before that does not bring them back, and the roster keeps the line that they gave until
+    /// the chat changes: the gateway's line can differ from it.
+    released: Option<(Instant, i64)>,
 }
 
 impl Thread {
@@ -735,6 +769,7 @@ impl Thread {
     /// Takes the word of the gateway on what runs and what waits.
     fn take_in(&mut self, info: Info) {
         self.generation = info.execution_generation.or(self.generation);
+        self.fences.hear(info.revision, info.execution_generation);
         self.busy = info.running.unwrap_or(self.busy);
         if let Some(pending) = info.pending {
             let named = pending
@@ -761,6 +796,7 @@ impl Thread {
         let Some(id) = input.input_id.clone() else {
             return;
         };
+        let mine = self.queue.is_his(&id);
         let queued = self.queue.take(&id);
         if self.done.contains(&id) {
             return;
@@ -775,6 +811,7 @@ impl Thread {
                 map::show_files(&mut bubble, files.unwrap_or_default());
                 self.retire_the_over();
                 let mut turn = Turn::new(bubble, id.clone());
+                turn.mine = mine;
                 turn.unsaid = !notes::is_his(input);
                 if self.replays {
                     turn.began_ms = None;
@@ -906,6 +943,24 @@ impl Sessions {
         self.threads
             .get(conversation_id)
             .map(|t| t.profile.as_str())
+    }
+
+    /// What a write of the conversation's session names.
+    pub fn fences(&self, conversation_id: &str) -> Fences {
+        let thread = self.threads.get(conversation_id);
+        thread.map(|t| t.fences).unwrap_or_default()
+    }
+
+    /// The gateway has said where a session is.
+    pub fn hear_fences(
+        &mut self,
+        conversation_id: &str,
+        revision: Option<u64>,
+        generation: Option<u64>,
+    ) {
+        if let Some(thread) = self.threads.get_mut(conversation_id) {
+            thread.fences.hear(revision, generation);
+        }
     }
 
     /// What a pick asks of the gateway, if anything.
@@ -1043,9 +1098,9 @@ impl Sessions {
     pub fn begin(&mut self, id: &str, submission_id: &str, bubble: Item) {
         let thread = self.threads.entry(id.to_string()).or_default();
         thread.retire_the_over();
-        thread
-            .turns
-            .push(Turn::new(bubble, submission_id.to_string()));
+        let mut turn = Turn::new(bubble, submission_id.to_string());
+        turn.mine = true;
+        thread.turns.push(turn);
     }
 
     /// Whether a new message is to wait in the queue: it is held, so that the message goes after
@@ -1062,6 +1117,7 @@ impl Sessions {
         let thread = self.threads.get_mut(id)?;
         let generation = thread.generation;
         if let Some(turn) = thread.receiving() {
+            turn.mine = true;
             turn.cut(bubble);
             self.compose(world, id);
         }
@@ -1382,6 +1438,81 @@ impl Sessions {
         }
     }
 
+    /// Drops what is held of a conversation that is not followed any more: its rows, its turns,
+    /// its pictures and what waits in it. What only this device or the listing knows stays.
+    pub fn release(&mut self, world: &mut World, id: &str) {
+        let Some(thread) = self.threads.get_mut(id) else {
+            return;
+        };
+        let held = std::mem::take(thread);
+        *thread = Thread {
+            released: Some((Instant::now(), held.listed_ms)),
+            profile: held.profile,
+            resolved_id: held.resolved_id,
+            kept: held.kept,
+            voices: held.voices,
+            done: held.done,
+            settled: held.settled,
+            open: held.open,
+            asked: held.asked,
+            began: held.began,
+            ended: held.ended,
+            renamed: held.renamed,
+            seen_ms: held.seen_ms,
+            mark: held.mark,
+            read_at_start: held.read_at_start,
+            listed_ms: held.listed_ms,
+            heard_model: held.heard_model,
+            heard_provider: held.heard_provider,
+            heard_effort: held.heard_effort,
+            holds: held.holds,
+            row: held.row,
+            fell: held.fell,
+            heard_archived: held.heard_archived,
+            heard_pinned: held.heard_pinned,
+            pinning: held.pinning,
+            pin_answered: held.pin_answered,
+            changing: held.changing,
+            answered: held.answered,
+            refused: held.refused,
+            read_back: held.read_back,
+            chose: held.chose,
+            ..Thread::default()
+        };
+        thread.kept.forget_pictures();
+        let Some(conv) = world.conv_mut(id) else {
+            return;
+        };
+        if conv.loaded {
+            conv.stored_preview = project::last_said(conv);
+        }
+        conv.items = Vec::new();
+        conv.pictures.clear();
+        conv.loaded = false;
+        conv.partial = false;
+        conv.has_older = false;
+        conv.first_new_item_id = None;
+        conv.queue = Queue::default();
+        conv.tasks = Vec::new();
+        // Whether it still works is the listing's to say from here on. No step of it is heard
+        // any more, so its line has none.
+        if let Some(status) = &mut conv.status {
+            *status = Doing::since(status.started_at_ms);
+            status.say(WORKING);
+        }
+    }
+
+    /// Whether this device has something under way in a conversation: a turn that he started or
+    /// steered here and that is not over, a message that he queued here, or a choice that is
+    /// still to be sent.
+    pub fn owes(&self, id: &str) -> bool {
+        self.threads.get(id).is_some_and(|thread| {
+            thread.turns.iter().any(|turn| turn.mine && turn.receives())
+                || thread.queue.has_his()
+                || !thread.held.is_empty()
+        })
+    }
+
     /// The oldest turn of a conversation that is not told to its end.
     pub fn unfinished(&self, id: &str) -> Option<Unfinished> {
         let thread = self.threads.get(id)?;
@@ -1581,9 +1712,11 @@ impl Sessions {
                 let Some(picture) = picture else {
                     return;
                 };
-                thread.kept.pictured(path, &picture);
-                world.hold(id, picture);
-                self.compose(world, id);
+                // Asked before the chat was let go, it is dropped.
+                if thread.kept.pictured(path, &picture) {
+                    world.hold(id, picture);
+                    self.compose(world, id);
+                }
             }
             Err(LinkError::Unreachable | LinkError::Starting | LinkError::Busy) => {
                 thread.kept.not_asked(path);
@@ -1637,6 +1770,9 @@ impl Sessions {
         let started = Instant::now();
         let brought = page.rows.len();
         let thread = self.threads.entry(id.to_string()).or_default();
+        if thread.released.is_some_and(|(at, _)| asked < at) {
+            return;
+        }
         page.calls().for_each(|call| thread.commands.learn(call));
         // An older page does not take away what a newer one brought.
         if thread.paged.is_none_or(|newest| newest <= asked) {
@@ -1985,7 +2121,7 @@ impl Sessions {
                 thread.fell = Some(*notice);
             }
             // The engine reads the tasks again. A switch was taken above.
-            Signal::RosterChanged
+            Signal::RosterChanged(_)
             | Signal::TasksStirred
             | Signal::Switched { .. }
             | Signal::Other => {}
@@ -2302,7 +2438,7 @@ impl Sessions {
             thread.row = None;
             thread.fell = None;
         }
-        if change.operation == Change::MODEL || change.operation == Change::EFFORT {
+        if change.picks() {
             thread.answered = thread.answered.max(Some(answered));
             thread.refused |= !done;
             if let Some(Reported { asked, state }) = &read {
@@ -2407,14 +2543,37 @@ impl Sessions {
         }
 
         world.bots = bots;
-        world.projects = projects;
+        // Of a bot that was not read, everything stays as it is.
+        let unread: HashSet<&str> = world
+            .bots
+            .iter()
+            .filter(|bot| !listing.read.has(&bot.id))
+            .map(|bot| bot.id.as_str())
+            .collect();
+        world
+            .projects
+            .retain(|p| unread.contains(p.bot_id.as_str()));
+        world.projects.extend(projects);
+        let (kept, before): (Vec<Conv>, Vec<Conv>) = world
+            .convs
+            .drain(..)
+            .partition(|c| unread.contains(c.bot_id.as_str()));
+        if !unread.is_empty() {
+            // In display order again: by bot.
+            let bots = &world.bots;
+            let place = |id: &str| bots.iter().position(|bot| bot.id == id);
+            world.projects.sort_by_key(|p| place(&p.bot_id));
+        }
         if !listing.trees.is_empty() {
             let folder = |p: &TreeProject| Some((p.id.clone(), p.path.clone()?));
             let projects = listing.trees.values().flatten();
-            self.folders = projects.filter_map(folder).collect();
+            if matches!(listing.read, Bots::All) {
+                self.folders.clear();
+            }
+            self.folders.extend(projects.filter_map(folder));
         }
         let mut before: HashMap<String, Conv> =
-            world.convs.drain(..).map(|c| (c.id.clone(), c)).collect();
+            before.into_iter().map(|c| (c.id.clone(), c)).collect();
         let mut read = Vec::new();
 
         for wanted in wanted {
@@ -2426,8 +2585,11 @@ impl Sessions {
 
             let status = listing
                 .statuses
-                .get(&id)
-                .or_else(|| listing.statuses.get(wanted.resolved_id.as_ref()?))
+                .get(&wanted.profile)
+                .and_then(|statuses| {
+                    let resolved = || statuses.get(wanted.resolved_id.as_ref()?);
+                    statuses.get(&id).or_else(resolved)
+                })
                 .map(String::as_str)
                 // A turn that ended while the listing was read is not running.
                 .filter(|_| thread.ended.is_none_or(|ended| ended < listing.started))
@@ -2484,7 +2646,12 @@ impl Sessions {
             if thread.renamed.is_none_or(|at| at < listing.started) {
                 conv.title = wanted.title;
             }
-            conv.stored_preview = wanted.preview;
+            if thread
+                .released
+                .is_none_or(|(_, then)| wanted.last_ms > then)
+            {
+                conv.stored_preview = wanted.preview;
+            }
             conv.updated_ms = wanted.last_ms;
             conv.updated_ms = conv.updated_ms.max(last_ms(&conv.items).unwrap_or(0));
             if thread
@@ -2573,6 +2740,14 @@ impl Sessions {
             world.convs.push(conv);
         }
 
+        for listed in &listing.sessions {
+            self.hear_fences(
+                &listed.id,
+                listed.runtime_revision,
+                listed.runtime_generation,
+            );
+        }
+
         // What is no longer listed goes, unless he looks at it or a turn of ours runs in it.
         let bots: HashSet<&str> = world.bots.iter().map(|b| b.id.as_str()).collect();
         for (id, conv) in before {
@@ -2582,6 +2757,14 @@ impl Sessions {
             } else {
                 self.threads.remove(&id);
             }
+        }
+        if !kept.is_empty() {
+            world.convs.extend(kept);
+            // In display order again: by bot, and within a bot as it was listed.
+            let bots = &world.bots;
+            world
+                .convs
+                .sort_by_key(|c| bots.iter().position(|bot| bot.id == c.bot_id));
         }
         for (profile, asked, sessions) in &listing.at_work {
             self.apply_at_work(world, profile, *asked, sessions);
@@ -2624,6 +2807,9 @@ fn wanted(listing: &Listing, pictures: &Pictures) -> (Vec<Bot>, Vec<Project>, Ve
         };
         bot.show(pictures.of(profile));
         bots.push(bot);
+        if !listing.read.has(&name) {
+            continue;
+        }
         wanted.push(Wanted {
             id: chat_id,
             resolved_id: chat.and_then(|c| c.resolved_id.clone()),

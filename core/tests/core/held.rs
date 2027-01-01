@@ -1,12 +1,15 @@
 //! A picture reaches a shell once: what is pushed names it, by an id that says its content, and
 //! the shell asks for it. It is held while a bot or a conversation shows it.
 
-use crate::support::fake_gateway::{FakeGateway, State};
+use std::sync::Arc;
+use std::time::Duration;
+
+use crate::support::fake_gateway::{FakeGateway, READ_DATA_URL, State};
 use crate::support::scene::*;
 use crate::support::{Harness, harness};
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD;
-use ortzi_core::{Attachment, Change, FileRef, ItemBody, OrtziError};
+use ortzi_core::{Attachment, Change, FileRef, GatewayTiming, ItemBody, OrtziError, SystemClock};
 use serde_json::json;
 
 const PHOTO_PATH: &str = "/cache/images/dashboard_20261230_120000_0a1b2c3d_photo.png";
@@ -223,6 +226,33 @@ fn a_picture_that_two_chats_show_stays_until_both_are_gone() {
     unlist("atlas-2");
     wait_for_listing(&gateway);
     assert!(gone(&harness, &id));
+}
+
+#[test]
+fn a_chat_that_was_let_go_drops_its_pictures_and_reads_them_again_when_it_is_opened() {
+    let mut state = state("slow");
+    with_photo(&mut state, CHAT);
+    let gateway = FakeGateway::start(state);
+    let soon = GatewayTiming {
+        let_go: Duration::from_millis(100),
+        ..FAST
+    };
+    let harness = connect_with(&gateway, Arc::new(SystemClock), soon);
+    harness.core.wait_online(PATIENCE).expect("online");
+    open(&harness, CHAT);
+    wait_for("the photo", || sent(&harness, CHAT).is_some());
+    let id = sent_id(&harness, CHAT).unwrap();
+    gateway.arrived();
+
+    harness.core.close_conversation(CHAT.into()).unwrap();
+    wait_for("the photo to go with the rows", || gone(&harness, &id));
+    open(&harness, CHAT);
+
+    wait_for("the photo again", || {
+        sent_id(&harness, CHAT).as_deref() == Some(&id) && !gone(&harness, &id)
+    });
+    assert_eq!(harness.core.picture(id).unwrap().bytes, photo());
+    assert_eq!(gateway.calls(READ_DATA_URL), 1);
 }
 
 #[test]

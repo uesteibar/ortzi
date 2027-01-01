@@ -57,6 +57,8 @@ internal interface CoreClient : PictureSource {
     override fun picture(id: String): PictureContent
 
     fun wake()
+    fun pause()
+    fun resume()
     fun refreshQuota()
     fun roster(): Roster
     fun conversation(conversationId: String): Conversation
@@ -126,6 +128,8 @@ internal class RealCoreClient(
 ) : CoreClient {
     override fun picture(id: String): PictureContent = raw.picture(id)
     override fun wake() = raw.wake()
+    override fun pause() = raw.pause()
+    override fun resume() = raw.resume()
     override fun refreshQuota() = raw.refreshQuota()
     override fun roster(): Roster = raw.roster()
     override fun conversation(conversationId: String): Conversation = raw.conversation(conversationId)

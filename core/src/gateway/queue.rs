@@ -21,6 +21,8 @@ struct Entry {
     attached: Attached,
     /// The gateway has listed it, so that its absence means that it is gone.
     seen: bool,
+    /// He queued it from this device.
+    mine: bool,
     /// What an edit replaces, until the gateway lists the new one. The old one may still run.
     before: Option<Before>,
 }
@@ -38,6 +40,7 @@ impl Entry {
             text,
             attached,
             seen,
+            mine: false,
             before: None,
         }
     }
@@ -102,7 +105,23 @@ impl Waiting {
     /// He added one. Any new message resumes a held queue.
     pub fn add(&mut self, id: String, text: String, attached: Attached) {
         self.held = false;
-        self.entries.push(Entry::new(id, text, attached, false));
+        let entry = Entry::new(id, text, attached, false);
+        self.entries.push(Entry {
+            mine: true,
+            ..entry
+        });
+    }
+
+    /// Whether a message that he queued from this device waits.
+    pub fn has_his(&self) -> bool {
+        self.entries.iter().any(|e| e.mine)
+    }
+
+    /// Whether he queued the message that the gateway holds under this id from this device.
+    pub fn is_his(&self, input_id: &str) -> bool {
+        self.entries
+            .iter()
+            .any(|e| e.mine && e.is_held_as(input_id))
     }
 
     pub fn resume(&mut self) {

@@ -142,17 +142,57 @@ class OrtziReturningTest {
     }
 
     @Test
-    fun comingBackToTheAppWakesTheCoreWithAndWithoutAnOpenChat() {
+    fun leavingTheAppPausesTheCoreAndComingBackResumesItWithAndWithoutAnOpenChat() {
         waitFor("home_list")
-        val wakes = recordWakes()
-        for (open in listOf(null, SESSION)) {
-            open?.let { openChat(it) }
-            rule.activityRule.scenario.moveToState(Lifecycle.State.CREATED)
-            val before = wakes.size
-            rule.activityRule.scenario.moveToState(Lifecycle.State.RESUMED)
-            rule.waitUntil(5_000) { wakes.size > before }
+        val calls = Collections.synchronizedList(mutableListOf<Pair<String, Looper?>>())
+        fun said(call: String) {
+            calls.add(call to Looper.myLooper())
         }
-        assertTrue("wake must not run on the main thread", wakes.none { it == Looper.getMainLooper() })
+        onMain {
+            appState().wrapCoreForTest { delegate ->
+                object : CoreClient by delegate {
+                    override fun pause() {
+                        said("pause")
+                        delegate.pause()
+                    }
+
+                    override fun resume() {
+                        said("resume")
+                        delegate.resume()
+                    }
+
+                    override fun openConversation(conversationId: String) {
+                        said("open")
+                        delegate.openConversation(conversationId)
+                    }
+
+                    override fun closeConversation(conversationId: String) {
+                        said("close")
+                        delegate.closeConversation(conversationId)
+                    }
+                }
+            }
+        }
+        val expected = mapOf(
+            null to listOf("pause", "resume"),
+            // The chat is closed before the pause, and opened after the resume.
+            SESSION to listOf("close", "pause", "resume", "open"),
+        )
+        for ((open, order) in expected) {
+            if (open != null) {
+                openChat(open)
+                rule.waitUntil(5_000) { calls.any { it.first == "open" } }
+            }
+            calls.clear()
+            rule.activityRule.scenario.moveToState(Lifecycle.State.CREATED)
+            rule.activityRule.scenario.moveToState(Lifecycle.State.RESUMED)
+            rule.waitUntil(5_000) { calls.size >= order.size }
+            assertEquals(order, calls.map { it.first })
+            assertTrue(
+                "the core must not be called on the main thread",
+                calls.none { it.second == Looper.getMainLooper() },
+            )
+        }
     }
 
     @Test

@@ -73,6 +73,8 @@ pub(super) struct Turn {
     pub bubble: Item,
     /// The gateway started it with a note of its own: its bubble only names the reply.
     pub unsaid: bool,
+    /// He sent it from this device, or steered it here.
+    pub mine: bool,
     pub submission_id: String,
     pub started: bool,
     pub turn_id: Option<String>,
@@ -124,6 +126,7 @@ impl Turn {
             heard_ms: bubble.time_ms,
             bubble,
             unsaid: false,
+            mine: false,
             submission_id,
             started: false,
             turn_id: None,

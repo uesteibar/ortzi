@@ -1481,6 +1481,19 @@ impl OrtziCore {
         self.run(|inner, now_ms| inner.command(Command::Wake, now_ms));
     }
 
+    /// Call it when the app is no longer in front of him: on a phone in the background, on a Mac
+    /// with its window hidden. Then nothing is asked of the gateway that he did not ask for, and
+    /// a lost connection is not made again. The events of the open conversations still apply.
+    pub fn pause(&self) {
+        self.run(|inner, now_ms| inner.command(Command::Pause, now_ms));
+    }
+
+    /// Call it when the app is in front of him again. It does what `wake` does and reads the
+    /// roster once. It returns at once.
+    pub fn resume(&self) {
+        self.run(|inner, now_ms| inner.command(Command::Resume, now_ms));
+    }
+
     /// Asks for a fresh reading of the quota: call it when he opens the tally. It returns at once,
     /// and what is new comes with a roster. The gateway is asked every two minutes at most.
     pub fn refresh_quota(&self) {
