@@ -183,6 +183,10 @@ named. Everything here was seen on 1.0.5 and again on 1.1.2 unless it says other
    readable while the reply after it still streams, the steer row is not
    (`c-steer.jsonl`: every poll from :51 to :93 gives `user, assistant, tool`; `message.complete` is
    :98; the poll at :102 has `user, assistant, tool, user/steer, assistant`).
+   **This changed.** On 1.1.3 the row of a `session.redirect` is in the transcript during the turn,
+   and what follows it too: seen with probes for a redirect during a reply and during a command. On
+   1.1.2 it was seen for a redirect during a reply (the rig case of a steer on several devices).
+   `agent.step` follows the stored row. Not in a fixture.
 3. **Do approvals arrive as events or JSON-RPC requests?** As **events**: `approval.request`, then
    `approval.settled` (`f-approval.jsonl:22`, `:27`). Questions too: `clarify.request`,
    `clarify.settled` (`g-question.jsonl:21`, `:24`). What needs a value of his, and a set of questions
@@ -194,7 +198,7 @@ named. Everything here was seen on 1.0.5 and again on 1.1.2 unless it says other
 
 | # | Research says | The gateway does | Evidence |
 | --- | --- | --- | --- |
-| 1 | Another device polls `session.transcript` after a tool batch to find the new steer row (W3, marked as inference; "untested" at the end). | It cannot: the row is not there until the turn ends. Another viewer learns of a steer only then, from the rows or `persisted_turn.user_row_ids`. | `c-steer.jsonl:51-102` |
+| 1 | Another device polls `session.transcript` after a tool batch to find the new steer row (W3, marked as inference; "untested" at the end). | On 1.0.5 it cannot: the row is not there until the turn ends. Newer versions store it during the turn (question 2). | `c-steer.jsonl:51-102` |
 | 2 | Without `client.capabilities {server_requests:true}`, "approvals are withdrawn" (W5, (b)). | A client that sends neither `client.hello` nor `client.capabilities` still gets `approval.request`, can answer it, and the turn goes on. Sudo, secret and batch questions, the actual server requests, were not provoked. | `f-approval.jsonl:91`, `:95` |
 | 3 | Messaging sessions are excluded by allowing the sources `desktop, gui, tui, cli, acp` (W1). | A session created with `source:"gui"` is stored as `source:"local"`, `created_source:"desktop"`. **That allowlist would hide every session Ortzi creates.** `session.active_list` says `gui` for the live ones and `local` for the idle bot chat. | `a-sign-in.jsonl:11`, `:14`; `i-working-state.jsonl:27` |
 | 4 | `session.list {scope:"stored"}` gives `source, running, workspace, cwd, pinned` and drops hidden sessions (W1). | `scope:"stored"` returned **no rows** for these sessions. The default (live) scope returns them with `id, message_count, model, running, session_id, source, started_at, title` only, the hidden `Bot Chat` included. Closed and legacy sessions were not tried. REST `/api/profiles/sessions` does drop hidden ones and has `cwd` and `workspace`. | `a-sign-in.jsonl:11`, `:13`, `:14` |

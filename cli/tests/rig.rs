@@ -814,6 +814,71 @@ async fn the_skills_and_a_command_of_a_rig_gateway() {
     }
 }
 
+/// The bubbles of a chat: what was said, without the lines about steps.
+fn bubbles(shell: &Shell, id: &str) -> Vec<String> {
+    let mut lines = shell.lines(id);
+    lines.retain(|line| !line.starts_with("worked: "));
+    lines
+}
+
+/// Opens a session that another device has just made, once it is listed here.
+async fn open_listed(shell: &mut Shell, id: &str) {
+    let made = Instant::now();
+    let params = json!({"conversationId": id});
+    while shell.ask("openConversation", params.clone()).await.is_err() {
+        assert!(made.elapsed() < PATIENCE, "{id} was never listed");
+        shell.listen(Duration::from_millis(500)).await;
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "needs a rig: just core-rig-test"]
+async fn a_steer_of_one_device_shows_on_the_others_of_a_rig_gateway() {
+    let rig = Rig::up();
+    let mut steers = Shell::start(&rig.url, &rig.token).await;
+    let mut watches = Shell::start(&rig.url, &rig.token).await;
+    let place = json!({"botId": "alpha", "projectId": null});
+    let id = steers.new_session(&place, "[[stream 200 0.2]]").await;
+    let streams = |s: &Shell| {
+        let lines = bubbles(s, &id);
+        lines.last().is_some_and(|l| l.starts_with("replying: "))
+    };
+    steers.until("the reply streams", streams).await;
+    open_listed(&mut watches, &id).await;
+    watches.until("the reply streams", streams).await;
+
+    // A steer that ends the reply: the gateway stores it as a message like any other.
+    let steer = "[[tool 12 | Handing over.]] [[say Done.]]";
+    steers.intent("send", &id, json!({"text": steer})).await;
+    let split = [format!("steer: {steer}"), "reply: Handing over.".into()];
+    let shows_split = |s: &Shell| bubbles(s, &id).windows(2).any(|two| two == split);
+    steers.until("the steer", shows_split).await;
+
+    // Opened while the turn runs, and open all along.
+    let mut opens = Shell::start(&rig.url, &rig.token).await;
+    open_listed(&mut opens, &id).await;
+    opens.until("the steer", shows_split).await;
+    watches.until("the steer", shows_split).await;
+    assert!(opens.conversation(&id).composer.turn_running);
+    let during = bubbles(&steers, &id);
+    println!("while the turn runs: {during:#?}");
+    assert_eq!(bubbles(&opens, &id), during);
+    assert_eq!(bubbles(&watches, &id), during);
+
+    for shell in [&mut steers, &mut watches, &mut opens] {
+        shell
+            .until("the end", |s| {
+                over(s.conversation(&id)) && bubbles(s, &id).contains(&"reply: Done.".into())
+            })
+            .await;
+    }
+    let after = bubbles(&steers, &id);
+    println!("after the turn: {after:#?}");
+    assert_eq!(after[..during.len()], during);
+    assert_eq!(bubbles(&opens, &id), after);
+    assert_eq!(bubbles(&watches, &id), after);
+}
+
 #[tokio::test(flavor = "multi_thread")]
 #[ignore = "needs a rig: just core-rig-test"]
 async fn a_bot_of_a_rig_gateway_messages_another_one() {

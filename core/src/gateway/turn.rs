@@ -6,7 +6,7 @@ use std::ops::Range;
 use std::time::Instant;
 
 use super::dm::Asked;
-use super::map::{self, Part, Stored};
+use super::map::{self, Kept, Part, Stored, StoredSteer};
 use super::notes;
 use super::silent;
 use super::subagents::{Delegation, Report};
@@ -52,6 +52,8 @@ pub(super) struct Cut {
     unheld: bool,
     /// When the first text below it arrived.
     below_ms: Option<i64>,
+    /// A steer that was not sent from here, which the rows showed.
+    from_rows: bool,
 }
 
 impl Cut {
@@ -61,7 +63,11 @@ impl Cut {
 
     /// How many of `saved`, the entries of the rows of its turn, were stored when it was made.
     fn held_of(&self, saved: &[Stored]) -> usize {
-        let later = |row: &Stored| matches!(row, Stored::Said(id, ..) if *id > self.above_row);
+        // Of a steer that the rows showed, they also say which calls came after it.
+        let later = |row: &Stored| match row {
+            Stored::Said(id, ..) => *id > self.above_row,
+            Stored::Called(id, _) => self.from_rows && *id > self.above_row,
+        };
         let past = saved.iter().position(later).unwrap_or(saved.len());
         past + usize::from(self.unheld)
     }
@@ -104,6 +110,8 @@ pub(super) struct Turn {
     one_shot: bool,
     /// Something of the turn did not reach this device.
     missed: bool,
+    /// Events of it are gone for good, and no full text of what they held is to come.
+    lost: bool,
     /// How many steps were heard when events were last lost.
     steps_before_loss: usize,
     pub cuts: Vec<Cut>,
@@ -163,6 +171,7 @@ impl Turn {
             ends: BTreeSet::new(),
             one_shot: false,
             missed: false,
+            lost: false,
             steps_before_loss: 0,
             cuts: Vec::new(),
             places: Vec::new(),
@@ -247,9 +256,12 @@ impl Turn {
 
     /// Whether the stored rows have to say what the bot said before: something of the turn did
     /// not reach this device, and no full text of it is to come. That is so in a one-shot turn,
-    /// and in a turn that was not heard from its start, which may be one.
+    /// in a turn that was not heard from its start, which may be one, and once events are gone
+    /// of a turn that another device steers: what it said after a steer shows below it.
     pub fn needs_rows(&self) -> bool {
-        self.missed && (self.one_shot || !self.heard_from_start())
+        let steered_elsewhere = || self.cuts.iter().any(|cut| cut.from_rows);
+        self.missed
+            && (self.one_shot || !self.heard_from_start() || self.lost && steered_elsewhere())
     }
 
     /// The bot starts subagents, here. Told again, the call stays where it was.
@@ -354,7 +366,7 @@ impl Turn {
                     };
                     above = next.map(|(number, s)| (*number, s.text.len())).or(above);
                 }
-                Stored::Called(call) => {
+                Stored::Called(_, call) => {
                     if self.calls().all(|held| held.call_id != call.call_id) {
                         let cuts = self.cuts.iter();
                         let cuts = cuts.filter(|c| Some((c.segment, c.at)) <= above).count();
@@ -411,7 +423,7 @@ impl Turn {
     fn rows_above(&self, number: usize, cut: &Cut, saved: &[Stored], through: usize) -> usize {
         let heard_below = |row: &Stored| {
             let mut below = self.places.iter().filter(|place| place.cuts > number);
-            matches!(row, Stored::Called(call)
+            matches!(row, Stored::Called(_, call)
                 if below.any(|place| place.call.call_id == call.call_id))
         };
         let end = saved.iter().position(heard_below).unwrap_or(saved.len());
@@ -453,7 +465,7 @@ impl Turn {
             }
         }
         let heard = saved.iter().rposition(
-            |row| matches!(row, Stored::Called(call) if calls.contains(&call.call_id.as_str())),
+            |row| matches!(row, Stored::Called(_, call) if calls.contains(&call.call_id.as_str())),
         );
         *through = next.max(heard.map_or(0, |at| at + 1));
         stood
@@ -500,7 +512,7 @@ impl Turn {
                         parts.extend(message(*time_ms, text, false));
                     }
                 }
-                Stored::Called(call) => parts.push(Part::Called(call)),
+                Stored::Called(_, call) => parts.push(Part::Called(call)),
             }
         }
         let mut places = places.peekable();
@@ -560,7 +572,7 @@ impl Turn {
         let shown_calls: Vec<&str> = saved
             .iter()
             .filter_map(|row| match row {
-                Stored::Called(call) => Some(call.call_id.as_str()),
+                Stored::Called(_, call) => Some(call.call_id.as_str()),
                 Stored::Said(..) => None,
             })
             .collect();
@@ -627,7 +639,87 @@ impl Turn {
             above_row,
             unheld,
             below_ms: None,
+            from_rows: false,
         });
+    }
+
+    /// Takes a steer that the rows show, unless it is one that was sent from here. Taken before,
+    /// it is placed again: more of the reply may have arrived since.
+    pub fn take_steer(&mut self, steer: &StoredSteer, kept: &Kept) {
+        let stored_as = steer.stored_as();
+        if stored_as == Some(self.submission_id.as_str()) {
+            return;
+        }
+        let sent_here = |cut: &Cut| {
+            let named = stored_as.is_some() && cut.stored_as.as_deref() == stored_as;
+            let unnamed = cut.stored_as.is_none() || stored_as.is_none();
+            let text = cut.text();
+            !cut.from_rows && cut.is_steer() && (named || unnamed && steer.reads_as(text))
+        };
+        if self.cuts.iter().any(sent_here) {
+            return;
+        }
+        let item = steer.bubble(kept);
+        self.uncut(&item.id);
+
+        let above_row = steer.row_id - 1;
+        let mut position = self.after_said(&steer.said_before);
+        // Not above a steer that was stored before it.
+        let before = self.cuts.iter().rfind(|c| c.above_row < above_row);
+        position = position.max(before.map_or_else(Default::default, |c| (c.segment, c.at)));
+        let later = |c: &Cut| (c.segment, c.at, c.above_row) > (position.0, position.1, above_row);
+        let at = self.cuts.iter().position(later).unwrap_or(self.cuts.len());
+        for place in &mut self.places {
+            if place.cuts > at || place.cuts == at && place.above > Some(position) {
+                place.cuts += 1;
+            }
+        }
+        let cut = Cut {
+            below_ms: Some(item.time_ms),
+            item,
+            stored_as: stored_as.map(str::to_string),
+            segment: position.0,
+            at: position.1,
+            above_row,
+            unheld: false,
+            from_rows: true,
+        };
+        self.cuts.insert(at, cut);
+    }
+
+    /// Where the text of these stored messages ends in what streamed here. A segment may go on
+    /// after one of them: the gateway goes on in it after a steer that ended a reply.
+    fn after_said(&self, said: &[&str]) -> (Offset, usize) {
+        let mut position = (Offset::default(), 0);
+        let end = ((u32::MAX, usize::MAX), usize::MAX);
+        for saved in said.iter().map(|saved| saved.trim()) {
+            let mut parts = self
+                .parts_between(position, end)
+                .filter(|(_, _, text)| !text.trim().is_empty());
+            let end_of = |(number, segment, text): (Offset, &Segment, &str)| {
+                let start = if number == position.0 { position.1 } else { 0 };
+                let lead = text.len() - text.trim_start().len();
+                if let Some(rest) = text.trim_start().strip_prefix(saved)
+                    && (rest.trim().is_empty() || rest.trim_start_matches(' ').starts_with('\n'))
+                {
+                    return Some((number, start + lead + saved.len()));
+                }
+                let complete = segment.whole || self.complete(number);
+                let begun = complete && saved.starts_with(text.trim());
+                begun.then_some((number, start + text.len()))
+            };
+            // With nothing missed, a message that reads otherwise is still the next one.
+            let next = match self.missed {
+                true => parts.find_map(end_of),
+                false => parts.next().map(|part| {
+                    let (number, _, text) = part;
+                    let start = if number == position.0 { position.1 } else { 0 };
+                    end_of(part).unwrap_or((number, start + text.len()))
+                }),
+            };
+            position = next.unwrap_or(position);
+        }
+        position
     }
 
     /// The gateway said under which submission id it stores a steer.
@@ -733,6 +825,7 @@ impl Turn {
     /// none before it, so so much happened in between that the message was complete.
     pub fn lose(&mut self) {
         self.missed = true;
+        self.lost = true;
         self.steps_before_loss = self.steps.len();
         self.ends.insert(self.heard_to);
     }

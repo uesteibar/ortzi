@@ -270,6 +270,8 @@ pub(crate) enum Signal {
     },
     /// The model that the session holds does not answer: another one does.
     FellBack(Box<Notice>),
+    /// The model is asked again. What was said to the turn meanwhile is stored by then.
+    Stepped,
     Other,
 }
 
@@ -518,6 +520,7 @@ impl Event {
             "message.delta" => Signal::Delta(read(&self.payload)),
             "message.interim" => Signal::Interim(read(&self.payload)),
             "message.complete" => Signal::Complete(read(&self.payload)),
+            "agent.step" => Signal::Stepped,
             "tool.generating" => Signal::ToolComing,
             "tool.start" => {
                 let tool: Tool = read(&self.payload);
