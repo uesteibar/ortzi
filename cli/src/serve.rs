@@ -4,15 +4,18 @@
 use std::collections::{HashMap, HashSet};
 use std::io;
 use std::net::Ipv4Addr;
+use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use futures_util::{SinkExt, StreamExt};
 use ortzi_core::bridge::Call;
+use ortzi_core::keep::{self, FileOf, Kept};
 use ortzi_core::{
     Conversation, ConversationPatch, CoreListener, FoundMessages, ModelPrefs, OrtziCore,
     OrtziError, Push, Roster,
 };
+use serde::Deserialize;
 use serde_json::{Value, json};
 use tokio::net::{TcpListener, TcpStream};
 use tokio::sync::mpsc::{UnboundedSender, unbounded_channel};
@@ -175,6 +178,44 @@ fn run(
     }
 }
 
+/// What the desktop app does with the files of a message, for a page in a browser. Nothing opens
+/// here: a file that would is got, and that is all.
+struct Desk {
+    kept: Kept,
+    saved: PathBuf,
+}
+
+/// The commands of the desktop app about files. They are not part of the seam.
+#[derive(Deserialize)]
+#[serde(tag = "method", content = "params", rename_all = "camelCase")]
+enum FileCall {
+    OpenFile(FileOf),
+    SaveFile(FileOf),
+}
+
+impl Desk {
+    fn new(saved: Option<PathBuf>) -> Self {
+        let own = std::env::temp_dir().join(format!("ortzi-serve-{}", std::process::id()));
+        Self {
+            kept: Kept::new(own.join("opened")),
+            saved: saved.unwrap_or_else(|| own.join("saved")),
+        }
+    }
+
+    fn run(&self, core: &OrtziCore, call: FileCall) -> Result<Value, OrtziError> {
+        match call {
+            FileCall::OpenFile(of) => self.kept.get_to_open(core, &of)?,
+            FileCall::SaveFile(of) => {
+                let got = self.kept.get(core, &of)?;
+                keep::put(&got, &self.saved).map_err(|error| OrtziError::Refused {
+                    reason: error.to_string(),
+                })?
+            }
+        };
+        Ok(Value::Null)
+    }
+}
+
 /// The response to one request, with the request's `id`.
 fn respond(request: &Value, answer: Result<Value, OrtziError>) -> String {
     let id = &request["id"];
@@ -215,7 +256,7 @@ fn greet(request: &Request, response: Response) -> Result<Response, ErrorRespons
     }
 }
 
-async fn client(stream: TcpStream, core: Arc<OrtziCore>, hub: Arc<Hub>) {
+async fn client(stream: TcpStream, core: Arc<OrtziCore>, hub: Arc<Hub>, desk: Arc<Desk>) {
     let limits = WebSocketConfig::default()
         .max_message_size(Some(LARGEST_REQUEST))
         .max_frame_size(Some(LARGEST_REQUEST));
@@ -239,8 +280,17 @@ async fn client(stream: TcpStream, core: Arc<OrtziCore>, hub: Arc<Hub>) {
     while let Some(Ok(message)) = stream.next().await {
         if let Message::Text(message) = message {
             let request: Value = serde_json::from_str(&message).unwrap_or(Value::Null);
-            // The next call can end this one: it must not wait for it.
-            if let Ok(call @ Call::FindOlder { .. }) = Call::parse(&request) {
+            if let Ok(call) = serde_json::from_value::<FileCall>(request.clone()) {
+                let (core, desk, outbox) = (core.clone(), desk.clone(), outbox.clone());
+                tokio::task::spawn_blocking(move || {
+                    let _ = outbox.send(respond(&request, desk.run(&core, call)));
+                });
+                continue;
+            }
+            // The next call can end this one, or does not need it: it must not wait for it.
+            if let Ok(call @ (Call::FindOlder { .. } | Call::Picture { .. })) =
+                Call::parse(&request)
+            {
                 let (begun, outbox) = (call.begin(&core), outbox.clone());
                 tokio::task::spawn_blocking(move || {
                     let _ = outbox.send(respond(&request, begun.finish()));
@@ -262,6 +312,7 @@ async fn client(stream: TcpStream, core: Arc<OrtziCore>, hub: Arc<Hub>) {
 /// Serves the core that `open` gives until the process ends.
 pub async fn serve(
     port: u16,
+    files: Option<PathBuf>,
     open: impl FnOnce(Arc<dyn CoreListener>) -> Result<Arc<OrtziCore>, String>,
 ) -> Result<(), String> {
     let io = |error: io::Error| error.to_string();
@@ -270,9 +321,10 @@ pub async fn serve(
         .map_err(io)?;
     let hub = Arc::new(Hub::default());
     let core = open(hub.clone())?;
+    let desk = Arc::new(Desk::new(files));
     println!("listening on ws://{}", listener.local_addr().map_err(io)?);
     loop {
         let (stream, _) = listener.accept().await.map_err(io)?;
-        tokio::spawn(client(stream, core.clone(), hub.clone()));
+        tokio::spawn(client(stream, core.clone(), hub.clone(), desk.clone()));
     }
 }

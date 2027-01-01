@@ -428,6 +428,7 @@ impl Turn {
             (!markdown.is_empty()).then(|| {
                 let body = ItemBody::Reply {
                     markdown: markdown.to_string(),
+                    parts: Vec::new(),
                     streaming,
                     to: replies_to.take(),
                 };

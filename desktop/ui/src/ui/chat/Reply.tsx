@@ -1,13 +1,13 @@
 // A reply's markdown as HTML. The HTML carries no handler: a press on the copy of a code block is
 // heard here, and so is the check that says the code was copied.
 import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState, type MouseEvent } from 'react';
-import { COPY_MARK, replyHtml } from './markdown';
+import { COPY_MARK, replyHtml, type Words } from './markdown';
 
 /** How long the check stands in the place of the copy icon. */
 const COPIED_MS = 1500;
 const BUTTONS = `button[data-copy="${COPY_MARK}"]`;
 
-export const Reply = memo(function Reply({ body }: { body: { markdown: string } }) {
+export const Reply = memo(function Reply({ body }: { body: Words }) {
   const html = replyHtml(body);
   // One object for one text: React writes the HTML again for every new one.
   const inner = useMemo(() => ({ __html: html }), [html]);

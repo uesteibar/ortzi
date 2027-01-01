@@ -105,6 +105,14 @@ export function installTauri(page: Page, app: FakeApp) {
           };
         }));
 
+      const ask = async (call: Json) => {
+        const open = await core();
+        lastId += 1;
+        const id = lastId;
+        open.send(JSON.stringify({ id, ...call }));
+        return new Promise<Json>((done, fail) => waiting.set(id, { done, fail }));
+      };
+
       const commands: Record<string, (args: Json) => unknown> = {
         session_status: () => ({ ...read(), keychain }),
         session_connect: async ({ address, token }) => {
@@ -162,12 +170,11 @@ export function installTauri(page: Page, app: FakeApp) {
         },
         'plugin:window|is_fullscreen': () => fullScreen,
         'plugin:event|unlisten': () => null,
+        // The dev bridge stands in for what the app does with a file.
+        open_file: (of) => ask({ method: 'openFile', params: of }),
+        save_file: (of) => ask({ method: 'saveFile', params: of }),
         core_call: async ({ call }) => {
-          const open = await core();
-          lastId += 1;
-          const id = lastId;
-          open.send(JSON.stringify({ id, ...call }));
-          const result = await new Promise<Json>((done, fail) => waiting.set(id, { done, fail }));
+          const result = await ask(call);
           if (unlisted && call.method === 'draft') {
             Object.assign(result.composer, { modelId: '', modelName: '' });
           }

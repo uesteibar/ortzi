@@ -2,6 +2,7 @@ mod approvals;
 mod begun;
 mod behaviour;
 mod bindings;
+mod bot_files;
 mod changes;
 mod connection;
 mod faces;

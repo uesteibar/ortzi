@@ -12,12 +12,11 @@ use super::turn::{Turn, not_sent};
 use super::wire::Row;
 use super::words::words;
 use crate::backend::Attached;
-use crate::picture::Picture;
 use crate::state::Bot;
 use crate::steps::{self, Work, Worked};
-use crate::view::{FileKind, FileRef, Item, ItemBody, STAYED_SILENT};
+use crate::view::{FileRef, Item, ItemBody, STAYED_SILENT};
 
-const USER: &str = "user";
+pub(super) const USER: &str = "user";
 const ASSISTANT: &str = "assistant";
 const UNSHOWN_KINDS: [&str; 3] = ["hidden", "internal_notification", "failed_turn"];
 
@@ -378,6 +377,7 @@ pub(crate) fn peer_item(id: String, time_ms: i64, peer: &Peer, bots: &[Bot]) -> 
         body: ItemBody::Peer {
             from: dm::sender(bots, peer),
             markdown: peer.markdown.to_string(),
+            parts: Vec::new(),
         },
     }
 }
@@ -388,7 +388,11 @@ pub(crate) fn end_items(id: &str, time_ms: i64, ends: Ends, bots: &[Bot]) -> Vec
     let answers = ends.answers.into_iter().map(|answer| {
         let from = dm::shown(bots, &answer.to);
         match answer.reply.filter(|markdown| !silent::is_silent(markdown)) {
-            Some(markdown) => ItemBody::Peer { from, markdown },
+            Some(markdown) => ItemBody::Peer {
+                from,
+                markdown,
+                parts: Vec::new(),
+            },
             None => ItemBody::Receipt {
                 text: format!("{NO_REPLY_FROM}{from}"),
             },
@@ -452,42 +456,6 @@ impl Kept {
         let others = others.map(|r| attach::referred(r).unwrap_or(r));
         let keys = pictures.chain(others).map(str::to_string);
         self.files.extend(keys.zip(attached.files.iter().cloned()));
-    }
-
-    /// The pictures that the stored messages of `rows` name and that nothing is known of. Each
-    /// is given once: from now on it is known by what its path tells.
-    pub fn unseen_pictures(&mut self, rows: &BTreeMap<i64, Row>) -> Vec<String> {
-        let mut unseen = Vec::new();
-        for row in rows.values().filter(|row| row.role == USER) {
-            let (_, named) = attach::parts(row.text.as_deref().unwrap_or_default());
-            for file in named.into_iter().filter(|file| file.picture) {
-                if !self.files.contains_key(file.key()) {
-                    self.files.insert(file.key().to_string(), file.file_ref());
-                    unseen.push(file.path);
-                }
-            }
-        }
-        unseen
-    }
-
-    /// What the gateway served of one of them. False: nothing is known of it any more.
-    pub fn pictured(&mut self, path: &str, picture: &Picture) -> bool {
-        let Some(file) = self.files.get_mut(attach::key(path, true)) else {
-            return false;
-        };
-        file.image = Some(picture.image_ref());
-        file.size_bytes = Some(picture.bytes.len() as u64);
-        true
-    }
-
-    /// Their content is held no more: they are unseen again, and are asked for with the rows.
-    pub fn forget_pictures(&mut self) {
-        self.files.retain(|_, file| file.kind != FileKind::Image);
-    }
-
-    /// It could not be asked for: it is unseen again.
-    pub fn not_asked(&mut self, path: &str) {
-        self.files.remove(attach::key(path, true));
     }
 
     fn mark(
@@ -815,6 +783,7 @@ pub(crate) fn items(
                 if !silent::is_silent(stored) {
                     let body = ItemBody::Reply {
                         markdown: stored.trim().to_string(),
+                        parts: Vec::new(),
                         streaming: false,
                         to: None,
                     };
@@ -922,7 +891,7 @@ mod tests {
                 }
                 ItemBody::Reply { markdown, .. } => format!("reply: {markdown}"),
                 ItemBody::Receipt { text } => format!("receipt: {text}"),
-                ItemBody::Peer { from, markdown } => format!("peer {from}: {markdown}"),
+                ItemBody::Peer { from, markdown, .. } => format!("peer {from}: {markdown}"),
                 ItemBody::Ran { command, line, .. } => format!("ran {command}: {line}"),
                 ItemBody::Subagents { subagents, .. } => format!("{} subagents", subagents.len()),
                 ItemBody::Worked { line, .. } => format!("worked: {line}"),

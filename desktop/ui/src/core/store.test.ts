@@ -9,6 +9,7 @@ import type {
   Draft,
   Item,
   ModelPrefs,
+  Part,
   Push,
   Roster,
 } from './types';
@@ -28,6 +29,7 @@ function fakeCore(pins?: () => readonly string[], models?: ModelStore) {
       if (refused.has(`${call.method} ${id}`)) return Promise.reject(new Error('Not found'));
       return Promise.resolve(answers[call.method] ?? null);
     },
+    file: () => Promise.resolve(),
   };
   const store = createCoreStore(transport, pins, models);
   return {
@@ -46,7 +48,7 @@ function fakeCore(pins?: () => readonly string[], models?: ModelStore) {
 const reply = (id: string, markdown: string): Item => ({
   id,
   timeMs: 1,
-  body: { type: 'reply', markdown, streaming: true, to: null },
+  body: { type: 'reply', markdown, streaming: true, to: null, parts: [] },
 });
 
 function conversation(id: string, items: Item[], revision = 1): Conversation {
@@ -143,6 +145,25 @@ describe('patches', () => {
     expect(markdownOf(after.items[1])).toBe('Hello');
     expect(after.items[0]).toBe(before.items[0]);
     expect(after.queue).toBe(before.queue);
+  });
+
+  it('appends streamed text to the last words of a reply with a picture in it', () => {
+    const parts: Part[] = [
+      { type: 'markdown', text: 'Before' },
+      { type: 'pictures', pictures: [] },
+      { type: 'markdown', text: 'Af' },
+    ];
+    const held = reply('i1', 'Before\n\nAf');
+    const core = opened([{ ...held, body: { ...held.body, parts } as Item['body'] }]);
+
+    core.push(patch(2, { type: 'textAppended', itemId: 'i1', text: 'ter' }));
+
+    const { body } = core.store.getState().conversation!.items[0]!;
+    const grown = body.type === 'reply' ? body.parts : [];
+    expect(grown).toEqual([...parts.slice(0, 2), { type: 'markdown', text: 'After' }]);
+    // What stands before it is not drawn again.
+    expect(grown[0]).toBe(parts[0]);
+    expect(grown[1]).toBe(parts[1]);
   });
 
   it('changes the words of the status line and single steps, and keeps the others', () => {

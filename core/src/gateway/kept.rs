@@ -2,7 +2,7 @@
 //! It holds what the list of bots needs and no more: no message, request, status, task, folder,
 //! quota, model or credential, and of the address only what tells one gateway from another.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashSet;
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
@@ -286,7 +286,6 @@ impl Roster {
                 held: Vec::new(),
                 held_queued: Vec::new(),
                 stored_preview: kept.line.unwrap_or_default(),
-                pictures: HashMap::new(),
                 tasks: Vec::new(),
                 subagents_run: false,
                 unsaid: true,

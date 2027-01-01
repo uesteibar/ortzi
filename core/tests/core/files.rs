@@ -286,10 +286,12 @@ fn a_picture_that_the_gateway_still_serves_is_fetched_again() {
         Some(data_url("image/png", PNG))
     );
 
-    // Both pictures are asked for once; the one it does not serve keeps its name.
-    gateway.called(READ_DATA_URL);
-    gateway.called(READ_DATA_URL);
+    // Both pictures are asked about once; the one that is gone keeps its name, and says so.
+    wait_for("the one that is gone", || {
+        said(&harness, CHAT)[1].1[0].gone.is_some()
+    });
     assert_eq!(said(&harness, CHAT)[1].1[0].image, None);
+    assert_eq!(gateway.calls(READ_DATA_URL), 1);
     assert_eq!(gateway.calls(READ_DATA_URL), 0);
     harness.core.open_conversation(CHAT.to_string()).unwrap();
     gateway.called("session.transcript");

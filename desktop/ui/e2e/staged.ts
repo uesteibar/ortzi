@@ -12,7 +12,7 @@ export const toEnd = (page: Page) =>
 export const reply = (id: string, markdown: string): Item => ({
   id,
   timeMs: 0,
-  body: { type: 'reply', markdown, streaming: false, to: null },
+  body: { type: 'reply', markdown, streaming: false, to: null, parts: [] },
 });
 export const replies = (name: string, count: number) =>
   Array.from({ length: count }, (_, i) => reply(`${name}${i}`, `Short ${name} ${i}.`));

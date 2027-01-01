@@ -196,7 +196,7 @@ class OrtziSubagentsTest {
 
     /** A quiet conversation that ends with [above] replies, the group and [below] replies. */
     private fun staged(group: Item, above: Int, below: Int) {
-        open("s_mer366")
+        open("s_mer342")
         val before = (1..above).map { reply("before_$it") }
         val after = (1..below).map { reply("after_$it") }
         apply((before + group + after).map { Change.ItemAdded(it) })

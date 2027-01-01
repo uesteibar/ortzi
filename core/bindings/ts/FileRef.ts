@@ -3,14 +3,30 @@ import type { FileKind } from "./FileKind";
 import type { ImageRef } from "./ImageRef";
 
 /**
- * A file of a message of his.
+ * A file of a message, his or a bot's.
  */
-export type FileRef = { name: string, mimeType: string, kind: FileKind, 
+export type FileRef = { 
 /**
- * Not known for every file that was sent from elsewhere.
+ * What an intent names it by, with its item. Equal files have the same one.
+ */
+id: string, 
+/**
+ * It has no folders and nothing that hides its ending.
+ */
+name: string, mimeType: string, kind: FileKind, 
+/**
+ * Not known until the gateway has said it.
  */
 sizeBytes: number | null, 
 /**
  * The picture, when the core can give it. Without one, show the name.
  */
-image: ImageRef | null, };
+image: ImageRef | null, 
+/**
+ * The system's app may open it. Any other file can be a program: it is only saved.
+ */
+opens: boolean, 
+/**
+ * Why it cannot be had, in words to show, such as "No longer on the gateway".
+ */
+gone: string | null, };

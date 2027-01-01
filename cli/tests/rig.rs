@@ -11,8 +11,8 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use ortzi_core::{
-    BotRow, Change, Conversation, FileRef, ItemBody, Mark, ModelList, ProjectRow, Push, Roster,
-    SessionRow, TaskKind,
+    BotRow, Change, Conversation, FileRef, ItemBody, Mark, ModelList, Part, ProjectRow, Push,
+    Roster, SessionRow, TaskKind,
 };
 use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
@@ -414,6 +414,118 @@ fn brief(files: &[FileRef]) -> Vec<(&str, Option<u64>, bool)> {
     parts
         .map(|f| (f.name.as_str(), f.size_bytes, f.image.is_some()))
         .collect()
+}
+
+/// A made-up picture of 600 by 1200.
+const PHONE: &[u8] = include_bytes!("../../core/src/fixture/board/phone.png");
+
+/// The reply that names files, once the gateway has said what each of them is.
+fn with_files(conversation: &Conversation) -> Option<(&str, &[Part])> {
+    let named = |part: &Part| !matches!(part, Part::Markdown { .. });
+    let known = |part: &Part| match part {
+        Part::File { file } => file.size_bytes.is_some() || file.gone.is_some(),
+        Part::Pictures { pictures } => pictures.iter().all(|f| f.image.is_some()),
+        Part::Markdown { .. } => true,
+        Part::Unloaded { .. } => false,
+    };
+    conversation.items.iter().find_map(|item| match &item.body {
+        ItemBody::Reply { parts, .. } if parts.iter().any(named) && parts.iter().all(known) => {
+            Some((item.id.as_str(), &parts[..]))
+        }
+        _ => None,
+    })
+}
+
+/// One line for each part, without an id.
+fn told(parts: &[Part]) -> Vec<String> {
+    let file = |f: &FileRef| {
+        let size = f.image.as_ref().map(|i| (i.width, i.height));
+        format!("{} {:?} {size:?} {:?}", f.name, f.size_bytes, f.gone)
+    };
+    let line = |part: &Part| match part {
+        Part::Markdown { text } => text.clone(),
+        Part::Pictures { pictures } => {
+            format!(
+                "pictures: {:?}",
+                pictures.iter().map(file).collect::<Vec<_>>()
+            )
+        }
+        Part::File { file: f } => format!("file: {}", file(f)),
+        Part::Unloaded { label, .. } => format!("not there: {label}"),
+    };
+    parts.iter().map(line).collect()
+}
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "needs a rig: just core-rig-test"]
+async fn the_files_of_a_bot_show_alike_to_everyone_and_are_got_from_a_rig_gateway() {
+    let rig = Rig::up();
+    let made = rig.home.join("made");
+    let saved = rig.home.join("saved");
+    std::fs::create_dir_all(&made).unwrap();
+    let plan: Vec<u8> = (0..300_000).map(|n| (n % 251) as u8).collect();
+    std::fs::write(made.join("the phone.png"), PHONE).unwrap();
+    std::fs::write(made.join("the plan.csv"), &plan).unwrap();
+    std::fs::write(made.join(".env"), "MADE=up").unwrap();
+    let at = made.to_str().unwrap();
+    // The tool keeps the turn open: another client comes in the middle.
+    let text = format!(
+        "[[tool 6|Here it is:\n\nMEDIA:{at}/the phone.png\n\nThe plan is \
+         MEDIA:{at}/the plan.csv and ready.\n\nMEDIA:{at}/gone.pdf\nMEDIA:{at}/.env]] [[say Good.]]"
+    );
+    let save = ["--files", saved.to_str().unwrap()];
+    let mut live = Shell::start_with(&rig.url, &rig.token, &save).await;
+    let place = json!({"botId": "alpha", "projectId": null});
+    let id = live.new_session(&place, &text).await;
+    let shows = |s: &Shell| with_files(s.conversation(&id)).is_some();
+    live.until("the files, live", shows).await;
+    let mut middle = Shell::start(&rig.url, &rig.token).await;
+    middle.open(&id).await;
+    middle
+        .until("the files, in the middle", |s| {
+            shows(s) && turn_ran(s.conversation(&id))
+        })
+        .await;
+    live.until("the end", |s| over(s.conversation(&id))).await;
+    let mut later = Shell::start(&rig.url, &rig.token).await;
+    later.open(&id).await;
+    later.until("the files, from history", shows).await;
+
+    let (item, parts) = with_files(live.conversation(&id)).unwrap();
+    println!("parts: {:#?}", told(parts));
+    assert_eq!(
+        told(parts),
+        [
+            "Here it is:",
+            "pictures: [\"the phone.png Some(9241) Some((600, 1200)) None\"]",
+            "The plan is the plan.csv and ready.",
+            "file: the plan.csv Some(300000) None None",
+            "file: gone.pdf None None Some(\"No longer on the gateway\")",
+            "file: .env None None Some(\"The gateway does not give it out\")",
+        ]
+    );
+    assert_eq!(with_files(middle.conversation(&id)).unwrap().1, parts);
+    assert_eq!(with_files(later.conversation(&id)).unwrap().1, parts);
+
+    let files: Vec<FileRef> = parts
+        .iter()
+        .flat_map(|part| match part {
+            Part::Pictures { pictures } => pictures.clone(),
+            Part::File { file } => vec![file.clone()],
+            _ => Vec::new(),
+        })
+        .collect();
+    let of = |file: &FileRef| json!({"conversationId": id, "itemId": item, "fileId": file.id});
+    let wanted: Vec<Value> = files.iter().map(of).collect();
+    for file in &wanted[..2] {
+        live.ask("saveFile", file.clone()).await.expect("the file");
+    }
+    assert!(std::fs::read(saved.join("the plan.csv")).unwrap() == plan);
+    assert!(std::fs::read(saved.join("the phone.png")).unwrap() == PHONE);
+    for file in &wanted[2..] {
+        live.ask("saveFile", file.clone()).await.unwrap_err();
+    }
+    assert_eq!(std::fs::read_dir(&saved).unwrap().count(), 2);
 }
 
 #[tokio::test(flavor = "multi_thread")]

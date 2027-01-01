@@ -310,6 +310,19 @@ impl Rest {
         auth::read(self.call(Verb::GET, url, None, None, TIMEOUT).await?).await
     }
 
+    /// Reads `path` like `get_with`, for a caller that takes the answer as it is: its status, and
+    /// its body bit by bit within `patience`.
+    pub async fn open(
+        &self,
+        path: &str,
+        query: &[(&str, &str)],
+        patience: Duration,
+    ) -> Result<reqwest::Response, LinkError> {
+        let mut url = self.url(path)?;
+        url.query_pairs_mut().extend_pairs(query);
+        self.call(Verb::GET, url, None, None, patience).await
+    }
+
     /// Posts JSON. `path` has no query of its own. A large body is given longer than `TIMEOUT`.
     pub async fn post<T: DeserializeOwned>(
         &self,
