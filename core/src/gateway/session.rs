@@ -2113,6 +2113,7 @@ impl Sessions {
         let free_ms = thread.free_ms;
         let mut read = false;
         let mut guard = None;
+        let mut failed_live = false;
         match signal {
             Signal::TurnStarted {
                 admission_id,
@@ -2300,6 +2301,7 @@ impl Sessions {
                                 Some(line) => {
                                     turn.failed = Some(line);
                                     turn.heard_ms = now_ms;
+                                    failed_live = true;
                                 }
                                 None => turn.finish(&text.unwrap_or_default(), now_ms),
                             }
@@ -2391,6 +2393,16 @@ impl Sessions {
             }
         }
         self.compose(world, id);
+        // The line of the turn that failed just now: the last one, in the reply that ran.
+        if failed_live && let Some(conv) = world.conv(id) {
+            let line = conv
+                .items
+                .iter()
+                .rfind(|i| matches!(i.body, ItemBody::Failed { .. }));
+            if let Some(line) = line.map(|line| line.id.clone()) {
+                world.came.push((id.to_string(), line));
+            }
+        }
         self.say_fallback(world, id);
         read
     }

@@ -329,7 +329,7 @@ fn a_plain_turn_streams_into_one_reply_and_ends_as_the_store_has_it() {
             now.status.is_none() && harness.replay(&id).0 == now
         });
 
-        // His bubble, the status line, the reply that grows, the end.
+        // His bubble, named as come first, the status line, the reply that grows, the end.
         let mut seen = Vec::new();
         for patch in harness.patches(&id) {
             let what = match patch.change {
@@ -349,6 +349,7 @@ fn a_plain_turn_streams_into_one_reply_and_ends_as_the_store_has_it() {
                     status.map_or("no status".to_string(), |s| s.text)
                 }
                 Change::StatusSaid { text, .. } => text,
+                Change::CameChanged { .. } => "came".to_string(),
                 Change::ComposerChanged { composer } => {
                     format!("turn running {}", composer.turn_running)
                 }
@@ -363,6 +364,7 @@ fn a_plain_turn_streams_into_one_reply_and_ends_as_the_store_has_it() {
         assert_eq!(
             seen,
             [
+                "came",
                 "his bubble",
                 "Starting",
                 "Working",

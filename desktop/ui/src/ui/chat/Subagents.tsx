@@ -7,6 +7,7 @@ import { elapsed } from '../format';
 import { Mark } from '../Mark';
 import { useNow } from '../useNow';
 import { Said } from './Parts';
+import { Fold } from '../Fold';
 
 type Group = Extract<Item['body'], { type: 'subagents' }>;
 
@@ -79,15 +80,13 @@ function SubagentRow({ itemId, subagent, open, onPress }: RowProps) {
         <span className="ag-t">{joined([ENDS[state], time], ' · ')}</span>
         <ChevronRight size={13} />
       </button>
-      {open && (
-        <div className="peer-body ag-b">
-          {found === null ? (
-            <p className="ag-d">{task}</p>
-          ) : (
-            <Said itemId={itemId} body={{ markdown: found, parts }} />
-          )}
-        </div>
-      )}
+      <Fold open={open} className="peer-body ag-b">
+        {found === null ? (
+          <p className="ag-d">{task}</p>
+        ) : (
+          <Said itemId={itemId} body={{ markdown: found, parts }} />
+        )}
+      </Fold>
     </div>
   );
 }

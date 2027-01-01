@@ -6,9 +6,11 @@ import type { Task } from '../../core/types';
 import { useCore, useCoreStore } from '../core';
 import { elapsed } from '../format';
 import { Mark } from '../Mark';
+import { DROPS, useLeave, whileFolds } from '../motion';
 import { stops } from '../screen';
 import { useEscape } from '../useEscape';
 import { useNow } from '../useNow';
+import { Fold } from '../Fold';
 
 const KINDS: Record<Task['kind'], { name: string; Icon: typeof Bot; full: string }> = {
   process: { name: 'Terminal', Icon: SquareTerminal, full: 'command' },
@@ -66,7 +68,8 @@ function TaskItem({ task }: { task: Task }) {
   const row = useRef<HTMLLIElement>(null);
   // Opened text comes into view. A row taller than the list starts at its line. It does not glide.
   useLayoutEffect(() => {
-    if (open) row.current!.scrollIntoView({ block: 'nearest' });
+    const own = row.current!;
+    if (open) return whileFolds(own, () => own.scrollIntoView({ block: 'nearest' }));
   }, [open]);
   // The focus of a task that ends goes to the row beside it.
   useLayoutEffect(() => {
@@ -130,14 +133,12 @@ function TaskItem({ task }: { task: Task }) {
           </button>
         )}
       </div>
-      {open && (
-        <>
-          <div className={`task-full ${task.kind}`} role="group" aria-label={`Full ${full}`} tabIndex={0}>
-            {task.detail}
-          </div>
-          {task.detailCut && <p className="task-note">The gateway sent only the start</p>}
-        </>
-      )}
+      <Fold open={open}>
+        <div className={`task-full ${task.kind}`} role="group" aria-label={`Full ${full}`} tabIndex={0}>
+          {task.detail}
+        </div>
+        {task.detailCut && <p className="task-note">The gateway sent only the start</p>}
+      </Fold>
     </li>
   );
 }
@@ -163,6 +164,7 @@ function TaskPopover({
   onClose(): void;
 }) {
   const popover = useRef<HTMLDivElement>(null);
+  const leaving = useLeave(DROPS, () => true, popover);
   useEscape(true, onClose);
   useLayoutEffect(() => {
     const node = popover.current!;
@@ -184,7 +186,7 @@ function TaskPopover({
       <div
         className="pop"
         data-kind="tasks"
-        ref={popover}
+        ref={leaving}
         role="dialog"
         aria-label="Running tasks"
         onKeyDown={(event) => {

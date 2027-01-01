@@ -87,6 +87,7 @@ impl Conversation {
             Change::PinChanged { pin } => self.pin = *pin,
             Change::TitleChanged { title } => self.title = title.clone(),
             Change::TasksChanged { tasks } => self.tasks = tasks.clone(),
+            Change::CameChanged { came } => self.came = came.clone(),
         }
         self.revision = patch.revision;
         true

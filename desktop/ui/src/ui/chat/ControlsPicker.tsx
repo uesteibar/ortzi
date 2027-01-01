@@ -12,7 +12,7 @@ import {
 } from 'react';
 import { createPortal } from 'react-dom';
 import type { Approval, Approvals, Effort, ModelOption } from '../../core/types';
-import { EASE_OUT, reducedMotion } from '../motion';
+import { DROPS, EASE_OUT, reducedMotion, useLeave } from '../motion';
 import { useEscape } from '../useEscape';
 import { ApprovalsPage } from './ApprovalsPage';
 import { EFFORT_LABEL } from './effort';
@@ -79,6 +79,7 @@ export function ControlsPicker(props: Props) {
   const slides = levels.length > 1;
   const hasApprovals = !!approvals;
   const element = useByChip(anchor);
+  const leaves = useLeave(DROPS, () => true, element);
 
   /** A part of the page on screen. */
   const find = (wanted: Section) =>
@@ -159,7 +160,7 @@ export function ControlsPicker(props: Props) {
         data-kind="controls"
         data-page={page}
         data-typing=""
-        ref={element}
+        ref={leaves}
         role="dialog"
         aria-label="Model, effort and approvals"
         // A press must not take the focus, and the keys with it, from where they are.

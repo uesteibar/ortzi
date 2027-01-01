@@ -168,6 +168,12 @@ class OrtziState(
     val connectInProgress: Boolean
         get() = connectState.inProgress
 
+    /**
+     * The roster that Home shows next came after a sign-in on the Connect screen in this run, not
+     * at a start with the last list: its bots come in one after the other. Home takes it once.
+     */
+    var botsArrive: Boolean by mutableStateOf(false)
+
     val connectError: String?
         get() = connectState.error
 
@@ -265,6 +271,9 @@ class OrtziState(
 
     var pendingSends: List<PendingSend> by mutableStateOf(emptyList())
         private set
+
+    /** Messages that took the place of a dimmed row of [pendingSends]: they only lose the dimness. */
+    val settledItemIds: MutableSet<String> = mutableSetOf()
 
     var attachedFiles: Map<String, List<PickedAttachment>> by mutableStateOf(emptyMap())
         private set
@@ -858,6 +867,7 @@ class OrtziState(
             )
             if (matched != null) {
                 pendingSends = nextPending
+                settledItemIds += item.id
                 val payload = matched.payload
                 if (payload is PendingSendPayload.Voice) {
                     settledPendingVoiceFiles[matched.id] = payload.recordedFile
@@ -873,6 +883,7 @@ class OrtziState(
             )
             if (matched != null) {
                 pendingSends = nextPending
+                settledItemIds += item.id
             }
         }
     }
@@ -895,6 +906,7 @@ class OrtziState(
                 resetSessionUi()
                 connectState = connectState.connected()
                 roster = incoming
+                botsArrive = true
                 sessionMode = SessionMode.Gateway(gateway.address)
                 pauseIfAway()
                 val pinsToSync = pinnedBots

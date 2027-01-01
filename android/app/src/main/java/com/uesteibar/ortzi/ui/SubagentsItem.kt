@@ -2,7 +2,6 @@ package com.uesteibar.ortzi.ui
 
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.ExitTransition
-import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
@@ -139,7 +138,14 @@ internal fun SubagentsItem(
             Column {
                 body.subagents.forEach { one ->
                     key(one.id) {
-                        SubagentRow(itemId, one, nowMs, one.id in open, onToggle = { onToggle(one.id) })
+                        SubagentRow(
+                            itemId,
+                            one,
+                            nowMs,
+                            one.id in open,
+                            onToggle = { onToggle(one.id) },
+                            onResize = { onResize(false) },
+                        )
                     }
                 }
             }
@@ -191,7 +197,7 @@ private fun GroupLine(
 internal fun Chevron(open: Boolean, opens: Float = 90f) {
     val rotation by animateFloatAsState(
         targetValue = if (open) opens else 0f,
-        animationSpec = tween(durationMillis = 180, easing = FastOutSlowInEasing),
+        animationSpec = tween(durationMillis = 180, easing = OrtziMotion.Out),
         label = "subagent_chevron",
     )
     OrtziIcon(
@@ -205,13 +211,20 @@ internal fun Chevron(open: Boolean, opens: Float = 90f) {
 
 /** Opens and closes [content]. With the animations of the system off it does so at once. */
 @Composable
-internal fun Fold(open: Boolean, onResize: () -> Unit, content: @Composable () -> Unit) {
-    var part by remember { mutableFloatStateOf(if (open) 1f else 0f) }
+internal fun Fold(
+    open: Boolean,
+    onResize: () -> Unit,
+    ms: Int = OrtziMotion.ROW_MS,
+    /** It opens as it is first drawn, as a row that comes. */
+    opens: Boolean = false,
+    content: @Composable () -> Unit,
+) {
+    var part by remember { mutableFloatStateOf(if (open && !opens) 1f else 0f) }
     val resize by rememberUpdatedState(onResize)
     LaunchedEffect(open) {
         val end = if (open) 1f else 0f
         if (part == end) return@LaunchedEffect
-        animate(part, end, animationSpec = tween(OrtziMotion.ROW_MS, easing = OrtziMotion.Out)) { value, _ ->
+        animate(part, end, animationSpec = tween(ms, easing = OrtziMotion.Out)) { value, _ ->
             resize()
             part = value
         }
@@ -236,6 +249,7 @@ private fun SubagentRow(
     nowMs: Long,
     open: Boolean,
     onToggle: () -> Unit,
+    onResize: () -> Unit,
 ) {
     val state = subagent.state
     val end = subagent.endedMs ?: nowMs.takeIf { state == SubagentState.RUNNING }
@@ -290,7 +304,7 @@ private fun SubagentRow(
         }
         Chevron(open)
     }
-    if (open) {
+    Fold(open, onResize, OrtziMotion.FOLD_MS) {
         Box(
             modifier = Modifier
                 .fillMaxWidth()

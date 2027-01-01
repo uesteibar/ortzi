@@ -38,6 +38,7 @@ Take every value from `mocks/r4/tokens.css`. The main ones:
 - The signs: needs you `--att #c000b8`, unread `--ink`, working `--work #e2e2e2` with dots in `--work-ink #3a3a3a`. Errors and Deny: `--bad #c43a1f`.
 - Radius: 6, 10 (inputs, buttons), 12 to 14 (rows, menus), 22 (a request, sheets), 24 (the composer; 28 on the phone). A pill or a circle for chips, icon buttons and signs.
 - Motion: `--out` for everything, `--soft` for the signs. 120 ms for a hover or a press, 200 ms for a change in place, 300 ms for a sign, 320 ms for a row that moves.
+- **What opens in place closes in place** (decided by the owner on 2027-01-01): a menu, a popover, the controls drop-down, the "/" list, the Needs you, Pinned and Quota panels and the rail's hover card close in 120 ms to 0.98 toward what opened them, with a fade; a toast or snackbar goes down 6 px in 160 ms. A fold of the transcript (an opened "Message from", a command's answer, a subagent, a step's or a task's text, what the provider said under a failed turn) takes 220 ms, one of the composer (the queue tray and its rows, the attached files, the grey lines) 200 ms. With reduced motion every motion is instant, and nothing that is gone asks for frames.
 - Type: Allo variable for everything, system mono for code. Desktop base 14 px, phone base 16 px. Tabular numerals.
 - Weights: 480 for a name at rest, 640 for a name that is unread or needs him, 600 for a title, 540 for a button.
 - Roundness (Allo's `ROND` axis): 40 (`--rond`), and 100 (`--rond-chat`) for the text of the messages in the transcript only: his bubbles, the replies and the opened "Message from" block. The owner asked for it, as chat text read hard on the eye.
@@ -111,6 +112,7 @@ Three signs say the state of a conversation. They are one capsule that changes i
 - Unread: the name gets bold and the preview goes to ink. Needs you: the same, and the preview is the request title. No magenta text.
 - Selected: a soft rounded fill. No border.
 - The sign shows the bot chat only (product rule 1).
+- **After a sign-in** (the Connect screen, also after Disconnect, or its demo) the first bots come in one after the other: 240 ms each, up 6 px with a fade, 40 ms apart, all within 0.6 s; then their signs open with their own 300 ms. A start with the last list shows them still. Mac: list mode and the rail; phone: Home.
 
 ## Components
 
@@ -210,6 +212,7 @@ A centred panel like the update panel, titled "Settings". Esc and a press outsid
 ## Chat
 
 - His messages: an ink bubble with white text at the right. The bot's replies: plain text on white at the left, in a column of about 760 px at most.
+- **His message lands:** one that he sends from this device comes up out of the composer, 8 px and scale 0.98 from its lower right with a fade, in 200 ms, and its room opens in the same time. A dimmed row (a voice note, files) becomes the message in a 200 ms fade to full. History, a chat that opens and messages from another device do not move; neither does what he reads further up.
 - A steer looks like his message with a small steer mark, on the phone above the bubble at the right.
 - On the phone the avatar in the header is 30 dp and has no sign, and no line stands under the header.
 - Times are hidden until hover (desktop) or a drag to the left (phone). On the phone, a drag to the left moves only the message under the finger (capped at 64 dp with resistance), uncovers its own time at the right edge and slides back in 200 ms on release; tapping a message shows no time, and TalkBack exposes each message's time without dragging. On a message longer than what he sees, the time moves from its usual spot to the nearest visible edge of that message, 8 dp/px inside it, never off the message and never under what floats over the transcript (decided by the owner on 2027-01-01).
@@ -218,7 +221,7 @@ A centred panel like the update panel, titled "Settings". Esc and a press outsid
 - **Days:** above the first message of each day stands the day, centred in quiet grey, with no pill and no lines: "Today", "Yesterday", the weekday (2 to 6 days ago), else "14 December", with the year when it is not this year. Days are calendar days in the local time zone, and the words change as midnight passes. The first loaded message always has its day; when older messages of that day arrive, it moves up to them and what he reads stays where it is. Where the "New" separator falls on the same message, the day comes first. There is no floating date.
 - **Links** show their words, underlined. Only `http` and `https` addresses open; for any other address the words stay.
 - **Tables:** hairlines between rows, no outer box, columns aligned as written. No word is cut, long text keeps a readable width, and a table that does not fit scrolls sideways inside itself. On the phone a soft fade stands at its right edge while there is more.
-- **Code blocks:** a "Copy code" control at the top right copies the code alone, without the fence or a last line break, and shows a check for 1.5 s once the clipboard has taken it. Desktop: it shows on hover and on keyboard focus. Phone: it is always there, with a 48 dp target. The end of a long line can be scrolled clear of it.
+- **Code blocks:** a "Copy code" control at the top right copies the code alone, without the fence or a last line break, and shows a check for 1.5 s once the clipboard has taken it. The check grows in 160 ms as the copy icon goes, and back in 120 ms. Desktop: it shows on hover and on keyboard focus. Phone: it is always there, with a 48 dp target. The end of a long line can be scrolled clear of it.
 - **Size of the text.** Desktop: ⌘+ (or ⌘=), ⌘− and ⌘0 step the messages, code, tables, days, the "New" separator and the composer's field through 13, 14, 15, 16, 17, 19, 21 and 24 px; 15 is the usual size. The lists, bars and menus keep their size. The size is kept on the device, and he keeps his place: at the end he stays at the end, else the same message stays in view. Phone: the text follows the font size of Android; there is no setting of its own.
 - **Messages between bots:** what another bot says to this one is one quiet grey line, centred, "Message from <bot>" with a small chevron, closed until a press opens the message as markdown in a sunk block under it; it is never a bubble of his. A reply to another bot has a quiet grey line above it, "Replied to <bot>", and shows whole.
 - **Subagents** (decided by the owner on 2026-12-31): where the bot started them stand their rows, between what it said before and after.
@@ -236,6 +239,7 @@ A centred panel like the update panel, titled "Settings". Esc and a press outsid
   - The list is at most 340 px and 42 % of the window high, and never higher than the room over the line, so it does not leave the screen. It scrolls in itself, starts at its end and follows new steps only while he is at its end.
   - A press on a step shows its whole command, path or query under it, in a sunk mono block: wrapped, with a scroll of its own beyond 200 px (240 dp), to be selected and copied. What the step printed is never shown. "Only the start is shown" stands under a text that is cut.
   - **After the answer** the line goes and a small grey one stays over the reply: "Worked for 2m 18s · 9 steps", with the same steps in it, closed. It stands at the end of a turn that ended with a step. Each past turn with steps has one. A step of a turn that this device did not see has no time and no cross, because the history holds neither. "Worked" alone stands while older messages hold a part of the turn.
+  - Live, the status line fades out in 120 ms and its room closes in 200 ms while the "Worked" line opens in 200 ms, with a fade 80 ms late; the reply does not jump. The line of a turn that failed comes the same way. From history nothing moves.
   - Steps that were open when the answer came stay open. What he opened stays open, also out of sight.
   - The line stays under the pointer or the finger when the steps open and close, at the end of the chat and further up; so does a step whose text opens. In a chat on the phone that is shorter than the screen the line goes down into the free room.
   - The steps open and close in 320 ms and new words come in 200 ms; both at once with reduced motion. A new step does not animate the chat.
@@ -252,6 +256,7 @@ A centred panel like the update panel, titled "Settings". Esc and a press outsid
   - The name is one quiet control, 48 dp high: "Opus 5.6" and, in lighter grey, "High", with no chevron. A model with no effort setting shows its name alone. A name that does not fit is cut with an ellipsis and the effort stays whole. Before the name stands the mark of the provider that serves the model, 15 dp; at rest the mark always shows, 18 dp, in a 48 dp button before the microphone, also beside Stop (see "Model picker"). Approvals have no sign in the composer. The name and the mark open the sheet. TalkBack reads "Model Opus 5.6, provider Anthropic, effort High, approvals Ask".
   - Steer is the round arrow, like Send, and TalkBack says "Send as a steer"; "Queue" stays a word beside it. While a queued message is edited: "Cancel" as a word and a round check, "Save queued message" to TalkBack.
   - The grey lines (a refused choice, a fallback, "Use it", a file error) stand above the text, also at rest.
+  - **Icons change in place:** the old icon shrinks to 0.7 and fades as the new one grows from 0.7, in 120 ms: the send button (Send, Stop, the spinner), on the phone the one place of the microphone, Send and Stop, and the save of a file chip and of the viewer. A press or a key acts at once.
   - While a turn runs, Enter sends a steer. Queue is a visible second choice. With an empty composer, the send button is Stop.
   - Stop ends the turn, removes the status line and holds the queue ("Queue held", with Resume).
   - A message that starts with a skill or a command of the bot does not steer: it waits in the queue, because a steer would reach the bot as bare text. Before he sends it, the composer says so (see "A "/" at the start").
@@ -277,7 +282,7 @@ A centred panel like the update panel, titled "Settings". Esc and a press outsid
 
 A message of his that the gateway did not take keeps its bubble, says why under it and can be sent again (look approved by the owner).
 
-- **The line**, under the bubble at the right, in small grey: "Not sent · <reason>". Only "Not sent" is red (`--bad`). With no known reason it is "Not sent" alone.
+- **The line**, under the bubble at the right, in small grey: "Not sent · <reason>". Only "Not sent" is red (`--bad`). With no known reason it is "Not sent" alone. One that comes while the message still lands opens with it.
 - **The reasons** come from the core, the same on both apps: "Hermes is restarting", "Too many messages are waiting", "The gateway cannot be reached", "Hermes did not answer", "The gateway could not take <name>", else "Hermes refused it (<code>)".
 - **What he can do:** "Send again" and "Discard", and for a message with files also "Edit", between the two. Quiet text controls; on the phone 48 dp to touch.
 - "Send again" takes the message to the end of the chat. A queued message is queued again. A steer goes as the send button would send it now.
@@ -292,7 +297,7 @@ When the model fails, one quiet line says so and why (decided by the owner).
 - It stands **where the reply would be**, on the bot's side. After a part of a reply it follows that text.
 - The small cross of a failed step, "Failed" in red (`--bad`), then in grey " · <reason>", " · resets <time>" when Hermes says when, and a small chevron. A long line wraps.
 - The reasons come from the core: "<provider> is rate limiting", "<provider> has no quota left", "<provider> refused the sign-in", "<provider> is overloaded", "<provider> had a server error", "<provider> did not answer in time", "<provider> does not have this model", "<provider> refused the request", "The chat is too long for the model", else "The model call failed".
-- A press shows what the provider said, in a sunk block under the line, to be selected and copied; a second press hides it. The chevron turns. At the end of the chat the view stays at the end, so the text is in sight.
+- A press shows what the provider said, in a sunk block under the line, to be selected and copied; a second press hides it. The block folds open and shut as the other opened blocks do. The chevron turns. At the end of the chat the view stays at the end, so the text is in sight.
 - The error never shows as a reply. A turn that he stopped has no line. There is no "Try again".
 - The line "Worked for …" stands above it.
 - Phone: the line is at least 48 dp high.
@@ -333,6 +338,7 @@ What a bot says holds its pictures and files where the bot put them. The path is
 - **A press on the title row folds the card** and another opens it. The chevron at the end of the row points down when open and up when folded (16 px grey on desktop; on the phone the app's chevron in Ink 3). Folded, the card is one line: the title (cut with an ellipsis), the time or step, the "!" and the chevron, with no action; 46 px on desktop, 48 on the phone. Ticks and typed words are there when it opens. A new card comes open, and a folded one stays folded until it is answered.
 - **A fold moves as little as it can.** The body closes in 220 ms with the ease-out and the chevron turns; nothing moves with reduced motion. A chat at its end stays at its end, else what he reads does not move. The title row does not scroll with a tall card.
 - The card is a grey tray with a white sheet. Magenta marks it with the "!" beside the title and nowhere else: no edge and no fill.
+- **A card comes and goes in place:** one that comes while the chat is open makes its room and rises 10 px with a fade in 220 ms; an answered one fades and sinks 8 px while its room closes in 200 ms, and its receipt fades up 6 px in 200 ms, 80 ms late. A card that waited when the chat opened stands still, and the next card of a series only fades in.
 - After an answer, the card becomes a one-line receipt in the transcript, such as "Allowed once · 23:41". What he typed into a masked field is never in it: "Key sent", "Password sent", "Code sent", "Login sent" or "Skipped".
 
 ## New session

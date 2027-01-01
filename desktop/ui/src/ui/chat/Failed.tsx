@@ -2,6 +2,7 @@
 // docs/design.md, "A turn that failed".
 import { ChevronRight, X } from 'lucide-react';
 import type { Item } from '../../core/types';
+import { Fold } from '../Fold';
 import { resets } from '../format';
 import { useNow } from '../useNow';
 
@@ -24,7 +25,9 @@ export function Failed({ body, open, toggle }: Props) {
         </span>
         <ChevronRight size={13} />
       </button>
-      {open && <div className="failed-said">{said}</div>}
+      <Fold open={open} className="failed-said">
+        {said}
+      </Fold>
     </div>
   );
 }

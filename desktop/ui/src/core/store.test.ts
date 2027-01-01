@@ -84,6 +84,7 @@ function conversation(id: string, items: Item[], revision = 1): Conversation {
     archive: { archived: false, allowed: false, reason: null },
     pin: { pinned: false, allowed: false },
     tasks: [],
+    came: [],
   };
 }
 

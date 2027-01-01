@@ -84,6 +84,8 @@ private const val PAPERCLIP_TAG = "composer_attach"
 private const val NO_CAMERA = "No camera app on this phone"
 private const val COME_IN_MS = 160
 private const val COME_IN_FROM = 0.94f
+/** A menu that closes goes toward its paperclip, to this size. */
+private const val GO_TO = 0.98f
 
 /** Which paperclip has its menu open: one at most. */
 @Stable
@@ -218,8 +220,10 @@ fun AttachHost(state: OrtziState, content: @Composable () -> Unit) {
     CompositionLocalProvider(LocalAttachMenu provides menu) {
         Box(Modifier.fillMaxSize()) {
             content()
-            menu.open?.let { button ->
-                AttachLayer(button) { row ->
+            // A menu that closes leaves where it opened.
+            rememberLeaving(menu.open, Unit, OrtziMotion.QUICK_MS)?.let { shown ->
+                val button = shown.value
+                AttachLayer(button, shown.gone) { row ->
                     button.close()
                     choose(button.targetKey, row)
                 }
@@ -239,22 +243,24 @@ private enum class AttachRow(val label: String, @DrawableRes val icon: Int, val 
 
 /** The menu over the paperclip, and under it what takes a press outside, so that it does no more. */
 @Composable
-private fun AttachLayer(button: AttachButton, onChoose: (AttachRow) -> Unit) {
-    BackClosesFirst(button::close)
+private fun AttachLayer(button: AttachButton, gone: Animatable<Float, *>?, onChoose: (AttachRow) -> Unit) {
+    if (gone == null) BackClosesFirst(button::close)
     val shown = remember(button) { Animatable(0f) }
     LaunchedEffect(button) { shown.animateTo(1f, tween(COME_IN_MS, easing = OrtziMotion.Out)) }
     val shape = RoundedCornerShape(14.dp)
 
-    Box(
-        Modifier
-            .fillMaxSize()
-            .pointerInput(button) {
-                awaitEachGesture {
-                    awaitFirstDown().consume()
-                    button.close()
-                }
-            },
-    )
+    if (gone == null) {
+        Box(
+            Modifier
+                .fillMaxSize()
+                .pointerInput(button) {
+                    awaitEachGesture {
+                        awaitFirstDown().consume()
+                        button.close()
+                    }
+                },
+        )
+    }
     Box(
         Modifier.layout { measurable, constraints ->
             val menu = measurable.measure(constraints.copy(minWidth = 0, minHeight = 0))
@@ -269,11 +275,13 @@ private fun AttachLayer(button: AttachButton, onChoose: (AttachRow) -> Unit) {
     ) {
         Column(
             modifier = Modifier
+                .then(if (gone == null) Modifier else Modifier.takesNoInput())
                 .graphicsLayer {
-                    val scale = COME_IN_FROM + (1f - COME_IN_FROM) * shown.value
+                    val left = OrtziMotion.Out.transform(gone?.value ?: 0f)
+                    val scale = (COME_IN_FROM + (1f - COME_IN_FROM) * shown.value) * (1f - (1f - GO_TO) * left)
                     scaleX = scale
                     scaleY = scale
-                    alpha = shown.value
+                    alpha = shown.value * (1f - left)
                     transformOrigin = TransformOrigin(20.dp.toPx() / size.width, 1f)
                     // Else the shadow is cut while it comes in.
                     compositingStrategy = CompositingStrategy.ModulateAlpha

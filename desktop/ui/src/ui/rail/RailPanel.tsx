@@ -2,6 +2,7 @@
 // click. One panel of the rail is open at a time.
 import { type ReactNode, useCallback, useEffect, useRef } from 'react';
 import { createPortal } from 'react-dom';
+import { DROPS, useLeave } from '../motion';
 import { usePrefs } from '../prefs';
 import { railPanel as opened } from '../screen';
 import { useEscape } from '../useEscape';
@@ -30,6 +31,7 @@ export function RailPanel({ title, label, icon, foot, children }: Props) {
   const how = now?.title !== title ? null : now.held ? 'held' : 'hover';
   const button = useRef<HTMLButtonElement>(null);
   const panel = useRef<HTMLDivElement>(null);
+  const leaves = useLeave(DROPS, () => true, panel);
   const timer = useRef<number>(undefined);
   const fromKeyboard = useRef(false);
 
@@ -104,7 +106,7 @@ export function RailPanel({ title, label, icon, foot, children }: Props) {
   const drawn = how && (
     <div
       className={foot ? `npanel npanel-foot side-${side}` : 'npanel'}
-      ref={panel}
+      ref={leaves}
       role="dialog"
       aria-label={title}
       tabIndex={-1}

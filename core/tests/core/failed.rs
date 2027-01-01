@@ -282,3 +282,17 @@ fn a_turn_that_failed_after_a_step_says_what_it_did_over_the_line() {
     ];
     lines(&harness, &expected);
 }
+
+#[test]
+fn the_line_comes_live_on_the_device_that_has_the_chat_open() {
+    let (gateway, harness, submission) = running();
+
+    fails(&gateway, &submission, surface("billing"), None);
+
+    lines(
+        &harness,
+        &["user: Go.", "failed: Anthropic has no quota left"],
+    );
+    let came = harness.conversation(CHAT_ID).came;
+    assert!(came.contains(&id_of_the_failure(&harness)), "{came:?}");
+}

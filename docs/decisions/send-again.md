@@ -22,6 +22,12 @@ A message that did not go and a turn that failed each say why (`design.md`, "A m
 - **Mac:** a press that opens the line keeps the end of the chat in view, as the line is often the last thing in it.
 - **Phone:** the line is 48 dp high, as the other quiet lines, where the prototype has 40. When it wraps, the chevron stands at the right.
 
+## With the motion moments
+
+- **The "Failed" line comes as the "Worked" line does**, named in `came` by the core, on the demo and on a live gateway. No motion of its own.
+- **A "Not sent" that comes while the message lands opens with it** (the Mac; the phone measures its rows at each frame).
+- **A message that was on screen when the chat opened does not move when it is sent again**, on both apps: a row moves once.
+
 ## Tests
 
 - The list of emulator tests is at its limit, so the two phone rig checks are parts of the queue case, not cases of their own.

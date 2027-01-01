@@ -526,6 +526,11 @@ pub struct Conversation {
     pub pin: Pin,
     /// What runs in the background for this conversation, the oldest first. Empty: nothing does.
     pub tasks: Vec<Task>,
+    /// The rows that came while it is open, by his send or answer on this device or by the end of
+    /// a turn: they move in as they come. Empty in the first snapshot of an open; the rest is history.
+    #[serde(default)]
+    #[uniffi(default = [])]
+    pub came: Vec<String>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS, uniffi::Enum)]
@@ -1071,6 +1076,10 @@ pub enum Change {
     },
     TasksChanged {
         tasks: Vec<Task>,
+    },
+    /// Replaces `came`. It comes before the rows that it names.
+    CameChanged {
+        came: Vec<String>,
     },
 }
 

@@ -15,6 +15,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
@@ -33,6 +34,7 @@ import androidx.compose.ui.unit.sp
 import com.uesteibar.ortzi.Formatting
 import com.uesteibar.ortzi.R
 import com.uesteibar.ortzi.theme.OrtziColors
+import com.uesteibar.ortzi.theme.OrtziMotion
 import com.uesteibar.ortzi.theme.OrtziWeights
 import uniffi.ortzi_core.ItemBody
 
@@ -41,7 +43,18 @@ import uniffi.ortzi_core.ItemBody
  * docs/design.md, "A turn that failed".
  */
 @Composable
-internal fun FailedItem(itemId: String, body: ItemBody.Failed, open: Boolean, onToggle: (String) -> Unit) {
+internal fun FailedItem(
+    itemId: String,
+    body: ItemBody.Failed,
+    open: Boolean,
+    onToggle: (String) -> Unit,
+    onResize: (Boolean) -> Unit,
+) {
+    // Before the layout of the same frame: away from the end, what he reads stays.
+    DisposableEffect(open) {
+        onResize(true)
+        onDispose {}
+    }
     val day = rememberDayClock()
     val resets = remember(body.resetsMs, day) {
         body.resetsMs?.let { " · resets ${Formatting.formatReset(it, System.currentTimeMillis(), day.zone)}" }
@@ -54,8 +67,8 @@ internal fun FailedItem(itemId: String, body: ItemBody.Failed, open: Boolean, on
     Column(
         modifier = Modifier
             .inColumn(TRANSCRIPT_MARGIN)
-            .padding(start = TRANSCRIPT_MARGIN, end = TRANSCRIPT_MARGIN, top = 6.dp),
-        verticalArrangement = Arrangement.spacedBy(6.dp),
+            .padding(start = TRANSCRIPT_MARGIN, end = TRANSCRIPT_MARGIN, top = 6.dp)
+            .testTag("failed_$itemId"),
     ) {
         Row(
             modifier = Modifier
@@ -89,9 +102,11 @@ internal fun FailedItem(itemId: String, body: ItemBody.Failed, open: Boolean, on
                 modifier = Modifier.rotate(turn),
             )
         }
-        if (open) {
+        // Its room above is a part of what folds.
+        Fold(open, onResize = { onResize(false) }, OrtziMotion.FOLD_MS) {
             Box(
                 modifier = Modifier
+                    .padding(top = 6.dp)
                     .clip(RoundedCornerShape(12.dp))
                     .background(OrtziColors.Sunk)
                     .padding(horizontal = 13.dp, vertical = 9.dp),

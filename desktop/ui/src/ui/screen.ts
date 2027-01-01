@@ -45,6 +45,9 @@ export const QUOTA = 'Quota';
 /** The Settings panel is open. */
 export const settings = value(false);
 
+/** He signed in on the Connect screen in this run: his bots come in when they first come. */
+export const signedIn = value(false);
+
 /**
  * The chat whose approvals page he asked for before its approvals were read: the page opens when
  * they are. Whatever he does before that ends the wait.

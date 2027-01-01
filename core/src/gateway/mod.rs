@@ -207,6 +207,7 @@ fn world(connection: Connection) -> World {
         unasked: Default::default(),
         quotas: Default::default(),
         said: Default::default(),
+        came: Vec::new(),
     }
 }
 

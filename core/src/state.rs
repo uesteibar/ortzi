@@ -237,11 +237,10 @@ impl Conv {
     }
 
     /// The turn is over: a quiet line keeps what it did.
-    pub fn end_turn(&mut self, now_ms: i64) {
+    /// Returns the id of the turn's "Worked" line, when it has one.
+    pub fn end_turn(&mut self, now_ms: i64) -> Option<String> {
         self.close_reply();
-        let Some(mut doing) = self.status.take() else {
-            return;
-        };
+        let mut doing = self.status.take()?;
         for work in doing.steps.iter_mut().filter(|work| work.runs()) {
             work.end(now_ms, None, false);
         }
@@ -256,7 +255,7 @@ impl Conv {
                 matches!(item.body, ItemBody::Reply { .. }) && Some(item.time_ms) >= last_step_ms
             }),
         };
-        worked.put(&mut self.items, from);
+        worked.put(&mut self.items, from)
     }
 }
 
@@ -310,6 +309,8 @@ pub(crate) struct World {
     pub quotas: Quotas,
     /// What the finder looks for in the messages.
     pub said: Search,
+    /// (conversation, row) that a backend saw come live, until `Conversation::came` takes it.
+    pub came: Vec<(String, String)>,
 }
 
 /// A conversation whose last turn ran on another model than the one its session holds.
