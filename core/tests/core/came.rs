@@ -79,3 +79,22 @@ fn what_came_while_it_was_closed_or_before_it_opened_again_is_history() {
     assert!(again.came.is_empty(), "{:?}", again.came);
     assert_eq!(h.caught_up("c_civic").came, Vec::<String>::new());
 }
+
+#[test]
+fn the_receipt_of_his_answer_here_comes_live() {
+    let h = harness();
+    let open = h.open("s_mer377");
+    assert!(open.came.is_empty());
+    let request_id = open.request.unwrap().id().to_string();
+
+    h.core
+        .answer_approval("s_mer377".into(), request_id, ApprovalDecision::AllowOnce)
+        .unwrap();
+
+    let answered = h.caught_up("s_mer377");
+    assert_eq!(
+        transcript(&answered).last().unwrap(),
+        "receipt: Allowed once"
+    );
+    assert_eq!(answered.came, [answered.items.last().unwrap().id.clone()]);
+}

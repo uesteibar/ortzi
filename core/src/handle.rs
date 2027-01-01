@@ -815,7 +815,8 @@ impl Inner {
             return Err(not_found(request_id));
         };
         conv.request = None;
-        conv.push_item(item_id, now_ms, ItemBody::Receipt { text: receipt });
+        conv.push_item(item_id.clone(), now_ms, ItemBody::Receipt { text: receipt });
+        self.came(id, &item_id);
         self.begin_turn(id, None, None, now_ms);
         self.publish(now_ms);
         Ok(())

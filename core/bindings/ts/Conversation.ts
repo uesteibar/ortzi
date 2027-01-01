@@ -44,7 +44,7 @@ requestFolded: boolean, composer: Composer, archive: Archive, pin: Pin,
  */
 tasks: Array<Task>, 
 /**
- * The rows that came while it is open, by his send on this device or by the end of a turn:
- * they move in as they come. Empty in the first snapshot of an open; the rest is history.
+ * The rows that came while it is open, by his send or answer on this device or by the end of
+ * a turn: they move in as they come. Empty in the first snapshot of an open; the rest is history.
  */
 came: Array<string>, };
