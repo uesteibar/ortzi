@@ -142,6 +142,11 @@ impl OrtziCore {
 }
 
 impl OrtziCore {
+    /// For a test: how many bytes of pictures are held at most, so that small ones are enough.
+    pub fn hold_at_most(&self, bytes: usize) {
+        lock(&self.inner).world.held.limit = bytes;
+    }
+
     /// The file that an item shows under this id.
     pub(crate) fn file(
         &self,

@@ -9,12 +9,23 @@ use crate::picture::Picture;
 /// The bytes that are held at most: a few screens of large pictures.
 pub(crate) const HELD_BYTES: usize = 32 * 1024 * 1024;
 
-#[derive(Default)]
 pub(crate) struct Held {
     /// Picture id → when it was last of use, and the picture.
     pictures: HashMap<String, (u64, Arc<Picture>)>,
     uses: u64,
     bytes: usize,
+    pub limit: usize,
+}
+
+impl Default for Held {
+    fn default() -> Self {
+        Self {
+            pictures: HashMap::new(),
+            uses: 0,
+            bytes: 0,
+            limit: HELD_BYTES,
+        }
+    }
 }
 
 impl Held {
@@ -28,7 +39,7 @@ impl Held {
         if held.is_none() {
             self.bytes += bytes;
         }
-        while self.bytes > HELD_BYTES && self.pictures.len() > 1 {
+        while self.bytes > self.limit && self.pictures.len() > 1 {
             let oldest = self.pictures.iter().min_by_key(|(_, (used, _))| *used);
             let Some(id) = oldest.map(|(id, _)| id.clone()) else {
                 return;

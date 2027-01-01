@@ -482,17 +482,17 @@ fn nothing_is_asked_of_a_web_address_before_he_wants_the_picture() {
 #[test]
 fn the_content_of_many_pictures_is_not_all_held_and_comes_again_when_asked_for() {
     const COUNT: u8 = 12;
+    const LENGTH: usize = 4096;
     let lines = (0..COUNT).map(|number| format!("MEDIA:/work/{number}.png"));
     let mut state = said(&lines.collect::<Vec<_>>().join("\n"));
     for number in 0..COUNT {
-        put(
-            &mut state,
-            &format!("/work/{number}.png"),
-            &png(number, 4 * MEGABYTE),
-        );
+        let path = format!("/work/{number}.png");
+        put(&mut state, &path, &png(number, LENGTH));
     }
     let gateway = FakeGateway::start(state);
-    let harness = opened(&gateway, CHAT);
+    let harness = online(&gateway);
+    harness.core.hold_at_most(8 * LENGTH);
+    open(&harness, CHAT);
     let there = || files(&harness).iter().filter(|f| f.image.is_some()).count();
     wait_for("the pictures", || there() == usize::from(COUNT));
     gateway.arrived();
@@ -503,7 +503,7 @@ fn the_content_of_many_pictures_is_not_all_held_and_comes_again_when_asked_for()
     harness.core.picture(image(0).id).unwrap();
     assert_eq!(gateway.calls(READ_DATA_URL), 0);
     let newest = harness.core.picture(image(11).id).unwrap();
-    assert!(newest.bytes == png(11, 4 * MEGABYTE));
+    assert!(newest.bytes == png(11, LENGTH));
     assert_eq!(gateway.calls(READ_DATA_URL), 1);
     assert_eq!(there(), usize::from(COUNT), "every place keeps its size");
 
