@@ -41,17 +41,22 @@ One handle, `OrtziCore`, and one listener, `CoreListener`.
 | `createSession(place, text, modelId?, effort?, voice?, attachments?, approval?)` | the new conversation's id; it is opened already |
 | `stopTask(conversationId, taskId)` | stops a running task. See "Tasks" |
 | `search(query, commands?)` | `SearchResults`, grouped. See "The finder" |
+| `searchMessages(query)` | asks for the chats in which the words were said. The rows come as `messagesFound`. See "What was said" |
+| `findInChat(id, text)` | the ids of the loaded messages that hold the text, the newest first. See "What was said" |
+| `findOlder(id, text, beyond?)` | the next older message that holds it, or `null`. It loads what it takes, **and waits** |
+| `findMarks(texts, text)` | where the words are in each of `texts`, as `{from, to}` in UTF-16 units |
 | `places(query)` | `Places` |
 | `models(query, botId?, conversationId?, all?, inUse?)` | `ModelList` of the bot of the conversation, or of `botId` for a draft, with `inUse` the model that the draft holds. With neither, of every bot. See "The models that he keeps" |
 | `setModelPrefs(prefs)` | what the device stored of his models, given at start. With nothing stored (`kept: null`, no efforts) it changes nothing |
 | `keepModel(modelId, kept)` | puts a model on the list that he keeps, or takes it off |
 | `setPinnedBots(botIds)` | the bots pinned to the top, in order. The shell keeps the list and gives it after each connect and on each change. Unknown ids are ignored |
 
-The listener gets `rosterChanged(Roster)`, `conversationOpened(Conversation)` and
-`conversationChanged(ConversationPatch)` and `modelPrefsChanged(ModelPrefs)`. All four must be
-implemented. As a `Push` the last one is `{"event":"modelPrefsChanged","payload":{…}}`.
+The listener gets `rosterChanged(Roster)`, `conversationOpened(Conversation)`,
+`conversationChanged(ConversationPatch)`, `modelPrefsChanged(ModelPrefs)` and
+`messagesFound(FoundMessages)`. All five must be implemented. As a `Push` the last two are
+`{"event":"modelPrefsChanged","payload":{…}}` and `{"event":"messagesFound","payload":{…}}`.
 
-No method is asynchronous. An intent changes the state and returns; what changed reaches the
+No method is asynchronous, and only `findOlder` waits: call it off the thread that draws. An intent changes the state and returns; what changed reaches the
 listener in order, one call at a time, on a thread of the core or the caller's thread. A listener
 may call the core. It must not throw.
 
@@ -310,6 +315,35 @@ started in one place: with one call, or with several and no message between them
   words to match on. The result's `commands` holds the ids that match, the best first. Without a
   query it is empty.
 - The cases are in `core/tests/core/finder_cases.json`.
+
+## What was said
+
+**The group of the finder**
+- Call `searchMessages` with each text of the finder, and with `""` when it closes. It returns at
+  once. The core waits for a pause of 200 ms in the calls, asks from three letters on, and drops
+  what answers an older query.
+- `messagesFound` is `{ query, rows, done }`, whole each time. **Show the rows only while `query`
+  is the one on screen** (without the spaces around it). "Nothing matches" needs `done`. Below three
+  letters, and on a gateway that cannot search, `done` comes with no rows.
+- A row is one chat: `title`, `path`, `face`, `timeMs` of its last activity, and the words in three
+  parts of one line, `before`, `hit` and `after`. `his` asks for "You: " before them. `reason` is
+  "Archived", or `null`. The core has left out the chats that `search` gives for the query.
+- The rows can come twice: first what the gateway's answer settles, then with the chats whose best
+  match was a tool's output, after the core has read their newest messages. Keep the highlight on
+  its row by its id, not by its index.
+- To open a row: `openConversation`, then `findOlder(conversationId, row.words)`. `words` are
+  those of his words that were said there.
+
+**In a chat**
+- A message matches when what it shows holds every word of the text, anywhere in it. Case and
+  accents do not count. Messages of his, replies and messages from another bot count; the last are
+  folded, so a shell opens the row when it goes to one. Receipts, what a command printed and
+  subagents do not count.
+- `findOlder` gives the newest match older than `beyond` (without it, the newest of all), and asks
+  for page after page until there is one. `null`: there is none, or nothing older can be had now.
+  Closing the conversation, another `findOlder`, or `findInChat` with another text ends the wait.
+  The answer can come before the patch with its row.
+- `findMarks` takes the texts as the shell has drawn them, so a mark fits the letters on screen.
 
 ## Skills by "/"
 
@@ -588,4 +622,6 @@ moment it starts. Nothing is kept: a restart gives the same content again.
   `sentinel` is offered the Anthropic and OpenAI groups only.
 - Until he edits it, the list is `Opus 5.6`, `Fable 5.2`, `GPT-6.2 Sol`, `GPT-5.6 Tera` and
   `Gemma 4 27B`; `Sonnet 5.6` is not on it. `Fable 5.2` remembers `xhigh`.
+- "heron" was said in the archived `s_mer90` and far up in `s_long`: in a message of his, and above
+  that in the middle of a reply that is taller than a screen.
 - `s_long` (bot `sentinel`, 40 days old) holds 2,000 generated items, to try the speed of a shell.

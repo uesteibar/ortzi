@@ -12,6 +12,7 @@ import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import kotlin.concurrent.thread
 import uniffi.ortzi_core.Approval
 import uniffi.ortzi_core.ApprovalDecision
 import uniffi.ortzi_core.Approvals
@@ -24,6 +25,8 @@ import uniffi.ortzi_core.ConversationPatch
 import uniffi.ortzi_core.CoreListener
 import uniffi.ortzi_core.Draft
 import uniffi.ortzi_core.Effort
+import uniffi.ortzi_core.FoundMessage
+import uniffi.ortzi_core.FoundMessages
 import uniffi.ortzi_core.ItemBody
 import uniffi.ortzi_core.ModelList
 import uniffi.ortzi_core.ModelOption
@@ -36,6 +39,7 @@ import uniffi.ortzi_core.Places
 import uniffi.ortzi_core.Roster
 import uniffi.ortzi_core.SearchResults
 import uniffi.ortzi_core.SlashList
+import uniffi.ortzi_core.TextRange
 import uniffi.ortzi_core.VoiceNote
 
 sealed interface SessionMode {
@@ -101,6 +105,15 @@ object DraftRefreshPolicy {
     )
 }
 
+/** What a result of the search opened its chat for. */
+data class Sought(
+    val conversationId: String,
+    val words: String,
+    /** The message that holds them, once the core has found it. */
+    val itemId: String? = null,
+    val shown: Boolean = false,
+)
+
 data class SnackbarNotice(
     val id: Long,
     val label: String,
@@ -153,6 +166,14 @@ class OrtziState(
         private set
 
     var searchOpen: Boolean by mutableStateOf(false)
+        private set
+
+    /** The chats in which the words of the search were said, for the query that it names. */
+    var said: FoundMessages? by mutableStateOf(null)
+        private set
+
+    /** What he came for in the open chat, when a result of the search opened it. */
+    var sought: Sought? by mutableStateOf(null)
         private set
 
     /** Set while "See all" of a bot is on the screen, or under the chat or draft that is. */
@@ -558,6 +579,8 @@ class OrtziState(
         roster = null
         openConversationId = null
         conversation = null
+        said = null
+        sought = null
         loadingOlderConversationId = null
         searchOpen = false
         allSessions = null
@@ -607,6 +630,12 @@ class OrtziState(
                     prefs,
                 )
                 modelRevision++
+            }
+        }
+
+        override fun messagesFound(found: FoundMessages) {
+            postMain {
+                if (generation == coreGeneration) said = found
             }
         }
 
@@ -836,6 +865,39 @@ class OrtziState(
         core?.search(query)
             ?: SearchResults(emptyList(), emptyList(), emptyList(), emptyList(), emptyList(), emptyList())
 
+    /** Looks for the chats in which it was said, for [said]. An empty query ends that. */
+    fun searchMessages(query: String) = enqueueIntent { it.searchMessages(query) }
+
+    /** Opens a chat at the newest message that holds the words, however far above it is. */
+    fun openFound(row: FoundMessage) {
+        openConversation(row.conversationId)
+        val active = core ?: return
+        val mine = Sought(row.conversationId, row.words)
+        sought = mine
+        coreWorker.enqueue {
+            // It waits for the older pages, and what he does meanwhile must not wait for it.
+            thread(name = "ortzi-find", isDaemon = true) {
+                val found = try {
+                    active.findOlder(mine.conversationId, mine.words)
+                } catch (_: OrtziException) {
+                    null
+                }
+                postMain {
+                    if (sought === mine) sought = mine.copy(itemId = found)
+                }
+            }
+        }
+    }
+
+    /** The view is at the message: it does not go there again. */
+    fun soughtShown(itemId: String) {
+        val now = sought ?: return
+        if (now.itemId == itemId) sought = now.copy(shown = true)
+    }
+
+    fun marksOf(text: String, words: String): List<TextRange> =
+        core?.findMarks(text, words).orEmpty()
+
     fun places(query: String): Places =
         core?.places(query) ?: Places(emptyList(), emptyList())
 
@@ -1045,6 +1107,7 @@ class OrtziState(
         editingQueuedId = null
         openConversationId = null
         conversation = null
+        sought = null
         activeDraft = ActiveDraft(
             draft = fetched,
             modelId = fetched.composer.modelId,
@@ -1269,6 +1332,7 @@ class OrtziState(
         editingQueuedId = null
         openConversationId = conversationId
         conversation = null
+        sought = null
         consumeShareInto(conversationId)
         if (snackbar?.undoConversationId == null) {
             snackbar = null
@@ -1340,6 +1404,7 @@ class OrtziState(
         editingQueuedId = null
         openConversationId = null
         conversation = null
+        sought = null
         closedForBackground = false
         if (snackbar?.undoConversationId == null) {
             snackbar = null
@@ -2544,8 +2609,11 @@ class OrtziState(
 
     private fun closeCoreQuietly(target: CoreClient?) {
         if (target == null) return
+        val seeks = sought?.conversationId
         coreWorker.enqueue {
             try {
+                // A search for older messages holds the core until it ends.
+                if (seeks != null) safeCore { target.closeConversation(seeks) }
                 target.close()
             } catch (_: Throwable) {
             }

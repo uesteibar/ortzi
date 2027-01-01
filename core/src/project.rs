@@ -1,9 +1,11 @@
 //! The view models, built from the state. Every order rule is here.
 
 use std::cmp::Reverse;
+use std::collections::HashSet;
 
 use crate::files;
 use crate::finder::{Kind, Query};
+use crate::said::Search;
 use crate::state::{Bot, Conv, Model, World};
 use crate::view::*;
 
@@ -14,6 +16,7 @@ const RECENT_IN_FINDER: usize = 5;
 const PLACES_IN_SEARCH: usize = 3;
 const NO_PROJECT: &str = "No project";
 const BOT_CHAT: &str = "Bot chat";
+const ARCHIVED: &str = "Archived";
 
 /// Every word of the query must be in the text. An empty query matches everything.
 fn matches(query: &str, text: &str) -> bool {
@@ -641,7 +644,7 @@ pub(crate) fn search(world: &World, query: &str, offered: &[SearchCommand]) -> S
             title: c.title.clone(),
             path: path(world, bot, c.project_id.as_deref()),
             time_ms: c.updated_ms,
-            reason: "Archived".to_string(),
+            reason: ARCHIVED.to_string(),
         };
         (key(c), more)
     });
@@ -675,5 +678,49 @@ pub(crate) fn search(world: &World, query: &str, offered: &[SearchCommand]) -> S
         } else {
             commands(&terms, offered)
         },
+    }
+}
+
+/// The chats where the words of the finder were said, without those that `search` gives too.
+pub(crate) fn said(world: &World) -> FoundMessages {
+    let Search {
+        query, hits, done, ..
+    } = &world.said;
+    let mut rows = Vec::new();
+    if !hits.is_empty() {
+        let local = search(world, query, &[]);
+        let chats = local.bot_chats.into_iter().chain(local.sessions);
+        let more = local.more.into_iter().filter_map(|m| m.conversation_id);
+        let mut given: HashSet<String> = chats.map(|c| c.conversation_id).chain(more).collect();
+        for hit in hits {
+            let Some(conv) = world.conv(&hit.conversation_id) else {
+                continue;
+            };
+            if !given.insert(conv.id.clone()) {
+                continue;
+            }
+            let chat = found(world, conv);
+            let line = hit.line.clone();
+            rows.push(FoundMessage {
+                conversation_id: chat.conversation_id,
+                bot_id: chat.bot_id,
+                face: chat.face,
+                title: chat.title,
+                path: chat.path,
+                time_ms: chat.time_ms,
+                his: hit.his,
+                before: line.before,
+                hit: line.hit,
+                after: line.after,
+                words: line.words,
+                reason: conv.archived.then(|| ARCHIVED.to_string()),
+            });
+        }
+        rows.sort_by_key(|row| Reverse(row.time_ms));
+    }
+    FoundMessages {
+        query: query.clone(),
+        rows,
+        done: *done,
     }
 }

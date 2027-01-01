@@ -172,6 +172,7 @@ fn world(connection: Connection) -> World {
         approval_modes: Default::default(),
         unasked: Default::default(),
         quotas: Default::default(),
+        said: Default::default(),
     }
 }
 
@@ -330,6 +331,9 @@ impl Backend for GatewayBackend {
             }
             Command::ReadCatalog { scope } => {
                 let _ = self.orders.send(Order::ReadCatalog { scope });
+            }
+            Command::SearchMessages { number, query } => {
+                let _ = self.orders.send(Order::SearchMessages { number, query });
             }
             Command::SetUnread {
                 conversation_id,
@@ -644,6 +648,8 @@ pub struct GatewayTiming {
     pub quota_gap: Duration,
     /// How long a closed conversation with nothing of his under way is kept.
     pub let_go: Duration,
+    /// How long he has not typed when the messages are searched.
+    pub typed: Duration,
 }
 
 impl Default for GatewayTiming {
@@ -665,6 +671,7 @@ impl Default for GatewayTiming {
             quota_last: engine::quota::LAST,
             quota_gap: engine::quota::GAP,
             let_go: engine::follow::LET_GO,
+            typed: engine::said::TYPED,
         }
     }
 }

@@ -14,6 +14,7 @@ import uniffi.ortzi_core.Places
 import uniffi.ortzi_core.Roster
 import uniffi.ortzi_core.SearchResults
 import uniffi.ortzi_core.SlashList
+import uniffi.ortzi_core.TextRange
 import uniffi.ortzi_core.VoiceNote
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
@@ -57,6 +58,9 @@ internal interface CoreClient {
     fun roster(): Roster
     fun conversation(conversationId: String): Conversation
     fun search(query: String): SearchResults
+    fun searchMessages(query: String)
+    fun findOlder(conversationId: String, text: String): String?
+    fun findMarks(text: String, words: String): List<TextRange>
     fun places(query: String): Places
     fun slash(text: String, conversationId: String? = null, botId: String? = null): SlashList
     fun models(
@@ -124,6 +128,11 @@ internal class RealCoreClient(
     override fun roster(): Roster = raw.roster()
     override fun conversation(conversationId: String): Conversation = raw.conversation(conversationId)
     override fun search(query: String): SearchResults = raw.search(query)
+    override fun searchMessages(query: String) = raw.searchMessages(query)
+    override fun findOlder(conversationId: String, text: String): String? =
+        raw.findOlder(conversationId, text)
+    override fun findMarks(text: String, words: String): List<TextRange> =
+        raw.findMarks(listOf(text), words).single()
     override fun places(query: String): Places = raw.places(query)
     override fun slash(text: String, conversationId: String?, botId: String?): SlashList =
         raw.slash(text, conversationId, botId)

@@ -39,6 +39,7 @@ pub const FAST: GatewayTiming = GatewayTiming {
     quota_gap: Duration::from_secs(600),
     // Long: the tests of what is let go have their own.
     let_go: Duration::from_secs(600),
+    typed: Duration::from_millis(50),
 };
 
 pub fn wait_for(what: &str, mut done: impl FnMut() -> bool) {

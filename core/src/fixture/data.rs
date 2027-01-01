@@ -415,6 +415,22 @@ const LONG_ANSWERED: [&str; 4] = [
     "Noted in the migration page: the new paths, the job that runs each night, and how to go back if something is wrong. Nothing else on the server depends on the old paths, and the next restart will prove it.",
 ];
 
+/// What was said once in it, far above the messages that it opens with, for a search to find: his
+/// words, and long before them a reply that is taller than a window.
+const LONG_ASKED_ONCE: (usize, &str) =
+    (1_700, "Keep the heron camera on the old disk until spring.");
+const LONG_ANSWERED_ONCE: usize = 1_201;
+const LONG_LIST: usize = 60;
+
+fn answered_once() -> String {
+    let camera = |n: usize| match n {
+        45 => "- Camera 45 watches the **heron** at the pond.\n".to_string(),
+        n => format!("- Camera {n} is on the new disk.\n"),
+    };
+    let list: String = (1..=LONG_LIST).map(camera).collect();
+    format!("These are the cameras:\n\n{list}")
+}
+
 fn long_session(now_ms: i64) -> Conv {
     let updated_ms = now_ms - LONG_AGE;
     let mut long = conv(
@@ -431,7 +447,11 @@ fn long_session(now_ms: i64) -> Conv {
             Item {
                 id: format!("i_long_{n}"),
                 time_ms: updated_ms - (LONG_ITEMS - 1 - n) as i64 * MINUTE,
-                body: if n % 2 == 0 {
+                body: if n == LONG_ASKED_ONCE.0 {
+                    user(LONG_ASKED_ONCE.1)
+                } else if n == LONG_ANSWERED_ONCE {
+                    reply(&answered_once())
+                } else if n % 2 == 0 {
                     user(LONG_ASKED[turn % LONG_ASKED.len()])
                 } else {
                     reply(LONG_ANSWERED[turn % LONG_ANSWERED.len()])
@@ -766,6 +786,8 @@ fn transcripts() -> Vec<(&'static str, i64, ItemBody)> {
         // A turn in which the bot said nothing.
         ("s_cron", 4_321, user("Note that the cleanup runs on Sundays now. No need to answer.")),
         ("s_cron", 4_320, ItemBody::Receipt { text: STAYED_SILENT.to_string() }),
+        (ARCHIVED_ID, 11_550, user("Can a push have a sound of its own? I like the call of a heron.")),
+        (ARCHIVED_ID, 11_540, reply("Yes, any short file.")),
         (ARCHIVED_ID, 11_530, user("Send a push when a session waits for an answer.")),
         (ARCHIVED_ID, 11_520, reply("It works behind a setting: a waiting session sends one push, and the answer clears it. The relay keeps no message text.")),
         // The turn that another model took.
@@ -1012,6 +1034,7 @@ pub(super) fn world(now_ms: i64) -> World {
         approval_modes: Default::default(),
         unasked: Default::default(),
         quotas: super::plans::quotas(now_ms),
+        said: Default::default(),
     };
     for (id, ..) in BOTS {
         let set = APPROVAL_MODES.iter().find(|(bot, _)| *bot == id);

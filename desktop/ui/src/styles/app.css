@@ -221,6 +221,8 @@ button:disabled.gplus { cursor: default; }
 /* ------------------------------------------------------------ the transcript */
 .scroll { flex: 1 1 0; min-height: 0; overflow-y: auto; scrollbar-gutter: stable both-edges; }
 .tr { position: relative; max-width: 808px; min-height: 100%; margin: 0 auto; padding: 28px 24px 20px; display: flex; flex-direction: column; justify-content: flex-end; }
+/* The find has a match at the very top, where its bar is. */
+.tr.roomy { padding-top: 64px; }
 /* In the space above the first row, so that it moves nothing when it comes or goes. */
 .older { position: absolute; top: 6px; left: 0; right: 0; margin: 0; text-align: center; color: var(--ink3); font-size: 12.5px; }
 .sizer { position: relative; flex: none; }
@@ -737,6 +739,14 @@ button.updateline:not(.ib) { height: 26px; padding: 0 8px; border-radius: var(--
 .f-more .face { opacity: .4; }
 .f-more .f-p, .f-more .f-at { color: var(--ink4); }
 .f-why { flex: none; color: var(--ink3); font-size: 12px; font-weight: 480; }
+/* What was said in a chat: its title and place, and the words below. */
+.f-row.f-lines { min-height: 50px; }
+.f-two { flex: 1 1 0; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
+.f-top { display: flex; align-items: baseline; gap: 10px; min-width: 0; }
+.f-top .f-p { flex: 0 1 auto; }
+.f-said { min-width: 0; color: var(--ink3); font-size: 12.5px; }
+.f-said b { color: var(--ink); font-weight: 560; }
+.f-who { color: var(--ink2); }
 .f-foot { flex: none; display: flex; align-items: center; gap: 18px; height: 36px; padding: 0 18px; border-top: 1px solid var(--line2); color: var(--ink3); font-size: 11.5px; }
 .f-foot kbd { margin-right: 3px; }
 
@@ -763,6 +773,21 @@ button.updateline:not(.ib) { height: 26px; padding: 0 8px; border-radius: var(--
 .caps { display: inline-flex; flex: none; align-items: center; gap: 4px; }
 .caps-or { color: var(--ink3); font-size: 12px; }
 .cap { display: inline-grid; place-items: center; min-width: 22px; height: 22px; padding: 0 6px; border: 1px solid var(--line); border-bottom-width: 2px; border-radius: 6px; color: var(--ink); font-size: 12px; }
+
+/* ------------------------------------------------------------ the find in the chat */
+.findbar { position: relative; z-index: 20; flex: none; height: 0; }
+.findbar-in { position: absolute; top: 8px; right: 16px; display: flex; align-items: center; gap: 8px; width: min(340px, calc(100% - 32px)); height: 40px; padding: 0 6px 0 14px; border-radius: 20px; background: var(--bg); box-shadow: var(--sh-pop); color: var(--ink3); }
+.findbar-in > svg { flex: none; }
+.findbar-in input { flex: 1 1 0; min-width: 0; border: 0; outline: 0; background: none; color: var(--ink); font-size: 14px; }
+.findbar-in input::placeholder { color: var(--ink3); }
+.findbar-n { flex: none; font-size: 12px; font-variant-numeric: tabular-nums; }
+.findbar-in button { flex: none; width: 28px; height: 28px; display: grid; place-items: center; border-radius: 50%; color: var(--ink2); }
+.findbar-in button:disabled { color: var(--ink4); }
+.findbar-in button:not(:disabled):hover { background: var(--sunk); }
+::highlight(find) { background-color: #e4e4e4; color: var(--ink); }
+::highlight(find-now) { background-color: var(--ink); color: #fff; }
+.bubble::highlight(find), .bubble ::highlight(find) { background-color: rgba(255, 255, 255, .28); color: #fff; }
+.bubble::highlight(find-now), .bubble ::highlight(find-now) { background-color: #fff; color: var(--ink); }
 
 /* ------------------------------------------------------------ the list of "/" */
 .slash { position: fixed; z-index: 55; overflow: hidden; border-radius: var(--r3); background: var(--bg); box-shadow: var(--sh-pop); animation: pop-in 140ms var(--out); transform-origin: 0 100%; }

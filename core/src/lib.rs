@@ -17,6 +17,7 @@ mod handle;
 mod patch;
 mod project;
 mod quota;
+mod said;
 mod slash;
 mod state;
 mod view;
@@ -40,6 +41,8 @@ pub trait CoreListener: Send + Sync {
     /// The model list that he keeps, or an effort that a model remembers, changed. A shell
     /// stores it whole and gives it back with `set_model_prefs` at the next start.
     fn model_prefs_changed(&self, prefs: ModelPrefs);
+    /// More of the answer to the last `search_messages`, whole each time.
+    fn messages_found(&self, found: FoundMessages);
 }
 
 /// A push as data, for a shell that receives JSON.
@@ -52,6 +55,7 @@ pub enum Push {
     Conversation(Conversation),
     Patch(ConversationPatch),
     ModelPrefsChanged(ModelPrefs),
+    MessagesFound(FoundMessages),
 }
 
 #[derive(

@@ -106,6 +106,8 @@ pub struct State {
     pub transcript: Option<String>,
     /// Profile → its stored avatar, as a data URL.
     pub pictures: HashMap<String, String>,
+    /// Profile → the rows of `GET /api/sessions/search`, whatever the query. `null`: it fails.
+    pub said: HashMap<String, Value>,
     /// Profile → what `model.options` says for it. Others get two models of one provider.
     pub options: HashMap<String, Value>,
     /// Profile → the providers that `model.options` gives with `picker_usage`.
@@ -279,6 +281,18 @@ pub const LISTING: &str = "listing";
 /// The names by which the calls of the two file routes are recorded.
 pub const IMAGE_UPLOAD: &str = "image upload";
 pub const READ_DATA_URL: &str = "read data url";
+/// The name by which a search of the messages is recorded, and in `holding` waits, answering as
+/// it was when asked for.
+pub const SEARCH: &str = "search";
+
+/// What the query of a request says.
+fn query(head: &str) -> HashMap<String, String> {
+    let target = head.split(' ').nth(1).unwrap_or_default();
+    let query = target.split_once('?').map_or("", |(_, query)| query);
+    let url = reqwest::Url::parse(&format!("http://gateway/?{query}"));
+    url.map(|url| url.query_pairs().into_owned().collect())
+        .unwrap_or_default()
+}
 
 pub struct FakeGateway {
     pub url: String,
@@ -658,6 +672,21 @@ async fn http(
             } else {
                 ("200 OK", header, listing)
             }
+        } else if request.starts_with("get /api/sessions/search") {
+            let params = query(&head);
+            let _ = seen.send((SEARCH.to_string(), json!(params)));
+            let held = state.holding.iter().any(|held| held == SEARCH);
+            slow = held.then_some(state.releases);
+            let profile = params.get("profile").map(String::as_str);
+            match profile.map(|profile| state.said.get(profile)) {
+                // As the real gateway: without a profile it searches the default one.
+                None => ("404 Not Found", String::new(), json!({})),
+                Some(Some(Value::Null)) => ("500 Internal Server Error", String::new(), json!({})),
+                Some(rows) => {
+                    let rows = rows.cloned().unwrap_or_else(|| json!([]));
+                    ("200 OK", String::new(), json!({"results": rows}))
+                }
+            }
         } else if let Some(one) = request.strip_prefix("get /api/sessions/") {
             // One session by its id, the hidden ones too.
             let id = one.split('?').next().unwrap_or_default();
@@ -683,12 +712,7 @@ async fn http(
                 .unwrap_or_else(|| json!([]));
             ("200 OK", String::new(), json!({"models": rows}))
         } else if request.starts_with("get /api/fs/read-data-url") {
-            let target = head.split(' ').nth(1).unwrap_or_default();
-            let query = target.split_once('?').map_or("", |(_, query)| query);
-            let url = reqwest::Url::parse(&format!("http://gateway/?{query}"));
-            let params: HashMap<String, String> = url
-                .map(|url| url.query_pairs().into_owned().collect())
-                .unwrap_or_default();
+            let params = query(&head);
             let _ = seen.send((READ_DATA_URL.to_string(), json!(params)));
             match params.get("path").and_then(|path| state.files.get(path)) {
                 Some(data) => ("200 OK", String::new(), json!({"dataUrl": data})),

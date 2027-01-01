@@ -1035,3 +1035,47 @@ pub struct FoundMore {
     /// Why it is in this group, such as "Archived".
     pub reason: String,
 }
+
+/// The finder's group "In messages": the chats where the words were said and that `search` does
+/// not give for the same query, the latest active first. It comes in one push or more.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS, uniffi::Record)]
+#[serde(rename_all = "camelCase")]
+pub struct FoundMessages {
+    /// The query that this answers. A shell shows it only for the query that is typed now.
+    pub query: String,
+    pub rows: Vec<FoundMessage>,
+    /// Nothing more comes for this query: without a row, nothing was said.
+    pub done: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS, uniffi::Record)]
+#[serde(rename_all = "camelCase")]
+pub struct FoundMessage {
+    pub conversation_id: String,
+    pub bot_id: String,
+    pub face: Face,
+    /// The bot's name for a bot chat.
+    pub title: String,
+    /// "Bot chat", or the place of the session.
+    pub path: String,
+    /// Of the chat's last activity: the time of the message is not known.
+    pub time_ms: i64,
+    /// The words are his own: a shell puts "You: " before them.
+    pub his: bool,
+    /// The words around the match, in three parts of one line.
+    pub before: String,
+    pub hit: String,
+    pub after: String,
+    /// What to look for in the chat when he opens it: those of his words that were said here.
+    pub words: String,
+    /// "Archived", for a row that shows quiet.
+    pub reason: Option<String>,
+}
+
+/// A part of a text, from `from` to before `to`, in UTF-16 units.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS, uniffi::Record)]
+#[serde(rename_all = "camelCase")]
+pub struct TextRange {
+    pub from: u32,
+    pub to: u32,
+}
