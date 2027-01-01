@@ -259,8 +259,30 @@ android-shot name:
     "$ANDROID_HOME/platform-tools/adb" -s "$SERIAL" exec-out screencap -p > "android/captures/{{name}}.png"
     echo "android/captures/{{name}}.png"
 
+# The debug builds come first: the extra keep rules of the test build are read from them.
+# The release as phones get it (R8, resource shrinking), made testable on an emulator.
+android-shrunk-build:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    export ANDROID_HOME="${ANDROID_HOME:-$HOME/Android/Sdk}"
+    export JAVA_HOME="${JAVA_HOME:-$HOME/.gradle/jdks/eclipse_adoptium-17-amd64-linux.2}"
+    just android-lib shipped
+    cd android
+    ./gradlew :app:shrunkTestKeepRules
+    ./gradlew -PortziShrunkTest :app:assembleRelease :app:assembleReleaseAndroidTest
+
+# The phone tests on the shrunk build, on this worktree's emulator. Arguments go to Gradle (shards).
+android-shrunk-test *args: android-shrunk-build android-emulator
+    #!/usr/bin/env bash
+    set -euo pipefail
+    export ANDROID_HOME="${ANDROID_HOME:-$HOME/Android/Sdk}"
+    export JAVA_HOME="${JAVA_HOME:-$HOME/.gradle/jdks/eclipse_adoptium-17-amd64-linux.2}"
+    export ANDROID_SERIAL="$(/usr/bin/python3 -B tools/dev.py emulator-serial)"
+    cd android && ./gradlew -PortziShrunkTest :app:connectedReleaseAndroidTest {{args}}
+
+# `build` is `debug` or `shrunk` (see `android-shrunk-build`).
 # Live instrumented tests on this worktree's emulator against a throwaway rig, stopped at the end.
-android-rig-test ref="": android-lib android-emulator
+android-rig-test ref="" build="debug": android-emulator
     #!/usr/bin/env bash
     set -euo pipefail
     export ANDROID_HOME="${ANDROID_HOME:-$HOME/Android/Sdk}"
@@ -268,9 +290,23 @@ android-rig-test ref="": android-lib android-emulator
     ADB="$ANDROID_HOME/platform-tools/adb"
     SERIAL="$(/usr/bin/python3 -B tools/dev.py emulator-serial)"
 
-    (cd android && ./gradlew assembleDebug assembleDebugAndroidTest)
-    "$ADB" -s "$SERIAL" install -r android/app/build/outputs/apk/debug/app-debug.apk
-    "$ADB" -s "$SERIAL" install -r android/app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
+    case "{{build}}" in
+        debug)
+            just android-lib
+            (cd android && ./gradlew assembleDebug assembleDebugAndroidTest)
+            variant=debug
+            ;;
+        shrunk)
+            just android-shrunk-build
+            variant=release
+            ;;
+        *)
+            echo "build must be debug or shrunk, not {{build}}" >&2
+            exit 1
+            ;;
+    esac
+    "$ADB" -s "$SERIAL" install -r "android/app/build/outputs/apk/$variant/app-$variant.apk"
+    "$ADB" -s "$SERIAL" install -r "android/app/build/outputs/apk/androidTest/$variant/app-$variant-androidTest.apk"
 
     name="android-rig-$$"
     pw_name="android-rig-pw-$$"
