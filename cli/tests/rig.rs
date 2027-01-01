@@ -1562,7 +1562,7 @@ async fn ran_once(rig: &Rig, shell: &mut Shell, id: &str, text: &str, files: usi
 }
 
 fn note_files(with: bool) -> Value {
-    let file = json!({"name": "notes.txt", "mimeType": "text/plain", "dataBase64": NOTE});
+    let file = json!({"name": "sent-again.txt", "mimeType": "text/plain", "dataBase64": NOTE});
     if with { json!([file]) } else { json!([]) }
 }
 
