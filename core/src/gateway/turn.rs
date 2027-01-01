@@ -116,6 +116,8 @@ pub(super) struct Turn {
     pub ended: Option<Instant>,
     /// The last row that the gateway saved for it.
     pub final_row: Option<i64>,
+    /// He read it after it ended: the row that stores its reply is no news.
+    pub read: bool,
     /// No more will come: it was not sent, or the connection or the last read was lost.
     pub over: bool,
     pub failed: bool,
@@ -149,6 +151,7 @@ impl Turn {
             reports: Vec::new(),
             ended: None,
             final_row: None,
+            read: false,
             over: false,
             failed: false,
             stopped: false,

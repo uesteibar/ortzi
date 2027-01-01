@@ -254,6 +254,10 @@ fn whole(harness: &Harness) -> (Roster, Vec<Conversation>, Roster) {
     );
     let conversations = ids.into_iter().filter(|id| !id.is_empty()).map(|id| {
         open(harness, &id);
+        // How this chat asks is read from the gateway once it is taken up, after its rows.
+        wait_for("the approval selector", || {
+            harness.conversation(&id).composer.approvals.is_some()
+        });
         let conversation = harness.conversation(&id);
         harness.core.close_conversation(id).unwrap();
         Conversation {
@@ -283,6 +287,8 @@ fn later() -> State {
     state.sessions[3]["archived"] = false.into();
     marked(&mut state.sessions[4], false);
     state.sessions[4]["last_active"] = json!(THEN + 60.0);
+    // After the reply: a gateway calls nothing read that was active since.
+    state.sessions[4]["last_read_at"] = json!(THEN + 120.0);
     state.profiles[0]["canonical_session"]["last_active"] = json!(THEN + 60.0);
     let reply = crate::support::scene::row(3, "assistant", "The report is ready.");
     let rows = state.rows.get_mut(CHAT).unwrap();
@@ -322,6 +328,9 @@ fn the_kept_roster_changes_nothing_once_the_gateway_has_answered() {
             harness.bot("alpha").chat.preview == "The report is ready."
                 && harness.bot("alpha").face.image.is_some()
                 && !harness.bot("alpha").chat.unread
+                // The models are asked for after the listing, and the quota names a provider
+                // once they are in. The kept file has neither, so nothing above waits for them.
+                && harness.roster().quota.is_some_and(|quota| !quota.is_empty())
         });
         harness
     };

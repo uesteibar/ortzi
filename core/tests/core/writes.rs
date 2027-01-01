@@ -1,9 +1,13 @@
 //! What he says of a session: read, pin, name and archive. The gateway stores these with the
 //! session, so they go with no take-up of it, which would build an agent there.
 
+use std::sync::Arc;
+use std::time::Duration;
+
+use crate::support::Harness;
 use crate::support::fake_gateway::{FakeGateway, State};
 use crate::support::scene::*;
-use ortzi_core::OrtziError;
+use ortzi_core::{GatewayTiming, OrtziError, SystemClock};
 use serde_json::{Value, json};
 
 /// The gateway with every session at these numbers in the listing.
@@ -70,6 +74,81 @@ fn a_read_mark_a_pin_a_name_and_an_archive_are_written_with_no_take_up() {
     );
 
     assert_eq!(taken_up(&gateway), 0);
+}
+
+/// A Hermes gateway tells of no change when a write is undone before it looks: these tests send
+/// no event.
+const UNTOLD: GatewayTiming = GatewayTiming {
+    notice_window: Duration::from_secs(2),
+    ..FAST
+};
+
+fn untold(gateway: &FakeGateway) -> Harness {
+    let harness = connect_with(gateway, Arc::new(SystemClock), UNTOLD);
+    harness.core.wait_online(PATIENCE).expect("online");
+    harness
+}
+
+/// Changes a session at the gateway, as another device does.
+fn elsewhere(gateway: &FakeGateway, id: &str, key: &str, value: Value) {
+    let mut state = gateway.state.lock().unwrap();
+    let session = state.sessions.iter_mut().find(|s| s["id"] == id);
+    session.expect("a session")[key] = value;
+}
+
+#[test]
+fn a_pin_that_another_device_undoes_at_once_shows() -> Result<(), OrtziError> {
+    let gateway = FakeGateway::start(state("slow"));
+    let harness = untold(&gateway);
+    let read_before = listings(&gateway);
+    harness.core.set_session_pinned("atlas-1".into(), true)?;
+    // The read that follows the answer still has his pin.
+    wait_for("the read after the answer", || {
+        listings(&gateway) > read_before
+    });
+    assert_eq!(harness.roster().pinned.len(), 1);
+
+    elsewhere(&gateway, "atlas-1", "pinned", false.into());
+
+    wait_for("the unpin of the other device", || {
+        harness.roster().pinned.is_empty()
+    });
+    Ok(())
+}
+
+#[test]
+fn an_archive_that_another_device_undoes_at_once_shows() -> Result<(), OrtziError> {
+    let gateway = FakeGateway::start(state("slow"));
+    let harness = untold(&gateway);
+
+    harness.core.archive("atlas-1".into())?;
+
+    assert!(harness.conversation("atlas-1").archive.archived);
+    // The gateway lists it as not archived: another device has restored it.
+    wait_for("the restore of the other device", || {
+        !harness.conversation("atlas-1").archive.archived
+    });
+    Ok(())
+}
+
+#[test]
+fn a_read_mark_that_another_device_undoes_at_once_shows() -> Result<(), OrtziError> {
+    let mut state = state("slow");
+    let session = state.sessions.iter_mut().find(|s| s["id"] == "atlas-1");
+    let session = session.expect("a session");
+    session["unread"] = true.into();
+    session["last_read_at"] = 0.0.into();
+    let gateway = FakeGateway::start(state);
+    let harness = untold(&gateway);
+    let unread = || harness.session("alpha", "atlas-1").unwrap().unread;
+    assert!(unread());
+
+    harness.core.mark_read("atlas-1".into())?;
+
+    assert!(!unread());
+    // The gateway lists it as marked unread: another device has marked it again.
+    wait_for("the mark of the other device", unread);
+    Ok(())
 }
 
 #[test]

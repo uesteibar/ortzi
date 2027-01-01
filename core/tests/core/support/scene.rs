@@ -43,6 +43,8 @@ pub const FAST: GatewayTiming = GatewayTiming {
     step_stays: Duration::from_secs(600),
     typed: Duration::from_millis(50),
     keep_gap: Duration::from_millis(20),
+    // Long: the tests of it have their own.
+    notice_window: Duration::from_secs(600),
 };
 
 pub fn wait_for(what: &str, mut done: impl FnMut() -> bool) {

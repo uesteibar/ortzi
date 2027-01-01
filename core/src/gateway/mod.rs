@@ -715,6 +715,8 @@ pub struct GatewayTiming {
     pub typed: Duration,
     /// The least time between two writes of the kept roster.
     pub keep_gap: Duration,
+    /// How long after a write of this app a change that undoes it may go untold.
+    pub notice_window: Duration,
 }
 
 impl Default for GatewayTiming {
@@ -739,6 +741,7 @@ impl Default for GatewayTiming {
             step_stays: Duration::from_millis(STAYS_MS as u64),
             typed: engine::said::TYPED,
             keep_gap: engine::KEEP_GAP,
+            notice_window: engine::NOTICE_WINDOW,
         }
     }
 }

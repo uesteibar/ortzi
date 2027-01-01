@@ -1316,7 +1316,8 @@ async fn a_session_of_a_rig_gateway_is_pinned_archived_opened_and_restored() {
     shell.intent("restore", id, json!({})).await;
     shell
         .until("back in Pinned", |s| {
-            !s.conversation(id).archive.archived && s.roster().pinned.len() == 1
+            // Its own pin: the gateway outlives a run, so the pin of another one can be there.
+            !s.conversation(id).archive.archived && pinned_here(s)
         })
         .await;
     let text = json!({"text": "[[say Back.]]"});
