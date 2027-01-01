@@ -433,6 +433,14 @@ Decided by the owner on 2026-12-30: a small sign at once, and the strip after th
 - **The strip** comes over the chat (on the Mac with the sidebar at the right, under its header), and on the phone over Home too, when there is no connection after three seconds: "Offline" with the reason, or "Connecting…" while the first try goes on. A refused token or password is said at once.
 - Each time that he comes back to an app that is offline, the sign has its three seconds again before the strip.
 
+**At a start**, approved by the owner on a prototype on 2026-12-31:
+
+- **The list of the last run shows at once, and looks as usual.** Only the sign and the strip above say that it is not fresh. No grey text, no badge.
+- **Unread marks show. "Working" and "needs you" do not**, nor their counts, until the gateway says so. A request then comes in at the top as a new one does.
+- **A chat opens when the gateway answers.** While offline its place says "This chat opens when the gateway answers." in the place of "Loading…".
+- A session cannot be archived until the gateway has said that it is not at work: "Waiting for the gateway".
+- A chat that is open and that the gateway no longer has gives way: on the Mac to its bot's chat, on the phone to Home.
+
 ## Updates on the Mac
 
 Only a release build looks for updates: at start, every six hours, and from "Check for updates…" in the app menu. White and grey only: an update is not "needs you".

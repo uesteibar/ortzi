@@ -61,6 +61,7 @@ import com.uesteibar.ortzi.ui.SearchScreen
 import com.uesteibar.ortzi.ui.UpdateSheet
 import com.uesteibar.ortzi.ui.WhatsNewSheet
 import kotlinx.coroutines.delay
+import uniffi.ortzi_core.ConnectionState
 import uniffi.ortzi_core.PlaceRef
 
 class MainActivity : ComponentActivity() {
@@ -437,8 +438,9 @@ private fun ChatLoadingScaffold(
                 .padding(top = 96.dp),
             contentAlignment = Alignment.Center,
         ) {
+            val offline = state.roster?.connection?.state == ConnectionState.OFFLINE
             Text(
-                text = "Loading messages…",
+                text = if (offline) "This chat opens when the gateway answers." else "Loading messages…",
                 fontSize = 13.5.sp,
                 color = OrtziColors.Ink3,
                 modifier = Modifier.testTag("chat_loading"),

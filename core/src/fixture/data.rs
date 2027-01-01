@@ -659,6 +659,7 @@ fn conv(id: &str, bot: &str, kind: ConversationKind, title: &str, updated_ms: i6
         stored_preview: String::new(),
         tasks: Vec::new(),
         subagents_run: false,
+        unsaid: false,
         pictures: HashMap::new(),
     }
 }

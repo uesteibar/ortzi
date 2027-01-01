@@ -293,7 +293,19 @@ pub(crate) type Pinner = Box<dyn FnOnce() -> Result<(), OrtziError> + Send>;
 /// Has the gateway take the order to stop one task, or says why it is refused.
 pub(crate) type Stopper = Box<dyn FnOnce() -> Result<(), OrtziError> + Send>;
 
+/// Writes what is to be kept of the state on the device.
+pub(crate) type Keeping = Box<dyn FnOnce() + Send>;
+
 pub(crate) trait Backend: Send {
+    /// What is to be kept of the state now, for the next start. The core calls it without a lock
+    /// held, as it writes a file.
+    fn keeping(&mut self, _world: &World) -> Option<Keeping> {
+        None
+    }
+
+    /// Deletes what was kept, and keeps nothing from now on.
+    fn forget(&mut self) {}
+
     /// How a voice note for this bot becomes text. The core calls the transcriber without a lock
     /// held, as it may wait for the gateway.
     fn transcriber(&mut self, _bot_id: &str, _voice: VoiceNote) -> Result<Transcriber, OrtziError> {

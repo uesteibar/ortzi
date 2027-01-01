@@ -82,7 +82,7 @@ impl Engine {
             None if self.refused => {}
             None if self.dialing.is_none() => {
                 self.dial(notes);
-                if self.listed {
+                if self.has_roster() {
                     self.begin_gap(core, true);
                 }
             }
@@ -93,7 +93,7 @@ impl Engine {
     /// He asks for something while paused and cut off: a connection is tried for it, and what he
     /// asked for waits for it as in any gap.
     pub(super) fn reach_out(&mut self, core: &OrtziCore, notes: &mpsc::UnboundedSender<Note>) {
-        if self.refused || !self.listed {
+        if self.refused || !self.has_roster() {
             return;
         }
         if self.dialing.is_none() {

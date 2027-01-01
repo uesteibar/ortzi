@@ -13,6 +13,7 @@ mod gateway;
 mod guard;
 mod held;
 mod intents;
+mod kept_roster;
 mod late;
 mod let_go;
 mod messages;

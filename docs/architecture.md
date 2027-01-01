@@ -13,7 +13,7 @@ The decisions here come from `product.md`. The facts come from research notes wr
                                     daemon (Rust, on the core) ── Web Push ──▶ relay ── FCM ──▶ phone
 ```
 
-- **core:** a typed client for the gateway, the session and replay state machine, a local cache, and the view models that the shells draw. All rules live here, so both apps behave the same.
+- **core:** a typed client for the gateway, the session and replay state machine, a local cache, and the view models that the shells draw. All rules live here, so both apps behave the same. The cache is the last roster, in the app's private folder (the phone: `noBackupFilesDir`; the Mac: the app's data folder): what the list of bots needs, never a message or a credential (`seam.md`, "The kept roster").
 - **cli:** the core in a terminal, with JSON output. Agents test the product through it, with no UI.
 - **android:** a thin Compose shell on the core through UniFFI.
 - **desktop:** a web UI in a Tauri shell, with the core linked as a crate.

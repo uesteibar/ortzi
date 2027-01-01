@@ -77,6 +77,7 @@ fn connect(gateway: &FakeGateway) -> Harness {
         Arc::new(SystemClock),
         gateway.url.clone(),
         TOKEN.to_string(),
+        None,
         FAST,
     )
     .expect("a core");
@@ -148,7 +149,8 @@ fn it_waits_for_a_gateway_that_is_starting_and_signs_in_with_the_token() {
 fn a_gateway_that_cannot_be_reached_shows_as_offline() {
     // Nothing listens on port 1.
     let recorder = Arc::new(Recorder::default());
-    let core = OrtziCore::gateway(recorder, "http://127.0.0.1:1".into(), TOKEN.into()).unwrap();
+    let url = "http://127.0.0.1:1".into();
+    let core = OrtziCore::gateway(recorder, url, TOKEN.into(), None).unwrap();
 
     wait_for("offline", || {
         core.roster().connection.map(|c| c.state) == Some(ConnectionState::Offline)

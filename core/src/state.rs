@@ -124,6 +124,8 @@ pub(crate) struct Conv {
     pub tasks: Vec<Task>,
     /// Subagents of its bot run for it: it works, also when its turn is over.
     pub subagents_run: bool,
+    /// Its marks are the ones that were kept on the device: the gateway has not said them yet.
+    pub unsaid: bool,
     /// The content of the pictures of its messages, by id. It goes with the conversation.
     pub pictures: HashMap<String, Arc<Picture>>,
 }
@@ -150,6 +152,9 @@ impl Conv {
             Some("It waits for your answer")
         } else if self.status.is_some() || self.subagents_run {
             Some("Working. Stop it first")
+        } else if self.unsaid {
+            // It may be at work.
+            Some("Waiting for the gateway")
         } else {
             None
         };
