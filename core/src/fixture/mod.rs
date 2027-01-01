@@ -72,7 +72,7 @@ impl FixtureBackend {
     /// The chats that hold the words, each with its newest message that does.
     fn said(&self, world: &World, words: &Words) -> Vec<Hit> {
         let hits = world.convs.iter().filter_map(|conv| {
-            let older = Some(&self.older).filter(|_| conv.id == data::LONG_ID);
+            let older = (conv.id == data::LONG_ID).then_some(&self.older);
             let item = words
                 .newest(&conv.items, None)
                 .or_else(|| words.newest(older?, None))?;
