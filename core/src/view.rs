@@ -66,8 +66,37 @@ pub struct FileRef {
     /// Not known for every file that was sent from elsewhere.
     #[ts(type = "number | null")]
     pub size_bytes: Option<u64>,
-    /// A `data:` URL of the picture, when the core can give it. Without one, show the name.
-    pub image: Option<String>,
+    /// The picture, when the core can give it. Without one, show the name.
+    pub image: Option<ImageRef>,
+}
+
+/// A picture of a message: what to ask `picture` for, and the size that it is drawn at, so that
+/// its place can be held before it is there.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS, uniffi::Record)]
+#[serde(rename_all = "camelCase")]
+pub struct ImageRef {
+    /// Says the content: what a shell keeps by it stays good.
+    pub id: String,
+    /// In pixels, with the turn that the EXIF of a photo asks for.
+    pub width: u32,
+    pub height: u32,
+}
+
+/// What `picture` answers.
+#[derive(Clone, PartialEq, Eq, uniffi::Record)]
+pub struct PictureContent {
+    /// Such as `image/png`.
+    pub mime_type: String,
+    pub bytes: Vec<u8>,
+}
+
+/// The content is never printed, so that it reaches no log.
+impl std::fmt::Debug for PictureContent {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("PictureContent")
+            .field("mime_type", &self.mime_type)
+            .finish_non_exhaustive()
+    }
 }
 
 /// The one mark of a row: the strongest of needs you, working and unread.
@@ -112,8 +141,8 @@ pub struct Face {
     /// Empty: the shell draws `shape` in `color`, with the eyes of
     /// `docs/mocks/r3/shared/avatars.js`. Else it draws these paths, in order, and nothing else.
     pub paths: Vec<FacePath>,
-    /// The picture of the bot as a `data:` URL (png, jpeg or webp). When set, the shell draws it
-    /// as the face and nothing else.
+    /// The id of the bot's picture (png, jpeg or webp), for `picture`. When set, the shell draws
+    /// it as the face and nothing else, and the drawn face until it has it.
     pub image: Option<String>,
 }
 

@@ -12,6 +12,7 @@ use super::turn::{Turn, not_sent};
 use super::wire::Row;
 use super::words::words;
 use crate::backend::Attached;
+use crate::picture::Picture;
 use crate::state::Bot;
 use crate::view::{FileRef, Item, ItemBody, STAYED_SILENT};
 
@@ -361,10 +362,10 @@ impl Kept {
     }
 
     /// What the gateway served of one of them.
-    pub fn pictured(&mut self, path: &str, data_url: String, size_bytes: u64) {
+    pub fn pictured(&mut self, path: &str, picture: &Picture) {
         if let Some(file) = self.files.get_mut(attach::key(path, true)) {
-            file.image = Some(data_url);
-            file.size_bytes = Some(size_bytes);
+            file.image = Some(picture.image_ref());
+            file.size_bytes = Some(picture.bytes.len() as u64);
         }
     }
 

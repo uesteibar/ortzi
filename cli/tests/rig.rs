@@ -378,7 +378,13 @@ async fn the_files_of_a_message_reach_the_model_of_a_rig_gateway() {
     let live = shell.lines(&id);
     println!("live: {live:?}");
     assert!(live[1].contains(NOTE_WORDS), "{}", live[1]);
-    println!("files, live: {:?}", brief(&files(shell.conversation(&id))));
+    let uploaded = files(shell.conversation(&id));
+    println!("files, live: {:?}", brief(&uploaded));
+    let image = uploaded[0].image.clone().expect("the picture that he sent");
+    assert_eq!((image.width, image.height), (8, 8));
+    let square = format!("data:image/png;base64,{SQUARE}");
+    let content = shell.ask("picture", json!({"id": image.id})).await;
+    assert_eq!(content.expect("the uploaded picture"), json!(square));
 
     // Opened again by a core that did not send them.
     let mut later = Shell::start(&rig.url, &rig.token).await;
@@ -394,10 +400,10 @@ async fn the_files_of_a_message_reach_the_model_of_a_rig_gateway() {
     println!("lines, opened again: {:?}", later.lines(&id));
     let names: Vec<&str> = stored.iter().map(|f| f.name.as_str()).collect();
     assert_eq!(names, ["square.png", "notes.txt"]);
-    assert_eq!(
-        stored[0].image.as_deref(),
-        Some(format!("data:image/png;base64,{SQUARE}").as_str())
-    );
+    // The stored picture is the one that he sent, by its id and by its content.
+    assert_eq!(stored[0].image.as_ref(), Some(&image));
+    let content = later.ask("picture", json!({"id": image.id})).await;
+    assert_eq!(content.expect("the stored picture"), json!(square));
     assert_eq!(later.lines(&id)[0], "user: [[echo]]");
 }
 
@@ -789,8 +795,11 @@ async fn the_picture_of_a_bot_on_a_rig_gateway_is_its_face() {
             s.bot("beta").face.image.is_some()
         })
         .await;
-    let picture = shell.bot("beta").face.image.clone().expect("a picture");
-    println!("beta: a picture of {} characters", picture.len());
+    let id = shell.bot("beta").face.image.clone().expect("a picture");
+    let picture = shell.ask("picture", json!({"id": id})).await;
+    let picture = picture.expect("the content of the picture");
+    println!("beta: {picture}");
+    let picture = picture.as_str().expect("a data URL");
     assert!(picture.starts_with("data:image/png;base64,iVBORw0KGgo"));
     assert_eq!(shell.bot("alpha").face.image, None);
     std::fs::remove_file(&file).expect("the picture goes");

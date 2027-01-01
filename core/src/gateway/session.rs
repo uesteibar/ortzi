@@ -2,6 +2,7 @@
 //! order of a live turn. No network here.
 
 use std::collections::{BTreeMap, HashMap, HashSet};
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use serde_json::{Value, json};
@@ -25,6 +26,7 @@ use super::wire::{
 };
 use super::words::words;
 use crate::backend::Attached;
+use crate::picture::Picture;
 use crate::state::{Bot, Conv, Fallback, Model, Offer, Project, Question, World};
 use crate::view::*;
 
@@ -1464,17 +1466,18 @@ impl Sessions {
         world: &mut World,
         id: &str,
         path: &str,
-        answer: Result<String, LinkError>,
+        answer: Result<Option<Arc<Picture>>, LinkError>,
     ) {
         let Some(thread) = self.threads.get_mut(id) else {
             return;
         };
         match answer {
-            Ok(data_url) => {
-                let Some(size) = attach::shown_picture(&data_url) else {
+            Ok(picture) => {
+                let Some(picture) = picture else {
                     return;
                 };
-                thread.kept.pictured(path, data_url, size);
+                thread.kept.pictured(path, &picture);
+                world.hold(id, picture);
                 self.compose(world, id);
             }
             Err(LinkError::Unreachable | LinkError::Starting | LinkError::Busy) => {
@@ -1942,7 +1945,7 @@ impl Sessions {
             return;
         };
         if let Some(shown) = world.bots.iter_mut().find(|b| b.id == bot) {
-            shown.face.image = Some(picture);
+            shown.show(Some(picture));
         }
     }
 
@@ -2313,6 +2316,7 @@ impl Sessions {
                 stored_preview: String::new(),
                 tasks: Vec::new(),
                 subagents_run: false,
+                pictures: HashMap::new(),
             });
             // The tree leaves the archived sessions out: theirs is the project they were in.
             if wanted.project_id.is_some() || !wanted.archived {
@@ -2462,19 +2466,19 @@ fn wanted(listing: &Listing, pictures: &Pictures) -> (Vec<Bot>, Vec<Project>, Ve
             .unwrap_or_default();
         let chat = profile.canonical_session.as_ref();
         let chat_id = chat.map_or_else(|| format!("{PLACEHOLDER_CHAT}{name}"), |c| c.id.clone());
-        bots.push(Bot {
+        let mut bot = Bot {
             id: name.clone(),
             name: face::name(
                 &name,
                 profile.display_name.as_deref(),
                 profile.ui_meta.as_ref(),
             ),
-            face: Face {
-                image: pictures.of(profile),
-                ..face(&name, profile.ui_meta.as_ref())
-            },
+            face: face(&name, profile.ui_meta.as_ref()),
+            picture: None,
             chat_id: chat_id.clone(),
-        });
+        };
+        bot.show(pictures.of(profile));
+        bots.push(bot);
         wanted.push(Wanted {
             id: chat_id,
             resolved_id: chat.and_then(|c| c.resolved_id.clone()),

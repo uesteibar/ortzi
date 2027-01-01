@@ -3,6 +3,8 @@
 
 use std::sync::Arc;
 
+use base64::Engine as _;
+use base64::engine::general_purpose::STANDARD;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use ts_rs::TS;
@@ -25,6 +27,10 @@ pub enum Call {
     Roster {},
     Conversation {
         conversation_id: String,
+    },
+    /// Its answer is a `data:` URL. It waits: see `Begun::Waits`.
+    Picture {
+        id: String,
     },
     Search {
         query: String,
@@ -215,6 +221,13 @@ pub enum Call {
     },
 }
 
+/// A picture as JSON carries it.
+fn data_url(core: &OrtziCore, id: String) -> Result<Value, OrtziError> {
+    let picture = core.picture(id)?;
+    let data = STANDARD.encode(&picture.bytes);
+    Ok(format!("data:{};base64,{data}", picture.mime_type).into())
+}
+
 /// A call that the core has taken.
 pub enum Begun {
     Done(Result<Value, OrtziError>),
@@ -302,7 +315,12 @@ impl Call {
                     core.begin_session(place, text, model_id, effort, voice, attachments, approval),
                 )
             }
-            // No other call waits for the gateway.
+            // Waits for no gateway, but copies megabytes: not for the thread of the calls.
+            Call::Picture { id } => {
+                let core = core.clone();
+                Begun::Waits(Box::new(move || data_url(&core, id)))
+            }
+            // No other call waits.
             call => Begun::Done(call.run(core)),
         }
     }
@@ -337,6 +355,7 @@ impl Call {
                 beyond,
             } => value(core.find_older(conversation_id, text, beyond)?),
             Call::FindMarks { texts, text } => value(core.find_marks(texts, text)),
+            Call::Picture { id } => data_url(core, id),
             Call::Places { query } => value(core.places(query)),
             Call::Slash {
                 text,
