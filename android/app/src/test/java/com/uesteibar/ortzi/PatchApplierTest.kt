@@ -62,6 +62,7 @@ class PatchApplierTest {
         status = StatusLine("make test", true, "Running a command", 1000L, listOf(step("1", "make test"))),
         queue = Queue(held = false, messages = emptyList()),
         request = null,
+        requestFolded = false,
         composer = Composer("anthropic/opus-5.6", "Opus 5.6", Effort.HIGH, turnRunning = true),
         archive = Archive(archived = false, allowed = false, reason = "Working. Stop it first"),
         pin = Pin(pinned = false, allowed = true),
@@ -183,7 +184,7 @@ class PatchApplierTest {
         val patches = listOf(
             ConversationPatch(conv.id, 1UL, Change.StatusChanged(null)),
             ConversationPatch(conv.id, 2UL, Change.QueueChanged(nextQueue)),
-            ConversationPatch(conv.id, 3UL, Change.RequestChanged(nextReq)),
+            ConversationPatch(conv.id, 3UL, Change.RequestChanged(nextReq, folded = true)),
             ConversationPatch(conv.id, 4UL, Change.ComposerChanged(nextComposer)),
             ConversationPatch(conv.id, 5UL, Change.ArchiveChanged(nextArchive)),
         )
@@ -194,6 +195,7 @@ class PatchApplierTest {
         assertNull(conv.status)
         assertEquals(nextQueue, conv.queue)
         assertEquals(nextReq, conv.request)
+        assertTrue(conv.requestFolded)
         assertEquals(nextComposer, conv.composer)
         assertEquals(nextArchive, conv.archive)
     }

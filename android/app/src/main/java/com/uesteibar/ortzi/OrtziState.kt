@@ -1911,6 +1911,11 @@ class OrtziState(
         enqueueIntent { it.answerLogin(conversationId, requestId, identifier, password) }
     }
 
+    /** The core holds it, so the card is still folded when he comes back to the chat. */
+    fun foldRequest(conversationId: String, requestId: String, folded: Boolean) {
+        enqueueIntent { it.foldRequest(conversationId, requestId, folded) }
+    }
+
     fun skipRequest(conversationId: String, requestId: String) {
         enqueueIntent { it.skipRequest(conversationId, requestId) }
     }

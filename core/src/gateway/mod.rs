@@ -190,6 +190,7 @@ fn world(connection: Connection) -> World {
         prefs: Default::default(),
         used_model_ids: Vec::new(),
         listed_in_use: None,
+        folded: Default::default(),
         refused: Default::default(),
         questions: Default::default(),
         fallbacks: Default::default(),

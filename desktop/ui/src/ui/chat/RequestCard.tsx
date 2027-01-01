@@ -1,7 +1,7 @@
 // What waits for him, docked above the composer so that it cannot scroll away: a grey tray with the
 // title and the sign, a white sheet and the buttons. The sheet of a tall card scrolls, and what
-// answers it stays in sight.
-import { Check, ChevronRight } from 'lucide-react';
+// answers it stays in sight. A press on the title row folds the card to that row.
+import { Check, ChevronDown, ChevronRight } from 'lucide-react';
 import { useState, type ReactNode } from 'react';
 import type { ApprovalDecision, Request } from '../../core/types';
 import { useCore, useCoreStore } from '../core';
@@ -109,16 +109,24 @@ function ManyChoices({ request, picked, onPick }: {
 interface CardProps {
   conversationId: string;
   request: Request;
+  /** He holds it folded to its title. */
+  folded: boolean;
   /** It came while the chat was open: it is said as it comes. */
   news: boolean;
 }
 
-function Card({ conversationId, request, news }: CardProps) {
+function Card({ conversationId, request, folded, news }: CardProps) {
   const store = useCoreStore();
   const waited = useNow((now) => since(request.sinceMs, now));
   const [picked, setPicked] = useState<readonly string[]>([]);
   const toggle = (choice: string) =>
     setPicked((now) => (now.includes(choice) ? now.filter((c) => c !== choice) : [...now, choice]));
+
+  const toggleFold = () =>
+    void store.send({
+      method: 'foldRequest',
+      params: { conversationId, requestId: request.id, folded: !folded },
+    });
 
   /** What it says, and what answers it. */
   let text: ReactNode = null;
@@ -187,25 +195,49 @@ function Card({ conversationId, request, news }: CardProps) {
   }
 
   return (
-    <div className="req" role="group" aria-label={`${NAME[request.type]} waiting for you`}>
-      <div className="req-h">
+    <div
+      className="req"
+      data-folded={folded || undefined}
+      role="group"
+      aria-label={`${NAME[request.type]} waiting for you`}
+    >
+      {/* The whole row takes the press. The button in the title is its way for the keyboard. */}
+      <div
+        className="req-h"
+        onClick={toggleFold}
+        // The cursor stays where it is. The title keeps its own press, for its scroll bar.
+        onMouseDown={(e) => {
+          if (!(e.target instanceof HTMLHeadingElement)) e.preventDefault();
+        }}
+      >
         {/* The title alone: the time that the card has waited changes, and is not to be said. */}
         <div className="req-t" role={news ? 'alert' : undefined}>
-          <h2>{request.title}</h2>
+          <h2>
+            <button type="button" aria-expanded={!folded}>
+              {request.title}
+            </button>
+          </h2>
         </div>
         <span className="req-w">
           {step}Waiting {waited}
         </span>
         <Mark mark="needsYou" />
+        <ChevronDown size={16} aria-hidden />
       </div>
-      {text}
-      {answer}
+      {/* Hidden and not removed: his ticks and his words stay. `inert`: no key and no focus. */}
+      <div className="req-fold" inert={folded}>
+        <div className="req-body">
+          {text}
+          {answer}
+        </div>
+      </div>
     </div>
   );
 }
 
 export function RequestCard({ conversationId }: { conversationId: string }) {
   const request = useCore((s) => s.conversation!.request);
+  const folded = useCore((s) => s.conversation!.requestFolded);
   /** What waited when the chat opened is not news. */
   const [opened] = useState(request?.id);
   if (!request) return null;
@@ -214,6 +246,7 @@ export function RequestCard({ conversationId }: { conversationId: string }) {
       key={request.id}
       conversationId={conversationId}
       request={request}
+      folded={folded}
       news={request.id !== opened}
     />
   );

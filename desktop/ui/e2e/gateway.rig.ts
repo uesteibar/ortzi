@@ -290,7 +290,7 @@ test('a question shows its choices, and a click answers it', async ({ live: page
   const card = main(page).getByRole('group', { name: 'Question waiting for you' });
   await expect(card.getByRole('heading', { name: 'Which colour?' })).toBeVisible(TURN);
   // Hermes marks the first choice as the one that the bot recommends.
-  await expect(card.getByRole('button')).toHaveText([/^red/, 'blue']);
+  await expect(card.locator('.req-body').getByRole('button')).toHaveText([/^red/, 'blue']);
   await expect(needsButton(page)).toHaveAccessibleName('Needs you: 1');
   await expectCalm(page, 'Another answer');
   await picture(page, 'question');
@@ -409,7 +409,7 @@ test('several choices go together, and a guarded file asks each time', async ({ 
   await type(page, '[[write AGENTS.md | A rule.]]');
   await expect(card.getByRole('heading')).toContainText('wants to edit a file', TURN);
   await expect(card).toContainText('AGENTS.md');
-  await expect(card.getByRole('button')).toHaveText([/^Allow once/, 'Deny']);
+  await expect(card.locator('.req-body').getByRole('button')).toHaveText([/^Allow once/, 'Deny']);
   await picture(page, 'edit');
   await card.getByRole('button', { name: 'Deny' }).click();
   await wentOn(page, 'Denied', 'denied by the user');

@@ -172,6 +172,11 @@ pub enum Call {
         identifier: Secret,
         password: Secret,
     },
+    FoldRequest {
+        conversation_id: String,
+        request_id: String,
+        folded: bool,
+    },
     SkipRequest {
         conversation_id: String,
         request_id: String,
@@ -476,6 +481,11 @@ impl Call {
                 identifier.into_inner(),
                 password.into_inner(),
             )),
+            Call::FoldRequest {
+                conversation_id,
+                request_id,
+                folded,
+            } => done(core.fold_request(conversation_id, request_id, folded)),
             Call::SkipRequest {
                 conversation_id,
                 request_id,

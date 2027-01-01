@@ -29,7 +29,7 @@ test('the approval card shows the command and Allow once answers it by mouse', a
 test('Allow once comes first, and Deny stands at the far end', async ({ app }) => {
   await openWaiting(app, APPROVAL);
   const card = approvalCard(app);
-  const buttons = card.getByRole('button');
+  const buttons = card.locator('.req-body').getByRole('button');
   await expect(buttons).toHaveText([/^Allow once/, 'Always in this session', 'Deny']);
   const box = (await card.boundingBox())!;
   const [once, always, deny] = await Promise.all(

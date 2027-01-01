@@ -82,6 +82,7 @@ export function Composer({ conversationId, editing, onEdited }: Props) {
     const request = s.conversation?.request;
     return request?.type === 'secret' || request?.type === 'login' ? request.id : undefined;
   });
+  const folded = useCore((s) => s.conversation?.requestFolded ?? false);
   const place = useCore((s) => s.draft?.place);
   const textKey = conversationId ?? (place ? draftKey(place) : '');
   const sent = useSent(textKey);
@@ -245,7 +246,7 @@ export function Composer({ conversationId, editing, onEdited }: Props) {
     if (place) field.current?.focus();
   }, [place]);
   // After the two above: a card that asks for a value comes before them.
-  const intoField = useValueFocus(field, asks, has || voicing);
+  const intoField = useValueFocus(field, asks, has || voicing, folded);
 
   const record = async () => {
     const failure = await voiceNotes.start(textKey);

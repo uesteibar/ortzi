@@ -69,6 +69,7 @@ function conversation(id: string, items: Item[], revision = 1): Conversation {
     status: null,
     queue: { held: false, messages: [] },
     request: null,
+    requestFolded: false,
     composer: {
       modelId: 'm',
       modelName: 'Model',

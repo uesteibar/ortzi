@@ -4,6 +4,7 @@ import android.os.Bundle
 import android.text.InputType
 import android.view.accessibility.AccessibilityNodeInfo
 import android.view.inputmethod.EditorInfo
+import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.autofill.ContentDataType
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
@@ -12,6 +13,7 @@ import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertIsOn
+import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.getBoundsInRoot
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasClickAction
@@ -19,6 +21,7 @@ import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isFocused
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -27,6 +30,8 @@ import androidx.compose.ui.test.performImeAction
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipeDown
 import androidx.compose.ui.unit.height
 import androidx.test.espresso.Espresso
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -38,12 +43,15 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import uniffi.ortzi_core.ItemBody
+import kotlin.math.abs
 
 /** Made up. It stands for a key, a password and a code. */
 private const val VALUE = "made-up-7f3a"
 private const val CARD = "request_card"
 private const val WITH_TASKS = "s_mer378"
 private const val WITH_APPROVAL = "s_mer377"
+private const val LONG = "s_long"
+private const val TITLE = "request_title"
 
 /** A card of every kind that the gateway can put to him. The demo brings each on a message. */
 @RunWith(AndroidJUnit4::class)
@@ -207,7 +215,8 @@ class OrtziRequestCardTest {
     fun longChoices_showAllTheirText() {
         ask("long")
         val choices = rule.onAllNodes(
-            hasClickAction() and hasAnyAncestor(hasTestTag(CARD)) and hasText(" the ", substring = true),
+            hasClickAction() and hasAnyAncestor(hasTestTag(CARD)) and hasText(" the ", substring = true) and
+                !hasTestTag(TITLE),
         ).fetchSemanticsNodes()
         assertEquals(2, choices.size)
         for (node in choices) {
@@ -285,8 +294,10 @@ class OrtziRequestCardTest {
         receipt("Answered: Juno")
     }
 
-    /** What he can press or type into on the card, from the top. */
-    private fun offered(): List<String> = rule.onAllNodes(hasClickAction() and hasAnyAncestor(hasTestTag(CARD)))
+    /** What he can press or type into on the card, from the top, apart from its title. */
+    private fun offered(): List<String> = rule.onAllNodes(
+        hasClickAction() and hasAnyAncestor(hasTestTag(CARD)) and !hasTestTag(TITLE),
+    )
         .fetchSemanticsNodes().map { node ->
             node.config.getOrNull(SemanticsProperties.ContentDescription)?.first()
                 ?: node.config[SemanticsProperties.Text].first().text
@@ -329,7 +340,8 @@ class OrtziRequestCardTest {
         assertEquals(listOf("Allow once", "Always in this session", "Deny"), offered())
 
         val density = rule.activity.resources.displayMetrics.density
-        val small = rule.onAllNodes(hasClickAction() and !hasSetTextAction()).fetchSemanticsNodes()
+        val small = rule.onAllNodes(hasClickAction() and !hasSetTextAction())
+            .fetchSemanticsNodes()
             .filter { it.layoutInfo.width / density < 47.9f || it.layoutInfo.height / density < 47.9f }
         assertTrue("$small", small.isEmpty())
     }
@@ -348,5 +360,189 @@ class OrtziRequestCardTest {
         rule.onNodeWithText("Civic is waiting for you").assertIsDisplayed()
         rule.onNodeWithText("Ortzi cannot show this request. Answer it in the official app.").assertIsDisplayed()
         assertEquals(emptyList<String>(), offered())
+    }
+
+    private fun title() = rule.onNodeWithTag(TITLE)
+
+    private fun folded(): Boolean =
+        title().fetchSemanticsNode().config[SemanticsProperties.StateDescription] == "Folded"
+
+    /** A press on the title, until the card is what the press makes of it. */
+    private fun press() {
+        val before = folded()
+        title().performClick()
+        rule.waitUntil(5_000) { folded() != before }
+        rule.waitForIdle()
+    }
+
+    private fun cardHeight() = rule.onNodeWithTag(CARD).getBoundsInRoot().height.value
+
+    private fun fieldsOnCard() =
+        rule.onAllNodes(hasSetTextAction() and hasAnyAncestor(hasTestTag(CARD))).fetchSemanticsNodes().size
+
+    private fun focused(tag: String) =
+        rule.onAllNodes(hasTestTag(tag) and isFocused()).fetchSemanticsNodes().isNotEmpty()
+
+    @Test
+    fun aPressOnTheTitleFoldsTheCardToItsLine_andAPressOpensIt() {
+        rule.runOnUiThread { state.openConversation(WITH_APPROVAL) }
+        rule.waitUntil(5_000) { shown(CARD) }
+        val open = cardHeight()
+        assertFalse(folded())
+
+        press()
+        assertEquals(emptyList<String>(), offered())
+        assertEquals(48f, cardHeight(), 1f)
+        rule.onNode(hasContentDescription("Needs you") and hasAnyAncestor(hasTestTag(CARD))).assertIsDisplayed()
+
+        press()
+        assertEquals(listOf("Allow once", "Always in this session", "Deny"), offered())
+        assertEquals(open, cardHeight(), 0.5f)
+    }
+
+    @Test
+    fun everyKind_foldsToItsTitle() {
+        for ((index, what) in listOf("sudo", "login", "many", "edit", "other").withIndex()) {
+            if (index == 0) ask(what) else askHere(what)
+            press()
+            assertEquals(what, emptyList<String>(), offered())
+            assertEquals(what, 0, fieldsOnCard())
+            assertEquals(what, 48f, cardHeight(), 1f)
+            press()
+            // The last of them ends the card, so that the next one can come.
+            val last = offered().lastOrNull() ?: continue
+            if (what == "many") rule.onNodeWithText("Linux").performClick()
+            rule.onNodeWithText(last).performClick()
+            rule.waitUntil(5_000) { !shown(CARD) }
+        }
+    }
+
+    @Test
+    fun ticksAndTypedWordsAreThereWhenItOpensAgain() {
+        ask("many")
+        rule.onNodeWithText("Linux").performClick()
+        rule.onNodeWithTag("question_input").performTextInput("Also the web")
+        Espresso.closeSoftKeyboard()
+        press()
+        press()
+        rule.onNodeWithText("Linux").assertIsOn()
+        rule.onNodeWithText("Android").assertIsOff()
+        rule.onNodeWithText("Also the web").assertExists()
+        assertEquals(TextRange("Also the web".length), cursorIn("question_input"))
+    }
+
+    @Test
+    fun itStaysFoldedUntilItIsAnswered_andTheNextCardArrivesOpen() {
+        ask("three")
+        val chat = state.conversation!!.id
+        press()
+        rule.runOnUiThread { state.openConversation(WITH_APPROVAL) }
+        rule.waitUntil(5_000) { state.conversation?.id == WITH_APPROVAL && shown(CARD) }
+        assertFalse("the card of another chat", folded())
+        rule.runOnUiThread { state.openConversation(chat) }
+        rule.waitUntil(5_000) { state.conversation?.id == chat && shown(CARD) }
+        assertTrue(folded())
+
+        rule.onNodeWithTag("composer_input").performTextInput("Friday")
+        rule.onNodeWithContentDescription("Send").performClick()
+        receipt("Answered: Friday")
+        rule.waitUntil(5_000) {
+            rule.onAllNodes(hasText("2 of 3", substring = true)).fetchSemanticsNodes().isNotEmpty()
+        }
+        assertFalse(folded())
+    }
+
+    @Test
+    fun aFoldedCardThatAsksForAValueTakesNoKeyAndNoCursor() {
+        ask("sudo")
+        rule.waitUntil(5_000) { focused("secret_input") }
+        rule.onNodeWithTag("secret_input").performTextInput(VALUE)
+        press()
+        assertEquals(0, fieldsOnCard())
+        assertFalse("the fold puts no cursor in the composer", focused("composer_input"))
+
+        press()
+        rule.waitUntil(5_000) { focused("secret_input") }
+        val kept = rule.onNodeWithTag("secret_input").fetchSemanticsNode().config[SemanticsProperties.EditableText]
+        assertEquals(VALUE.length, kept.length)
+        assertEquals("what he types next goes after it", TextRange(VALUE.length), cursorIn("secret_input"))
+
+        // He goes to the composer himself. What he sends leaves the cursor there: the field of the
+        // folded card cannot have it.
+        press()
+        rule.onNodeWithTag("composer_input").performClick()
+        rule.awaitKeyboard("composer_input")
+        rule.onNodeWithTag("composer_input").performTextInput("one moment")
+        rule.onNodeWithTag("composer_action").performClick()
+        rule.giveTime(200)
+        assertTrue(focused("composer_input"))
+        assertTrue(folded())
+    }
+
+    @Test
+    fun aFoldTakesTheCursorFromAFieldOfTheCard_andLeavesItInTheComposer() {
+        ask("many")
+        rule.onNodeWithTag("question_input").performClick()
+        rule.awaitKeyboard("question_input")
+        press()
+        assertFalse(focused("composer_input"))
+
+        press()
+        rule.onNodeWithTag("composer_input").performClick()
+        rule.awaitKeyboard("composer_input")
+        press()
+        assertTrue(focused("composer_input"))
+    }
+
+    private fun cursorIn(tag: String) =
+        rule.onNodeWithTag(tag).fetchSemanticsNode().config[SemanticsProperties.TextSelectionRange]
+
+    /** The row of the transcript that is nearest to the middle of it, and where it is. */
+    private fun read(): Pair<Int, Float> {
+        val list = rule.onNodeWithTag("transcript_list").fetchSemanticsNode().boundsInRoot
+        val node = rule.onAllNodes(hasAnyAncestor(hasTestTag("transcript_list")) and hasTextMatcher())
+            .fetchSemanticsNodes()
+            .minBy { abs(it.positionInRoot.y - list.center.y) }
+        return node.id to node.positionInRoot.y
+    }
+
+    private fun hasTextMatcher() = SemanticsMatcher("has text") { SemanticsProperties.Text in it.config }
+
+    private fun placeOf(id: Int): Float =
+        rule.onNode(SemanticsMatcher("node $id") { it.id == id }).fetchSemanticsNode().positionInRoot.y
+
+    @Test
+    fun theChatStaysAtItsEnd_andElseWhatHeReadsDoesNotMove() {
+        rule.runOnUiThread { state.openConversation(LONG) }
+        rule.waitUntil(5_000) { state.conversation?.id == LONG && shown("composer_input") }
+        rule.runOnUiThread {
+            state.updateDraft(LONG, "ask edit")
+            state.submitComposer(LONG)
+        }
+        rule.waitUntil(5_000) { shown(CARD) }
+        rule.waitForIdle()
+
+        // At its end: the last row comes down with the edge of the list.
+        fun underLastRow(): Float {
+            val list = rule.onNodeWithTag("transcript_list").fetchSemanticsNode().boundsInRoot
+            val last = rule.onNodeWithText("ask edit").fetchSemanticsNode().boundsInRoot
+            return list.bottom - last.bottom
+        }
+        val atEnd = underLastRow()
+        press()
+        assertEquals(atEnd, underLastRow(), 2f)
+        press()
+        assertEquals(atEnd, underLastRow(), 2f)
+
+        // He reads further up: a row that he reads stays where it is.
+        rule.onNodeWithTag("transcript_list").performTouchInput {
+            swipeDown(startY = top + 20f, endY = bottom - 20f, durationMillis = 600)
+        }
+        rule.waitForIdle()
+        val (row, before) = read()
+        press()
+        assertEquals("folded", before, placeOf(row), 2f)
+        press()
+        assertEquals("open", before, placeOf(row), 2f)
     }
 }
