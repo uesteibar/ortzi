@@ -817,10 +817,6 @@ fun ChatScreen(
                 val startVoiceRecording = rememberVoiceMicStarter(state = state) {
                     state.startVoiceRecordingForConversation(conversation.id)
                 }
-                val pickFiles = rememberFilePickerLauncher(state = state) { uris ->
-                    state.attachUrisForConversation(conversation.id, uris)
-                }
-
                 ComposerBox(
                     botName = conversation.botName,
                     composer = conversation.composer,
@@ -846,7 +842,7 @@ fun ChatScreen(
                     onVoiceSend = { state.sendVoiceRecording() },
                     attachments = state.attachedFilesFor(conversation.id),
                     attachmentError = state.attachmentErrorFor(conversation.id),
-                    onAttachClick = pickFiles,
+                    attach = rememberAttachButton(conversation.id),
                     onRemoveAttachment = { id -> state.removeAttachedFile(conversation.id, id) },
                     cursor = cursors.composer,
                     slash = rememberSlash(
@@ -1644,31 +1640,6 @@ internal fun rememberVoiceMicStarter(
 }
 
 @Composable
-internal fun rememberFilePickerLauncher(
-    state: OrtziState,
-    onPicked: (List<String>) -> Unit,
-): () -> Unit {
-    val launcher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.OpenMultipleDocuments(),
-    ) { uris ->
-        if (uris.isNotEmpty()) {
-            onPicked(uris.map { it.toString() })
-        }
-    }
-    return {
-        val override = state.filePickerOverrideForTest
-        if (override != null) {
-            val picked = override()
-            if (picked.isNotEmpty()) {
-                onPicked(picked)
-            }
-        } else {
-            launcher.launch(arrayOf("*/*"))
-        }
-    }
-}
-
-@Composable
 internal fun PendingSendRow(
     item: PendingSend,
     onRetry: () -> Unit,
@@ -1935,7 +1906,7 @@ internal fun ComposerBox(
     onVoiceSend: () -> Unit = {},
     attachments: List<PickedAttachment> = emptyList(),
     attachmentError: String? = null,
-    onAttachClick: () -> Unit = {},
+    attach: AttachButton? = null,
     onRemoveAttachment: (String) -> Unit = {},
     modelOption: ModelOption? = null,
     modelRefusal: String? = null,
@@ -2071,10 +2042,11 @@ internal fun ComposerBox(
                     SunkCircleButton(
                         resId = R.drawable.ic_paperclip,
                         contentDescription = "Attach a file",
-                        onClick = { if (!isEditingQueued) onAttachClick() },
+                        onClick = { if (!isEditingQueued) attach?.press() },
                         tint = if (isEditingQueued) OrtziColors.Ink4 else OrtziColors.Ink2,
-                        modifier = Modifier.testTag("composer_attach"),
+                        modifier = Modifier.attachAnchor(attach).testTag("composer_attach"),
                     )
+                    if (isEditingQueued) LaunchedEffect(attach) { attach?.close() }
                 },
                 field = {
                     BasicTextField(

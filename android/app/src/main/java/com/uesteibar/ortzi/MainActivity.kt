@@ -47,6 +47,7 @@ import com.uesteibar.ortzi.theme.OrtziColors
 import com.uesteibar.ortzi.theme.OrtziTheme
 import com.uesteibar.ortzi.theme.OrtziWeights
 import com.uesteibar.ortzi.ui.AllSessionsScreen
+import com.uesteibar.ortzi.ui.AttachHost
 import com.uesteibar.ortzi.ui.ChatScreen
 import com.uesteibar.ortzi.ui.ConnectScreen
 import com.uesteibar.ortzi.ui.ConnectionBanner
@@ -83,7 +84,7 @@ class MainActivity : ComponentActivity() {
         setContent {
             OrtziTheme {
                 CompositionLocalProvider(LocalPictureSource provides ortziState.pictureSource) {
-                    OrtziRoot(state = ortziState)
+                    AttachHost(ortziState) { OrtziRoot(state = ortziState) }
                 }
             }
         }
