@@ -34,6 +34,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -257,15 +258,6 @@ fun HomeScreen(
                         }
 
                         if (open) {
-                            item(key = "new_session_${bot.id}") {
-                                NewSessionRow(
-                                    botId = bot.id,
-                                    botName = bot.name,
-                                    onClick = { onOpenDraft(PlaceRef(botId = bot.id, projectId = null)) },
-                                    modifier = homeRowMotion(),
-                                )
-                            }
-
                             bot.shortList.forEach { group ->
                                 val projectKey = Formatting.projectKey(bot.id, group.projectId)
                                 item(key = "proj_$projectKey") {
@@ -294,7 +286,8 @@ fun HomeScreen(
                                 }
                             }
 
-                            if (bot.projects.isNotEmpty()) {
+                            // Only when a session of the bot is not in the rows above.
+                            if (bot.shortList.sumOf { it.sessions.size }.toUInt() < bot.sessions.total) {
                                 item(key = "see_all_${bot.id}") {
                                     SeeAllRow(
                                         botId = bot.id,
@@ -304,6 +297,15 @@ fun HomeScreen(
                                         modifier = homeRowMotion(),
                                     )
                                 }
+                            }
+
+                            item(key = "new_session_${bot.id}") {
+                                NewSessionRow(
+                                    botId = bot.id,
+                                    botName = bot.name,
+                                    onClick = { onOpenDraft(PlaceRef(botId = bot.id, projectId = null)) },
+                                    modifier = homeRowMotion(),
+                                )
                             }
 
                             item(key = "bot_pad_${bot.id}") {
@@ -708,7 +710,10 @@ private fun SessionsToggle(
     if (number != null && number != lastNumber) lastNumber = number
     val change = tween<Float>(OrtziMotion.CHANGE_MS, easing = OrtziMotion.Out)
     val turn = animateFloatAsState(if (open) 180f else 0f, change, label = "bot_chevron")
-    val numberShown = animateFloatAsState(if (number != null && !open) 1f else 0f, change, label = "bot_number")
+    val wanted = number != null && !open
+    val numberShown = animateFloatAsState(if (wanted) 1f else 0f, change, label = "bot_number")
+    // Gone once it cannot be seen: the dots of work would go on asking for frames.
+    val stillSeen by remember { derivedStateOf { numberShown.value > 0f } }
 
     Box(
         contentAlignment = Alignment.Center,
@@ -733,8 +738,8 @@ private fun SessionsToggle(
                 alpha = 1f - numberShown.value
             },
         )
-        lastNumber?.let {
-            SessionNumberPill(
+        lastNumber?.takeIf { wanted || stillSeen }?.let {
+            SessionMark(
                 number = it,
                 modifier = Modifier
                     // The target says the number, and more.
@@ -845,14 +850,12 @@ private fun SeeAllRow(
             color = OrtziColors.Ink3,
             maxLines = 1,
         )
-        if (total > 0u) {
-            Text(
-                text = total.toString(),
-                fontSize = 13.sp,
-                color = OrtziColors.Ink3,
-                maxLines = 1,
-            )
-        }
+        Text(
+            text = total.toString(),
+            fontSize = 13.sp,
+            color = OrtziColors.Ink3,
+            maxLines = 1,
+        )
         Spacer(modifier = Modifier.weight(1f))
         OrtziIcon(
             resId = R.drawable.ic_chevron_right,

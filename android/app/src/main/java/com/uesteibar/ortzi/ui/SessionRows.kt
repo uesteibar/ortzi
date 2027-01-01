@@ -130,6 +130,7 @@ internal fun RowMenu(
             onRename = { id, title -> renameTarget = id to title },
             onArchive = { id, title -> state.archiveConversation(id, title) },
             onNewSession = onOpenDraft,
+            onSeeAll = { botId -> state.openAllSessions(botId) },
         )
     }
 

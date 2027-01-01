@@ -112,10 +112,11 @@ fun AllSessionsScreen(
                 .testTag("all_list"),
             contentPadding = PaddingValues(bottom = 32.dp),
         ) {
-            if (filtering && projects.isEmpty()) {
-                item(key = "no_match") {
+            // No project to show: the filter took them all, or the bot has none and no session.
+            if (projects.isEmpty()) {
+                item(key = "nothing") {
                     Text(
-                        text = "No session matches “$query”.",
+                        text = if (filtering) "No session matches “$query”." else "No sessions yet.",
                         fontSize = 15.sp,
                         lineHeight = 21.sp,
                         color = OrtziColors.Ink3,
@@ -123,7 +124,7 @@ fun AllSessionsScreen(
                         modifier = Modifier
                             .fillMaxWidth()
                             .padding(horizontal = 20.dp, vertical = 28.dp)
-                            .testTag("all_no_match"),
+                            .testTag(if (filtering) "all_no_match" else "all_empty"),
                     )
                 }
             }

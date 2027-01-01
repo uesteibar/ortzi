@@ -157,6 +157,27 @@ internal object SignBreath {
     }
 }
 
+/**
+ * Gives [onRound] where the round of the breath is, frame by frame, until it is cancelled. It gives
+ * 0 and waits while the animations of the system are off.
+ */
+internal suspend fun breathe(onRound: (Float) -> Unit) {
+    val scale = currentCoroutineContext()[MotionDurationScale]
+    while (true) {
+        var start = 0L
+        while ((scale?.scaleFactor ?: 1f) > 0f) {
+            withInfiniteAnimationFrameNanos { now ->
+                if (start == 0L) start = now
+                val roundNanos = (OrtziMotion.WORK_MS * 1_000_000f * (scale?.scaleFactor ?: 1f)).toLong()
+                if (roundNanos > 0L) onRound(((now - start) % roundNanos).toFloat() / roundNanos)
+            }
+        }
+        // The animations of the system are off: the dots stand still until they are on again.
+        onRound(0f)
+        snapshotFlow { scale?.scaleFactor ?: 1f }.first { it > 0f }
+    }
+}
+
 /** Moves the capsule from state to state. What it holds is read only while drawing or placing. */
 internal class SignMotion(private val spec: SignSpec, initial: Mark) {
     var form: SignForm by mutableStateOf(spec.form(initial))
@@ -185,7 +206,7 @@ internal class SignMotion(private val spec: SignSpec, initial: Mark) {
         form = from
         round = 0f
         if (mark != Mark.NONE) tone = mark
-        if (mark == Mark.WORKING) launch { breathe() }
+        if (mark == Mark.WORKING) launch { breathe { round = it } }
         if (from != to) {
             if (motionScale() > 0f) {
                 animate(0f, 1f, animationSpec = tween(OrtziMotion.SIGN_MS, easing = LinearEasing)) { time, _ ->
@@ -193,24 +214,6 @@ internal class SignMotion(private val spec: SignSpec, initial: Mark) {
                 }
             }
             form = to
-        }
-    }
-
-    private suspend fun breathe() {
-        val context = currentCoroutineContext()
-        val scale = context[MotionDurationScale]
-        while (true) {
-            var start = 0L
-            while ((scale?.scaleFactor ?: 1f) > 0f) {
-                withInfiniteAnimationFrameNanos { now ->
-                    if (start == 0L) start = now
-                    val roundNanos = (OrtziMotion.WORK_MS * 1_000_000f * (scale?.scaleFactor ?: 1f)).toLong()
-                    if (roundNanos > 0L) round = ((now - start) % roundNanos).toFloat() / roundNanos
-                }
-            }
-            // The animations of the system are off: the dots stand still until they are on again.
-            round = 0f
-            snapshotFlow { scale?.scaleFactor ?: 1f }.first { it > 0f }
         }
     }
 

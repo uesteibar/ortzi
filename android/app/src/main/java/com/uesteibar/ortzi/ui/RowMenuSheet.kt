@@ -88,6 +88,7 @@ internal fun RowMenuSheet(
     onRename: (String, String) -> Unit,
     onArchive: (String, String) -> Unit,
     onNewSession: (PlaceRef) -> Unit,
+    onSeeAll: (String) -> Unit,
 ) {
     OrtziSheet(onDismiss) {
         Column(
@@ -189,6 +190,15 @@ internal fun RowMenuSheet(
                         onClick = {
                             onDismiss()
                             onNewSession(PlaceRef(botId = target.botId, projectId = null))
+                        },
+                    )
+                    RowMenuOption(
+                        iconResId = R.drawable.ic_list,
+                        label = "See all sessions",
+                        testTag = "menu_see_all",
+                        onClick = {
+                            onDismiss()
+                            onSeeAll(target.botId)
                         },
                     )
                 }

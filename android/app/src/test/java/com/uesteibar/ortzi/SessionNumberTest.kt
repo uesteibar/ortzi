@@ -13,8 +13,9 @@ class SessionNumberTest {
     @Test
     fun theStrongestThingIsShown_andNothingWhenAllIsQuiet() {
         assertEquals(SessionNumber.NeedsYou(1u), SessionNumber.of(counts(1u, 2u, 3u)))
-        assertEquals(SessionNumber.Unread(3u), SessionNumber.of(counts(0u, 2u, 3u)))
+        assertEquals(SessionNumber.Working, SessionNumber.of(counts(0u, 2u, 3u)))
         assertEquals(SessionNumber.Working, SessionNumber.of(counts(0u, 2u, 0u)))
+        assertEquals(SessionNumber.Unread(3u), SessionNumber.of(counts(0u, 0u, 3u)))
         assertNull(SessionNumber.of(counts(0u, 0u, 0u)))
     }
 

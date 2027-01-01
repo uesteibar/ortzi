@@ -593,8 +593,11 @@ class OrtziRigTest {
         }
 
     private fun openAllOfAlpha() {
-        rule.onNodeWithTag("home_list").performScrollToNode(hasTestTag("see_all_alpha"))
-        rule.onNodeWithTag("see_all_alpha").performClick()
+        // By the menu: alpha has no "See all" row when its drop-down has every session.
+        rule.onNodeWithTag("home_list").performScrollToNode(hasTestTag("bot_hit_alpha"))
+        rule.onNodeWithTag("bot_hit_alpha").performTouchInput { longClick() }
+        waitForTag("menu_see_all")
+        rule.onNodeWithTag("menu_see_all").performClick()
         waitForTag("all_list")
     }
 
