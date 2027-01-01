@@ -494,6 +494,7 @@ pub(crate) fn conversation(world: &World, conv: &Conv) -> Conversation {
         archive: conv.archive_state(),
         pin: conv.pin_state(),
         tasks: conv.tasks.clone(),
+        came: Vec::new(),
     }
 }
 

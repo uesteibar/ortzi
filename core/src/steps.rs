@@ -434,10 +434,9 @@ pub(crate) struct Worked {
 impl Worked {
     /// Puts the line of the turn, whose items are those from `from` on, among them: over its last
     /// message when that came after the last step, else at its end.
-    pub fn put(self, items: &mut Vec<Item>, from: usize) {
-        let Some(last) = self.steps.last() else {
-            return;
-        };
+    /// Returns its id.
+    pub fn put(self, items: &mut Vec<Item>, from: usize) -> Option<String> {
+        let last = self.steps.last()?;
         let of_turn = &items[from..];
         let reply = of_turn
             .iter()
@@ -473,7 +472,9 @@ impl Worked {
                 steps: self.steps.into_iter().map(|work| work.step).collect(),
             },
         };
+        let id = item.id.clone();
         items.insert(from + reply.unwrap_or(end), item);
+        Some(id)
     }
 
     fn line(&self) -> String {

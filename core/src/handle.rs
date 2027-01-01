@@ -97,6 +97,8 @@ struct Open {
     keep_unread: bool,
     /// It was unread when he opened it: the first snapshot says from where.
     mark_first_new: bool,
+    /// `Conversation::came`: the rows that came since he opened it.
+    came: Vec<String>,
 }
 
 struct Inner {
@@ -289,7 +291,7 @@ impl Inner {
                 if let Some(conv) = self.world.conv_mut(&conversation_id) {
                     conv.close_reply();
                     conv.push_item(
-                        item_id,
+                        item_id.clone(),
                         now_ms,
                         ItemBody::User {
                             text,
@@ -298,6 +300,7 @@ impl Inner {
                             files: Vec::new(),
                         },
                     );
+                    self.came(&conversation_id, &item_id);
                 }
             }
             Event::Ran {
@@ -411,9 +414,12 @@ impl Inner {
                 let Some(conv) = self.world.conv_mut(&conversation_id) else {
                     return;
                 };
-                conv.end_turn(now_ms);
+                let worked = conv.end_turn(now_ms);
                 conv.updated_ms = now_ms;
                 conv.unread |= !open;
+                if let Some(worked) = worked {
+                    self.came(&conversation_id, &worked);
+                }
                 self.start_queued(&conversation_id, now_ms);
             }
             Event::QueueResumed { conversation_id } => {
@@ -438,6 +444,13 @@ impl Inner {
         }
     }
 
+    /// A row that comes now in an open conversation: see `Conversation::came`.
+    fn came(&mut self, conversation_id: &str, item_id: &str) {
+        if let Some(open) = self.open.get_mut(conversation_id) {
+            open.came.push(item_id.to_string());
+        }
+    }
+
     /// The id for his bubble: the one it shows under already, else a new one.
     fn bubble_id(&mut self, shown: Option<String>) -> String {
         shown.unwrap_or_else(|| self.backend.bubble_id(&mut self.world))
@@ -459,6 +472,9 @@ impl Inner {
             conv.push_item(item_id.clone(), now_ms, said.body(false));
         }
         conv.set_status(now_ms, "Starting");
+        if said.is_some() {
+            self.came(id, &item_id);
+        }
         item_id
     }
 
@@ -871,12 +887,14 @@ impl Inner {
         let open = match self.open.remove(id) {
             Some(open) => Open {
                 shadow: None,
+                came: Vec::new(),
                 ..open
             },
             None => Open {
                 shadow: None,
                 keep_unread: false,
                 mark_first_new: conv.unread,
+                came: Vec::new(),
             },
         };
         self.open.insert(id.to_string(), open);
@@ -900,10 +918,18 @@ impl Inner {
                 continue;
             }
             let (started, pushed) = (Instant::now(), self.pushes.len());
-            let changes = open
-                .shadow
-                .as_mut()
-                .map(|shadow| patch::changes(shadow, &self.world, conv));
+            let came = &open.came;
+            let changes = open.shadow.as_mut().map(|shadow| {
+                let mut changes = Vec::new();
+                // Before the rows that it names, so that they come in moving.
+                if shadow.came != *came {
+                    shadow.came.clone_from(came);
+                    changes.push(Change::CameChanged { came: came.clone() });
+                }
+                let rest = patch::changes(shadow, &self.world, conv)?;
+                changes.extend(rest);
+                Some(changes)
+            });
             let mut revision = conv.revision;
             match changes {
                 Some(Some(changes)) => {
@@ -934,7 +960,8 @@ impl Inner {
                         conv.revision += u64::from(outdated);
                     }
                     if let Some(conv) = self.world.conv(id) {
-                        let shadow = project::conversation(&self.world, conv);
+                        let mut shadow = project::conversation(&self.world, conv);
+                        shadow.came.clone_from(&open.came);
                         self.pushes.push(Push::Conversation(shadow.clone()));
                         open.shadow = Some(shadow);
                     }
@@ -1319,7 +1346,10 @@ impl OrtziCore {
                 .world
                 .conv(&conversation_id)
                 .ok_or_else(|| not_found(&conversation_id))?;
-            let snapshot = project::conversation(&inner.world, conv);
+            let mut snapshot = project::conversation(&inner.world, conv);
+            if let Some(open) = inner.open.get(&conversation_id) {
+                snapshot.came.clone_from(&open.came);
+            }
             if !conv.loaded {
                 let conversation_id = conversation_id.clone();
                 inner.command(Command::Load { conversation_id }, now_ms);
@@ -1729,8 +1759,11 @@ impl OrtziCore {
             if conv.status.is_none() {
                 return Ok(());
             }
-            conv.end_turn(now_ms);
+            let worked = conv.end_turn(now_ms);
             conv.queue.held = !conv.queue.messages.is_empty();
+            if let Some(worked) = worked {
+                inner.came(&conversation_id, &worked);
+            }
             inner.command(Command::Stop { conversation_id }, now_ms);
             Ok(())
         })

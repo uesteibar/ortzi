@@ -3,6 +3,7 @@ mod begun;
 mod behaviour;
 mod bindings;
 mod bot_files;
+mod came;
 mod changes;
 mod connection;
 mod faces;
