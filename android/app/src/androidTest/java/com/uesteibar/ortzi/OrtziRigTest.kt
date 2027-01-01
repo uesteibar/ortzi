@@ -630,8 +630,12 @@ class OrtziRigTest {
                 rule.onAllNodes(hasText("This chat opens when the gateway answers."))
                     .fetchSemanticsNodes().isNotEmpty()
             }
+            // Each return has its seconds of "connecting" before it is offline again.
             awayAndBack()
-            rule.onNodeWithText("This chat opens when the gateway answers.").assertIsDisplayed()
+            waitUntilOrExplain(10_000, "the chat to say again that it waits") {
+                rule.onAllNodes(hasText("This chat opens when the gateway answers."))
+                    .fetchSemanticsNodes().isNotEmpty()
+            }
 
             way.restore()
             awayAndBack()
