@@ -381,13 +381,14 @@ class OrtziState(
     private fun restoreStoredGateway() {
         if (!credentialsStore.hasStored()) return
         sessionMode = SessionMode.Restoring
-        val gen = coreGeneration
+        // The session begins here: what comes in during the read, a picked file say, is part of it.
+        val gen = ++coreGeneration
         coreWorker.enqueue {
             val stored = credentialsStore.load()
             postMain {
                 // The demo, a disconnect or a shutdown came first.
                 if (gen != coreGeneration) return@postMain
-                if (stored != null) startStoredGateway(stored) else sessionMode = SessionMode.Disconnected
+                if (stored != null) startStoredGateway(stored, gen) else sessionMode = SessionMode.Disconnected
             }
         }
     }
@@ -415,8 +416,7 @@ class OrtziState(
         )
     }
 
-    private fun startStoredGateway(stored: StoredGateway) {
-        val gen = ++coreGeneration
+    private fun startStoredGateway(stored: StoredGateway, gen: Long) {
         val listener = listenerFor(gen)
         val initialPins = pinnedBots
         val initialModelPrefs = loadModelPrefs()

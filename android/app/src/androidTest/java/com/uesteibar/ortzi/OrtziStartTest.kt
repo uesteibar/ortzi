@@ -46,6 +46,19 @@ class OrtziStartTest {
         override fun clear() = Unit
     }
 
+    /** A file that the system takes its time to tell about. */
+    private class SlowReader : AttachmentReader {
+        val answer = CountDownLatch(1)
+
+        override fun inspect(uriString: String): AttachmentMetadata {
+            answer.await(PATIENCE_S, TimeUnit.SECONDS)
+            return AttachmentMetadata("notes.txt", "text/plain", 3)
+        }
+
+        override fun readBytes(uriString: String, maxBytes: Long): AttachmentReadResult =
+            AttachmentReadResult.Ready(ByteArray(3))
+    }
+
     private var state: OrtziState? = null
 
     @After
@@ -104,6 +117,24 @@ class OrtziStartTest {
         rule.waitForIdle()
 
         rule.runOnUiThread { check(started.sessionMode == SessionMode.Demo) { "${started.sessionMode}" } }
+    }
+
+    /** A camera or a picker can end the app while it is open: what it brings comes with the new start. */
+    @Test
+    fun aFileThatComesWhileTheSignInIsReadStaysOnItsMessage() {
+        val store = SlowStore(StoredGateway("http://127.0.0.1:1", GatewayAuth.Token("test-token")))
+        val started = start(store)
+        val reader = SlowReader()
+
+        rule.runOnUiThread {
+            started.setAttachmentReaderForTest(reader)
+            started.attachUris("c_civic", listOf("content://ortzi.test/notes.txt"), PickSource.FILES)
+        }
+        store.answer.countDown()
+        waitFor("home_list")
+        reader.answer.countDown()
+
+        rule.waitUntil(5_000) { started.attachedFilesFor("c_civic").isNotEmpty() }
     }
 
     private companion object {
