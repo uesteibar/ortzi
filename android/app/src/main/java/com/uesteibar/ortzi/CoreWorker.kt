@@ -120,6 +120,7 @@ internal interface CoreClient : PictureSource {
         approval: Approval? = null,
     ): String
 
+    fun forgetRoster()
     fun close()
 }
 
@@ -220,5 +221,6 @@ internal class RealCoreClient(
         approval: Approval?,
     ): String = raw.createSession(place, text, modelId, effort, voice, attachments, approval)
 
+    override fun forgetRoster() = raw.forgetRoster()
     override fun close() = raw.close()
 }

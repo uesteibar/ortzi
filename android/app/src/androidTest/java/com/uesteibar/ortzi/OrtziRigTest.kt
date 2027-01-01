@@ -17,9 +17,12 @@ import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.performTouchInput
+import androidx.lifecycle.Lifecycle
 import androidx.test.espresso.Espresso
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import java.io.File
+import java.net.URI
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -587,6 +590,74 @@ class OrtziRigTest {
         rule.onNodeWithTag("home_list").performScrollToNode(hasTestTag("see_all_alpha"))
         rule.onNodeWithTag("see_all_alpha").performClick()
         waitForTag("all_list")
+    }
+
+    @Test
+    fun aStartShowsTheKeptRosterWhileTheGatewayIsAway_andDisconnectDeletesIt() {
+        val (url, token) = rigArgs()
+        val app = rule.activity.application as OrtziApp
+        val kept = File(
+            InstrumentationRegistry.getInstrumentation().targetContext.noBackupFilesDir,
+            "roster.json",
+        )
+        fun shows(tag: String) =
+            rule.onAllNodes(hasTestTag(tag), useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
+        fun awayAndBack() {
+            rule.activityRule.scenario.moveToState(Lifecycle.State.CREATED)
+            rule.activityRule.scenario.moveToState(Lifecycle.State.RESUMED)
+            rule.waitForIdle()
+        }
+
+        val gateway = URI(url)
+        Way(gateway.host, gateway.port).use { way ->
+            connectToRig(way.url, token)
+            val alpha = appState().roster!!.bots.first { it.id == "alpha" }.chat.conversationId
+            waitUntilOrExplain(10_000, "the roster to be kept") {
+                kept.exists() && alpha in kept.readText()
+            }
+
+            // A start while the gateway cannot be reached: the bots are there from the file.
+            way.cut()
+            InstrumentationRegistry.getInstrumentation().runOnMainSync {
+                app.recreateStateForRestart()
+            }
+            rule.activityRule.scenario.recreate()
+            waitUntilOrExplain(2_000, "the kept bots") { shows("bot_row_alpha") }
+            waitUntilOrExplain(10_000, "the strip to say offline") { shows("connection_bar") }
+
+            rule.onNodeWithTag("bot_hit_alpha").performClick()
+            waitUntilOrExplain(5_000, "the chat to say that it waits") {
+                rule.onAllNodes(hasText("This chat opens when the gateway answers."))
+                    .fetchSemanticsNodes().isNotEmpty()
+            }
+            // Each return has its seconds of "connecting" before it is offline again.
+            awayAndBack()
+            waitUntilOrExplain(10_000, "the chat to say again that it waits") {
+                rule.onAllNodes(hasText("This chat opens when the gateway answers."))
+                    .fetchSemanticsNodes().isNotEmpty()
+            }
+
+            way.restore()
+            awayAndBack()
+            waitUntilOrExplain(40_000, "the chat to open once the gateway answers") {
+                shows("chat_screen")
+            }
+
+            // A return neither loses the open chat nor what he has typed.
+            rule.onNodeWithTag("composer_input").performTextInput("A draft that stays")
+            Espresso.closeSoftKeyboard()
+            awayAndBack()
+            waitForTag("chat_screen")
+            rule.onNodeWithText("A draft that stays").assertIsDisplayed()
+
+            rule.onNodeWithTag("chat_up").performClick()
+            waitForHome()
+            rule.onNodeWithTag("home_title").performTouchInput { longClick() }
+            waitForTag("gateway_sheet")
+            rule.onNodeWithTag("gateway_disconnect").performClick()
+            waitForTag("connect_screen")
+            waitUntilOrExplain(5_000, "the kept roster to be deleted") { !kept.exists() }
+        }
     }
 
     private fun connectToRig(url: String, token: String) {

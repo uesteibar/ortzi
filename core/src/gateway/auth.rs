@@ -68,6 +68,10 @@ pub(crate) struct SignIn {
 }
 
 impl SignIn {
+    pub fn username(&self) -> &str {
+        &self.username
+    }
+
     pub fn new(username: &str, password: &str) -> Self {
         let client = reqwest::Client::builder()
             .no_proxy()

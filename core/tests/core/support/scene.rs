@@ -42,6 +42,7 @@ pub const FAST: GatewayTiming = GatewayTiming {
     // Long: a busy machine can hold the next event back. The test of it has its own.
     step_stays: Duration::from_secs(600),
     typed: Duration::from_millis(50),
+    keep_gap: Duration::from_millis(20),
 };
 
 pub fn wait_for(what: &str, mut done: impl FnMut() -> bool) {
@@ -183,6 +184,7 @@ pub fn connect_with(
         clock,
         gateway.url.clone(),
         TOKEN.to_string(),
+        None,
         timing,
     )
     .expect("a core");

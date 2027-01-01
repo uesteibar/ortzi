@@ -173,6 +173,11 @@ impl Vault {
         self.held.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
+    /// The app's own folder. None when its name is not text.
+    pub fn folder(&self) -> Option<String> {
+        Some(self.file.parent()?.to_str()?.to_string())
+    }
+
     /// Whether a sign-in outlasts this run.
     pub fn has_keychain(&self) -> bool {
         self.held().keychain
