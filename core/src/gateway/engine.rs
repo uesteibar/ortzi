@@ -1710,19 +1710,27 @@ impl Engine {
         self.mark(&conversation_id, &event);
         let ended = matches!(signal, Signal::Complete(_));
         let subagent = matches!(signal, Signal::Subagent(_));
+        // The line goes on saying a step that ended for a moment. Paused, nobody reads it: it
+        // rests at once, and no timer runs.
+        let mut rests_now = None;
         if let Signal::ToolEnded {
             step: Some(step), ..
         } = &signal
         {
-            let rests = Note::StepRests {
-                conversation_id: conversation_id.clone(),
-                step_id: step.id().to_string(),
-            };
-            let (gateway, stays) = (gateway.clone(), self.timing.step_stays);
-            tokio::spawn(async move {
-                tokio::time::sleep(stays).await;
-                gateway.note(rests);
-            });
+            let step_id = step.id().to_string();
+            if self.pause.on {
+                rests_now = Some(step_id);
+            } else {
+                let rests = Note::StepRests {
+                    conversation_id: conversation_id.clone(),
+                    step_id,
+                };
+                let (gateway, stays) = (gateway.clone(), self.timing.step_stays);
+                tokio::spawn(async move {
+                    tokio::time::sleep(stays).await;
+                    gateway.note(rests);
+                });
+            }
         }
         if ended || subagent || matches!(signal, Signal::ToolEnded { .. } | Signal::TasksStirred) {
             self.tasks.stirred(&conversation_id);
@@ -1738,8 +1746,12 @@ impl Engine {
             self.wish_quota(core);
         }
         let read = core.update(|world, _, now_ms| {
-            self.sessions()
-                .apply_signal(world, &conversation_id, signal, now_ms)
+            let mut sessions = self.sessions();
+            let read = sessions.apply_signal(world, &conversation_id, signal, now_ms);
+            if let Some(step_id) = &rests_now {
+                sessions.step_rests(world, &conversation_id, step_id);
+            }
+            read
         });
         let asks = pause::Asks {
             read,

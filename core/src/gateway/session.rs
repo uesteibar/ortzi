@@ -28,7 +28,7 @@ use super::words::words;
 use crate::backend::Attached;
 use crate::project;
 use crate::state::{Bot, Conv, Fallback, Model, Offer, Project, Question, World};
-use crate::steps::{self, WORKING, WRITING, Work};
+use crate::steps::{self, Doing, WORKING, WRITING, Work};
 use crate::view::*;
 
 /// How the gateway answered a change: taken, stopped by a guard, or refused, with the reason when
@@ -1438,7 +1438,7 @@ impl Sessions {
 
     /// Drops what is held of a conversation that is not followed any more: its rows, its turns
     /// and what waits in it. What only this device or the listing knows stays.
-    pub fn release(&mut self, world: &mut World, id: &str, now_ms: i64) {
+    pub fn release(&mut self, world: &mut World, id: &str) {
         let Some(thread) = self.threads.get_mut(id) else {
             return;
         };
@@ -1490,9 +1490,11 @@ impl Sessions {
         conv.first_new_item_id = None;
         conv.queue = Queue::default();
         conv.tasks = Vec::new();
-        // Whether it still works is the listing's to say from here on.
-        if conv.status.is_some() {
-            conv.set_status(now_ms, WORKING);
+        // Whether it still works is the listing's to say from here on. No step of it is heard
+        // any more, so its line has none.
+        if let Some(status) = &mut conv.status {
+            *status = Doing::since(status.started_at_ms);
+            status.say(WORKING);
         }
     }
 

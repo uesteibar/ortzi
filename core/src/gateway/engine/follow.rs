@@ -98,10 +98,10 @@ impl Engine {
             self.tasks.forget(id);
         }
         self.attached.retain(|_, held| !ids.contains(held));
-        core.update(|world, _, now_ms| {
+        core.update(|world, _, _| {
             let mut sessions = self.sessions();
             for id in ids {
-                sessions.release(world, id, now_ms);
+                sessions.release(world, id);
             }
         });
     }
