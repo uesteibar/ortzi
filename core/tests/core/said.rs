@@ -389,6 +389,20 @@ fn a_message_that_the_gateway_cut_is_his_only_when_it_is_known_to_be() {
     );
 }
 
+/// The first roster of a start shows before the gateway has said what works.
+#[test]
+fn every_bot_is_asked_as_soon_as_it_shows() {
+    let gateway = searching(&[("beta", json!([hit("tide", "user", "a >>>heron<<<")]))]);
+    let statuses = "session.active_list";
+    gateway.state.lock().unwrap().holding.push(statuses.into());
+    let harness = connect(&gateway);
+    wait_for("the first roster", || !harness.roster().bots.is_empty());
+
+    let found = search(&harness, "heron");
+    gateway.release();
+    assert_eq!(rows(&found), ["tide: You: a [heron]"]);
+}
+
 #[test]
 fn a_bot_that_fails_leaves_the_others() {
     let gateway = searching(&[

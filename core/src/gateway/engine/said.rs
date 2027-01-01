@@ -173,10 +173,13 @@ impl Engine {
             core.update(|world, _, _| world.said.add(number, Vec::new(), true));
             return;
         };
-        let (profiles, pause) = (self.profiles.clone(), self.timing.typed);
+        // Those that show: `profiles` waits for the whole first listing.
+        let bots: Vec<_> =
+            core.update(|world, _, _| world.bots.iter().map(|bot| bot.id.clone()).collect());
+        let pause = self.timing.typed;
         let task = tokio::spawn(async move {
             sleep(pause).await;
-            let asked = profiles.into_iter().map(|bot| gateway.search(bot, &query));
+            let asked = bots.into_iter().map(|bot| gateway.search(bot, &query));
             let rows = join_all(asked).await;
             gateway.note(Note::Said(Found {
                 number,
