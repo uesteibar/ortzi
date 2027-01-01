@@ -321,6 +321,8 @@ class OrtziState(
     /** It runs only while the app is in front. */
     private val network = NetworkWatch(appContext) { wake() }
     private var closedForBackground = false
+    /** Between [onBackground] and [onForeground]. */
+    private var away = false
     private var creatingSession = false
     @Volatile
     private var coreGeneration = 0L
@@ -393,6 +395,7 @@ class OrtziState(
                 }
                 core = created
                 activeListener = listener
+                pauseIfAway()
                 if (initial != null && PatchApplier.shouldAcceptRoster(roster, initial)) {
                     roster = initial
                 }
@@ -791,6 +794,7 @@ class OrtziState(
                 connectState = connectState.connected()
                 roster = incoming
                 sessionMode = SessionMode.Gateway(gateway.address)
+                pauseIfAway()
                 val pinsToSync = pinnedBots
                 if (pinsToSync.isNotEmpty()) {
                     enqueueIntent { it.setPinnedBots(pinsToSync) }
@@ -1356,8 +1360,15 @@ class OrtziState(
     fun refreshQuota() = enqueueIntent { it.refreshQuota() }
 
     fun onBackground() {
+        away = true
         network.stop()
         pauseVoiceRecording()
+        closeForBackground()
+        // Last: what is queued for the core before it goes out as usual.
+        pauseIfAway()
+    }
+
+    private fun closeForBackground() {
         val current = openConversationId ?: return
         val active = core ?: return
         if (!closedForBackground) {
@@ -1371,9 +1382,16 @@ class OrtziState(
         }
     }
 
+    /** While the app is away the core makes no call of its own, also a core that is made then. */
+    private fun pauseIfAway() {
+        if (away) enqueueIntent { it.pause() }
+    }
+
     fun onForeground() {
+        away = false
         refreshCanInstallUpdates()
-        wake()
+        // It makes sure of the connection as `wake` does.
+        enqueueIntent { it.resume() }
         network.start()
         if (closedForBackground) {
             closedForBackground = false
