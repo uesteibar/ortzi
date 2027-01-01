@@ -20,7 +20,6 @@ import androidx.test.espresso.Espresso
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -33,7 +32,7 @@ import uniffi.ortzi_core.PlaceRef
 import uniffi.ortzi_core.VoiceNote
 import java.util.concurrent.CopyOnWriteArrayList
 
-/** The approvals of the composer's sheet and the crossed shield of Off, against the fixture backend. */
+/** The approvals of the composer's sheet, against the fixture backend. */
 @RunWith(AndroidJUnit4::class)
 class OrtziApprovalTest {
 
@@ -114,11 +113,9 @@ class OrtziApprovalTest {
 
         rule.openComposer()
         rule.onNodeWithTag("composer_name")
-            .assertContentDescriptionEquals("Model Opus 5.6, effort High, approvals Ask")
+            .assertContentDescriptionEquals("Model Opus 5.6, provider Anthropic, effort High, approvals Ask")
             .assertWidthIsAtLeast(48.dp)
             .assertHeightIsAtLeast(48.dp)
-        assertFalse("Ask shows no mark", rule.shows("composer_name_off"))
-
         rule.openControls()
         title("Approvals · this chat")
         row("ask").assertIsSelected().assertTextEquals("Ask")
@@ -147,15 +144,12 @@ class OrtziApprovalTest {
     }
 
     @Test
-    fun aSessionOfABotSetToOffShowsOffAndCannotAsk() {
+    fun aSessionOfABotSetToOffSaysOffAndCannotAsk() {
         openById("s_q4")
-        rule.awaitShown("composer_off")
-        rule.onNodeWithTag("composer_off")
-            .assertContentDescriptionEquals("Approvals: Off")
-            .assertWidthIsAtLeast(48.dp)
-            .assertHeightIsAtLeast(48.dp)
+        rule.awaitShown("composer_mark")
+        rule.onNodeWithTag("composer_mark").assertContentDescriptionContains("approvals Off", substring = true)
 
-        rule.onNodeWithTag("composer_off").performClick()
+        rule.onNodeWithTag("composer_mark").performClick()
         rule.awaitShown("controls_sheet")
 
         row("ask").assertIsNotEnabled()
@@ -212,8 +206,6 @@ class OrtziApprovalTest {
         rule.closeControls()
         rule.openComposer()
         rule.onNodeWithTag("composer_name")
-            .assertContentDescriptionEquals("Model Opus 5.6, effort High")
-        assertFalse(rule.shows("composer_off"))
-        assertFalse(rule.shows("composer_name_off"))
+            .assertContentDescriptionEquals("Model Opus 5.6, provider Anthropic, effort High")
     }
 }

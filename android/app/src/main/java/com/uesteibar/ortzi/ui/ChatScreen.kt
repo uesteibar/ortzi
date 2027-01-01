@@ -152,8 +152,8 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlin.math.abs
-import uniffi.ortzi_core.Approval
 import uniffi.ortzi_core.Approvals
+import uniffi.ortzi_core.ProviderSign
 import uniffi.ortzi_core.Composer
 import uniffi.ortzi_core.Connection
 import uniffi.ortzi_core.Conversation
@@ -2142,7 +2142,9 @@ internal fun ComposerBox(
                 )
             }
 
-            val off = composer.approvals?.current == Approval.OFF
+            val model = composer.modelName.ifBlank { "Model" }
+            val effort = ModelSelector.nameEffort(composer.effort, modelOption)
+            val spoken = composerSpoken(model, composer.provider, effort, composer.approvals)
             ComposerRows(
                 open = open,
                 lead = {
@@ -2216,9 +2218,10 @@ internal fun ComposerBox(
                 },
                 name = {
                     ComposerName(
-                        model = composer.modelName.ifBlank { "Model" },
-                        effort = ModelSelector.nameEffort(composer.effort, modelOption),
-                        approvals = composer.approvals,
+                        model = model,
+                        effort = effort,
+                        provider = composer.provider,
+                        spoken = spoken,
                         sheetOpen = controlsOpen,
                         onClick = onOpenControls,
                     )
@@ -2239,16 +2242,18 @@ internal fun ComposerBox(
                                 modifier = Modifier.testTag("queue_button"),
                             )
                         }
-                        // Open, the shield stands before the name instead.
-                        if (off && !open) {
-                            OrtziIconButton(
-                                resId = R.drawable.ic_shield_off,
-                                contentDescription = "Approvals: Off",
-                                onClick = onOpenControls,
-                                iconSize = 17.dp,
-                                tint = OrtziColors.Ink2,
-                                modifier = Modifier.testTag("composer_off"),
-                            )
+                        // Open, the mark stands before the name instead.
+                        val provider = composer.provider
+                        if (provider != null && !open) {
+                            Box(
+                                contentAlignment = Alignment.Center,
+                                modifier = Modifier
+                                    .size(48.dp)
+                                    .clip(CircleShape)
+                                    .clickable(role = Role.Button, onClick = onOpenControls)
+                                    .semantics { contentDescription = spoken }
+                                    .testTag("composer_mark"),
+                            ) { ProviderMark(provider, 18.dp) }
                         }
                         if (ui.showMicButton && ui.showActionButton) {
                             // One ink button in the composer: beside Stop the microphone is quiet.
@@ -2382,23 +2387,25 @@ private fun ComposerRows(
     }
 }
 
-/**
- * The one quiet control of the model, the effort and, when nothing asks, the crossed shield. It
- * opens the sheet. TalkBack hears the approvals too, and nothing about them until they are read.
- */
+/** What TalkBack reads of the composer's model. It says nothing about approvals that are not read. */
+private fun composerSpoken(model: String, provider: ProviderSign?, effort: String?, approvals: Approvals?): String =
+    listOfNotNull(
+        "Model $model",
+        provider?.let { "provider ${it.name}" },
+        effort?.let { "effort $it" },
+        approvals?.rows?.firstOrNull { it.choice == approvals.current }?.let { "approvals ${it.label}" },
+    ).joinToString(", ")
+
+/** The one quiet control of the provider's mark, the model and the effort. It opens the sheet. */
 @Composable
 private fun ComposerName(
     model: String,
     effort: String?,
-    approvals: Approvals?,
+    provider: ProviderSign?,
+    spoken: String,
     sheetOpen: Boolean,
     onClick: () -> Unit,
 ) {
-    val spoken = listOfNotNull(
-        "Model $model",
-        effort?.let { "effort $it" },
-        approvals?.rows?.firstOrNull { it.choice == approvals.current }?.let { "approvals ${it.label}" },
-    ).joinToString(", ")
     Row(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -2412,15 +2419,7 @@ private fun ComposerName(
             .testTag("composer_name")
             .padding(horizontal = 10.dp),
     ) {
-        if (approvals?.current == Approval.OFF) {
-            OrtziIcon(
-                resId = R.drawable.ic_shield_off,
-                contentDescription = null,
-                size = 15.dp,
-                tint = OrtziColors.Ink2,
-                modifier = Modifier.testTag("composer_name_off"),
-            )
-        }
+        provider?.let { ProviderMark(it, 15.dp) }
         // A long name is cut; the effort beside it stays whole.
         Text(
             text = model,

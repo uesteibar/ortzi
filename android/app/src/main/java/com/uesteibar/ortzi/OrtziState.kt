@@ -39,6 +39,7 @@ import uniffi.ortzi_core.OrtziCore
 import uniffi.ortzi_core.OrtziException
 import uniffi.ortzi_core.Place
 import uniffi.ortzi_core.PlaceRef
+import uniffi.ortzi_core.ProviderSign
 import uniffi.ortzi_core.Places
 import uniffi.ortzi_core.Roster
 import uniffi.ortzi_core.SearchResults
@@ -64,6 +65,8 @@ data class ActiveDraft(
     val effortPicked: Boolean = false,
     /** Off, or null: a new session asks unless he says otherwise. */
     val approval: Approval? = null,
+    /** Who serves [modelId], for the mark of the composer. */
+    val provider: ProviderSign? = null,
 ) {
     /** The selector as the core offers it, with his choice marked. */
     val approvals: Approvals?
@@ -86,6 +89,11 @@ object DraftRefreshPolicy {
         } else {
             fetched.composer.modelName
         }
+        val nextProvider = if (current.modelPicked || !hasFetchedModel) {
+            current.provider
+        } else {
+            fetched.composer.provider
+        }
         val nextEffort = if (current.effortPicked) {
             current.effort
         } else {
@@ -96,6 +104,7 @@ object DraftRefreshPolicy {
             modelId = nextModelId,
             modelName = nextModelName,
             effort = nextEffort,
+            provider = nextProvider,
             // Chosen for the one bot, not for the next.
             approval = current.approval.takeIf { fetched.place.botId == current.draft.place.botId },
         )
@@ -105,6 +114,7 @@ object DraftRefreshPolicy {
     fun pick(current: ActiveDraft, model: ModelOption): ActiveDraft = current.copy(
         modelId = model.id,
         modelName = model.name,
+        provider = model.sign,
         effort = model.startEffort ?: current.effort,
         modelPicked = true,
         effortPicked = true,
@@ -1174,6 +1184,7 @@ class OrtziState(
             modelId = fetched.composer.modelId,
             modelName = fetched.composer.modelName,
             effort = fetched.composer.effort,
+            provider = fetched.composer.provider,
         )
         consumeShareInto(Formatting.draftPlaceKey(fetched.place.botId, fetched.place.projectId))
     }

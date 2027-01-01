@@ -96,13 +96,14 @@ fun DraftScreen(
     }
 
     val approvals = activeDraft.approvals
-    val composer = remember(activeDraft.modelId, activeDraft.modelName, activeDraft.effort, approvals) {
+    val composer = remember(activeDraft.modelId, activeDraft.modelName, activeDraft.provider, activeDraft.effort, approvals) {
         Composer(
             modelId = activeDraft.modelId,
             modelName = activeDraft.modelName,
             effort = activeDraft.effort,
             turnRunning = false,
             approvals = approvals,
+            provider = activeDraft.provider,
         )
     }
 

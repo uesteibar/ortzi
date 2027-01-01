@@ -93,6 +93,8 @@ android {
     sourceSets {
         getByName("main") {
             kotlin.directories.add("src/generated/kotlin")
+            // The provider marks, one folder with the desktop app.
+            assets.directories.add("../../assets")
         }
         // What the screen tests of the JVM and of the emulator both use.
         getByName("test") {

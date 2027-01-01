@@ -11,6 +11,7 @@ import uniffi.ortzi_core.Face
 import uniffi.ortzi_core.FaceShape
 import uniffi.ortzi_core.ModelOption
 import uniffi.ortzi_core.Place
+import uniffi.ortzi_core.ProviderSign
 
 class ModelSelectorTest {
     private fun option(id: String, efforts: List<Effort>, start: Effort?) = ModelOption(
@@ -22,6 +23,7 @@ class ModelSelectorTest {
         lastEffort = null,
         startEffort = start,
         price = null,
+        sign = ProviderSign(name = "Maker", mark = null, letter = "M"),
     )
 
     private val usual = Draft(
