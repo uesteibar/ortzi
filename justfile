@@ -18,6 +18,12 @@ verify:
 release-test:
     desktop/release/test.sh
 
+# Remake the fonts that both apps ship from the original, with the axis ranges that they draw.
+fonts:
+    /usr/bin/python3 -m venv target/font-venv
+    target/font-venv/bin/pip install --quiet --disable-pip-version-check fonttools==4.69.1 brotli==1.2.0
+    target/font-venv/bin/python -I tools/fonts.py
+
 # Rewrite the generated TypeScript types in core/bindings/ts.
 bindings:
     ORTZI_WRITE_BINDINGS=1 cargo test -p ortzi-core --locked --test core bindings
