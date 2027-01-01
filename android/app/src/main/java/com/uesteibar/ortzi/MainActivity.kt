@@ -65,6 +65,7 @@ import com.uesteibar.ortzi.ui.ReturnSign
 import com.uesteibar.ortzi.ui.SearchScreen
 import com.uesteibar.ortzi.ui.UpdateSheet
 import com.uesteibar.ortzi.ui.WhatsNewSheet
+import com.uesteibar.ortzi.ui.rememberCover
 import kotlinx.coroutines.delay
 import uniffi.ortzi_core.ConnectionState
 import uniffi.ortzi_core.PlaceRef
@@ -491,6 +492,8 @@ private fun OrtziSnackbar(
         modifier = modifier
             .fillMaxWidth()
             .heightIn(min = 48.dp)
+            // In a chat it floats over the transcript: no message's time stands under it.
+            .then(rememberCover())
             .testTag("home_snackbar"),
         shape = RoundedCornerShape(24.dp),
         color = OrtziColors.Ink,
