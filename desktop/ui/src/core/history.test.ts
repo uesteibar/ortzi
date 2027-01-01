@@ -50,6 +50,7 @@ function app() {
         composer: { modelId: 'm', modelName: 'Model', effort: 'high' },
       } as unknown as Draft);
     },
+    file: () => Promise.resolve(),
   };
   const store = createCoreStore(transport, undefined, undefined, (key) => written.has(key));
   const tell = (bots: BotRow[]) =>

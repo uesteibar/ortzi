@@ -14,6 +14,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import kotlin.concurrent.thread
 import com.uesteibar.ortzi.ui.PictureSource
+import com.uesteibar.ortzi.ui.Viewed
 import com.uesteibar.ortzi.ui.sentKey
 import com.uesteibar.ortzi.ui.sentPictures
 import uniffi.ortzi_core.Approval
@@ -358,6 +359,11 @@ class OrtziState(
     /** Where pictures are read from: what is drawn asks again when another core is there. */
     internal val pictureSource: PictureSource?
         get() = core
+    internal var files = ChatFiles(AndroidFileHost(appContext)) { core }
+        private set
+
+    /** The pictures of a message of the open chat that he looks at, over everything else. */
+    internal var viewed: Viewed? by mutableStateOf(null)
     private var activeListener: CoreListener? = null
     private var pendingCore: CoreClient? = null
     private var pendingListener: CoreListener? = null
@@ -586,6 +592,7 @@ class OrtziState(
         network.stop()
         discardVoiceRecording()
         clearPendingSends()
+        files.close()
         closeActiveCores()
         coreWorker.shutdown()
         voiceWorker.shutdown()
@@ -621,6 +628,7 @@ class OrtziState(
         roster = null
         openConversationId = null
         conversation = null
+        viewed = null
         said = null
         sought = null
         loadingOlderConversationId = null
@@ -1184,13 +1192,12 @@ class OrtziState(
             val typed = draftFor(oldKey)
             drafts = drafts - oldKey + (newKey to typed)
             val oldFiles = attachedFiles[oldKey].orEmpty()
-            if (oldFiles.isNotEmpty()) {
-                attachedFiles = attachedFiles - oldKey + (newKey to (attachedFiles[newKey].orEmpty() + oldFiles))
-            }
+            attachedFiles = attachedFiles - oldKey
             val oldErr = attachmentErrors[oldKey]
             if (oldErr != null) {
                 attachmentErrors = attachmentErrors - oldKey + (newKey to oldErr)
             }
+            putOnMessage(newKey, oldFiles)
         }
         activeDraft = DraftRefreshPolicy.merge(current, fetched)
     }
@@ -1376,6 +1383,7 @@ class OrtziState(
         editingQueuedId = null
         openConversationId = conversationId
         conversation = null
+        viewed = null
         sought = null
         consumeShareInto(conversationId)
         if (snackbar?.undoConversationId == null) {
@@ -1409,6 +1417,15 @@ class OrtziState(
                 }
             }
         }
+    }
+
+    /** He wants a picture that is not here: one of the web, or one that did not come. */
+    fun showPicture(conversationId: String, itemId: String, fileId: String) =
+        enqueueIntent { it.showPicture(conversationId, itemId, fileId) }
+
+    internal fun useFileHostForTest(host: FileHost) {
+        files.close()
+        files = ChatFiles(host) { core }
     }
 
     /**
@@ -1469,6 +1486,7 @@ class OrtziState(
         editingQueuedId = null
         openConversationId = null
         conversation = null
+        viewed = null
         sought = null
         closedForBackground = false
         if (snackbar?.undoConversationId == null) {
@@ -1590,11 +1608,25 @@ class OrtziState(
         attachmentErrorFor(Formatting.draftPlaceKey(place.botId, place.projectId))
 
     fun attachUrisForConversation(conversationId: String, uriStrings: List<String>) {
-        addPickedUris(conversationId, uriStrings)
+        attachUris(conversationId, uriStrings, PickSource.FILES)
     }
 
-    fun attachUrisForPlace(place: Place, uriStrings: List<String>) {
-        addPickedUris(Formatting.draftPlaceKey(place.botId, place.projectId), uriStrings)
+    /** [targetKey] is a conversation, or the place of a new session. */
+    fun attachUris(targetKey: String, uriStrings: List<String>, source: PickSource) {
+        addPickedUris(targetKey, uriStrings, source)
+    }
+
+    /** One quiet line in the composer of [targetKey]. */
+    fun sayAtComposer(targetKey: String, line: String) {
+        attachmentErrors = attachmentErrors + (targetKey to line)
+    }
+
+    /** Every way onto a message comes through here: it never holds more than it may. */
+    private fun putOnMessage(targetKey: String, files: List<PickedAttachment>) {
+        if (files.isEmpty()) return
+        val capped = PictureRules.capped(attachedFiles[targetKey].orEmpty(), files)
+        attachedFiles = attachedFiles + (targetKey to capped.files)
+        if (capped.dropped) sayAtComposer(targetKey, PictureRules.TOO_MANY_FILES)
     }
 
     fun removeAttachedFile(targetKey: String, attachmentId: String) {
@@ -1665,13 +1697,10 @@ class OrtziState(
         val incomingErr = sharedIncomingError
         val incomingText = sharedIncomingText
         if (incoming.isEmpty() && incomingErr == null && incomingText == null) return
-        if (incoming.isNotEmpty()) {
-            val current = attachedFiles[targetKey].orEmpty()
-            attachedFiles = attachedFiles + (targetKey to (current + incoming))
-        }
         if (incomingErr != null) {
             attachmentErrors = attachmentErrors + (targetKey to incomingErr)
         }
+        putOnMessage(targetKey, incoming)
         if (incomingText != null) {
             val typed = draftFor(targetKey)
             updateDraft(targetKey, if (typed.isEmpty()) incomingText else "$typed\n$incomingText")
@@ -1679,7 +1708,7 @@ class OrtziState(
         discardShare()
     }
 
-    private fun addPickedUris(targetKey: String, uriStrings: List<String>) {
+    private fun addPickedUris(targetKey: String, uriStrings: List<String>, source: PickSource) {
         if (uriStrings.isEmpty()) return
         attachmentErrors = attachmentErrors - targetKey
         val reader = attachmentReader
@@ -1690,7 +1719,7 @@ class OrtziState(
             for (uri in uriStrings) {
                 val id = "att_${++attachmentSeq}"
                 when (val outcome = AttachmentValidator.inspectAndAccept(reader, uri, id)) {
-                    is AttachmentInspectOutcome.Accepted -> accepted.add(outcome.file)
+                    is AttachmentInspectOutcome.Accepted -> accepted.add(outcome.file.copy(source = source))
                     is AttachmentInspectOutcome.Refused -> {
                         if (firstError == null) firstError = outcome.message
                     }
@@ -1698,10 +1727,7 @@ class OrtziState(
             }
             postMain {
                 if (gen != coreGeneration) return@postMain
-                if (accepted.isNotEmpty()) {
-                    val existing = attachedFiles[targetKey].orEmpty()
-                    attachedFiles = attachedFiles + (targetKey to (existing + accepted))
-                }
+                putOnMessage(targetKey, accepted)
                 if (firstError != null) {
                     attachmentErrors = attachmentErrors + (targetKey to firstError)
                 }
@@ -2076,10 +2102,15 @@ class OrtziState(
         pendingSends = emptyList()
     }
 
-    private fun dispatchPendingSend(active: CoreClient, item: PendingSend) {
+    /** The row of a sent picture finds its thumbnail by the name and size that it goes up with. */
+    private fun keepSentPictures(item: PendingSend) {
         (item.payload as? PendingSendPayload.Files)?.files?.forEach { file ->
             file.thumbnail?.let { sentPictures.put(sentKey(file.name, file.sizeBytes), it) }
         }
+    }
+
+    private fun dispatchPendingSend(active: CoreClient, item: PendingSend) {
+        keepSentPictures(item)
         val gen = coreGeneration
         val gate = voiceSendGateForTest
         val reader = attachmentReader
@@ -2109,6 +2140,8 @@ class OrtziState(
                         postMain {
                             if (gen == coreGeneration) {
                                 pendingSends = PendingSendList.withEncodedAttachments(pendingSends, item.id, bytes)
+                                // A converted picture has another name and size now.
+                                pendingSends.find { it.id == item.id }?.let(::keepSentPictures)
                             }
                         }
                         bytes

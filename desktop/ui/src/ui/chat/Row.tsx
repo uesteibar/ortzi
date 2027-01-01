@@ -6,7 +6,7 @@ import { useCore } from '../core';
 import { clock, duration } from '../format';
 import { splitAddresses } from './address';
 import { MessageFiles } from './FileViews';
-import { Reply } from './Reply';
+import { Said } from './Parts';
 import { type Press, Worked } from './Steps';
 import { Subagents } from './Subagents';
 
@@ -96,7 +96,7 @@ export const Row = memo(function Row({ item, opened, toggle, press }: Props) {
       const reply = (
         <div className="row bot">
           <Speaker name={botName} />
-          <Reply body={body} />
+          <Said itemId={item.id} body={body} />
           {at}
         </div>
       );
@@ -122,7 +122,7 @@ export const Row = memo(function Row({ item, opened, toggle, press }: Props) {
           </button>
           {open && (
             <div className="peer-body">
-              <Reply body={body} />
+              <Said itemId={item.id} body={body} />
             </div>
           )}
         </div>
@@ -143,7 +143,7 @@ export const Row = memo(function Row({ item, opened, toggle, press }: Props) {
           </button>
           {open && (
             <div className="peer-body">
-              <Reply body={body} />
+              <Said itemId={item.id} body={body} />
             </div>
           )}
         </div>
@@ -180,7 +180,7 @@ export const Row = memo(function Row({ item, opened, toggle, press }: Props) {
                   Steer
                 </span>
               )}
-              <MessageFiles files={body.files} />
+              <MessageFiles itemId={item.id} files={body.files} />
               {words}
             </div>
           ) : (

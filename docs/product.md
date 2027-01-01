@@ -59,6 +59,7 @@ He builds it even if the official apps fix their bugs. His navigation, noise lev
 - On the Mac, the sidebar on the left or the right. (Decided by the owner on 2026-12-31.)
 - Quota tally: how much is used of each AI provider's quota and when it resets. (Decided by the owner on 2026-12-31.)
 - Skills by name: `/` in the composer lists the bot's skills. (Decided by the owner on 2026-12-31.)
+- Pictures and files from a bot show in the chat, and open or save. (Decided by the owner on 2027-01-01.)
 
 **After the review of the proof of concept**
 - Push on the phone, through Ortzi's own relay: approvals and questions in any conversation, and replies in a bot chat.

@@ -39,8 +39,14 @@ pub struct Shell {
 impl Shell {
     /// A core of its own on the gateway at `url`, once it has the roster.
     pub async fn start(url: &str, token: &str) -> Self {
+        Self::start_with(url, token, &[]).await
+    }
+
+    /// The same, with more that is said to `ortzi serve`.
+    pub async fn start_with(url: &str, token: &str, more: &[&str]) -> Self {
         let mut server = Command::new(env!("CARGO_BIN_EXE_ortzi"))
             .args(["--gateway", url, "serve", "--port", "0"])
+            .args(more)
             .env("ORTZI_TOKEN", token)
             .stdout(Stdio::piped())
             .spawn()
@@ -228,7 +234,7 @@ pub fn lines(conversation: &Conversation) -> Vec<String> {
             format!("{verb}: {}", markdown.trim())
         }
         ItemBody::Receipt { text } => format!("receipt: {text}"),
-        ItemBody::Peer { from, markdown } => format!("peer {from}: {markdown}"),
+        ItemBody::Peer { from, markdown, .. } => format!("peer {from}: {markdown}"),
         ItemBody::Ran { command, line, .. } => format!("ran {command}: {line}"),
         ItemBody::Subagents { subagents, .. } => {
             let one = |s: &Subagent| format!("{} {:?}", s.goal, s.state);

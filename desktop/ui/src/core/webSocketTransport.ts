@@ -5,8 +5,14 @@ import {
   type CoreHandlers,
   type CoreTransport,
   type Failure,
+  type FileAct,
+  type FileOf,
 } from './transport';
 import type { Call, Push } from './types';
+
+/** The bridge stands in for the desktop app: see `cli/src/serve.rs`. */
+const FILE_METHODS = { open: 'openFile', save: 'saveFile' } as const;
+type FileCall = { method: (typeof FILE_METHODS)[FileAct]; params: FileOf };
 
 const RETRY_MS = 1000;
 const OFFLINE = 'No connection to the core';
@@ -49,14 +55,17 @@ export function webSocketTransport(url: string): CoreTransport {
     };
   }
 
+  function ask(request: Call | FileCall): Promise<unknown> {
+    if (!socket) return Promise.reject(new CoreError(OFFLINE));
+    lastId += 1;
+    const id = lastId;
+    socket.send(JSON.stringify({ id, ...request }));
+    return new Promise((resolve, reject) => waiting.set(id, { resolve, reject }));
+  }
+
   return {
     start: connect,
-    call(call: Call) {
-      if (!socket) return Promise.reject(new CoreError(OFFLINE));
-      lastId += 1;
-      const id = lastId;
-      socket.send(JSON.stringify({ id, ...call }));
-      return new Promise((resolve, reject) => waiting.set(id, { resolve, reject }));
-    },
+    call: ask,
+    file: async (act, params) => void (await ask({ method: FILE_METHODS[act], params })),
   };
 }

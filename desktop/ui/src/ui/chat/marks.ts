@@ -3,8 +3,9 @@
 import type { CoreStore } from '../../core/store';
 import type { TextRange } from '../../core/types';
 
-/** What a message shows, without its time and without the length of a voice note. */
-const TEXTS = '.bubble, .body';
+/** What a message shows, without its time and without the length of a voice note. The name of a
+ * bot's file is a part of what the bot says. */
+const TEXTS = '.bubble, .body, .parts .bf-n';
 const NO_TEXT = '.vnote';
 const BLOCKS = 'p, li, pre, td, th, h1, h2, h3, h4, h5, h6, blockquote, div';
 /** The names under which the style sheet knows the marks. */

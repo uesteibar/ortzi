@@ -155,7 +155,7 @@ class OrtziDraftSentenceAndTimeDragTest {
         val prompt = "Start Atlas kickoff with the plan"
         rule.onNodeWithTag("composer_input").performTextInput(prompt)
         Espresso.closeSoftKeyboard()
-        rule.onNodeWithTag("composer_attach").performClick()
+        rule.attachFromFiles()
         rule.waitUntil(5_000) {
             rule.onAllNodes(hasTestTag("composer_attachments")).fetchSemanticsNodes().isNotEmpty()
         }

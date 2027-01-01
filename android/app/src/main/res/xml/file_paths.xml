@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<paths>
+    <cache-path
+        name="updates"
+        path="updates/" />
+    <!-- The files of messages that he opens or shares: ChatFiles.kt. -->
+    <cache-path
+        name="opened"
+        path="opened/" />
+    <!-- The photos of the camera, until they are sent: Captures.kt. -->
+    <cache-path
+        name="captures"
+        path="captures/" />
+</paths>

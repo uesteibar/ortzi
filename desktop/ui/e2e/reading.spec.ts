@@ -13,7 +13,7 @@ const noon = (daysAgo: number) => {
 const reply = (id: string, markdown: string, timeMs = noon(0)): Item => ({
   id,
   timeMs,
-  body: { type: 'reply', markdown, streaming: false, to: null },
+  body: { type: 'reply', markdown, streaming: false, to: null, parts: [] },
 });
 
 interface Wire {
@@ -314,7 +314,7 @@ test.describe('a code block', () => {
 
   test('has its copy in a message from another bot too', async ({ page, wire }) => {
     await wire.open([
-      { id: 'p', timeMs: noon(0), body: { type: 'peer', from: 'Juno', markdown: CODE } },
+      { id: 'p', timeMs: noon(0), body: { type: 'peer', from: 'Juno', markdown: CODE, parts: [] } },
     ]);
     await main(page).getByRole('button', { name: 'Message from Juno' }).click();
 

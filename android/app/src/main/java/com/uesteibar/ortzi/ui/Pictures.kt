@@ -19,6 +19,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
@@ -77,7 +78,7 @@ internal fun pictureKey(image: ImageRef, boxWidth: Int, boxHeight: Int): Picture
  * Reads and decodes a picture, away from the main thread. Null when it cannot be had.
  * A row that has left the screen stops here, before the pixels are read.
  */
-private suspend fun loadChatPicture(source: PictureSource, key: PictureKey): ImageBitmap? =
+internal suspend fun loadChatPicture(source: PictureSource, key: PictureKey): ImageBitmap? =
     withContext(pictureReads) {
         chatPictures[key] ?: try {
             val bytes = source.picture(key.id).bytes
@@ -112,6 +113,9 @@ internal fun fitTranscriptImageSize(
     return width to height
 }
 
+internal fun heightOfChatPicture(image: ImageRef, maxWidth: Dp): Dp =
+    fitTranscriptImageSize(image.width.toInt(), image.height.toInt(), maxWidth).second
+
 /** What he sends showed these before the core had the files: their rows show that until read. */
 internal val sentPictures = LruCache<String, ImageBitmap>(8)
 
@@ -136,6 +140,26 @@ internal fun ChatPicture(
         fitTranscriptImageSize(image.width.toInt(), image.height.toInt(), maxWidth)
     }
     val key = with(LocalDensity.current) { pictureKey(image, width.roundToPx(), height.roundToPx()) }
+    PictureIn(
+        key = key,
+        name = name,
+        shape = RoundedCornerShape(OrtziRadii.Bubble),
+        modifier = modifier.size(width = width, height = height),
+        standIn = standIn,
+        unread = unread,
+    )
+}
+
+/** A picture in a place that has its size already. It fills the place, and what is over is cut off. */
+@Composable
+internal fun PictureIn(
+    key: PictureKey,
+    name: String,
+    shape: Shape,
+    modifier: Modifier = Modifier,
+    standIn: ImageBitmap? = null,
+    unread: @Composable () -> Unit = {},
+) {
     val source = LocalPictureSource.current
     var bitmap by remember(key) { mutableStateOf(chatPictures[key]) }
     var failed by remember(key) { mutableStateOf(false) }
@@ -150,10 +174,8 @@ internal fun ChatPicture(
         unread()
         return
     }
-    val shape = RoundedCornerShape(OrtziRadii.Bubble)
     Box(
         modifier = modifier
-            .size(width = width, height = height)
             .clip(shape)
             .background(OrtziColors.Sunk)
             .border(1.dp, OrtziColors.Line, shape),
@@ -162,7 +184,7 @@ internal fun ChatPicture(
             Image(
                 bitmap = it,
                 contentDescription = name,
-                contentScale = ContentScale.Fit,
+                contentScale = ContentScale.Crop,
                 modifier = Modifier.fillMaxSize(),
             )
         }

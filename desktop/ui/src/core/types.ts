@@ -17,6 +17,7 @@ export type { Face } from '@bindings/Face';
 export type { Item } from '@bindings/Item';
 export type { Mark } from '@bindings/Mark';
 export type { NeedsYouRow } from '@bindings/NeedsYouRow';
+export type { Part } from '@bindings/Part';
 export type { ProjectRow } from '@bindings/ProjectRow';
 export type { Push } from '@bindings/Push';
 export type { Queue } from '@bindings/Queue';

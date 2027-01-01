@@ -184,6 +184,7 @@ impl Delegation {
                 started_ms: self.at_ms,
                 ended_ms: None,
                 found: None,
+                parts: Vec::new(),
             })
             .collect()
     }

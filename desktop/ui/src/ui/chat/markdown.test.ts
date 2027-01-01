@@ -49,6 +49,20 @@ describe('a reply as HTML', () => {
     expect(node.textContent).toContain('a b c d e');
   });
 
+  // The core says which pictures of the web are shown, and reads them itself.
+  it('asks the web for nothing, and says what a picture is of', () => {
+    const node = dom(
+      '![the **board**](https://example.test/a.png) <img src="https://example.test/b.png" ' +
+        'srcset="https://example.test/c.png 2x"><video poster="https://example.test/d.png">' +
+        '<source src="https://example.test/e.mp4"></video>' +
+        '<svg><image href="https://example.test/f.png"/></svg>\n\n' +
+        '![a dot](data:image/gif;base64,R0lGODlhAQABAAAAACw=)',
+    );
+    expect(node.innerHTML).not.toContain('example.test');
+    expect(node.textContent).toContain('the board');
+    expect(node.querySelector('img[alt="a dot"]')?.getAttribute('src')).toMatch(/^data:/);
+  });
+
   it('opens a link outside the app', () => {
     const link = dom('[docs](https://example.test/a)').querySelector('a')!;
     expect(link.getAttribute('target')).toBe('_blank');

@@ -12,6 +12,7 @@ use tokio::time::{sleep, timeout};
 
 use super::{Engine, Gateway, NEWEST_ROWS, Note};
 use crate::OrtziCore;
+use crate::chat_files::{ChatFiles, cut_in_words};
 use crate::gateway::{map, notes, silent, words};
 use crate::said::{Hit, Line, Words, plain, typed};
 
@@ -87,7 +88,10 @@ fn told(role: &str, snippet: &str, words: &Words) -> Told {
                     .line(&typed(cut))
                     .map(|line| Told::Unsure(begun(line)))
             } else if let Some(peer) = notes::peer(None, &text) {
-                said(false, words.line(&plain(peer.markdown)))
+                said(
+                    false,
+                    words.line(&plain(&cut_in_words(peer.markdown, false))),
+                )
             } else if notes::opens_note(&text) || notes::note(None, &text).is_some() {
                 None
             } else {
@@ -98,8 +102,11 @@ fn told(role: &str, snippet: &str, words: &Words) -> Told {
             None
         }
         ASSISTANT => match text.strip_prefix(CUT) {
-            Some(cut) => said(false, words.line(&plain(cut)).map(begun)),
-            None => said(false, words.line(&plain(&text))),
+            Some(cut) => {
+                let line = words.line(&plain(&cut_in_words(cut, true)));
+                said(false, line.map(begun))
+            }
+            None => said(false, words.line(&plain(&cut_in_words(&text, false)))),
         },
         _ => None,
     };
@@ -145,7 +152,8 @@ impl Gateway {
         let rows: BTreeMap<_, _> = rows.into_iter().collect();
         // The bots name who wrote a message, which a hit does not say.
         let before = map::Before::default();
-        let (items, _) = map::items(&rows, &before, None, &map::Kept::default(), &[]);
+        let (mut items, _) = map::items(&rows, &before, None, &map::Kept::default(), &[]);
+        ChatFiles::default().dress(&mut items);
         let newest = read.words.newest(&items, None);
         newest
             .and_then(|item| Hit::of(id, &read.words, item))

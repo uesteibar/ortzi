@@ -4,6 +4,7 @@
 use std::cmp::Reverse;
 use std::collections::HashSet;
 
+use crate::chat_files::in_words;
 use crate::finder::{self, At, Text};
 use crate::project;
 use crate::view::{ItemBody, SlashList, SlashRow};
@@ -55,8 +56,9 @@ pub(crate) fn starts_one(text: &str) -> bool {
 pub(crate) fn ran(typed: &str, answer: &str) -> ItemBody {
     ItemBody::Ran {
         command: typed.split_whitespace().collect::<Vec<_>>().join(" "),
-        line: project::first_line(answer),
+        line: project::first_line(&in_words(answer)),
         markdown: answer.to_string(),
+        parts: Vec::new(),
     }
 }
 
