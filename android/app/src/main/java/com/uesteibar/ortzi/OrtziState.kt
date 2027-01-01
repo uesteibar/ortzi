@@ -373,9 +373,11 @@ class OrtziState(
     private var pendingPushConversationId: String? = null
 
     /** Whether the Activity is currently resumed with the screen interactive. */
+    @Volatile
     private var activityInFront: Boolean = false
 
     /** Whether the user has given touch/key input during this session. */
+    @Volatile
     private var hadUserInput: Boolean = false
 
     val effectivePushAvailability: PushAvailability
@@ -2962,6 +2964,7 @@ class OrtziState(
     }
 
     fun updatePushAddress(raw: String) {
+        hadUserInput = true
         val trimmed = raw.trim()
         pushAddress = trimmed
         prefs.edit().putString(KEY_PUSH_ADDRESS, trimmed).apply()
