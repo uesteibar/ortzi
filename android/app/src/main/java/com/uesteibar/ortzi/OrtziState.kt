@@ -166,6 +166,12 @@ class OrtziState(
     val connectInProgress: Boolean
         get() = connectState.inProgress
 
+    /**
+     * The roster that Home shows next came after a sign-in on the Connect screen in this run, not
+     * at a start with the last list: its bots come in one after the other. Home takes it once.
+     */
+    var botsArrive: Boolean by mutableStateOf(false)
+
     val connectError: String?
         get() = connectState.error
 
@@ -898,6 +904,7 @@ class OrtziState(
                 resetSessionUi()
                 connectState = connectState.connected()
                 roster = incoming
+                botsArrive = true
                 sessionMode = SessionMode.Gateway(gateway.address)
                 pauseIfAway()
                 val pinsToSync = pinnedBots

@@ -13,8 +13,12 @@ import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.Stable
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -380,4 +384,57 @@ internal fun <T> rememberStaying(items: List<T>, id: (T) -> Any, ms: Int): List<
         rows.add(value.first.coerceAtMost(rows.size), StayingRow(value.second, key, leaving = true, came = false))
     }
     return rows
+}
+
+/** All the bots are in by then; those past the first few come with the last of them. */
+private const val ARRIVAL_MS = 600
+private const val ARRIVING_ROW_MS = 240
+private const val NEXT_ROW_MS = 40
+private val ARRIVING_RISE = 6.dp
+
+/** The signs open once the rows are in, as in the demo. */
+private const val SIGNS_AFTER_MS = 340
+
+/**
+ * The bots of a first connect coming in on Home, one row after the other, and then their signs.
+ * docs/design.md, "Home".
+ */
+@Stable
+internal class BotsArrival {
+    var clock: Animatable<Float, *>? by mutableStateOf(null)
+        private set
+
+    fun begin() {
+        clock = Animatable(0f)
+    }
+
+    /** Draws the row at [at] in the order of the list, at the clock's [t]. */
+    fun GraphicsLayerScope.row(at: Int, t: Float) {
+        val from = minOf(at * NEXT_ROW_MS, ARRIVAL_MS - ARRIVING_ROW_MS)
+        val part = OrtziMotion.Out.transform(((t * ARRIVAL_MS - from) / ARRIVING_ROW_MS).coerceIn(0f, 1f))
+        alpha = part
+        translationY = ARRIVING_RISE.toPx() * (1f - part)
+    }
+
+    /** Whether the signs of the rows show yet: until then they wait in their corners. */
+    val signs: Boolean by derivedStateOf { (clock?.value ?: 1f) * ARRIVAL_MS >= SIGNS_AFTER_MS }
+}
+
+/** Home's [BotsArrival]: it begins with a roster that follows a sign-in, once. */
+@Composable
+internal fun rememberBotsArrival(arrive: Boolean, onTaken: () -> Unit): BotsArrival {
+    val arrival = remember { BotsArrival() }
+    if (arrive) {
+        if (!motionIsOff()) arrival.begin()
+        SideEffect { onTaken() }
+    }
+    val clock = arrival.clock
+    LaunchedEffect(clock) { clock?.animateTo(1f, tween(ARRIVAL_MS, easing = LinearEasing)) }
+    return arrival
+}
+
+/** A row of Home as the bots arrive: [at] is its place in the list. */
+internal fun Modifier.arriving(arrival: BotsArrival, at: Int): Modifier {
+    val clock = arrival.clock ?: return this
+    return graphicsLayer { with(arrival) { row(at, clock.value) } }
 }

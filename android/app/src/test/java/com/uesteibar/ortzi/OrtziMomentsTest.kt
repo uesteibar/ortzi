@@ -6,6 +6,7 @@ import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.AndroidComposeTestRule
+import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -332,5 +333,93 @@ class OrtziMomentsWithoutMotionTest {
         rule.turnEnds()
         rule.frames(50)
         assertFalse(rule.shows("status_line"))
+    }
+}
+
+/** How far Juno's "Needs you" row stands below where it ends, and what it says of its sign. */
+private fun Demo.juno(): Pair<Dp, List<String>> =
+    onNodeWithTag("need_c_juno").getUnclippedBoundsInRoot().top to spokenOn("need_c_juno")
+
+/** Signs in on the Connect screen, with the demo, the clock held. */
+private fun Demo.signIn() {
+    waitUntil(5_000) { shows("connect_demo_button") }
+    mainClock.autoAdvance = false
+    onNodeWithTag("connect_demo_button").performClick()
+    waitUntil(5_000) { state.roster != null }
+    mainClock.advanceTimeByFrame()
+    waitForIdle()
+}
+
+/** Moment 7: the bots of a first connect. The app starts on the Connect screen. */
+@RunWith(AndroidJUnit4::class)
+class OrtziFirstConnectTest {
+    @get:Rule
+    val rule = createAndroidComposeRule<MainActivity>()
+
+    @Test
+    fun afterASignIn_theBotsComeInOneAfterTheOther_thenTheirSigns() {
+        rule.signIn()
+        rule.frames(112)
+        val (early, earlySign) = rule.juno()
+        val bots = rule.onNodeWithTag("bot_row_civic").getUnclippedBoundsInRoot().top
+        rule.frames(700)
+        val (there, sign) = rule.juno()
+        assertTrue("it comes up: $early, then $there", early > there + 1.dp)
+        assertTrue("its sign waits for the rows", earlySign.isEmpty())
+        assertEquals(listOf("Needs you"), sign)
+        assertTrue("a later row comes later", bots - rule.onNodeWithTag("bot_row_civic").getUnclippedBoundsInRoot().top > early - there)
+
+        // Opening a chat and coming back plays nothing.
+        rule.mainClock.autoAdvance = true
+        rule.openCivic()
+        rule.pressBack()
+        rule.waitUntil(5_000) { rule.shows("need_c_juno") }
+        rule.mainClock.autoAdvance = false
+        val (back, backSign) = rule.juno()
+        rule.frames(700)
+        assertEquals(rule.juno().first.value, back.value, 0.5f)
+        assertEquals(listOf("Needs you"), backSign)
+
+        // After a Disconnect, the next sign-in plays it again.
+        rule.mainClock.autoAdvance = true
+        rule.runOnUiThread { rule.state.disconnect() }
+        rule.signIn()
+        rule.frames(32)
+        assertTrue(rule.juno().second.isEmpty())
+        rule.frames(700)
+        assertEquals(listOf("Needs you"), rule.juno().second)
+    }
+
+    @Test
+    fun aStartWithTheListKept_showsItAtOnce() {
+        rule.signIn()
+        rule.frames(1_000)
+        rule.mainClock.autoAdvance = true
+        rule.activityRule.scenario.recreate()
+        rule.waitUntil(5_000) { rule.shows("need_c_juno") }
+        rule.mainClock.autoAdvance = false
+        val (first, sign) = rule.juno()
+        rule.frames(700)
+        assertEquals(rule.juno().first.value, first.value, 0.5f)
+        assertEquals(listOf("Needs you"), sign)
+    }
+}
+
+@RunWith(AndroidJUnit4::class)
+class OrtziFirstConnectWithoutMotionTest {
+    private object NoMotion : MotionDurationScale {
+        override val scaleFactor = 0f
+    }
+
+    @get:Rule
+    val rule = createAndroidComposeRule<MainActivity>(NoMotion)
+
+    @Test
+    fun theBotsAndTheirSigns_areThereAtOnce() {
+        rule.signIn()
+        val (first, sign) = rule.juno()
+        rule.frames(700)
+        assertEquals(rule.juno().first.value, first.value, 0.5f)
+        assertEquals(listOf("Needs you"), sign)
     }
 }

@@ -364,6 +364,8 @@ fun ConnectScreen(
                     onClick = {
                         focusManager.clearFocus()
                         state.enterDemoMode()
+                        // From here the demo's bots arrive as a gateway's do.
+                        state.botsArrive = true
                     },
                 )
                 .alpha(if (connecting) 0.45f else 1f)
