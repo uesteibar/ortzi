@@ -137,11 +137,21 @@ desktop-deps:
     cd desktop/ui && { [ node_modules/.package-lock.json -nt package-lock.json ] || npm ci --no-audit --no-fund; }
 
 # Build libortzi_core.so for x86_64 and arm64-v8a and generate the Kotlin UniFFI bindings.
-android-lib:
+android-lib kind="dev":
     #!/usr/bin/env bash
     set -euo pipefail
     export ANDROID_HOME="${ANDROID_HOME:-$HOME/Android/Sdk}"
     export ANDROID_NDK_HOME="${ANDROID_NDK_HOME:-$ANDROID_HOME/ndk/27.1.12297006}"
+    # `shipped` takes the release profile of Cargo.toml as it is. Its optimisation over the whole program
+    # costs minutes after every change, so the builds for development and tests turn that part off.
+    case "{{kind}}" in
+        dev) export CARGO_PROFILE_RELEASE_LTO=false CARGO_PROFILE_RELEASE_CODEGEN_UNITS=16 ;;
+        shipped) ;;
+        *)
+            echo "kind must be dev or shipped, not {{kind}}" >&2
+            exit 1
+            ;;
+    esac
     mkdir -p android/app/src/main/jniLibs android/app/src/generated/kotlin
     cargo ndk -t arm64-v8a -t x86_64 -o android/app/src/main/jniLibs build -p ortzi-core --locked --release
     cargo build --workspace --lib --locked

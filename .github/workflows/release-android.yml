@@ -56,7 +56,7 @@ jobs:
           cargo install cargo-ndk --version 4.1.2 --locked
       # No secrets here: this is the step that compiles the Rust dependencies.
       - name: Build the core
-        run: ANDROID_NDK_HOME="$ANDROID_HOME/ndk/27.1.12297006" just android-lib
+        run: ANDROID_NDK_HOME="$ANDROID_HOME/ndk/27.1.12297006" just android-lib shipped
       - name: Write the keystore
         env:
           ANDROID_KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_B64 }}
