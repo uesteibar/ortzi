@@ -168,7 +168,8 @@ test('what he sends is wholly in view, and a reply that grows keeps it so', asyn
 
   wire.push({ type: 'itemAdded', item: reply('new', 'It starts.', true) });
   for (let i = 0; i < 5; i++) wire.push({ type: 'textAppended', itemId: 'new', text: `\n\n${TALL}` });
-  await expect(main(page).locator('.row.bot').last()).toContainText('Paragraph 11');
+  const grown = main(page).locator('.row.bot').filter({ hasText: 'It starts.' });
+  await expect(grown).toContainText('Paragraph 11');
   await expect.poll(() => below(page)).toBeLessThan(2);
 });
 
@@ -182,6 +183,23 @@ test('after he scrolled up, nothing pulls him down', async ({ page, wire }) => {
   wire.push({ type: 'textAppended', itemId: 'new', text: `\n\n${TALL}` });
   await expect.poll(() => below(page)).toBeGreaterThan(800);
   expect(await scrollTop(page)).toBe(at);
+});
+
+test('what he reads inside a reply stays while the rest of it comes in', async ({ page, wire }) => {
+  await open(page);
+  await expect.poll(() => below(page)).toBeLessThan(2);
+  wire.push({ type: 'itemAdded', item: reply('new', 'It starts.', true) });
+  for (let i = 0; i < 5; i++) wire.push({ type: 'textAppended', itemId: 'new', text: `\n\n${TALL}` });
+  const grows = main(page).locator('.row.bot').last();
+  await expect(grows.locator('p')).toHaveCount(61);
+  await expect.poll(() => below(page)).toBeLessThan(2);
+
+  await scrollUp(page, 300);
+  const top = () => grows.locator('p').nth(50).evaluate((n) => n.getBoundingClientRect().top);
+  const at = await top();
+  wire.push({ type: 'textAppended', itemId: 'new', text: `\n\n${TALL}` });
+  await expect(grows.locator('p')).toHaveCount(73);
+  expect(Math.abs((await top()) - at)).toBeLessThanOrEqual(1);
 });
 
 test('far above the bottom, a button leads back and says that something is new', async ({

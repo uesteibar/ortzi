@@ -237,6 +237,11 @@ export function Transcript() {
     if (atTail.current || holds) return false;
     // `stay` moves the view, by what came above the part that he reads.
     if (reading.current?.key === row.key && reading.current?.part.isConnected) return false;
+    // A reply that comes in grows at its end: inside it, what he reads is above that.
+    const line = lines[row.index];
+    if (row.end > top && line?.kind === 'item' && line.item.body.type === 'reply') {
+      if (line.item.body.streaming || store.reveals.at(line.item, false)) return false;
+    }
     // In what he has open, or has just pressed, he reads the part in the view, not what follows.
     const reads = opened.has(String(row.key)) || pressed.current === row.key;
     if (row.start < top && (row.end <= top || !reads)) {
