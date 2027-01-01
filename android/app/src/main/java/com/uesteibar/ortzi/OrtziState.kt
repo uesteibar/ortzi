@@ -1498,6 +1498,9 @@ class OrtziState(
     /** He is back, or the network is: the core makes sure of its connection. */
     private fun wake() = enqueueIntent { it.wake() }
 
+    /** He presses "Retry" on the offline strip: the core tries at once. */
+    fun retryConnection() = enqueueIntent { it.retryConnection() }
+
     /** He opens the tally: the core reads the quota anew when it is time to. */
     fun refreshQuota() = enqueueIntent { it.refreshQuota() }
 

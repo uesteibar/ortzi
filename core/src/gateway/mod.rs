@@ -213,6 +213,7 @@ impl Backend for GatewayBackend {
         let mut state = world(Connection {
             state: ConnectionState::Connecting,
             message: None,
+            retry: None,
         });
         // A kept roster shows as one that a loss left: signs, held orders and the end of the
         // gap are the same.
@@ -254,6 +255,9 @@ impl Backend for GatewayBackend {
     fn command(&mut self, world: &mut World, command: Command, now_ms: i64) -> Vec<Event> {
         // The engine is gone only when the core goes, so a failed send has nobody to tell.
         match command {
+            Command::RetryConnection => {
+                let _ = self.orders.send(Order::Retry);
+            }
             Command::Wake => {
                 let _ = self.orders.send(Order::Wake);
             }

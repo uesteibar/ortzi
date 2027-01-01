@@ -311,6 +311,18 @@ pub struct Connection {
     pub state: ConnectionState,
     /// Short, and fit to show.
     pub message: Option<String>,
+    /// Where a press of "Retry" stands. None: there is no press, as it could not help.
+    #[uniffi(default = None)]
+    pub retry: Option<Retry>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS, uniffi::Enum)]
+#[serde(rename_all = "camelCase")]
+pub enum Retry {
+    /// Offline, and the button shows.
+    Offered,
+    /// He pressed it: the strip says "Connecting…". The state is `returning` meanwhile.
+    Trying,
 }
 
 /// A session in the Pinned section.

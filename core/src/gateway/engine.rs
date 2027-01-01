@@ -39,7 +39,7 @@ use crate::chat_files;
 use crate::picture::Picture;
 use crate::said::Hit;
 use crate::slash::{Catalog, Scope};
-use crate::view::{Approval, Connection, ConnectionState, FileKind, TaskKind, VoiceNote};
+use crate::view::{Approval, Connection, ConnectionState, FileKind, Retry, TaskKind, VoiceNote};
 
 /// Followed by the name of the file.
 const NOT_TAKEN: &str = "The gateway could not take";
@@ -107,6 +107,8 @@ use roster::Bots;
 pub(crate) enum Order {
     /// Make sure of the connection.
     Wake,
+    /// He pressed "Retry".
+    Retry,
     /// The app is not in front of him any more.
     Pause,
     /// It is in front of him again.
@@ -1352,6 +1354,8 @@ struct Gap {
     held: Vec<Order>,
     /// Why the last try to connect failed.
     failure: Option<LinkError>,
+    /// Set: he pressed "Retry", and this is said if no try has failed when it is over.
+    pressed: Option<Connection>,
 }
 
 pub(crate) struct Engine {
@@ -1493,6 +1497,7 @@ impl Engine {
             woken: false,
             held: Vec::new(),
             failure: None,
+            pressed: None,
         });
     }
 
@@ -1514,14 +1519,18 @@ impl Engine {
                     let reached = gateway.as_ref().filter(|_| self.online);
                     let asks = !matches!(
                         order,
-                        Order::Wake | Order::Pause | Order::Resume | Order::Finish(_)
+                        Order::Wake
+                            | Order::Retry
+                            | Order::Pause
+                            | Order::Resume
+                            | Order::Finish(_)
                     );
                     if asks && self.pause.on && reached.is_none() {
                         self.reach_out(&core, &notes);
                     }
                     match &order {
                         Order::Pause => {
-                            self.pause();
+                            self.pause(&core);
                             // He left: the app can be killed from here on, and no timer runs.
                             core.keep();
                         }
@@ -1529,6 +1538,7 @@ impl Engine {
                         // Nothing is tried while paused.
                         Order::Wake if self.pause.on => {}
                         Order::Wake => self.wake(&core, reached),
+                        Order::Retry => self.retry(&core, &notes),
                         // A gap that holds nothing of his has nothing to wait for.
                         Order::Finish(_)
                             if self.gap.as_ref().is_some_and(|gap| gap.held.is_empty()) =>
@@ -1663,7 +1673,27 @@ impl Engine {
         if !self.has_roster() || self.gap.as_ref().is_some_and(|gap| gap.woken) {
             return;
         }
-        self.begin_gap(core, true);
+        self.begin_gap(core, true, None);
+    }
+
+    /// He pressed "Retry": tries now, and says that it does until the gateway answers, a gap at
+    /// most. A press while one is on changes nothing.
+    fn retry(&mut self, core: &OrtziCore, notes: &mpsc::UnboundedSender<Note>) {
+        let on = self.gap.as_ref().is_some_and(|gap| gap.pressed.is_some());
+        if self.online || self.refused || on {
+            return;
+        }
+        match self.dialing {
+            None => self.dial(notes),
+            Some(_) => self.wakes.notify_one(),
+        }
+        // A wake may have taken the strip away since he saw it.
+        let said = core.update(|world, _, _| {
+            let offline = world.connection.state == ConnectionState::Offline;
+            offline.then(|| world.connection.clone())
+        });
+        let pressed = said.unwrap_or_else(|| self.offline(UNREACHABLE));
+        self.begin_gap(core, true, Some(pressed));
     }
 
     /// Whether a roster shows, so that coming back to it is a return.
@@ -1672,19 +1702,26 @@ impl Engine {
     }
 
     /// Says nothing of a loss for a while. A gap that goes on keeps what it holds.
-    fn begin_gap(&mut self, core: &OrtziCore, woken: bool) {
+    fn begin_gap(&mut self, core: &OrtziCore, woken: bool, pressed: Option<Connection>) {
         let until = Instant::now() + self.timing.gap;
         let (held, failure) = match self.gap.take() {
             Some(gap) => (gap.held, gap.failure),
             None => (Vec::new(), None),
         };
+        let retry = pressed.is_some().then_some(Retry::Trying);
         self.gap = Some(Gap {
             until,
             woken,
             held,
             failure,
+            pressed,
         });
-        self.connection(core, ConnectionState::Returning, None);
+        let said = Connection {
+            state: ConnectionState::Returning,
+            message: None,
+            retry,
+        };
+        self.show(core, said);
     }
 
     /// No connection came of it: says so, and what he asked for meanwhile fails.
@@ -1692,15 +1729,20 @@ impl Engine {
         let Some(gap) = self.gap.take() else {
             return;
         };
-        let said = gap.failure.map(|error| self.refusal(&error));
-        let (state, message) = match said {
-            Some((state, message)) => (state, Some(message)),
+        let said = match (gap.failure, gap.pressed) {
+            (Some(error), _) => self.refusal(&error),
+            // The try that he asked for hangs: it says what it said before.
+            (None, Some(before)) => before,
             // Paused, nothing goes on being tried.
-            None if self.pause.on => (ConnectionState::Offline, Some(LOST.to_string())),
-            None => (ConnectionState::Connecting, None),
+            (None, None) if self.pause.on => self.offline(LOST),
+            (None, None) => Connection {
+                state: ConnectionState::Connecting,
+                message: None,
+                retry: None,
+            },
         };
         core.update(|world, _, _| self.sessions().connection_lost(world));
-        self.connection(core, state, message.as_deref());
+        self.show(core, said);
         for order in gap.held {
             self.order(core, None, order);
         }
@@ -1740,12 +1782,12 @@ impl Engine {
             }
             return;
         }
-        let (state, message) = self.refusal(&error);
-        self.connection(core, state, Some(&message));
+        let said = self.refusal(&error);
+        self.show(core, said);
     }
 
     /// What the connection says when a try to connect failed.
-    fn refusal(&self, error: &LinkError) -> (ConnectionState, String) {
+    fn refusal(&self, error: &LinkError) -> Connection {
         let (state, message) = match error {
             LinkError::Starting => (ConnectionState::Connecting, STARTING.to_string()),
             LinkError::Unauthorized => {
@@ -1767,7 +1809,23 @@ impl Engine {
                 (ConnectionState::Offline, UNREACHABLE.to_string())
             }
         };
-        (state, message)
+        // No press helps a credential that is not taken, as nothing is tried any more, nor a
+        // sign-in that the core itself holds back because the gateway asked it to.
+        let helps = !matches!(error, LinkError::Unauthorized | LinkError::Busy);
+        Connection {
+            state,
+            message: Some(message),
+            retry: (state == ConnectionState::Offline && helps).then_some(Retry::Offered),
+        }
+    }
+
+    /// Offline for a reason that a press can help with.
+    fn offline(&self, message: &str) -> Connection {
+        Connection {
+            state: ConnectionState::Offline,
+            message: Some(message.to_string()),
+            retry: Some(Retry::Offered),
+        }
     }
 
     /// The greeting is in, and the first roster after a kept one is not when the gap is over: it
@@ -1785,6 +1843,7 @@ impl Engine {
                 world.connection = Connection {
                     state: ConnectionState::Connecting,
                     message: None,
+                    retry: None,
                 };
             }
         });
@@ -1793,7 +1852,12 @@ impl Engine {
     /// Says that it is online, takes the followed conversations up and sends what he asked for
     /// in the gap.
     fn go_online(&mut self, core: &OrtziCore, gateway: &Gateway) {
-        self.connection(core, ConnectionState::Online, None);
+        let said = Connection {
+            state: ConnectionState::Online,
+            message: None,
+            retry: None,
+        };
+        self.show(core, said);
         for id in self.take_stock(core) {
             self.catch_up(gateway, id);
         }
@@ -2026,13 +2090,8 @@ impl Engine {
         });
     }
 
-    fn connection(&self, core: &OrtziCore, state: ConnectionState, message: Option<&str>) {
-        core.update(|world, _, _| {
-            world.connection = Connection {
-                state,
-                message: message.map(str::to_string),
-            };
-        });
+    fn show(&self, core: &OrtziCore, connection: Connection) {
+        core.update(|world, _, _| world.connection = connection);
     }
 
     /// The live id of a conversation is known. What its session said before joins what its
@@ -2069,20 +2128,26 @@ impl Engine {
         if !self.listed {
             // After a kept roster the gap of the start is still on, until it is over.
             if self.gap.is_none() {
-                self.connection(core, ConnectionState::Offline, Some(LOST));
+                let said = self.offline(LOST);
+                self.show(core, said);
             }
         } else if self.pause.on {
             // No timer runs: the first thing that he asks for starts the gap.
-            self.connection(core, ConnectionState::Returning, None);
+            let said = Connection {
+                state: ConnectionState::Returning,
+                message: None,
+                retry: None,
+            };
+            self.show(core, said);
         } else {
-            self.begin_gap(core, false);
+            self.begin_gap(core, false, None);
         }
     }
 
     fn order(&mut self, core: &OrtziCore, gateway: Option<&Gateway>, order: Order) {
         match order {
             // Handled by the loop.
-            Order::Wake | Order::Pause | Order::Resume => {}
+            Order::Wake | Order::Retry | Order::Pause | Order::Resume => {}
             Order::Finish(done) => {
                 let writes = self.writes.clone();
                 tokio::spawn(async move {
@@ -2620,6 +2685,7 @@ impl Engine {
                     world.connection = Connection {
                         state: ConnectionState::Online,
                         message: None,
+                        retry: None,
                     };
                 });
                 if first {
@@ -2775,6 +2841,7 @@ impl Engine {
                     world.connection = Connection {
                         state: ConnectionState::Online,
                         message: None,
+                        retry: None,
                     };
                     read
                 });

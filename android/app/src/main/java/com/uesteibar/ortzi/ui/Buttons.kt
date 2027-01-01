@@ -46,7 +46,7 @@ private val UNSEEN = 2.dp
 
 /** A press makes it 2 % smaller. With the system's animations off nothing moves. */
 @Composable
-private fun Modifier.shrinksUnderAFinger(source: InteractionSource): Modifier {
+internal fun Modifier.shrinksUnderAFinger(source: InteractionSource): Modifier {
     val pressed by source.collectIsPressedAsState()
     val scale = remember { Animatable(1f) }
     LaunchedEffect(pressed) {
@@ -62,7 +62,7 @@ private fun Modifier.shrinksUnderAFinger(source: InteractionSource): Modifier {
 
 /** Under a finger, or where the keys of a keyboard are: both look the same. */
 @Composable
-private fun InteractionSource.isHeld(): Boolean {
+internal fun InteractionSource.isHeld(): Boolean {
     val pressed by collectIsPressedAsState()
     val focused by collectIsFocusedAsState()
     return pressed || focused

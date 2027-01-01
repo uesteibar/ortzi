@@ -461,7 +461,7 @@ private fun ChatLoadingScaffold(
             Spacer(modifier = Modifier.weight(1f))
             ReturnSign(state.roster?.connection, Modifier.padding(end = 12.dp))
         }
-        ConnectionBanner(connection = state.roster?.connection)
+        ConnectionBanner(connection = state.roster?.connection, onRetry = state::retryConnection)
         Box(
             modifier = Modifier
                 .fillMaxWidth()

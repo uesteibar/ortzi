@@ -205,7 +205,11 @@ button:disabled.gplus { cursor: default; }
 
 /* ------------------------------------------------------------ the conversation */
 .main { position: relative; min-width: 0; min-height: 0; display: flex; flex-direction: column; background: var(--bg); }
-.connline { flex: none; display: flex; justify-content: center; height: 28px; padding: 0 16px; background: var(--sunk); border-bottom: 1px solid var(--line2); color: var(--ink2); font-size: 12.5px; line-height: 27px; }
+.connline { flex: none; display: flex; justify-content: center; align-items: center; gap: 8px; height: 28px; padding: 0 16px; background: var(--sunk); border-bottom: 1px solid var(--line2); color: var(--ink2); font-size: 12.5px; line-height: 27px; }
+.connline .ring { border-width: 1.5px; border-color: #d6d6d6; border-top-color: var(--ink2); animation-play-state: running; }
+.connline .retry { flex: none; height: 22px; padding: 0 9px; border-radius: 11px; color: var(--ink); font-size: 12.5px; font-weight: 600; line-height: 22px; }
+.connline .retry:active { background: var(--sel); }
+@media (hover: hover) { .connline .retry:hover { background: var(--sel); } }
 .chead { flex: none; height: 52px; display: flex; align-items: center; gap: 6px; padding: 0 16px 0 10px; border-bottom: 1px solid var(--line2); }
 .tog { width: auto; min-width: 30px; padding: 0 6px; border-radius: 15px; display: inline-flex; align-items: center; gap: 6px; }
 .hface { flex: none; margin: 0 4px 0 4px; }

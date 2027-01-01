@@ -43,11 +43,15 @@ impl Pause {
 }
 
 impl Engine {
-    pub(super) fn pause(&mut self) {
+    pub(super) fn pause(&mut self, core: &OrtziCore) {
         self.pause.on = true;
         let waited_for = self.gap.as_ref().is_some_and(|gap| !gap.held.is_empty());
         if !self.online && !waited_for {
-            // Without a gap no timer runs: what the connection said last stays.
+            // Without a gap no timer runs: what the connection said last stays. Not so after a
+            // press: it must not go on saying "Connecting…".
+            if self.gap.as_ref().is_some_and(|gap| gap.pressed.is_some()) {
+                self.end_gap(core);
+            }
             self.gap = None;
             self.stop_dialing();
         }
@@ -83,7 +87,7 @@ impl Engine {
             None if self.dialing.is_none() => {
                 self.dial(notes);
                 if self.has_roster() {
-                    self.begin_gap(core, true);
+                    self.begin_gap(core, true, None);
                 }
             }
             None => self.wake(core, None),
@@ -100,7 +104,7 @@ impl Engine {
             self.dial(notes);
         }
         if self.gap.is_none() {
-            self.begin_gap(core, false);
+            self.begin_gap(core, false, None);
         }
     }
 

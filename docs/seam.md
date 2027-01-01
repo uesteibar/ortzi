@@ -16,6 +16,7 @@ One handle, `OrtziCore`, and one listener, `CoreListener`.
 | `forgetRoster()` | deletes what was kept, and keeps nothing from now on. Call it when he disconnects |
 | `forgetKeptRoster(folder)` | not on a core: deletes what was kept in `folder`, for a shell that has no core at hand. The phone calls it when he disconnects before its core is there |
 | `wake()` | makes sure of the connection, now. Call it when he comes back to the app and when the network changes. See "On a gateway" |
+| `retryConnection()` | he pressed "Retry" on an offline connection. See "On a gateway" |
 | `pause()` / `resume()` | the app is not in front of him any more, and is again. See "A pause" |
 | `refreshQuota()` | asks for a fresh reading of the quota. Call it when he opens the tally. See "The quota" |
 | `roster()` | `Roster` |
@@ -560,6 +561,16 @@ empty list draws no meter. A change of it is a new roster.
   has changed. It returns at once and may be called often. Without a connection the core tries at
   once and starts its waiting times over. With one it asks the gateway for a sign of life, and
   connects again when none comes within 2 seconds. After a refused credential it does nothing.
+- `Roster.connection.retry` says where a press of "Retry" stands, and the core decides it: the shells
+  only draw it. `offered`: show the button. `trying`: he pressed it. None: show no button. It is
+  offered when `offline`, except after a refused credential and while the gateway asks to wait
+  before another sign-in.
+- `retryConnection()` tries at once and returns at once. Until the gateway answers, 3 seconds at
+  most, `connection` is `returning` with `retry` `trying`, and what he does waits as after a loss. A
+  try that fails sooner does not end it sooner. A refused credential does. While `trying` a shell
+  keeps the strip, says "Connecting…" without a message, and shows no small sign. It does nothing
+  after a refused credential, with a connection, or while a press is on. Offered over the bridge as
+  `retryConnection`. The fixture ignores it.
 - Without a `wake` the core finds out too: when the clock of the system says that the device slept,
   and when nothing at all came for 10 seconds while an answer was due. An upload that the gateway
   still takes in, and a slow call on a connection that still talks, are no silence.

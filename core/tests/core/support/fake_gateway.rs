@@ -105,6 +105,8 @@ pub struct State {
     pub password: Option<String>,
     /// The bearer that a sign-in gave. A test clears it to end it.
     pub bearer: Option<String>,
+    /// Set: a sign-in is answered with "too many requests".
+    pub busy: bool,
     /// How many times a username and a password were sent.
     pub sign_ins: u32,
     /// The PKCE challenge of the sign-in under way.
@@ -609,6 +611,9 @@ fn sign_in(state: &mut State, head: &str, body: &str) -> (&'static str, String, 
         let headers = format!("Location: /login\r\nSet-Cookie: {SIGN_IN_COOKIE}; Path=/\r\n");
         ("302 Found", headers, json!({}))
     } else if target == "/auth/password-login" {
+        if state.busy {
+            return ("429 Too Many Requests", String::new(), json!({}));
+        }
         state.sign_ins += 1;
         let right = head.contains(SIGN_IN_COOKIE)
             && body["provider"] == "basic"

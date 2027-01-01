@@ -6,7 +6,11 @@ import { botRow, bots, expect, test as base } from './harness';
 import { installTauri } from './tauriFake';
 
 const REASON = 'Not built yet';
-const RETURNING: Connection = { state: 'returning', message: null };
+const RETURNING: Connection = { state: 'returning', message: null, retry: null };
+const REASONED = 'The gateway cannot be reached';
+/** Offline where a press can help, and the same connection after the press. */
+const OFFERED: Connection = { state: 'offline', message: REASONED, retry: 'offered' };
+const TRYING: Connection = { state: 'returning', message: null, retry: 'trying' };
 
 interface Link {
   /** How often the page called this method. */
@@ -107,9 +111,9 @@ test('a line on the chat says that the gateway is away, and the bots stay', asyn
   link,
 }) => {
   await expect(line(page)).toBeHidden();
-  link.connection({ state: 'connecting', message: null });
+  link.connection({ state: 'connecting', message: null, retry: null });
   await expect(line(page)).toHaveText('Connecting…');
-  link.connection({ state: 'offline', message: 'The gateway cannot be reached' });
+  link.connection({ state: 'offline', message: REASONED, retry: null });
   await expect(line(page)).toHaveText('Offline · The gateway cannot be reached');
   await expect(botRow(page, 'Orbit')).toBeVisible();
   const chat = (await main(page).boundingBox())!;
@@ -141,7 +145,7 @@ test('for the first moments after a loss a small sign shows, and nothing moves f
   await expect(line(page)).toBeHidden();
   expect(await places()).toEqual(before);
 
-  link.connection({ state: 'offline', message: 'The gateway cannot be reached' });
+  link.connection({ state: 'offline', message: REASONED, retry: null });
   await expect(line(page)).toBeVisible();
   await expect(sign(page)).toBeHidden();
   link.connection(RETURNING);
@@ -201,7 +205,7 @@ test.describe('in the app on the Mac', () => {
     await botRow(page, 'Orbit').click();
     await expect(title(page)).toHaveText('Orbit');
     const header = main(page).locator('header.chead');
-    link.connection({ state: 'offline', message: 'The gateway cannot be reached' });
+    link.connection({ state: 'offline', message: REASONED, retry: null });
     await expect(line(page)).toBeVisible();
     // At the left the strip is on top, as ever.
     expect((await box(line(page))).y).toBe(0);
@@ -281,13 +285,66 @@ test('the line also shows before there is a bot to show', async ({ page, site, c
       needsYou: [],
       pinned: [],
       bots: [],
-      connection: { state: 'offline', message: 'The gateway cannot be reached' },
+      connection: OFFERED,
     };
-    socket.onMessage(() => {});
+    // As the core does: the press is said in the next roster.
+    socket.onMessage((message) => {
+      const { method } = JSON.parse(String(message)) as { method: string };
+      if (method !== 'retryConnection') return;
+      const payload = { ...roster, revision: 2, connection: TRYING };
+      socket.send(JSON.stringify({ event: 'roster', payload }));
+    });
     socket.send(JSON.stringify({ event: 'roster', payload: roster }));
   });
   await page.goto(`${site}/?bridge=${encodeURIComponent(core)}`);
-  await expect(line(page)).toHaveText('Offline · The gateway cannot be reached');
+  await expect(line(page)).toHaveText(`Offline · ${REASONED}Retry`);
+  await retry(page).click();
+  await expect(line(page)).toHaveText('Connecting…');
+});
+
+const retry = (page: Page) => line(page).getByRole('button', { name: 'Retry' });
+
+test('offline, the strip has a Retry button that tries, and says so in the same height', async ({
+  page,
+  link,
+}) => {
+  await openRunning(page);
+  link.connection(OFFERED);
+  await expect(line(page)).toHaveText(`Offline · ${REASONED}Retry`);
+  const strip = await box(line(page));
+  const button = await box(retry(page));
+  expect(strip.height).toBe(28);
+  expect(button.height).toBe(22);
+  expect(button.y).toBeGreaterThan(strip.y);
+  await retry(page).click();
+  await expect.poll(() => link.calls('retryConnection')).toBe(1);
+
+  link.connection(TRYING);
+  await expect(line(page)).toHaveText('Connecting…');
+  await expect(retry(page)).toHaveCount(0);
+  await expect(line(page).locator('.ring')).toHaveCSS('animation-play-state', 'running');
+  expect(await box(line(page))).toEqual(strip);
+  // The strip says it: the small sign of a loss would say it twice.
+  await expect(sign(page)).toBeHidden();
+
+  link.connection(OFFERED);
+  await expect(retry(page)).toBeVisible();
+});
+
+test('the button is there in a new session too, and not where a press cannot help', async ({
+  page,
+  link,
+}) => {
+  await botRow(page, 'Orbit').click();
+  await expect(title(page)).toHaveText('Orbit');
+  await page.keyboard.press('Control+n');
+  await expect(title(page)).toHaveText('New session');
+  link.connection(OFFERED);
+  await retry(page).press('Enter');
+  await expect.poll(() => link.calls('retryConnection')).toBe(1);
+  link.connection({ state: 'offline', message: 'The gateway did not accept them', retry: null });
+  await expect(line(page)).toHaveText('Offline · The gateway did not accept them');
+  await expect(retry(page)).toHaveCount(0);
 });
 
 test('a refused steer shows why, and keeps his text and what he typed since', async ({

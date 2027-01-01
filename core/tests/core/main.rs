@@ -33,6 +33,7 @@ mod quota;
 mod ran;
 mod rename;
 mod requests;
+mod retry;
 mod returning;
 mod roster;
 mod said;

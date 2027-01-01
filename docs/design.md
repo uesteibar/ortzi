@@ -456,6 +456,8 @@ Decided by the owner on 2026-12-30: a small sign at once, and the strip after th
 - **Meanwhile everything stays**: the status line and the tasks of a running turn, the composer, every button. What he does waits and goes out when the gateway is back.
 - **The strip** comes over the chat (on the Mac with the sidebar at the right, under its header), and on the phone over Home too, when there is no connection after three seconds: "Offline" with the reason, or "Connecting…" while the first try goes on. A refused token or password is said at once.
 - Each time that he comes back to an app that is offline, the sign has its three seconds again before the strip.
+- **Retry.** Where the strip says "Offline" it has a "Retry" button, in every place that the strip shows. A press tries at once: the strip stays and says "Connecting…" with the small turning ring, with no reason and no button, until the gateway answers, 3 s at most. Then it says "Offline" with the reason and the button again. Picked by the owner from two prototypes.
+- There is no button where a press cannot help: after a refused token or password, and while the gateway asks to wait before another sign-in. Mac: the strip keeps its 28 px, the button follows the text. Phone: the strip is 48 dp plus its line in every state, and the button is a 48 dp target at its end.
 
 **At a start**, approved by the owner on a prototype on 2026-12-31:
 

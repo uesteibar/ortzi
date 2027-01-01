@@ -98,7 +98,7 @@ fun AllSessionsScreen(
             onBack = onBack,
             onNewSession = { onOpenDraft(PlaceRef(botId = bot.id, projectId = null)) },
         )
-        ConnectionBanner(connection = state.roster?.connection)
+        ConnectionBanner(connection = state.roster?.connection, onRetry = state::retryConnection)
         FilterField(value = sessions.filter, onValueChange = sessions::updateFilter)
 
         val query = sessions.filter.trim()
