@@ -84,7 +84,7 @@ fun GatewaySheet(
                         )
                     }
 
-                    SessionMode.Disconnected -> Unit
+                    SessionMode.Restoring, SessionMode.Disconnected -> Unit
                 }
                 if (versionName.isNotBlank()) {
                     Spacer(modifier = Modifier.height(3.dp))

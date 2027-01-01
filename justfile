@@ -18,6 +18,12 @@ verify:
 release-test:
     desktop/release/test.sh
 
+# Remake the phone's font from the original, without what the phone never draws.
+fonts:
+    /usr/bin/python3 -m venv target/font-venv
+    target/font-venv/bin/pip install --quiet --disable-pip-version-check fonttools==4.69.1 brotli==1.2.0
+    target/font-venv/bin/python -I tools/fonts.py
+
 # Rewrite the generated TypeScript types in core/bindings/ts.
 bindings:
     ORTZI_WRITE_BINDINGS=1 cargo test -p ortzi-core --locked --test core bindings
@@ -137,11 +143,21 @@ desktop-deps:
     cd desktop/ui && { [ node_modules/.package-lock.json -nt package-lock.json ] || npm ci --no-audit --no-fund; }
 
 # Build libortzi_core.so for x86_64 and arm64-v8a and generate the Kotlin UniFFI bindings.
-android-lib:
+android-lib kind="dev":
     #!/usr/bin/env bash
     set -euo pipefail
     export ANDROID_HOME="${ANDROID_HOME:-$HOME/Android/Sdk}"
     export ANDROID_NDK_HOME="${ANDROID_NDK_HOME:-$ANDROID_HOME/ndk/27.1.12297006}"
+    # `shipped` takes the release profile of Cargo.toml as it is. Its optimisation over the whole program
+    # costs minutes after every change, so the builds for development and tests turn that part off.
+    case "{{kind}}" in
+        dev) export CARGO_PROFILE_RELEASE_LTO=false CARGO_PROFILE_RELEASE_CODEGEN_UNITS=16 ;;
+        shipped) ;;
+        *)
+            echo "kind must be dev or shipped, not {{kind}}" >&2
+            exit 1
+            ;;
+    esac
     mkdir -p android/app/src/main/jniLibs android/app/src/generated/kotlin
     cargo ndk -t arm64-v8a -t x86_64 -o android/app/src/main/jniLibs build -p ortzi-core --locked --release
     cargo build --workspace --lib --locked
@@ -249,8 +265,40 @@ android-shot name:
     "$ANDROID_HOME/platform-tools/adb" -s "$SERIAL" exec-out screencap -p > "android/captures/{{name}}.png"
     echo "android/captures/{{name}}.png"
 
+# The debug builds come first: the extra keep rules of the test build are read from them.
+# The release as phones get it (R8, resource shrinking), made testable on an emulator.
+android-shrunk-build:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    export ANDROID_HOME="${ANDROID_HOME:-$HOME/Android/Sdk}"
+    export JAVA_HOME="${JAVA_HOME:-$HOME/.gradle/jdks/eclipse_adoptium-17-amd64-linux.2}"
+    just android-lib shipped
+    cd android
+    ./gradlew :app:shrunkTestKeepRules
+    ./gradlew -PortziShrunkTest :app:assembleRelease :app:assembleReleaseAndroidTest
+
+# The phone tests on the shrunk build, on this worktree's emulator. Arguments go to Gradle (shards).
+android-shrunk-test *args: android-shrunk-build android-emulator
+    #!/usr/bin/env bash
+    set -euo pipefail
+    export ANDROID_HOME="${ANDROID_HOME:-$HOME/Android/Sdk}"
+    export JAVA_HOME="${JAVA_HOME:-$HOME/.gradle/jdks/eclipse_adoptium-17-amd64-linux.2}"
+    export ANDROID_SERIAL="$(/usr/bin/python3 -B tools/dev.py emulator-serial)"
+    cd android && ./gradlew -PortziShrunkTest :app:connectedReleaseAndroidTest {{args}}
+
+# The releases address leads nowhere: the profile is made from the fixture, with nothing from outside.
+# Make the baseline profile again on this worktree's emulator, then commit what changed.
+android-profile: android-lib android-emulator
+    #!/usr/bin/env bash
+    set -euo pipefail
+    export ANDROID_HOME="${ANDROID_HOME:-$HOME/Android/Sdk}"
+    export JAVA_HOME="${JAVA_HOME:-$HOME/.gradle/jdks/eclipse_adoptium-17-amd64-linux.2}"
+    export ANDROID_SERIAL="$(/usr/bin/python3 -B tools/dev.py emulator-serial)"
+    cd android && ./gradlew :app:generateReleaseBaselineProfile -PortziReleasesUrl=http://127.0.0.1:9/
+
+# `build` is `debug` or `shrunk` (see `android-shrunk-build`).
 # Live instrumented tests on this worktree's emulator against a throwaway rig, stopped at the end.
-android-rig-test ref="": android-lib android-emulator
+android-rig-test ref="" build="debug": android-emulator
     #!/usr/bin/env bash
     set -euo pipefail
     export ANDROID_HOME="${ANDROID_HOME:-$HOME/Android/Sdk}"
@@ -258,9 +306,23 @@ android-rig-test ref="": android-lib android-emulator
     ADB="$ANDROID_HOME/platform-tools/adb"
     SERIAL="$(/usr/bin/python3 -B tools/dev.py emulator-serial)"
 
-    (cd android && ./gradlew assembleDebug assembleDebugAndroidTest)
-    "$ADB" -s "$SERIAL" install -r android/app/build/outputs/apk/debug/app-debug.apk
-    "$ADB" -s "$SERIAL" install -r android/app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
+    case "{{build}}" in
+        debug)
+            just android-lib
+            (cd android && ./gradlew assembleDebug assembleDebugAndroidTest)
+            variant=debug
+            ;;
+        shrunk)
+            just android-shrunk-build
+            variant=release
+            ;;
+        *)
+            echo "build must be debug or shrunk, not {{build}}" >&2
+            exit 1
+            ;;
+    esac
+    "$ADB" -s "$SERIAL" install -r "android/app/build/outputs/apk/$variant/app-$variant.apk"
+    "$ADB" -s "$SERIAL" install -r "android/app/build/outputs/apk/androidTest/$variant/app-$variant-androidTest.apk"
 
     name="android-rig-$$"
     pw_name="android-rig-pw-$$"

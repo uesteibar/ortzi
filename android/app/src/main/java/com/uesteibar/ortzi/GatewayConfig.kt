@@ -192,6 +192,10 @@ object GatewayValidator {
 }
 
 interface CredentialsStore {
+    /** Whether a sign-in is stored, told without the key store and so at once. */
+    fun hasStored(): Boolean
+
+    /** Reads it with the key store, which is slow to answer. */
     fun load(): StoredGateway?
     fun save(gateway: StoredGateway)
     fun clear()
@@ -334,6 +338,8 @@ internal object GatewayCrypto {
 class KeystoreCredentialsStore(context: Context) : CredentialsStore {
     private val prefs: SharedPreferences =
         context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+
+    override fun hasStored(): Boolean = prefs.contains(KEY_BLOB)
 
     override fun load(): StoredGateway? {
         val blob = prefs.getString(KEY_BLOB, null) ?: return null

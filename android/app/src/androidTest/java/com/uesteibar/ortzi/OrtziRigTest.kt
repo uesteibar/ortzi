@@ -111,7 +111,10 @@ class OrtziRigTest {
             (rule.activity.application as OrtziApp).recreateStateForRestart()
         }
         rule.activityRule.scenario.recreate()
-        rule.waitForIdle()
+        // The stored sign-in is read off the main thread, so home comes a moment later.
+        waitUntilOrExplain(5_000, "home after the restart") {
+            rule.onAllNodes(hasTestTag("home_list")).fetchSemanticsNodes().isNotEmpty()
+        }
 
         rule.onAllNodes(hasTestTag("connect_screen")).assertCountEquals(0)
         rule.onNodeWithTag("home_list").assertIsDisplayed()
@@ -260,7 +263,10 @@ class OrtziRigTest {
             (rule.activity.application as OrtziApp).recreateStateForRestart()
         }
         rule.activityRule.scenario.recreate()
-        rule.waitForIdle()
+        // The stored sign-in is read off the main thread, so home comes a moment later.
+        waitUntilOrExplain(5_000, "home after the restart") {
+            rule.onAllNodes(hasTestTag("home_list")).fetchSemanticsNodes().isNotEmpty()
+        }
 
         rule.onAllNodes(hasTestTag("connect_screen")).assertCountEquals(0)
         rule.onNodeWithTag("home_list").assertIsDisplayed()

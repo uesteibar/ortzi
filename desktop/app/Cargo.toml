@@ -31,6 +31,11 @@ tauri = { version = "2", features = ["test"] }
 [build-dependencies]
 tauri-build = { version = "2", features = [] }
 
+[profile.release]
+lto = true
+codegen-units = 1
+strip = true
+
 [profile.dev]
 debug = "line-tables-only"
 
