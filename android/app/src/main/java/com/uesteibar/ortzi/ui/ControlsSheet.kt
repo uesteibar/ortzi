@@ -173,6 +173,7 @@ private fun ModelRow(model: ModelOption, selected: Boolean, onClick: () -> Unit)
             text = model.name,
             fontSize = 16.sp,
             lineHeight = 22.sp,
+            style = modelNameStyle(),
             fontWeight = if (selected) OrtziWeights.MediumStrong else OrtziWeights.Regular,
             color = OrtziColors.Ink,
             modifier = Modifier.weight(1f),

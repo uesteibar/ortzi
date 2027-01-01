@@ -20,6 +20,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -35,6 +36,8 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.style.LineBreak
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -47,6 +50,10 @@ import com.uesteibar.ortzi.theme.OrtziWeights
 import uniffi.ortzi_core.Effort
 import uniffi.ortzi_core.ModelGroup
 import uniffi.ortzi_core.ModelOption
+
+/** A long model name goes to a second line, with no lone last letter. */
+@Composable
+internal fun modelNameStyle(): TextStyle = LocalTextStyle.current.copy(lineBreak = LineBreak.Paragraph)
 
 /** The model that a composer is on, as the core lists it; null until it is listed. */
 @Composable
@@ -238,6 +245,7 @@ private fun ModelRow(
             text = model.name,
             fontSize = 16.sp,
             lineHeight = 21.sp,
+            style = modelNameStyle(),
             color = OrtziColors.Ink,
             modifier = Modifier.weight(1f),
         )
@@ -265,6 +273,7 @@ private fun EditRow(model: ModelOption, onKeep: (Boolean) -> Unit) {
             text = model.name,
             fontSize = 16.sp,
             lineHeight = 21.sp,
+            style = modelNameStyle(),
             color = if (model.kept) OrtziColors.Ink else OrtziColors.Ink3,
             modifier = Modifier.weight(1f),
         )
