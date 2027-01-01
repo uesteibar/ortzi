@@ -16,3 +16,7 @@ worktrees/
 /docs/reports/
 /docs/status.md
 /docs/execution.md
+
+# push relay (relay/): wrangler state and local secrets
+.wrangler/
+/relay/.dev.vars
