@@ -5,9 +5,12 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
+use base64::Engine as _;
+use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use futures_util::{SinkExt, StreamExt};
 use reqwest::header::CONTENT_TYPE;
 use reqwest::{Method as Verb, StatusCode, Url};
+use ring::digest;
 use serde::Deserialize;
 use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
@@ -127,6 +130,18 @@ impl Address {
 
     pub fn by_password(&self) -> bool {
         matches!(self.credential, Credential::Password(_))
+    }
+
+    /// What tells this gateway and user from others, without naming either.
+    pub fn identity(&self) -> String {
+        let user = match &self.credential {
+            Credential::Password(sign_in) => sign_in.username(),
+            // A token has no user of its own.
+            Credential::Token(_) => "",
+        };
+        let named = format!("{}\n{user}", self.base);
+        let digest = digest::digest(&digest::SHA256, named.as_bytes());
+        URL_SAFE_NO_PAD.encode(digest)
     }
 
     fn socket_url(&self) -> Url {

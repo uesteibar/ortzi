@@ -8,6 +8,7 @@ mod catalog;
 mod dm;
 mod engine;
 mod face;
+mod kept;
 mod link;
 mod map;
 mod notes;
@@ -37,11 +38,12 @@ pub(crate) use self::map::first_message;
 
 use self::auth::SignIn;
 use self::engine::{Answer, Engine, Order};
+use self::kept::Keeper;
 use self::link::{Address, Credential};
 use self::session::Sessions;
 use self::tasks::Stopped;
 use crate::backend::{
-    Backend, Command, Event, Pinner, Renamer, SessionMaker, Stager, Stopper, Transcriber,
+    Backend, Command, Event, Keeping, Pinner, Renamer, SessionMaker, Stager, Stopper, Transcriber,
 };
 use crate::handle::{NOT_BUILT, refused};
 use crate::state::{Conv, World};
@@ -83,6 +85,10 @@ struct GatewayBackend {
     orders: mpsc::UnboundedSender<Order>,
     /// How long a loss is not said.
     gap: Duration,
+    /// Where the roster is kept, if the shell gave a folder.
+    keeper: Option<Arc<Keeper>>,
+    /// What was kept, until the core takes it at its start.
+    kept: Option<kept::Roster>,
 }
 
 fn lock(sessions: &Mutex<Sessions>) -> MutexGuard<'_, Sessions> {
@@ -178,10 +184,34 @@ fn world(connection: Connection) -> World {
 
 impl Backend for GatewayBackend {
     fn load(&mut self, _now_ms: i64) -> World {
-        world(Connection {
+        let mut state = world(Connection {
             state: ConnectionState::Connecting,
             message: None,
-        })
+        });
+        // A kept roster shows as one that a loss left: signs, held orders and the end of the
+        // gap are the same.
+        if let Some(kept) = self.kept.take() {
+            state.connection.state = ConnectionState::Returning;
+            kept.restore(&mut state);
+        }
+        state
+    }
+
+    fn keeping(&mut self, world: &World) -> Option<Keeping> {
+        let keeper = self.keeper.clone()?;
+        let sessions = lock(&self.sessions);
+        // Only what the gateway has said in full in this run is written.
+        if !sessions.is_whole() || world.partial_roster {
+            return None;
+        }
+        let roster = keeper.snapshot(world, |id| sessions.is_listed(id));
+        Some(Box::new(move || keeper.write(&roster)))
+    }
+
+    fn forget(&mut self) {
+        if let Some(keeper) = &self.keeper {
+            keeper.forget();
+        }
     }
 
     fn command(&mut self, world: &mut World, command: Command, now_ms: i64) -> Vec<Event> {
@@ -443,15 +473,8 @@ impl Backend for GatewayBackend {
             return Err(refused(NOT_CONNECTED));
         }
         let patience = self.patience(world, CREATE_PATIENCE);
-        let folder = place
-            .project_id
-            .as_deref()
-            .and_then(|id| lock(&self.sessions).folder(id));
+        let project_id = place.project_id.clone();
         let mut params = json!({"profile": place.bot_id, "source": SOURCE});
-        if let Some(folder) = folder {
-            params["cwd"] = folder.into();
-            params["cwd_explicit"] = true.into();
-        }
         if let Some((provider, model)) = model_id.and_then(|id| id.split_once('/')) {
             params["provider"] = provider.into();
             params["model"] = model.into();
@@ -462,7 +485,11 @@ impl Backend for GatewayBackend {
         let orders = self.orders.clone();
         Ok(Some(Box::new(move || {
             let (reply, answer) = std::sync::mpsc::channel();
-            let _ = orders.send(Order::Create { params, reply });
+            let _ = orders.send(Order::Create {
+                params,
+                project_id,
+                reply,
+            });
             let made = answer.recv_timeout(patience).ok().flatten();
             made.ok_or_else(|| refused(NOT_CREATED))
         })))
@@ -642,6 +669,8 @@ pub struct GatewayTiming {
     pub quota_gap: Duration,
     /// How long he has not typed when the messages are searched.
     pub typed: Duration,
+    /// The least time between two writes of the kept roster.
+    pub keep_gap: Duration,
 }
 
 impl Default for GatewayTiming {
@@ -663,6 +692,7 @@ impl Default for GatewayTiming {
             quota_last: engine::quota::LAST,
             quota_gap: engine::quota::GAP,
             typed: engine::said::TYPED,
+            keep_gap: engine::KEEP_GAP,
         }
     }
 }
@@ -671,9 +701,11 @@ pub(crate) fn start(
     listener: Arc<dyn CoreListener>,
     url: &str,
     token: &str,
+    folder: Option<String>,
 ) -> Result<Arc<OrtziCore>, OrtziError> {
     let clock = Arc::new(SystemClock);
-    start_with_timing(listener, clock, url, token, GatewayTiming::default())
+    let timing = GatewayTiming::default();
+    start_with_timing(listener, clock, url, token, folder, timing)
 }
 
 pub(crate) fn start_with_timing(
@@ -681,12 +713,13 @@ pub(crate) fn start_with_timing(
     clock: Arc<dyn Clock>,
     url: &str,
     token: &str,
+    folder: Option<String>,
     timing: GatewayTiming,
 ) -> Result<Arc<OrtziCore>, OrtziError> {
     let credential = Credential::Token(token.to_string());
     let address = Address::parse(url, credential).filter(|_| !token.is_empty());
     let address = address.ok_or_else(|| invalid(BAD_ADDRESS))?;
-    connect(listener, clock, address, timing)
+    connect(listener, clock, address, folder, timing)
 }
 
 pub(crate) fn start_with_password(
@@ -694,8 +727,10 @@ pub(crate) fn start_with_password(
     url: &str,
     username: &str,
     password: &str,
+    folder: Option<String>,
 ) -> Result<Arc<OrtziCore>, OrtziError> {
-    start_with_password_and_timing(listener, url, username, password, GatewayTiming::default())
+    let timing = GatewayTiming::default();
+    start_with_password_and_timing(listener, url, username, password, folder, timing)
 }
 
 pub(crate) fn start_with_password_and_timing(
@@ -703,30 +738,41 @@ pub(crate) fn start_with_password_and_timing(
     url: &str,
     username: &str,
     password: &str,
+    folder: Option<String>,
     timing: GatewayTiming,
 ) -> Result<Arc<OrtziCore>, OrtziError> {
     let credential = Credential::Password(Arc::new(SignIn::new(username, password)));
     let address =
         Address::parse(url, credential).filter(|_| !username.is_empty() && !password.is_empty());
     let address = address.ok_or_else(|| invalid(BAD_PASSWORD_ADDRESS))?;
-    connect(listener, Arc::new(SystemClock), address, timing)
+    connect(listener, Arc::new(SystemClock), address, folder, timing)
 }
 
 fn connect(
     listener: Arc<dyn CoreListener>,
     clock: Arc<dyn Clock>,
     address: Address,
+    folder: Option<String>,
     timing: GatewayTiming,
 ) -> Result<Arc<OrtziCore>, OrtziError> {
     let sessions = Arc::new(Mutex::new(Sessions::default()));
     let (orders, inbox) = mpsc::unbounded_channel();
+    let folder = folder.filter(|folder| !folder.is_empty());
+    let keeper = folder.map(|folder| Arc::new(Keeper::new(&folder, address.identity())));
+    let kept = keeper.as_ref().and_then(|keeper| keeper.read());
+    let returning = kept.is_some();
     let backend = GatewayBackend {
         sessions: sessions.clone(),
         orders,
         gap: timing.gap,
+        keeper,
+        kept,
     };
     let core = OrtziCore::start(listener, clock, Box::new(backend));
-    let engine = Engine::new(Arc::downgrade(&core), sessions, address, timing);
+    let mut engine = Engine::new(Arc::downgrade(&core), sessions, address, timing);
+    if returning {
+        engine.return_to_kept();
+    }
     let runtime = tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()

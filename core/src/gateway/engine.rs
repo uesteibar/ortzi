@@ -69,6 +69,7 @@ pub(super) const GAP: Duration = Duration::from_secs(3);
 pub(super) const SILENCE: Duration = Duration::from_secs(10);
 pub(super) const CHECK: Duration = Duration::from_secs(2);
 pub(super) const SLEEP: Duration = Duration::from_secs(2);
+pub(super) const KEEP_GAP: Duration = Duration::from_secs(2);
 
 const STARTING: &str = "The gateway is starting";
 const UNREACHABLE: &str = "The gateway cannot be reached";
@@ -172,6 +173,8 @@ pub(crate) enum Order {
     },
     Create {
         params: Value,
+        /// Its folder is read when the order goes out: a listing says it.
+        project_id: Option<String>,
         /// Takes the id of the new session, or nothing.
         reply: Sender<Option<String>>,
     },
@@ -1304,6 +1307,8 @@ pub(crate) struct Engine {
     searches: said::Searches,
     refreshed: Instant,
     polled: Instant,
+    /// When the roster was last handed over to be kept.
+    kept_at: Instant,
 }
 
 impl Engine {
@@ -1347,7 +1352,18 @@ impl Engine {
             catalogs: catalogs::Catalogs::default(),
             refreshed: now.checked_sub(timing.refresh_gap).unwrap_or(now),
             polled: now,
+            kept_at: now.checked_sub(timing.keep_gap).unwrap_or(now),
         }
+    }
+
+    /// A kept roster shows: the start is the gap of a return.
+    pub fn return_to_kept(&mut self) {
+        self.gap = Some(Gap {
+            until: Instant::now() + self.timing.gap,
+            woken: false,
+            held: Vec::new(),
+            failure: None,
+        });
     }
 
     /// Runs until the core is gone.
@@ -1409,6 +1425,10 @@ impl Engine {
                         self.wake(&core, reached);
                     }
                     self.read_quota(&core, reached);
+                    if self.kept_at.elapsed() >= self.timing.keep_gap {
+                        self.kept_at = Instant::now();
+                        core.keep();
+                    }
                     let (silence, check) = (self.timing.silence, self.timing.check);
                     match reached {
                         Some(gateway) if gateway.rpc.is_dead(silence, check) => {
@@ -1417,6 +1437,7 @@ impl Engine {
                             self.dial(&notes);
                         }
                         Some(gateway) => {
+                            self.wait_for_roster(&core);
                             self.read_tasks(&core, gateway);
                             self.read_at_work(gateway);
                             self.tick(gateway);
@@ -1564,8 +1585,40 @@ impl Engine {
         (state, message)
     }
 
+    /// The greeting is in, and the first roster after a kept one is not when the gap is over: it
+    /// is said. What he asked for waits on, as only the roster says that it still has a place.
+    fn wait_for_roster(&self, core: &OrtziCore) {
+        let over = self
+            .gap
+            .as_ref()
+            .is_some_and(|gap| gap.until <= Instant::now());
+        if self.listed || !over {
+            return;
+        }
+        core.update(|world, _, _| {
+            if world.connection.state == ConnectionState::Returning {
+                world.connection = Connection {
+                    state: ConnectionState::Connecting,
+                    message: None,
+                };
+            }
+        });
+    }
+
+    /// Says that it is online, takes the followed conversations up and sends what he asked for
+    /// in the gap.
+    fn resume(&mut self, core: &OrtziCore, gateway: &Gateway) {
+        self.connection(core, ConnectionState::Online, None);
+        for id in self.followed.clone() {
+            self.catch_up(gateway, id);
+        }
+        for order in self.gap.take().into_iter().flat_map(|gap| gap.held) {
+            self.order(core, Some(gateway), order);
+        }
+    }
+
     /// A new connection: all that it holds of the gateway may be old. What he asked for in the
-    /// gap goes out.
+    /// gap goes out, once a roster of this run says that it has a place.
     fn back(&mut self, core: &OrtziCore, gateway: &Gateway) {
         self.online = true;
         self.dirty = true;
@@ -1576,13 +1629,7 @@ impl Engine {
         self.sessions().pictures.retry();
         self.sessions().connected();
         if self.listed {
-            self.connection(core, ConnectionState::Online, None);
-        }
-        for id in self.followed.clone() {
-            self.catch_up(gateway, id);
-        }
-        for order in self.gap.take().into_iter().flat_map(|gap| gap.held) {
-            self.order(core, Some(gateway), order);
+            self.resume(core, gateway);
         }
         self.list(gateway);
     }
@@ -1788,7 +1835,7 @@ impl Engine {
         self.forget_approvals(core);
         if self.listed {
             self.begin_gap(core, false);
-        } else {
+        } else if self.gap.is_none() {
             self.connection(core, ConnectionState::Offline, Some(LOST));
         }
     }
@@ -2096,8 +2143,17 @@ impl Engine {
                     let _ = reply.send(Err(None));
                 }
             },
-            Order::Create { params, reply } => match gateway {
+            Order::Create {
+                mut params,
+                project_id,
+                reply,
+            } => match gateway {
                 Some(gateway) => {
+                    let folder = project_id.and_then(|id| self.sessions().folder(&id));
+                    if let Some(folder) = folder {
+                        params["cwd"] = folder.into();
+                        params["cwd_explicit"] = true.into();
+                    }
                     let gateway = gateway.clone();
                     tokio::spawn(async move {
                         let _ = reply.send(gateway.create(params).await.ok());
@@ -2254,7 +2310,7 @@ impl Engine {
                 if !self.online => {}
             // The roster that shows from now on stays, whatever becomes of the rest.
             Note::FirstListed(_, listing) => {
-                self.listed = true;
+                let first = !std::mem::replace(&mut self.listed, true);
                 core.update(|world, is_open, now_ms| {
                     self.sessions()
                         .apply_listing(world, *listing, is_open, now_ms);
@@ -2264,6 +2320,9 @@ impl Engine {
                         message: None,
                     };
                 });
+                if first {
+                    self.resume(core, gateway);
+                }
             }
             Note::Marked(conversation_id, number, read) => {
                 let asked = self.mark_asks.get(&conversation_id);
@@ -2370,7 +2429,7 @@ impl Engine {
             Note::Catalog(scope, era, answer) => self.told_catalog(core, scope, era, answer),
             Note::Listed(_, Ok(listing)) => {
                 self.refreshing = false;
-                self.listed = true;
+                let first = !std::mem::replace(&mut self.listed, true);
                 self.profiles = listing.profiles.iter().map(|p| p.name.clone()).collect();
                 self.statuses = listing.statuses.clone();
                 for (bot, _, sessions) in &listing.at_work {
@@ -2401,6 +2460,9 @@ impl Engine {
                     };
                     read
                 });
+                if first {
+                    self.resume(core, gateway);
+                }
                 for id in read {
                     self.read(gateway, id);
                 }

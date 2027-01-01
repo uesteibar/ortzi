@@ -38,6 +38,7 @@ pub const FAST: GatewayTiming = GatewayTiming {
     quota_last: Duration::from_secs(600),
     quota_gap: Duration::from_secs(600),
     typed: Duration::from_millis(50),
+    keep_gap: Duration::from_millis(20),
 };
 
 pub fn wait_for(what: &str, mut done: impl FnMut() -> bool) {
@@ -164,6 +165,7 @@ pub fn connect_with(
         clock,
         gateway.url.clone(),
         TOKEN.to_string(),
+        None,
         timing,
     )
     .expect("a core");

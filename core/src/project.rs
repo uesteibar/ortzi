@@ -27,12 +27,17 @@ fn matches(query: &str, text: &str) -> bool {
         .all(|word| text.contains(word))
 }
 
+/// What the row of a conversation says of it: what it asks, or else its last line.
+fn preview(conv: &Conv) -> String {
+    match &conv.request {
+        Some(request) => request.title().to_string(),
+        None => last_line(conv),
+    }
+}
+
 /// The last finished message as one line without markdown marks. A reply that is still streaming
 /// does not count, so the roster does not change with every word of it.
-fn preview(conv: &Conv) -> String {
-    if let Some(request) = &conv.request {
-        return request.title().to_string();
-    }
+pub(crate) fn last_line(conv: &Conv) -> String {
     if !conv.loaded {
         return conv.stored_preview.clone();
     }

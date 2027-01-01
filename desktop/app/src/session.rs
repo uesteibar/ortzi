@@ -84,20 +84,24 @@ impl CoreListener for Listener {
     }
 }
 
-/// A core on a gateway, with either sign-in.
+/// A core on a gateway, with either sign-in. It keeps its roster in `folder`.
 fn start(
     listener: Arc<Listener>,
     address: &str,
     sign_in: &SignIn,
+    folder: Option<String>,
 ) -> Result<Arc<OrtziCore>, OrtziError> {
     let address = address.to_string();
     match sign_in {
-        SignIn::Token(token) => OrtziCore::gateway(listener, address, token.expose().to_string()),
+        SignIn::Token(token) => {
+            OrtziCore::gateway(listener, address, token.expose().to_string(), folder)
+        }
         SignIn::Password { username, password } => OrtziCore::gateway_with_password(
             listener,
             address,
             username.expose().to_string(),
             password.expose().to_string(),
+            folder,
         ),
     }
 }
@@ -197,7 +201,7 @@ impl Session {
             return;
         };
         let (number, listener) = self.listener();
-        let Ok(core) = start(listener, &address, &sign_in) else {
+        let Ok(core) = start(listener, &address, &sign_in, self.vault.folder()) else {
             return;
         };
         let open = Open {
@@ -222,7 +226,8 @@ impl Session {
         let address = address.trim().to_string();
         let sign_in = trimmed(sign_in);
         let (number, listener) = self.listener();
-        let core = start(listener, &address, &sign_in).map_err(|error| match error {
+        let folder = self.vault.folder();
+        let core = start(listener, &address, &sign_in, folder).map_err(|error| match error {
             OrtziError::Invalid { reason } | OrtziError::Refused { reason } => reason,
             OrtziError::NotFound { .. } => UNREACHABLE.to_string(),
         })?;
@@ -257,6 +262,9 @@ impl Session {
         };
         let address = if mode == Mode::Gateway {
             self.vault.forget().map_err(|_| NOT_FORGOTTEN.to_string())?;
+            if let Some(core) = self.core() {
+                core.forget_roster();
+            }
             None
         } else {
             kept
@@ -398,6 +406,24 @@ mod tests {
 
     /// What the app does with a real gateway, with a fake keychain: never the machine's own.
     #[test]
+    fn disconnect_deletes_what_was_kept_of_the_roster() {
+        let (folder, keychain) = (folder(), Fake::working());
+        let address = "http://127.0.0.1:1";
+        Vault::new(folder.clone(), Box::new(keychain.clone()))
+            .save(address, SignIn::token(SECRET))
+            .unwrap();
+        let session = session(folder.clone(), keychain);
+        session.resume();
+        // As a run before this one leaves it.
+        let kept = folder.join("roster.json");
+        std::fs::write(&kept, "{}").unwrap();
+
+        session.disconnect().unwrap();
+
+        assert!(!kept.exists());
+    }
+
+    #[test]
     #[ignore = "needs a rig: just desktop-rig-e2e"]
     fn a_rig_gateway_connects_and_opens_again_on_the_next_run() {
         let variable = |name: &str| std::env::var(name).expect("run this with desktop-rig-e2e");
@@ -432,11 +458,18 @@ mod tests {
         }
         drop(first);
 
-        let next = session(folder, keychain);
+        let next = session(folder.clone(), keychain);
         next.resume();
         assert_eq!(next.status().mode, Mode::Gateway);
         assert_eq!(next.status().address.as_deref(), Some(address));
+        let at_once = next.core().unwrap().roster();
+        let state = at_once.connection.map(|connection| connection.state);
+        assert_eq!(state, Some(ConnectionState::Returning));
+        assert_eq!(at_once.bots.len(), roster["bots"].as_array().unwrap().len());
         settle(&next.core().unwrap(), PATIENCE).unwrap();
+
+        next.disconnect().unwrap();
+        assert!(!folder.join("roster.json").exists());
     }
 
     #[test]

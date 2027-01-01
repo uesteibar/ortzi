@@ -28,6 +28,7 @@ fn connecting(gateway: &FakeGateway, password: &str) -> Harness {
         gateway.url.clone(),
         USERNAME.to_string(),
         password.to_string(),
+        None,
         FAST,
     )
     .expect("a core");

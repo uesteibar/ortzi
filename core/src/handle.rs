@@ -175,6 +175,14 @@ fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
+/// A shell may close the core right after a change, as the phone does: what the next start
+/// shows is written then too.
+impl Drop for OrtziCore {
+    fn drop(&mut self) {
+        self.keep();
+    }
+}
+
 fn not_found(id: &str) -> OrtziError {
     OrtziError::NotFound { id: id.to_string() }
 }
@@ -956,9 +964,10 @@ impl OrtziCore {
         clock: Arc<dyn Clock>,
         url: String,
         token: String,
+        folder: Option<String>,
         timing: crate::GatewayTiming,
     ) -> Result<Arc<Self>, OrtziError> {
-        crate::gateway::start_with_timing(listener, clock, &url, &token, timing)
+        crate::gateway::start_with_timing(listener, clock, &url, &token, folder, timing)
     }
 
     /// Password-authenticated gateway backend with test-controlled intervals.
@@ -968,9 +977,25 @@ impl OrtziCore {
         url: String,
         username: String,
         password: String,
+        folder: Option<String>,
         timing: crate::GatewayTiming,
     ) -> Result<Arc<Self>, OrtziError> {
-        crate::gateway::start_with_password_and_timing(listener, &url, &username, &password, timing)
+        crate::gateway::start_with_password_and_timing(
+            listener, &url, &username, &password, folder, timing,
+        )
+    }
+
+    /// Writes what the next start shows, if there is anything new to keep.
+    pub(crate) fn keep(&self) {
+        let keeping = {
+            let mut inner = lock(&self.inner);
+            let Inner { world, backend, .. } = &mut *inner;
+            backend.keeping(world)
+        };
+        // A file is written without the lock held.
+        if let Some(keep) = keeping {
+            keep();
+        }
     }
 
     /// Applies what has become due.
@@ -1113,6 +1138,8 @@ impl OrtziCore {
         self.run(|inner, now_ms| {
             let conv = live(&mut inner.world, &id)?;
             conv.unread = unread;
+            // He is the judge now, not what was kept.
+            conv.unsaid = false;
             conv.seen_ms = (!unread).then(|| newest_ms(conv));
             if let Some(open) = inner.open.get_mut(&id) {
                 open.keep_unread = unread;
@@ -1152,25 +1179,36 @@ impl OrtziCore {
 
     /// A Hermes gateway at `url` (`http` or `https`), signed in with its session token. It
     /// returns at once: `Roster.connection` says how far it is.
-    #[uniffi::constructor]
+    ///
+    /// `folder` is a private folder of the app. The core keeps the last roster there, and the
+    /// next start shows it at once. Without one nothing is kept.
+    #[uniffi::constructor(default(folder = None))]
     pub fn gateway(
         listener: Arc<dyn CoreListener>,
         url: String,
         token: String,
+        folder: Option<String>,
     ) -> Result<Arc<Self>, OrtziError> {
-        crate::gateway::start(listener, &url, &token)
+        crate::gateway::start(listener, &url, &token, folder)
     }
 
     /// The same, signed in with a username and a password. The core keeps what the gateway
     /// gives for them in memory only, and signs in again when that is refused.
-    #[uniffi::constructor]
+    #[uniffi::constructor(default(folder = None))]
     pub fn gateway_with_password(
         listener: Arc<dyn CoreListener>,
         url: String,
         username: String,
         password: String,
+        folder: Option<String>,
     ) -> Result<Arc<Self>, OrtziError> {
-        crate::gateway::start_with_password(listener, &url, &username, &password)
+        crate::gateway::start_with_password(listener, &url, &username, &password, folder)
+    }
+
+    /// Deletes what was kept for the next start, and keeps nothing from now on. Call it when he
+    /// disconnects.
+    pub fn forget_roster(&self) {
+        self.run(|inner, _| inner.backend.forget());
     }
 
     // ---- queries
@@ -1459,7 +1497,8 @@ impl OrtziCore {
             conv.first_new_item_id = None;
             // Told each time, not only when it was unread: the gateway's mark is what another
             // device, and the next start, go by.
-            if !open.keep_unread {
+            // A kept chat that he leaves before it loads was not read.
+            if !open.keep_unread && (conv.loaded || !conv.unsaid) {
                 conv.unread = false;
                 conv.seen_ms = Some(newest_ms(conv));
                 inner.command(
@@ -2227,6 +2266,7 @@ impl OrtziCore {
                 stored_preview: String::new(),
                 tasks: Vec::new(),
                 subagents_run: false,
+                unsaid: false,
             });
             remember(&mut inner.world.recent_places, place.clone());
             if let Some(effort) = choice {
