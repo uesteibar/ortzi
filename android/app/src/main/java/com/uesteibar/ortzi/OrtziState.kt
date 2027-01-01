@@ -29,10 +29,12 @@ import uniffi.ortzi_core.ConversationPatch
 import uniffi.ortzi_core.CoreListener
 import uniffi.ortzi_core.Draft
 import uniffi.ortzi_core.Effort
+import uniffi.ortzi_core.FileSize
 import uniffi.ortzi_core.FoundMessage
 import uniffi.ortzi_core.FoundMessages
 import uniffi.ortzi_core.ItemBody
 import uniffi.ortzi_core.ModelList
+import uniffi.ortzi_core.fitFiles
 import uniffi.ortzi_core.ModelOption
 import uniffi.ortzi_core.ModelPrefs
 import uniffi.ortzi_core.OrtziCore
@@ -1629,12 +1631,104 @@ class OrtziState(
         attachmentErrors = attachmentErrors + (targetKey to line)
     }
 
-    /** Every way onto a message comes through here: it never holds more than it may. */
+    /** Every way onto a message comes through here: it never holds more than the core lets it. */
     private fun putOnMessage(targetKey: String, files: List<PickedAttachment>) {
         if (files.isEmpty()) return
-        val capped = PictureRules.capped(attachedFiles[targetKey].orEmpty(), files)
-        attachedFiles = attachedFiles + (targetKey to capped.files)
-        if (capped.dropped) sayAtComposer(targetKey, PictureRules.TOO_MANY_FILES)
+        val held = attachedFiles[targetKey].orEmpty()
+        val fitting = fitFiles(held.map { it.asSent() }, files.map { it.asSent() })
+        // A photo is judged as it will be sent: it is written anew only where that decides.
+        if ((held + files).any { it.sentSizeUnknown }) {
+            fun ifSmall(file: PickedAttachment) = if (file.sentSizeUnknown) file.asSent(0L) else file.asSent()
+            if (fitFiles(held.map(::ifSmall), files.map(::ifSmall)).taken != fitting.taken) {
+                measureThenPut(targetKey, files)
+                return
+            }
+        }
+        val taken = files.filterIndexed { index, _ -> fitting.taken[index] }
+        if (taken.isNotEmpty()) attachedFiles = attachedFiles + (targetKey to held + taken)
+        fitting.refusal?.let { sayAtComposer(targetKey, it) }
+    }
+
+    private fun measureThenPut(targetKey: String, files: List<PickedAttachment>) {
+        val reader = attachmentReader
+        val gen = coreGeneration
+        val unknown = (attachedFiles[targetKey].orEmpty() + files).filter { it.sentSizeUnknown }
+        voiceWorker.enqueue {
+            val sizes = unknown.associate { file ->
+                val sent = (reader.read(file) as? AttachmentReadResult.Ready)?.bytes?.size?.toLong()
+                file.id to (sent ?: file.sizeBytes ?: 0L)
+            }
+            postMain {
+                if (gen != coreGeneration) return@postMain
+                fun measured(file: PickedAttachment) = sizes[file.id]?.let { file.copy(sentBytes = it) } ?: file
+                attachedFiles[targetKey]?.let { held ->
+                    attachedFiles = attachedFiles + (targetKey to held.map(::measured))
+                }
+                putOnMessage(targetKey, files.map(::measured))
+            }
+        }
+    }
+
+    /** A press that would add to a full message says why it does not. */
+    fun sayFull(targetKey: String) {
+        val oneMore = listOf(FileSize("", "", 0uL))
+        fitFiles(attachedFilesFor(targetKey).map { it.asSent() }, oneMore).refusal
+            ?.let { sayAtComposer(targetKey, it) }
+    }
+
+    /** Its words go after what is typed there, on a line of their own. */
+    private fun appendToDraft(targetKey: String, text: String) {
+        if (text.isEmpty()) return
+        val typed = draftFor(targetKey)
+        updateDraft(targetKey, if (typed.isEmpty()) text else "$typed\n$text")
+    }
+
+    private fun intoComposer(targetKey: String, text: String, files: List<PickedAttachment>) {
+        putOnMessage(targetKey, files.map { it.copy(id = "att_${++attachmentSeq}") })
+        appendToDraft(targetKey, text)
+    }
+
+    /** A message that did not go, which the core holds in its bubble, goes again. */
+    fun sendAgain(conversationId: String, itemId: String) {
+        scrollToBottomNonce += 1L
+        enqueueIntent { it.retry(conversationId, itemId) }
+    }
+
+    fun discardUnsent(conversationId: String, itemId: String) {
+        enqueueIntent { it.discard(conversationId, itemId) }
+    }
+
+    /** "Edit": its words and files go back into the composer, unless the files would be too many. */
+    fun editUnsent(conversationId: String, itemId: String) {
+        val inComposer = attachedFilesFor(conversationId).size.toUInt()
+        var back: Pair<String, List<PickedAttachment>>? = null
+        enqueueIntent(
+            onSuccess = { back?.let { (text, files) -> intoComposer(conversationId, text, files) } },
+        ) { current ->
+            val taken = current.takeBack(conversationId, itemId, inComposer)
+            back = taken.text to taken.files.map(::pickedFrom)
+        }
+    }
+
+    /** "Edit" of a message that the app still holds. */
+    fun editPendingSend(pendingId: String) {
+        val item = pendingSends.firstOrNull { it.id == pendingId } ?: return
+        val payload = item.payload as? PendingSendPayload.Files ?: return
+        val targetKey = when (val target = item.target) {
+            is VoiceTarget.Conversation -> target.conversationId
+            is VoiceTarget.Draft -> target.placeKey
+        }
+        // What was read of the files for the send is what the composer holds again.
+        val files = payload.encoded?.let { sent -> payload.files.zip(sent) { file, read -> file.copy(held = read) } }
+            ?: payload.files
+        val there = attachedFilesFor(targetKey).map { it.asSent() }
+        val refusal = fitFiles(there, files.map { it.asSent() }).refusal
+        if (refusal != null) {
+            showRefused(refusal)
+            return
+        }
+        pendingSends = PendingSendList.removeById(pendingSends, pendingId).first
+        intoComposer(targetKey, payload.text, files)
     }
 
     fun removeAttachedFile(targetKey: String, attachmentId: String) {
@@ -1709,10 +1803,7 @@ class OrtziState(
             attachmentErrors = attachmentErrors + (targetKey to incomingErr)
         }
         putOnMessage(targetKey, incoming)
-        if (incomingText != null) {
-            val typed = draftFor(targetKey)
-            updateDraft(targetKey, if (typed.isEmpty()) incomingText else "$typed\n$incomingText")
-        }
+        incomingText?.let { appendToDraft(targetKey, it) }
         discardShare()
     }
 

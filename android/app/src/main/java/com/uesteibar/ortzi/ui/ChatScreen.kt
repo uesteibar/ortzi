@@ -373,6 +373,9 @@ fun ChatScreen(
             grow = { place, by -> latestOnGrow(place, by) },
             reveals = state.reveals,
             hold = { latestOnHoldReply(it) },
+            sendAgain = { state.sendAgain(conversation.id, it) },
+            edit = { state.editUnsent(conversation.id, it) },
+            discard = { state.discardUnsent(conversation.id, it) },
         )
     }
 
@@ -715,6 +718,7 @@ fun ChatScreen(
                                     item = item,
                                     onRetry = { state.retryPendingSend(item.id) },
                                     onDiscard = { state.discardPendingSend(item.id) },
+                                    onEdit = { state.editPendingSend(item.id) },
                                 )
                             }
                         }
@@ -1118,46 +1122,27 @@ private fun TranscriptRow(
         )
 
         is ItemBody.Receipt -> {
-            val isNotSent = body.text.equals("Not sent", ignoreCase = true)
             Box(
                 modifier = Modifier
                     .inColumn(TRANSCRIPT_MARGIN)
                     .padding(horizontal = TRANSCRIPT_MARGIN),
             ) {
-                if (isNotSent) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(top = 6.dp, end = 6.dp)
-                            .testTag("receipt_${item.id}"),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(5.dp, Alignment.End),
-                    ) {
-                        Text(
-                            text = body.text,
-                            fontSize = 12.5.sp,
-                            lineHeight = 18.sp,
-                            fontWeight = OrtziWeights.Medium,
-                            color = OrtziColors.Bad,
-                        )
-                    }
-                } else {
-                    Text(
-                        text = "${body.text} · ${Formatting.formatClock(item.timeMs)}",
-                        fontSize = 12.5.sp,
-                        lineHeight = 18.sp,
-                        color = OrtziColors.Ink3,
-                        textAlign = TextAlign.Center,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(top = 18.dp)
-                            .testTag("receipt_${item.id}"),
-                    )
-                }
+                Text(
+                    text = "${body.text} · ${Formatting.formatClock(item.timeMs)}",
+                    fontSize = 12.5.sp,
+                    lineHeight = 18.sp,
+                    color = OrtziColors.Ink3,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 18.dp)
+                        .testTag("receipt_${item.id}"),
+                )
             }
         }
 
         is ItemBody.User -> {
+            val acts = LocalMessageActs.current
             val clockText = remember(item.timeMs) { Formatting.formatClock(item.timeMs) }
             val drag = rememberTimeDrag(item.id)
             val timePlace = remember { TimePlace() }
@@ -1247,6 +1232,15 @@ private fun TranscriptRow(
                                     }
                                 }
                             }
+                        }
+                        body.notSent?.let { notSent ->
+                            NotSent(
+                                id = item.id,
+                                reason = notSent.reason,
+                                onSendAgain = { acts.sendAgain(item.id) },
+                                onEdit = { acts.edit(item.id) }.takeIf { hasFiles },
+                                onDiscard = { acts.discard(item.id) },
+                            )
                         }
                     }
                 }
@@ -1746,11 +1740,63 @@ internal fun rememberVoiceMicStarter(
     }
 }
 
+/** Under a message of his that did not go: why, and what he can do with it. */
+@Composable
+private fun NotSent(
+    id: String,
+    reason: String?,
+    onSendAgain: () -> Unit,
+    onEdit: (() -> Unit)?,
+    onDiscard: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Column(modifier = modifier.fillMaxWidth(), horizontalAlignment = Alignment.End) {
+        Text(
+            text = buildAnnotatedString {
+                withStyle(SpanStyle(color = OrtziColors.Bad, fontWeight = OrtziWeights.Medium)) {
+                    append("Not sent")
+                }
+                if (reason != null) append(" · $reason")
+            },
+            fontSize = 13.sp,
+            lineHeight = 18.sp,
+            color = OrtziColors.Ink3,
+            textAlign = TextAlign.End,
+            modifier = Modifier
+                .padding(end = 6.dp)
+                .testTag("not_sent_$id"),
+        )
+        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            QuietButton(
+                label = "Send again",
+                onClick = onSendAgain,
+                horizontalPadding = 12.dp,
+                modifier = Modifier.testTag("unsent_retry_$id"),
+            )
+            if (onEdit != null) {
+                QuietButton(
+                    label = "Edit",
+                    onClick = onEdit,
+                    horizontalPadding = 12.dp,
+                    modifier = Modifier.testTag("unsent_edit_$id"),
+                )
+            }
+            QuietButton(
+                label = "Discard",
+                onClick = onDiscard,
+                horizontalPadding = 12.dp,
+                modifier = Modifier.testTag("unsent_discard_$id"),
+            )
+        }
+    }
+}
+
 @Composable
 internal fun PendingSendRow(
     item: PendingSend,
     onRetry: () -> Unit,
     onDiscard: () -> Unit,
+    onEdit: () -> Unit,
 ) {
     val failed = item.status as? PendingSendStatus.Failed
     val isInFlight = failed == null
@@ -1892,34 +1938,14 @@ internal fun PendingSendRow(
                 }
 
                 if (failed != null) {
-                    Text(
-                        text = failed.reason,
-                        fontSize = 13.sp,
-                        lineHeight = 18.sp,
-                        color = OrtziColors.Ink3,
-                        textAlign = TextAlign.End,
-                        modifier = Modifier
-                            .padding(top = 6.dp, end = 6.dp)
-                            .testTag("pending_files_error_${item.id}"),
+                    NotSent(
+                        id = item.id,
+                        reason = failed.reason,
+                        onSendAgain = onRetry,
+                        onEdit = onEdit,
+                        onDiscard = onDiscard,
+                        modifier = Modifier.padding(top = 6.dp),
                     )
-                    Row(
-                        modifier = Modifier.padding(top = 2.dp),
-                        horizontalArrangement = Arrangement.spacedBy(4.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        QuietButton(
-                            label = "Try again",
-                            onClick = onRetry,
-                            horizontalPadding = 12.dp,
-                            modifier = Modifier.testTag("pending_files_retry_${item.id}"),
-                        )
-                        QuietButton(
-                            label = "Discard",
-                            onClick = onDiscard,
-                            horizontalPadding = 12.dp,
-                            modifier = Modifier.testTag("pending_files_discard_${item.id}"),
-                        )
-                    }
                 }
             }
         }
@@ -2114,7 +2140,7 @@ internal fun ComposerBox(
                     text = attachmentError,
                     fontSize = 13.sp,
                     lineHeight = 18.sp,
-                    color = OrtziColors.Bad,
+                    color = OrtziColors.Ink3,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier

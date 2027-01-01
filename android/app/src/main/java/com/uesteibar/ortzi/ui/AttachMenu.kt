@@ -73,12 +73,12 @@ import androidx.core.content.FileProvider
 import com.uesteibar.ortzi.Captures
 import com.uesteibar.ortzi.OrtziState
 import com.uesteibar.ortzi.PickSource
-import com.uesteibar.ortzi.PictureRules
 import com.uesteibar.ortzi.R
 import com.uesteibar.ortzi.theme.OrtziColors
 import com.uesteibar.ortzi.theme.OrtziMotion
 import java.io.File
 import kotlin.math.roundToInt
+import uniffi.ortzi_core.mostFiles
 
 private const val PAPERCLIP_TAG = "composer_attach"
 private const val NO_CAMERA = "No camera app on this phone"
@@ -200,9 +200,9 @@ fun AttachHost(state: OrtziState, content: @Composable () -> Unit) {
     }
 
     fun choose(targetKey: String, row: AttachRow) {
-        val room = PictureRules.roomLeft(state.attachedFilesFor(targetKey).size)
-        if (room == 0) {
-            state.sayAtComposer(targetKey, PictureRules.TOO_MANY_FILES)
+        val room = mostFiles().toInt() - state.attachedFilesFor(targetKey).size
+        if (room <= 0) {
+            state.sayFull(targetKey)
             return
         }
         wanted = targetKey

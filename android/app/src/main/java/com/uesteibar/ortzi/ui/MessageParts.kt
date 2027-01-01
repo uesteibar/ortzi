@@ -76,6 +76,10 @@ internal class MessageActs(
     val reveals: Reveals = Reveals(),
     /** The item gets higher at its end with the next layout: what he reads over that stays. */
     val hold: (itemId: String) -> Unit = {},
+    /** A message that did not go: it goes again, back into the composer, or away. */
+    val sendAgain: (itemId: String) -> Unit = {},
+    val edit: (itemId: String) -> Unit = {},
+    val discard: (itemId: String) -> Unit = {},
 )
 
 internal val LocalMessageActs = staticCompositionLocalOf<MessageActs> { error("Not in a chat") }
