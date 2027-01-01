@@ -29,6 +29,7 @@ mod pause;
 mod peer;
 mod pictures;
 mod pin;
+mod provider_mark;
 mod quota;
 mod ran;
 mod rename;

@@ -39,6 +39,12 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
+## Lobe Icons (provider marks)
+
+- Files: `assets/provider-marks/*.svg`, the mono marks of `@lobehub/icons-static-svg` 1.107.0. Both apps bundle the folder, with its licence text.
+- Source: https://github.com/lobehub/lobe-icons
+- Licence: MIT. The text is `assets/provider-marks/LICENSE`, from that repository: the npm package names the licence and holds no file of it. The marks are trademarks of their owners.
+
 ## Lucide (icons)
 
 - Files: `docs/mocks/r3/shared/icons.js` (Lucide 1.96.0) and the icon drawables of the Android app. The desktop app uses the `lucide-react` package.

@@ -878,6 +878,21 @@ pub struct Composer {
     /// value.
     #[uniffi(default = None)]
     pub approvals: Option<Approvals>,
+    /// Who serves the model. `None` when there is no model to name, or nobody said who serves it.
+    #[uniffi(default = None)]
+    pub provider: Option<ProviderSign>,
+}
+
+/// The mark of a provider, which a shell draws.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS, uniffi::Record)]
+#[serde(rename_all = "camelCase")]
+pub struct ProviderSign {
+    /// The provider's name, for a screen reader.
+    pub name: String,
+    /// The drawing of its mark in `assets/provider-marks`, without `.svg`. Null when it has none:
+    /// `letter` then stands for it, in a thin ring.
+    pub mark: Option<String>,
+    pub letter: String,
 }
 
 /// How risky actions are approved: a mode of a bot, or what one of its chats does.
@@ -1033,6 +1048,8 @@ pub struct ModelOption {
     pub id: String,
     pub name: String,
     pub provider: String,
+    /// The mark of that provider, for a draft whose shell keeps the choice.
+    pub sign: ProviderSign,
     /// It is on the list that he keeps.
     pub kept: bool,
     /// The effort levels that the model offers, from the least to the most. Empty when it has no

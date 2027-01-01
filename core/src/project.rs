@@ -5,6 +5,7 @@ use std::collections::HashSet;
 
 use crate::files;
 use crate::finder::{Kind, Query};
+use crate::marks;
 use crate::said::Search;
 use crate::state::{Bot, Conv, Model, World};
 use crate::steps::Doing;
@@ -318,7 +319,30 @@ pub(crate) fn composer(world: &World, conv: &Conv) -> Composer {
             .unasked
             .get(&conv.id)
             .and_then(|&unasked| approvals(world, &conv.bot_id, conv.kind, unasked)),
+        provider: match world.fallbacks.get(&conv.id) {
+            Some(fallback) if fallback.unsure => None,
+            _ => serving(world, &conv.model_id, conv.provider.as_deref()),
+        },
     }
+}
+
+/// Who serves a model: the provider that lists it, else the one that the gateway `named`.
+pub(crate) fn serving(world: &World, model_id: &str, named: Option<&str>) -> Option<ProviderSign> {
+    if model_id.is_empty() {
+        return None;
+    }
+    if let Some(model) = world.model(model_id) {
+        return Some(marks::sign(&model.group, &model.provider));
+    }
+    let named = named.filter(|named| !named.is_empty())?;
+    let known = world
+        .models
+        .iter()
+        .find(|m| m.group == named || m.spellings.iter().any(|s| s == named));
+    Some(known.map_or_else(
+        || marks::sign(named, named),
+        |m| marks::sign(&m.group, &m.provider),
+    ))
 }
 
 /// The approval selector of a chat of a bot, whose own switch is on when `unasked`. `None` until
@@ -556,6 +580,7 @@ pub(crate) fn models(
         id: m.id.clone(),
         name: m.name.clone(),
         provider: m.provider.clone(),
+        sign: marks::sign(&m.group, &m.provider),
         kept: kept.contains(m.id.as_str()),
         efforts: m.efforts.clone(),
         last_effort: world.remembered(&m.id),

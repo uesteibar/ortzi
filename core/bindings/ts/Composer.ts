@@ -2,6 +2,7 @@
 import type { Approvals } from "./Approvals";
 import type { Confirm } from "./Confirm";
 import type { Effort } from "./Effort";
+import type { ProviderSign } from "./ProviderSign";
 
 export type Composer = { modelId: string, modelName: string, effort: Effort, turnRunning: boolean, 
 /**
@@ -22,4 +23,8 @@ fallback: string | null,
  * The approval selector. `None` until the gateway said how it is set: a shell then shows no
  * value.
  */
-approvals: Approvals | null, };
+approvals: Approvals | null, 
+/**
+ * Who serves the model. `None` when there is no model to name, or nobody said who serves it.
+ */
+provider: ProviderSign | null, };

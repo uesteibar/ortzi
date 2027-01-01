@@ -97,6 +97,9 @@ pub(crate) struct Conv {
     pub queue: Queue,
     pub request: Option<Request>,
     pub model_id: String,
+    /// The provider that the gateway last named for `model_id`, as it spells it. It counts where
+    /// the model is not listed.
+    pub provider: Option<String>,
     pub effort: Effort,
     pub unread: bool,
     pub archived: bool,
@@ -314,6 +317,8 @@ pub(crate) struct Fallback {
     /// The model that the session holds, which did not answer.
     pub held_id: String,
     pub line: String,
+    /// Nobody said who served the model that ran, and more than one provider offers it.
+    pub unsure: bool,
 }
 
 /// What the gateway asks before it takes a model that he picked.

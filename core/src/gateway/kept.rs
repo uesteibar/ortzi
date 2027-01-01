@@ -272,6 +272,7 @@ impl Roster {
                 queue: Queue::default(),
                 request: None,
                 model_id: String::new(),
+                provider: None,
                 effort: Effort::High,
                 unread: kept.unread,
                 archived: kept.archived,

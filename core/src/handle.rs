@@ -1530,6 +1530,7 @@ impl OrtziCore {
                     refused: None,
                     confirm: None,
                     fallback: None,
+                    provider: project::serving(world, model_id, None),
                     // A new session starts with its own switch off, as its bot is set.
                     approvals: project::approvals(
                         world,
@@ -2387,6 +2388,7 @@ impl OrtziCore {
                 queue: Queue::default(),
                 request: None,
                 model_id: model_id.clone(),
+                provider: None,
                 effort,
                 unread: false,
                 archived: false,
