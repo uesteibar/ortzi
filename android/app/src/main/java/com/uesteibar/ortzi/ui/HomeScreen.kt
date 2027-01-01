@@ -34,6 +34,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -709,7 +710,10 @@ private fun SessionsToggle(
     if (number != null && number != lastNumber) lastNumber = number
     val change = tween<Float>(OrtziMotion.CHANGE_MS, easing = OrtziMotion.Out)
     val turn = animateFloatAsState(if (open) 180f else 0f, change, label = "bot_chevron")
-    val numberShown = animateFloatAsState(if (number != null && !open) 1f else 0f, change, label = "bot_number")
+    val wanted = number != null && !open
+    val numberShown = animateFloatAsState(if (wanted) 1f else 0f, change, label = "bot_number")
+    // Gone once it cannot be seen: the dots of work would go on asking for frames.
+    val stillSeen by remember { derivedStateOf { numberShown.value > 0f } }
 
     Box(
         contentAlignment = Alignment.Center,
@@ -734,7 +738,7 @@ private fun SessionsToggle(
                 alpha = 1f - numberShown.value
             },
         )
-        lastNumber?.let {
+        lastNumber?.takeIf { wanted || stillSeen }?.let {
             SessionMark(
                 number = it,
                 modifier = Modifier
