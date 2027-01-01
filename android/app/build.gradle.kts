@@ -69,6 +69,8 @@ android {
         // What the screen tests of the JVM and of the emulator both use.
         getByName("test") {
             kotlin.directories.add("src/sharedTest/java")
+            // The pictures of the emulator tests.
+            resources.directories.add("src/androidTest/assets")
         }
         getByName("androidTest") {
             kotlin.directories.add("src/sharedTest/java")
