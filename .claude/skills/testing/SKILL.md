@@ -40,7 +40,7 @@ are in the lower layers.
   question from their cards.
 - **The common happy cases, one test each:** stop, steer and queue in a turn; attach a picture and
   send it; a voice note; search and open a result; archive with a swipe and undo; change the model.
-- **What needs a real device:**
+- **What needs a real device, one test per behaviour, not one for each screen that uses it:**
   - the soft keyboard: insets, the field in sight, composing text, the Enter of a soft keyboard;
   - the system's text selection, its "Copy" and the clipboard;
   - the Android Keystore: stored credentials after a restart, and gone after a disconnect;
@@ -67,8 +67,8 @@ Speed and frame timing are not in the suite. Measure them on demand.
 
 - A test leaves the emulator when another layer proves the same thing, or when another test already
   does. In the pull request, say where each assert went.
-- Do not make an assert weaker so that it fits the JVM. If the JVM cannot prove it, the test stays
-  on the emulator and gets its line.
+- Do not make an assert weaker so that it fits the JVM. If the JVM cannot prove it, and no kept test
+  proves the same device behaviour, the test stays on the emulator and gets its line.
 - Tests that walk the same way are one test. Each part keeps its asserts.
 
 ## What to run
