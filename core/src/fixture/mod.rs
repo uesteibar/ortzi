@@ -466,7 +466,8 @@ impl Backend for FixtureBackend {
             }
             // The made-up times stay ahead of the clock.
             Command::RefreshQuota => {
-                world.quotas = plans::quotas(now_ms);
+                let bots = world.bots.iter().map(|bot| bot.id.as_str());
+                world.quotas = plans::quotas(bots, now_ms);
                 Vec::new()
             }
             Command::Wake

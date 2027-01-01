@@ -1080,7 +1080,7 @@ pub(super) fn world(now_ms: i64) -> World {
         catalogs: Default::default(),
         approval_modes: Default::default(),
         unasked: Default::default(),
-        quotas: super::plans::quotas(now_ms),
+        quotas: super::plans::quotas(BOTS.iter().map(|bot| bot.0), now_ms),
         said: Default::default(),
     };
     for (id, ..) in BOTS {

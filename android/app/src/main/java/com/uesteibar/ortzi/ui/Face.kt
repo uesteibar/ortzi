@@ -17,12 +17,15 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Canvas
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.ImageShader
+import androidx.compose.ui.graphics.Paint
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.ShaderBrush
 import androidx.compose.ui.graphics.StrokeJoin
@@ -31,13 +34,16 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.CanvasDrawScope
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.drawscope.scale
+import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.PathParser
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.core.graphics.scale
 import uniffi.ortzi_core.Face
@@ -321,7 +327,8 @@ private fun facePicture(face: Face): FacePicture {
 
 /**
  * The avatar of a bot. With a [mark] it carries the sign in a hole at its lower right corner;
- * a header gives none, and an avatar under 30 dp never has one.
+ * a header gives none, and an avatar under 30 dp never has one. An [edge] is white and stands
+ * around the picture, for avatars that lie on one another; it is for an avatar without a sign.
  */
 @Composable
 fun BotFace(
@@ -329,6 +336,7 @@ fun BotFace(
     size: Dp,
     modifier: Modifier = Modifier,
     mark: Mark? = null,
+    edge: Dp = 0.dp,
 ) {
     val picture = facePicture(face)
     val tag = if (picture.tag != null) Modifier.testTag(picture.tag) else Modifier
@@ -338,7 +346,10 @@ fun BotFace(
             modifier = modifier
                 .size(size)
                 .then(tag)
-                .drawBehind { picture.drawIn(this) },
+                .drawBehind {
+                    if (edge > 0.dp) drawEdge(picture, edge.toPx())
+                    picture.drawIn(this)
+                },
         )
         return
     }
@@ -365,6 +376,25 @@ fun BotFace(
                 .graphicsLayer()
                 .drawBehind { drawSign(motion, avatarSignRight(), avatarSignCenterY(spec)) },
         )
+    }
+}
+
+/**
+ * The shape of the picture in white, moved [width] to each of eight sides. The picture itself is
+ * drawn after it, so nothing lies on the picture.
+ */
+private fun DrawScope.drawEdge(picture: FacePicture, width: Float) {
+    val white = Paint().apply { colorFilter = ColorFilter.tint(Color.White) }
+    val around = Rect(-width, -width, size.width + width, size.height + width)
+    for (x in -1..1) {
+        for (y in -1..1) {
+            if (x == 0 && y == 0) continue
+            drawIntoCanvas { canvas ->
+                canvas.saveLayer(around, white)
+                translate(x * width, y * width) { picture.drawIn(this) }
+                canvas.restore()
+            }
+        }
     }
 }
 
