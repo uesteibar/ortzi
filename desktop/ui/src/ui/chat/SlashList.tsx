@@ -15,6 +15,7 @@ import { createPortal } from 'react-dom';
 import type { SlashList, SlashRow } from '../../core/types';
 import { composing } from '../keys';
 import { useAnswer } from '../useAnswer';
+import { placeTimes } from './timePlace';
 
 const SLASH = '/';
 /** From the composer to the list, in px. */
@@ -169,6 +170,12 @@ function List({ id, rows, at, over, optionId, onAt, onTake }: ListProps) {
   useEffect(() => {
     list.current!.querySelector('[aria-selected=true]')?.scrollIntoView({ block: 'nearest' });
   }, [at, rows]);
+
+  // It floats over the chat: a time under it moves, and moves back when it goes.
+  useLayoutEffect(() => {
+    placeTimes();
+    return () => void requestAnimationFrame(placeTimes);
+  });
 
   return createPortal(
     // A press keeps the focus in the field.

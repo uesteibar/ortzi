@@ -28,6 +28,7 @@ import { shownNotes } from './sentNotes';
 import { useSent } from './sent';
 import { SentRow } from './SentRow';
 import { type Press, Status, staysIn, UNFOLD_MS } from './Steps';
+import { placeTimes } from './timePlace';
 import { SubagentNews, toggled } from './Subagents';
 
 const ROW_GAP = 18;
@@ -453,6 +454,7 @@ export function Transcript() {
     remember();
     mark();
     wantOlder();
+    placeTimes();
   });
 
   // So does what changes without one: a row that grows by itself, a foot that changes height.
@@ -461,7 +463,10 @@ export function Transcript() {
     followNow.current = follow;
   });
   useLayoutEffect(() => {
-    const sizes = new ResizeObserver(() => followNow.current());
+    const sizes = new ResizeObserver(() => {
+      followNow.current();
+      placeTimes();
+    });
     sizes.observe(scroller.current!);
     sizes.observe(sizer.current!);
     // PageUp and the like move the view, as the wheel does.
@@ -488,7 +493,10 @@ export function Transcript() {
         look();
         remember();
         wantOlder();
+        placeTimes();
       }}
+      // A time is about to show: what floats over the chat may have changed since.
+      onPointerOver={placeTimes}
     >
       <div className={room ? 'tr roomy' : 'tr'}>
         {loading && (
