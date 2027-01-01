@@ -450,6 +450,8 @@ pub struct Conversation {
     pub status: Option<StatusLine>,
     pub queue: Queue,
     pub request: Option<Request>,
+    /// He holds that card folded to its title.
+    pub request_folded: bool,
     pub composer: Composer,
     pub archive: Archive,
     pub pin: Pin,
@@ -956,6 +958,7 @@ pub enum Change {
     },
     RequestChanged {
         request: Option<Request>,
+        folded: bool,
     },
     ComposerChanged {
         composer: Composer,

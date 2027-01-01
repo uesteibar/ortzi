@@ -1040,6 +1040,7 @@ pub(super) fn world(now_ms: i64) -> World {
         },
         used_model_ids: USED_MODELS.iter().map(|n| model_id(n)).collect(),
         listed_in_use: None,
+        folded: Default::default(),
         refused: HashMap::new(),
         questions: HashMap::from([(
             ASKING.0.to_string(),

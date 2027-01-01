@@ -34,7 +34,11 @@ firstNewItemId: string | null,
 /**
  * Set while a turn runs. It sits below the last item.
  */
-status: StatusLine | null, queue: Queue, request: Request | null, composer: Composer, archive: Archive, pin: Pin, 
+status: StatusLine | null, queue: Queue, request: Request | null, 
+/**
+ * He holds that card folded to its title.
+ */
+requestFolded: boolean, composer: Composer, archive: Archive, pin: Pin, 
 /**
  * What runs in the background for this conversation, the oldest first. Empty: nothing does.
  */

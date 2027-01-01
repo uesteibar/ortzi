@@ -262,6 +262,50 @@ fn a_message_that_asks_for_a_card_brings_it_and_its_answer_goes_on() {
 }
 
 #[test]
+fn a_folded_card_stays_folded_until_it_is_answered_and_the_next_one_arrives_open() {
+    let h = harness();
+    let id = "c_civic";
+    h.open(id);
+    h.core.send(id.into(), "ask three".into(), None).unwrap();
+    let first = h.conversation(id);
+    assert!(!first.request_folded, "a new card is open");
+    let card = first.request.expect("a card").id().to_string();
+
+    h.core.fold_request(id.into(), card.clone(), true).unwrap();
+    let folded = h.conversation(id);
+    assert!(folded.request_folded);
+    assert_eq!(h.replay(id).0, folded);
+
+    // He leaves the chat and comes back.
+    h.core.close_conversation(id.into()).unwrap();
+    assert!(h.open(id).request_folded);
+
+    // The composer still answers it, and the next question of the set is a new card.
+    h.core.send(id.into(), "Words".into(), None).unwrap();
+    let next = h.conversation(id);
+    assert_ne!(next.request.as_ref().expect("the next one").id(), card);
+    assert!(!next.request_folded);
+    assert_eq!(h.replay(id).0, next);
+}
+
+#[test]
+fn a_folded_card_opens_again_and_only_the_card_that_is_there_folds() {
+    let h = harness();
+    let id = "s_mer377";
+    let card = h.open(id).request.expect("a card").id().to_string();
+    let fold = |card: &str, folded| h.core.fold_request(id.into(), card.into(), folded);
+
+    fold(&card, true).unwrap();
+    fold(&card, false).unwrap();
+    let open = h.conversation(id);
+    assert!(!open.request_folded);
+    assert_eq!(h.replay(id).0, open);
+
+    assert!(fold("gone", true).is_err());
+    assert!(!h.conversation(id).request_folded);
+}
+
+#[test]
 fn an_approval_answer_leaves_a_receipt_and_shortens_needs_you() {
     let h = harness();
     assert_eq!(needs(&h), ["c_juno", "s_mer377"]);

@@ -78,7 +78,10 @@ impl Conversation {
                 }
             }
             Change::QueueChanged { queue } => self.queue = queue.clone(),
-            Change::RequestChanged { request } => self.request = request.clone(),
+            Change::RequestChanged { request, folded } => {
+                self.request = request.clone();
+                self.request_folded = *folded;
+            }
             Change::ComposerChanged { composer } => self.composer = composer.clone(),
             Change::ArchiveChanged { archive } => self.archive = archive.clone(),
             Change::PinChanged { pin } => self.pin = *pin,
@@ -257,10 +260,15 @@ pub(crate) fn changes(
     changes.extend(
         set(&mut shadow.queue, project::queue(conv)).map(|queue| Change::QueueChanged { queue }),
     );
-    changes.extend(
-        set(&mut shadow.request, conv.request.clone())
-            .map(|request| Change::RequestChanged { request }),
-    );
+    let folded = project::folded(world, conv);
+    if shadow.request != conv.request || shadow.request_folded != folded {
+        shadow.request = conv.request.clone();
+        shadow.request_folded = folded;
+        changes.push(Change::RequestChanged {
+            request: conv.request.clone(),
+            folded,
+        });
+    }
     changes.extend(
         set(&mut shadow.composer, project::composer(world, conv))
             .map(|composer| Change::ComposerChanged { composer }),

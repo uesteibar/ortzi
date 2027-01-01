@@ -279,6 +279,9 @@ pub(crate) struct World {
     /// The model of the conversation that the models were last listed for. It is part of the list
     /// that the core makes, so his first edit takes it along.
     pub listed_in_use: Option<String>,
+    /// Conversation id → the id of its card, while he holds it folded to its title. It is not
+    /// stored.
+    pub folded: HashMap<String, String>,
     /// Conversation id → the sentence on his choice there that was not taken.
     pub refused: HashMap<String, String>,
     /// Conversation id → what the gateway asks about a model that he picked there.
