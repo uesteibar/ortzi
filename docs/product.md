@@ -49,6 +49,7 @@ He builds it even if the official apps fix their bugs. His navigation, noise lev
 - A new session in one step, in a bot or in a project.
 - Archive a session. Mark a conversation unread or read.
 - The finder: ⌘K on desktop, search on the phone.
+- The finder also finds what was said, and `⌘F` finds text in the open chat on the Mac. (Decided by the owner on 2026-12-31.)
 - Voice notes, through the gateway's own transcription.
 - Files can be attached to a message. (Decided by the owner on 2026-12-29.)
 - Rename a session. A message from another bot shows as one quiet line that opens. (Both decided by the owner on 2026-12-29.)
