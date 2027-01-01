@@ -18,7 +18,7 @@ const NEVER: Duration = Duration::from_secs(600);
 const SOON: Duration = Duration::from_millis(50);
 /// A silence that a busy machine does not bring about by itself.
 const QUIET: Duration = Duration::from_millis(400);
-const UNREACHABLE: &str = "The gateway cannot be reached";
+pub(crate) const UNREACHABLE: &str = "The gateway cannot be reached";
 
 /// Nothing ends the gap but a connection.
 const PATIENT: GatewayTiming = GatewayTiming { gap: NEVER, ..FAST };
@@ -33,7 +33,7 @@ impl Clock for Sleeper {
     }
 }
 
-fn online_with(gateway: &FakeGateway, timing: GatewayTiming) -> Harness {
+pub(crate) fn online_with(gateway: &FakeGateway, timing: GatewayTiming) -> Harness {
     let harness = connect_with(gateway, Arc::new(SystemClock), timing);
     harness.core.wait_online(PATIENCE).expect("online");
     harness
@@ -46,15 +46,15 @@ fn mid_turn_with(gateway: &FakeGateway, timing: GatewayTiming) -> Harness {
     harness
 }
 
-fn set(gateway: &FakeGateway, change: impl FnOnce(&mut State)) {
+pub(crate) fn set(gateway: &FakeGateway, change: impl FnOnce(&mut State)) {
     change(&mut gateway.state.lock().unwrap());
 }
 
-fn get<T>(gateway: &FakeGateway, read: impl FnOnce(&State) -> T) -> T {
+pub(crate) fn get<T>(gateway: &FakeGateway, read: impl FnOnce(&State) -> T) -> T {
     read(&gateway.state.lock().unwrap())
 }
 
-fn is(harness: &Harness, state: ConnectionState) -> bool {
+pub(crate) fn is(harness: &Harness, state: ConnectionState) -> bool {
     harness.roster().connection.map(|c| c.state) == Some(state)
 }
 
@@ -79,14 +79,14 @@ fn wait_until_back(harness: &Harness) {
 }
 
 /// The connection is lost and none can be made.
-fn lose(gateway: &FakeGateway, harness: &Harness) {
+pub(crate) fn lose(gateway: &FakeGateway, harness: &Harness) {
     set(gateway, |state| state.down = true);
     gateway.drop_clients();
     wait_for("the loss", || !is(harness, ConnectionState::Online));
 }
 
 /// What he said that has arrived since the last look, in order.
-fn sent(gateway: &FakeGateway) -> Vec<String> {
+pub(crate) fn sent(gateway: &FakeGateway) -> Vec<String> {
     let arrived = gateway.arrived().into_iter();
     let his = arrived.filter_map(|(method, params)| {
         let words = match method.as_str() {

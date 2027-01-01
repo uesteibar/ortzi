@@ -470,6 +470,7 @@ impl Backend for FixtureBackend {
                 Vec::new()
             }
             Command::Wake
+            | Command::RetryConnection
             | Command::Pause
             | Command::Resume
             | Command::Queue { .. }

@@ -1012,6 +1012,7 @@ pub(super) fn world(now_ms: i64) -> World {
         connection: Connection {
             state: ConnectionState::Online,
             message: None,
+            retry: None,
         },
         partial_roster: false,
         bots,

@@ -1553,6 +1553,13 @@ impl OrtziCore {
         self.run(|inner, now_ms| inner.command(Command::Wake, now_ms));
     }
 
+    /// He pressed "Retry" on an offline connection: tries at once. Until the gateway answers, 3 s
+    /// at most, the connection is `returning` with `retry` set to `trying`, and what he does
+    /// waits as after a loss. It returns at once.
+    pub fn retry_connection(&self) {
+        self.run(|inner, now_ms| inner.command(Command::RetryConnection, now_ms));
+    }
+
     /// Call it when the app is no longer in front of him: on a phone in the background, on a Mac
     /// with its window hidden. Then nothing is asked of the gateway that he did not ask for, and
     /// a lost connection is not made again. The events of the open conversations still apply.

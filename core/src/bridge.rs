@@ -115,6 +115,7 @@ pub enum Call {
         conversation_id: String,
     },
     Wake {},
+    RetryConnection {},
     Pause {},
     Resume {},
     RefreshQuota {},
@@ -400,6 +401,10 @@ impl Call {
                 done(core.close_conversation(conversation_id))
             }
             Call::LoadOlder { conversation_id } => done(core.load_older(conversation_id)),
+            Call::RetryConnection {} => {
+                core.retry_connection();
+                Ok(Value::Null)
+            }
             Call::Wake {} => {
                 core.wake();
                 Ok(Value::Null)
