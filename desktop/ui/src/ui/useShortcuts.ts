@@ -6,7 +6,7 @@ import { commandFor, control, isOurs, stopTurn, turnRuns } from './keymap';
 import { composing } from './keys';
 import { listKey } from './listKeys';
 import { composerField, leaveEmptyDraft } from './newSession';
-import { finder, help } from './screen';
+import { approvalsAwaited, finder, help } from './screen';
 import { escapeFirst, escapeTop } from './useEscape';
 
 /**
@@ -72,8 +72,41 @@ function command(store: CoreStore, event: KeyboardEvent, first: boolean) {
   return true;
 }
 
+/** These alone are not yet something that he does. */
+const MODIFIERS = new Set(['Shift', 'Control', 'Alt', 'Meta']);
+
+/** Ends the wait of `approvalsAwaited` once he does something else or goes elsewhere. */
+function useEndOfWait(store: CoreStore) {
+  const awaited = approvalsAwaited.use();
+  useEffect(() => {
+    if (awaited === null) return;
+    const end = () => approvalsAwaited.set(null);
+    const pressed = (event: KeyboardEvent) => {
+      // The same key again still waits.
+      if (!MODIFIERS.has(event.key) && commandFor(event, false)?.id !== 'approvals') end();
+    };
+    const moved = () => {
+      const { openId, draft } = store.getState();
+      if (openId !== awaited || draft) end();
+    };
+    const unsubscribe = store.subscribe(moved);
+    window.addEventListener('keydown', pressed, true);
+    window.addEventListener('pointerdown', end, true);
+    window.addEventListener('wheel', end, { capture: true, passive: true });
+    window.addEventListener('blur', end);
+    return () => {
+      unsubscribe();
+      window.removeEventListener('keydown', pressed, true);
+      window.removeEventListener('pointerdown', end, true);
+      window.removeEventListener('wheel', end, true);
+      window.removeEventListener('blur', end);
+    };
+  }, [store, awaited]);
+}
+
 export function useShortcuts() {
   const store = useCoreStore();
+  useEndOfWait(store);
   useEffect(() => {
     const before = (event: KeyboardEvent) => {
       if (isOurs(event)) event.preventDefault();

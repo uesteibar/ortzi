@@ -616,6 +616,23 @@ fn a_chat_whose_rows_were_let_go_is_still_kept() {
 }
 
 #[test]
+fn the_first_whole_list_is_kept_without_a_wait() {
+    let folder = Folder::new();
+    let gateway = FakeGateway::start(full());
+    let keep_gap = NEVER;
+    let timing = GatewayTiming {
+        keep_gap,
+        ..PATIENT
+    };
+    let harness = start_with(&gateway.url, TOKEN, folder.path(), timing);
+    harness.core.wait_online(PATIENCE).expect("online");
+
+    // Nothing pauses or closes this core, as when the app quits or is killed.
+    wait_until_kept(&gateway, &folder, |kept| row(kept, "atlas-2").is_some());
+    drop(harness);
+}
+
+#[test]
 fn what_the_roster_says_at_a_pause_is_written() {
     let folder = Folder::new();
     let gateway = FakeGateway::start(full());

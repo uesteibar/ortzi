@@ -16,13 +16,20 @@ const STILL: GatewayTiming = GatewayTiming {
     ..FAST
 };
 
-const ALL: &str = "/api/profiles/sessions?profile=all&limit=500&archived=include";
-/// The rows that the gateway lists at the most.
-const LISTED_ROWS: usize = 500;
+const ALL: &str = concat!(
+    "/api/profiles/sessions?profile=all&limit=500&archived=include",
+    "&sources=local,desktop,gui,tui,cli,acp&offset=0"
+);
+
+/// The page of the sessions of `bot` that begins at `offset`.
+fn page(bot: &str, offset: usize) -> String {
+    let listing = ALL.replace("profile=all", &format!("profile={bot}"));
+    listing.replace("&offset=0", &format!("&offset={offset}"))
+}
 
 fn of(bot: &str) -> [String; 2] {
     [
-        format!("/api/profiles/sessions?profile={bot}&limit=500&archived=include"),
+        page(bot, 0),
         format!("/api/profiles/projects/tree?profile={bot}"),
     ]
 }
@@ -167,27 +174,27 @@ fn a_bot_that_is_new_is_read_with_the_one_that_is_named() {
 }
 
 #[test]
-fn a_listing_that_is_full_is_read_for_all_bots_together() {
-    // Full from the start: one bot's own listing would show rows that the whole one leaves out.
+fn a_change_of_one_bot_reads_only_that_bot_also_past_one_page() {
     let gateway = two_bots();
-    fill(&gateway, LISTED_ROWS);
+    fill(&gateway, 600);
     let harness = settled(&gateway, STILL);
+
     retitle(&gateway, "beta-1", "Tides");
     change(&gateway, json!({"profiles": ["beta"]}));
     wait_for("the new title", || {
         title(&harness, "beta", "beta-1").as_deref() == Some("Tides")
     });
-    assert_eq!(reads(&gateway), whole());
+    assert_eq!(reads(&gateway), of("beta").into_iter().collect());
 
-    // Filled since the last reading: the bot's own listing tells, and all are read.
-    let gateway = two_bots();
-    let harness = settled(&gateway, STILL);
-    fill(&gateway, LISTED_ROWS - 1);
+    // Of the bot that has more than one page, each page is read.
+    gateway.state.lock().unwrap().seen.clear();
+    retitle(&gateway, "more-599", "The oldest of them");
     change(&gateway, json!({"profiles": ["alpha"]}));
-    wait_for("the new rows", || {
-        harness.session("alpha", "more-0").is_some()
+    wait_for("the title past the first page", || {
+        title(&harness, "alpha", "more-599").as_deref() == Some("The oldest of them")
     });
-    wait_for("the whole reading", || reads(&gateway).contains(ALL));
+    let pages = of("alpha").into_iter().chain([page("alpha", 450)]);
+    assert_eq!(reads(&gateway), pages.collect());
 }
 
 fn fill(gateway: &FakeGateway, rows: usize) {

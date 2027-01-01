@@ -148,5 +148,7 @@ pub fn open(
         println!("{}", json!({"again": true}));
         watch(&arrivals, patience, open)?;
     }
+    // Closing and opening write read marks, which may be on their way.
+    core.finish();
     Ok(())
 }

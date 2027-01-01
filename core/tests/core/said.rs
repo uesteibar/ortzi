@@ -504,14 +504,17 @@ fn leaving_the_chat_or_looking_for_other_words_ends_the_search() {
         gateway.calls("session.transcript");
         gateway.state.lock().unwrap().holding = vec!["session.transcript".to_string()];
         let found = seeking(&harness, "heron", None);
-        gateway.called("session.transcript");
+        // A page of the search has a cursor. A late read of the newest rows has none.
+        let older = |call: &Value| call["cursor"].is_string();
+        while !older(&gateway.called("session.transcript")) {}
         end(&harness.core);
         assert_eq!(found.recv_timeout(PATIENCE), Ok(None));
 
         // The page that was on its way comes, and no other is asked for.
         gateway.release();
         wait_for("the page", || harness.conversation(LONG).items.len() == 400);
-        assert_eq!(gateway.calls("session.transcript"), 0);
+        let mut asked = gateway.arrived().into_iter();
+        assert!(!asked.any(|(method, call)| method == "session.transcript" && older(&call)));
     }
 }
 

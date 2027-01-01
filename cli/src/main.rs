@@ -218,7 +218,10 @@ fn send(backend: &Backend, id: String, text: String) -> Result<(), String> {
         core.send(id.clone(), text, None)
     };
     run().map_err(|e| e.to_string())?;
-    end.recv().map_err(|e| e.to_string())
+    end.recv().map_err(|e| e.to_string())?;
+    // The end of the turn makes a read mark, which is still on its way.
+    core.finish();
+    Ok(())
 }
 
 #[tokio::main]
