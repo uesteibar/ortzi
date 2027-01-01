@@ -19,7 +19,7 @@ pub(crate) fn event(kind: &str, payload: Value) -> Value {
     json!({"type": kind, "session_id": ID, "payload": payload})
 }
 
-pub(crate) fn started() -> Value {
+fn started() -> Value {
     let mut start = event("message.start", json!({"turn_id": "t1"}));
     start["admission_id"] = json!("a1");
     start
