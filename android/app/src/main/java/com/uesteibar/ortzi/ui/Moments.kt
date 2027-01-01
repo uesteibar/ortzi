@@ -1,5 +1,13 @@
 package com.uesteibar.ortzi.ui
 
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.EnterExitState
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.layout.Box
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.tween
@@ -10,6 +18,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.MotionDurationScale
 import androidx.compose.ui.draw.drawWithContent
@@ -209,5 +218,39 @@ internal class CardArrivals(first: String?) {
 internal fun Modifier.takesNoInput(): Modifier = pointerInput(Unit) {
     awaitPointerEventScope {
         while (true) awaitPointerEvent(PointerEventPass.Initial).changes.forEach { it.consume() }
+    }
+}
+
+/** The size an icon that leaves shrinks to, and that one that comes grows from. */
+private const val ICON_FROM = 0.7f
+
+/**
+ * One place whose icon changes: the old one shrinks and fades as the new one grows, in the same
+ * place. [inMs] says how long the new one of a state takes to come. What leaves takes no press.
+ */
+@Composable
+internal fun <T> IconPlace(
+    target: T,
+    modifier: Modifier = Modifier,
+    key: (T) -> Any? = { it },
+    inMs: (T) -> Int = { OrtziMotion.QUICK_MS },
+    content: @Composable (T) -> Unit,
+) {
+    AnimatedContent(
+        targetState = target,
+        modifier = modifier,
+        contentKey = key,
+        contentAlignment = Alignment.Center,
+        transitionSpec = {
+            val comes = tween<Float>(inMs(targetState), easing = OrtziMotion.Out)
+            val goes = tween<Float>(OrtziMotion.QUICK_MS, easing = OrtziMotion.Out)
+            (fadeIn(comes) + scaleIn(comes, ICON_FROM))
+                .togetherWith(fadeOut(goes) + scaleOut(goes, ICON_FROM))
+                .using(null)
+        },
+        label = "icon",
+    ) { shown ->
+        val leaving = transition.targetState != EnterExitState.Visible
+        Box(modifier = if (leaving) Modifier.takesNoInput() else Modifier) { content(shown) }
     }
 }

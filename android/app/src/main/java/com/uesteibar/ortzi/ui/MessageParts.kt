@@ -337,16 +337,17 @@ internal fun FileChip(itemId: String, file: FileRef, modifier: Modifier = Modifi
         modifier = tagged,
     ) {
         if (file.opens) {
-            val saved = work is FileWork.Saved
-            OrtziIconButton(
-                resId = if (saved) R.drawable.ic_check else R.drawable.ic_arrow_down_to_line,
-                contentDescription = "Save ${file.name}",
-                onClick = { acts.files.start(FileAct.SAVE, of) },
-                iconSize = 18.dp,
-                tint = if (busy) OrtziColors.Ink4 else OrtziColors.Ink3,
-                enabled = !busy,
-                modifier = Modifier.testTag("save_${file.name}"),
-            )
+            IconPlace(work is FileWork.Saved) { saved ->
+                OrtziIconButton(
+                    resId = if (saved) R.drawable.ic_check else R.drawable.ic_arrow_down_to_line,
+                    contentDescription = "Save ${file.name}",
+                    onClick = { acts.files.start(FileAct.SAVE, of) },
+                    iconSize = 18.dp,
+                    tint = if (busy) OrtziColors.Ink4 else OrtziColors.Ink3,
+                    enabled = !busy,
+                    modifier = Modifier.testTag("save_${file.name}"),
+                )
+            }
         }
     }
 }

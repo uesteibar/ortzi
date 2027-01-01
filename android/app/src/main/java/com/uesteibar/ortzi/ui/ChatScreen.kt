@@ -2310,21 +2310,29 @@ internal fun ComposerBox(
                                 tint = OrtziColors.Ink2,
                                 modifier = Modifier.testTag("composer_mic"),
                             )
-                        } else if (ui.showMicButton) {
-                            InkCircleButton(
-                                onClick = onMicClick,
-                                modifier = Modifier
-                                    .semantics { contentDescription = "Record a voice note" }
-                                    .testTag("composer_mic"),
-                            ) { InkCircleIcon(R.drawable.ic_mic) }
                         }
-                        if (ui.showActionButton) {
-                            ComposerActionButton(
-                                mode = ui.mode,
-                                enabled = ui.actionEnabled,
-                                submitting = submitting,
-                                onClick = onSubmit,
-                            )
+                        // The microphone, Send and Stop share one place: one becomes the other.
+                        val place = when {
+                            ui.showActionButton -> ActionPlace(ui.mode, ui.actionEnabled, submitting)
+                            ui.showMicButton -> null
+                            else -> return@Row
+                        }
+                        IconPlace(place, key = { it?.icon }) { shown ->
+                            if (shown == null) {
+                                InkCircleButton(
+                                    onClick = onMicClick,
+                                    modifier = Modifier
+                                        .semantics { contentDescription = "Record a voice note" }
+                                        .testTag("composer_mic"),
+                                ) { InkCircleIcon(R.drawable.ic_mic) }
+                            } else {
+                                ComposerActionButton(
+                                    mode = shown.mode,
+                                    enabled = shown.enabled,
+                                    submitting = shown.submitting,
+                                    onClick = onSubmit,
+                                )
+                            }
                         }
                     }
                 },
@@ -2731,6 +2739,16 @@ private fun VoiceRecordingBar(
                 }
             }
         }
+    }
+}
+
+/** What the action button of the composer shows; `icon` tells one drawing from another. */
+private data class ActionPlace(val mode: ComposerActionMode, val enabled: Boolean, val submitting: Boolean) {
+    val icon: String get() = when {
+        mode == ComposerActionMode.STOP -> "stop"
+        submitting -> "sending"
+        mode == ComposerActionMode.SAVE -> "save"
+        else -> "send"
     }
 }
 

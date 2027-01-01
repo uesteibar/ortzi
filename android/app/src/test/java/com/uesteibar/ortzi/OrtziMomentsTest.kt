@@ -149,6 +149,21 @@ class OrtziMomentsTest {
     }
 
     @Test
+    fun theMicrophone_becomesSend_inItsPlace_andTheLetterIsThereAtOnce() {
+        rule.openCivic()
+        assertTrue(rule.shows("composer_mic"))
+        rule.mainClock.autoAdvance = false
+        rule.onNodeWithTag("composer_input").performTextInput("S")
+        assertEquals("S", rule.state.draftFor("c_civic"))
+        rule.frames(48)
+        assertTrue("the microphone is on its way out", rule.shows("composer_mic"))
+        assertTrue(rule.shows("composer_action"))
+        rule.frames(300)
+        assertFalse(rule.shows("composer_mic"))
+        assertTrue(rule.shows("composer_action"))
+    }
+
+    @Test
     fun aTurnThatEnds_letsItsStatusLineGo_andOpensItsWorkedLine() {
         rule.openCivic()
         rule.sendHeld("work 2")
@@ -180,6 +195,16 @@ class OrtziMomentsWithoutMotionTest {
         val first = rule.bottomOf("Made-up words to send")
         rule.frames(250)
         assertEquals(rule.bottomOf("Made-up words to send").value, first.value, 0.5f)
+    }
+
+    @Test
+    fun theMicrophone_isSendAtOnce() {
+        rule.openCivic()
+        rule.mainClock.autoAdvance = false
+        rule.onNodeWithTag("composer_input").performTextInput("S")
+        rule.frames(48)
+        assertFalse(rule.shows("composer_mic"))
+        assertTrue(rule.shows("composer_action"))
     }
 
     @Test

@@ -57,6 +57,7 @@ import androidx.compose.ui.unit.sp
 import com.uesteibar.ortzi.R
 import com.uesteibar.ortzi.theme.AlloChatFontFamily
 import com.uesteibar.ortzi.theme.OrtziColors
+import com.uesteibar.ortzi.theme.OrtziMotion
 import com.uesteibar.ortzi.theme.OrtziWeights
 import kotlinx.coroutines.delay
 
@@ -303,16 +304,22 @@ internal fun CodeBlockView(
                     }
                     .semantics { contentDescription = if (copied) COPIED_LABEL else COPY_CODE_LABEL },
             ) {
-                OrtziIcon(
-                    resId = if (copied) R.drawable.ic_check else R.drawable.ic_copy,
-                    contentDescription = null,
-                    size = 18.dp,
-                    tint = if (copied) OrtziColors.Ink else OrtziColors.Ink3,
-                )
+                // The check comes in a little slower than the copy comes back.
+                IconPlace(copied, inMs = { if (it) COPIED_IN_MS else OrtziMotion.QUICK_MS }) { done ->
+                    OrtziIcon(
+                        resId = if (done) R.drawable.ic_check else R.drawable.ic_copy,
+                        contentDescription = null,
+                        size = 18.dp,
+                        tint = if (done) OrtziColors.Ink else OrtziColors.Ink3,
+                    )
+                }
             }
         }
     }
 }
+
+/** How long the check of a copy takes to come. */
+private const val COPIED_IN_MS = 160
 
 /** A column of long words is this many times the text's size before its words wrap. */
 private const val COLUMN_WRAP_EMS = 13
