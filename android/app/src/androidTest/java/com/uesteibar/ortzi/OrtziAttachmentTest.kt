@@ -168,8 +168,8 @@ class OrtziAttachmentTest {
 
         openCivicChat()
 
-        // Tap paperclip -> picker double adds both files to the composer strip
-        rule.onNodeWithTag("composer_attach").performClick()
+        // Paperclip, then Files -> picker double adds both files to the composer strip
+        rule.attachFromFiles()
         rule.waitUntil(5_000) {
             rule.onAllNodes(hasTestTag("composer_attachments")).fetchSemanticsNodes().isNotEmpty() &&
                 appState().attachedFilesFor("c_civic").size == 2
@@ -188,7 +188,7 @@ class OrtziAttachmentTest {
         InstrumentationRegistry.getInstrumentation().runOnMainSync {
             appState().filePickerOverrideForTest = { listOf(bigUri) }
         }
-        rule.onNodeWithTag("composer_attach").performClick()
+        rule.attachFromFiles()
         rule.waitUntil(5_000) {
             rule.onAllNodes(hasTestTag("composer_attachment_error")).fetchSemanticsNodes().isNotEmpty()
         }
@@ -254,7 +254,7 @@ class OrtziAttachmentTest {
             st.filePickerOverrideForTest = { listOf(imgUri) }
         }
         openCivicChat()
-        rule.onNodeWithTag("composer_attach").performClick()
+        rule.attachFromFiles()
         rule.waitUntil(5_000) { appState().attachedFilesFor("c_civic").size == 1 }
 
         rule.onNodeWithTag("composer_action").performClick()
@@ -303,7 +303,7 @@ class OrtziAttachmentTest {
         openCivicChat()
 
         // First attempt fails -> shows refusal reason with Try again and Discard
-        rule.onNodeWithTag("composer_attach").performClick()
+        rule.attachFromFiles()
         rule.waitUntil(5_000) { appState().attachedFilesFor("c_civic").size == 1 }
         rule.onNodeWithTag("composer_action").performClick()
 
@@ -327,7 +327,7 @@ class OrtziAttachmentTest {
 
         // Second failed send -> Discard removes the failed row
         failNext.set(true)
-        rule.onNodeWithTag("composer_attach").performClick()
+        rule.attachFromFiles()
         rule.waitUntil(5_000) { appState().attachedFilesFor("c_civic").size == 1 }
         rule.onNodeWithTag("composer_action").performClick()
         rule.waitUntil(5_000) {

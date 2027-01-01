@@ -7,4 +7,8 @@
     <cache-path
         name="opened"
         path="opened/" />
+    <!-- The photos of the camera, until they are sent: Captures.kt. -->
+    <cache-path
+        name="captures"
+        path="captures/" />
 </paths>

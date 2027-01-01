@@ -248,10 +248,6 @@ fun DraftScreen(
             val startVoiceRecording = rememberVoiceMicStarter(state = state) {
                 state.startVoiceRecordingForDraft(place)
             }
-            val pickFiles = rememberFilePickerLauncher(state = state) { uris ->
-                state.attachUrisForPlace(place, uris)
-            }
-
             ComposerBox(
                 botName = place.botName,
                 composer = composer,
@@ -273,7 +269,7 @@ fun DraftScreen(
                 onVoiceSend = { state.sendVoiceRecording() },
                 attachments = state.attachedFilesForPlace(place),
                 attachmentError = state.attachmentErrorForPlace(place),
-                onAttachClick = pickFiles,
+                attach = rememberAttachButton(placeKey),
                 onRemoveAttachment = { id -> state.removeAttachedFileForPlace(place, id) },
                 slash = rememberSlash(state, state.draftTextForPlace(place), botId = place.botId),
             )
