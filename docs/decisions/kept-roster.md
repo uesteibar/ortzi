@@ -19,3 +19,4 @@
 - **A shell that finds its open chat gone from the roster asks for it once more** and leaves only when it is refused.
 - **Gone, it gives way to what is nearest:** the bot's chat on the Mac, Home on the phone.
 - **"Loading…" stays while the core may still get there** (`returning`, `connecting`). The sentence about the gateway shows only while `offline`.
+- **The phone deletes the file on Disconnect also when it holds no core yet** (`forgetKeptRoster`), and again behind a core that came too late, which writes as it closes.

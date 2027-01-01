@@ -596,10 +596,7 @@ fn a_chat_whose_rows_were_let_go_is_still_kept() {
     harness.core.wait_online(PATIENCE).expect("online");
     wait_for("what the gateway says", || all_of_it(&harness.roster()));
     open(&harness, "atlas-2");
-    harness
-        .core
-        .wait_loaded("atlas-2".into(), PATIENCE)
-        .unwrap();
+    harness.core.wait_loaded("atlas-2", PATIENCE).unwrap();
 
     harness.core.close_conversation("atlas-2".into()).unwrap();
     sleep(let_go * 10);
