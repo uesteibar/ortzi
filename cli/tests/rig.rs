@@ -10,13 +10,17 @@ use std::sync::mpsc::{self, Receiver};
 use std::thread;
 use std::time::{Duration, Instant};
 
+use futures_util::{SinkExt, StreamExt};
 use ortzi_core::{
-    BotRow, Change, Conversation, FileRef, ItemBody, Mark, ModelList, Part, ProjectRow, Push,
+    BotRow, Change, Conversation, FileRef, Item, ItemBody, Mark, ModelList, Part, ProjectRow, Push,
     Roster, SessionRow, TaskKind,
 };
 use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
+use support::relay::Relay;
 use support::shell::{PATIENCE, Shell, as_history, over};
+use tokio_tungstenite::tungstenite::Message;
+use tokio_tungstenite::{WebSocketStream, connect_async};
 
 pub struct Rig {
     url: String,
@@ -1490,4 +1494,221 @@ async fn what_was_said_is_found_on_a_rig_gateway_and_opens_at_its_message() {
     let lines = shell.lines(long);
     println!("found at {at} of {} items", lines.len());
     assert!(holds(&lines[at]));
+}
+
+/// Each message of his with this text: why it did not go, and how many files it holds.
+fn of_his<'a>(
+    conversation: &'a Conversation,
+    text: &str,
+) -> Vec<(Option<&'a str>, usize, &'a str)> {
+    let one = |item: &'a Item| match &item.body {
+        ItemBody::User {
+            text: said,
+            files,
+            not_sent,
+            ..
+        } if said == text => {
+            let reason = not_sent.as_ref().and_then(|n| n.reason.as_deref());
+            Some((reason, files.len(), item.id.as_str()))
+        }
+        _ => None,
+    };
+    conversation.items.iter().filter_map(one).collect()
+}
+
+fn replies(conversation: &Conversation, text: &str) -> usize {
+    let is_it = |item: &&Item| matches!(&item.body, ItemBody::Reply { markdown, .. } if markdown.trim() == text);
+    conversation.items.iter().filter(is_it).count()
+}
+
+/// Waits until the one message with this text reads as not sent, and says its id.
+async fn not_sent(shell: &mut Shell, id: &str, text: &str, why: &str) -> String {
+    shell
+        .until("the reason", |s| {
+            let said = of_his(s.conversation(id), text);
+            matches!(said[..], [(Some(reason), _, _)] if reason == why)
+        })
+        .await;
+    of_his(shell.conversation(id), text)[0].2.to_string()
+}
+
+/// A session whose first turn is over.
+async fn ready_session(shell: &mut Shell) -> String {
+    let params = json!({"place": {"botId": "alpha", "projectId": null}, "text": "[[say Ready.]]", "attachments": []});
+    let id = shell.ask("createSession", params).await.expect("a session");
+    let id = id.as_str().expect("an id").to_string();
+    shell
+        .until("ready", |s| {
+            s.lines(&id).len() > 1 && over(s.conversation(&id))
+        })
+        .await;
+    id
+}
+
+/// The message with this text and its files are there once, as one that went, with one reply,
+/// now and for a core that reads the session anew.
+async fn ran_once(rig: &Rig, shell: &mut Shell, id: &str, text: &str, files: usize, reply: &str) {
+    let once = |s: &Shell| {
+        let conversation = s.conversation(id);
+        let said = of_his(conversation, text);
+        matches!(said[..], [(None, held, _)] if held == files)
+            && replies(conversation, reply) == 1
+            && over(conversation)
+    };
+    shell.until("the message once", once).await;
+    let mut later = Shell::start(&rig.url, &rig.token).await;
+    later.open(id).await;
+    later.until("the stored message once", once).await;
+}
+
+fn note_files(with: bool) -> Value {
+    let file = json!({"name": "notes.txt", "mimeType": "text/plain", "dataBase64": NOTE});
+    if with { json!([file]) } else { json!([]) }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "needs a rig: just core-rig-test"]
+async fn a_message_sent_again_after_its_answer_was_lost_runs_once_on_a_rig_gateway() {
+    let rig = Rig::up();
+    let relay = Relay::start(&rig.url, None).await;
+    let mut shell = Shell::start(&relay.url(), &rig.token).await;
+    let id = ready_session(&mut shell).await;
+
+    // Nothing that the gateway says arrives after it took the message: once it is heard again,
+    // the stored rows say that it has it.
+    let text = "[[say Heard later.]]";
+    relay.go_deaf_at_the_next_answer();
+    let params = json!({"text": text, "attachments": note_files(true)});
+    shell.intent("send", &id, params).await;
+    not_sent(&mut shell, &id, text, "The gateway cannot be reached").await;
+    assert!(!relay.still_to_lose());
+    relay.hear();
+    ran_once(&rig, &mut shell, &id, text, 1, "Heard later.").await;
+
+    // Only the answer is lost, and its turn runs on longer than the core waits for it.
+    let text = "[[tool 35 | Long.]]";
+    relay.lose_the_next_answer();
+    let params = json!({"text": text, "attachments": note_files(true)});
+    shell.intent("send", &id, params).await;
+    let sent = Instant::now();
+    shell
+        .until("the wait over", |_| {
+            sent.elapsed() > Duration::from_secs(32)
+        })
+        .await;
+    assert!(!relay.still_to_lose());
+    let conversation = shell.conversation(&id);
+    assert!(matches!(of_his(conversation, text)[..], [(None, 1, _)]));
+    assert!(conversation.composer.turn_running);
+    shell
+        .until("the long turn over", |s| over(s.conversation(&id)))
+        .await;
+
+    // The gateway takes it into its queue, and only the answer is lost.
+    for (with, reply) in [(false, "Queued alone."), (true, "Queued with a file.")] {
+        let busy = format!("[[tool 40 | Busy before {reply}]]");
+        let params = json!({"text": busy, "attachments": []});
+        shell.intent("send", &id, params).await;
+        let begun = format!("reply: Busy before {reply}");
+        shell
+            .until("the long step", |s| s.lines(&id).contains(&begun))
+            .await;
+        let text = format!("[[say {reply}]]");
+        relay.lose_the_next_answer();
+        // A message with files is queued by `send`, as the shells do during a turn.
+        let (intent, params) = match with {
+            false => ("queue", json!({"text": text})),
+            true => (
+                "send",
+                json!({"text": text, "attachments": note_files(with)}),
+            ),
+        };
+        shell.intent(intent, &id, params).await;
+        let item = not_sent(&mut shell, &id, &text, "Hermes did not answer").await;
+        assert!(!relay.still_to_lose());
+        shell.intent("retry", &id, json!({"itemId": item})).await;
+        ran_once(&rig, &mut shell, &id, &text, usize::from(with), reply).await;
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "needs a rig: just core-rig-test"]
+async fn a_message_that_a_rig_gateway_refuses_says_why_and_can_be_sent_again() {
+    // As many as Hermes holds for one session (`ADMISSION_QUEUE_MAX`).
+    const HELD: usize = 32;
+    let rig = Rig::up();
+    let mut shell = Shell::start(&rig.url, &rig.token).await;
+    let id = ready_session(&mut shell).await;
+    let params = json!({"text": "[[tool 15 | Busy.]]", "attachments": []});
+    shell.intent("send", &id, params).await;
+    shell
+        .until("the long step", |s| {
+            s.lines(&id).iter().any(|l| l == "reply: Busy.")
+        })
+        .await;
+
+    // Another client fills the queue of the session: Ortzi holds what he queues as one message.
+    fill_queue(&rig, &id, HELD).await;
+    let text = "[[say One too many.]]";
+    let params = json!({"text": text, "attachments": note_files(true)});
+    shell.intent("send", &id, params).await;
+    let item = not_sent(&mut shell, &id, text, "Too many messages are waiting").await;
+
+    // Hermes gives what it holds to one turn, which the made-up model answers by its first line.
+    shell
+        .until("the queue run", |s| {
+            replies(s.conversation(&id), "Held 0.") == 1 && over(s.conversation(&id))
+        })
+        .await;
+    shell.intent("retry", &id, json!({"itemId": item})).await;
+    ran_once(&rig, &mut shell, &id, text, 1, "One too many.").await;
+}
+
+/// Puts `held` messages into the queue of a session of Alpha, as another client would.
+async fn fill_queue(rig: &Rig, id: &str, held: usize) {
+    let address = format!(
+        "{}/api/ws?token={}",
+        rig.url.trim_end_matches('/'),
+        rig.token
+    );
+    let address = address.replacen("http://", "ws://", 1);
+    let (mut socket, _) = connect_async(address).await.expect("the gateway");
+    let attach = json!({"profile": "alpha", "session_id": id});
+    let resumed = gateway_call(&mut socket, 1, "session.resume", attach).await;
+    for n in 0..held {
+        let params = json!({
+            "profile": "alpha",
+            "session_id": resumed["session_id"],
+            "submission_id": format!("held-{n}"),
+            "text": format!("[[say Held {n}.]]"),
+            "queued": true,
+        });
+        gateway_call(&mut socket, n + 2, "prompt.submit", params).await;
+    }
+}
+
+/// One request of the gateway's own protocol, and its result.
+async fn gateway_call<S>(
+    socket: &mut WebSocketStream<S>,
+    id: usize,
+    method: &str,
+    params: Value,
+) -> Value
+where
+    S: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin,
+{
+    let request = json!({"jsonrpc": "2.0", "id": id, "method": method, "params": params});
+    let request = Message::text(request.to_string());
+    socket.send(request).await.expect("sent");
+    loop {
+        let said = socket.next().await.expect("open").expect("a message");
+        let Ok(said) = said.to_text().map(serde_json::from_str::<Value>) else {
+            continue;
+        };
+        let said = said.expect("JSON");
+        if said["id"] == id {
+            assert!(said["error"].is_null(), "{method}: {}", said["error"]);
+            return said["result"].clone();
+        }
+    }
 }

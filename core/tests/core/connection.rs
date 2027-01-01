@@ -455,6 +455,31 @@ fn a_message_whose_answer_was_lost_is_not_called_unsent_when_the_store_has_it() 
 }
 
 #[test]
+fn a_message_that_the_gateway_runs_is_not_called_unsent_when_its_answer_is_lost() {
+    let gateway = FakeGateway::start(state("slow"));
+    let harness = opened(&gateway, "slow");
+    gateway.state.lock().unwrap().unanswered = vec!["prompt.submit".to_string()];
+    harness
+        .core
+        .send("slow".into(), "Go.".into(), None)
+        .unwrap();
+    gateway.called("prompt.submit");
+    gateway.event(Some("slow"), "message.start", json!({}));
+    gateway.event(Some("slow"), "message.delta", json!({"text": "Done"}));
+    wait_for_lines(&harness, "slow", &["user: Go.", "replying: Done"]);
+
+    cut(&gateway, &harness);
+    come_back(&gateway);
+    // Only a turn that still runs is taken up again.
+    gateway.called("session.events.since");
+    gateway.event(Some("slow"), "message.start", json!({}));
+    gateway.event(Some("slow"), "message.delta", json!({"text": "Done."}));
+
+    wait_for_lines(&harness, "slow", &["user: Go.", "replying: Done."]);
+    assert!(harness.conversation("slow").composer.turn_running);
+}
+
+#[test]
 fn a_conversation_opened_while_offline_loads_when_the_gateway_is_back() {
     let gateway = FakeGateway::start(state("slow"));
     let harness = online(&gateway);

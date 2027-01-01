@@ -1537,6 +1537,10 @@ impl Sessions {
     ) {
         let its = |turn: &Turn| turn.submission_id == submission_id;
         if let Some(thread) = self.threads.get_mut(id) {
+            // Its turn began, so the gateway has it: only the answer was lost.
+            if failure.unheard && thread.turns.iter().any(|t| its(t) && t.started) {
+                return;
+            }
             // One that is over already keeps what it shows.
             if let Some(turn) = thread.turns.iter_mut().find(|t| t.live() && its(t)) {
                 unsent::mark(&mut turn.bubble, Some(failure.reason));

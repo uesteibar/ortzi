@@ -26,6 +26,8 @@ pub(super) struct Failure {
     pub reason: String,
     /// As `Payload::spent`.
     pub spent: bool,
+    /// No answer came, so the gateway may have taken the message.
+    pub unheard: bool,
 }
 
 impl Failure {
@@ -34,6 +36,7 @@ impl Failure {
         Self {
             reason: format!("{REFUSED} ({code})"),
             spent: true,
+            unheard: false,
         }
     }
 }
@@ -41,9 +44,11 @@ impl Failure {
 impl From<LinkError> for Failure {
     fn from(error: LinkError) -> Self {
         let spent = matches!(&error, LinkError::Refused(code) if code == CONFLICT);
+        let unheard = matches!(error, LinkError::Unanswered | LinkError::Unreachable);
         Self {
             reason: words(&error),
             spent,
+            unheard,
         }
     }
 }
