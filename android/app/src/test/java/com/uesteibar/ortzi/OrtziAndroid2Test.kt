@@ -1,5 +1,7 @@
 package com.uesteibar.ortzi
 
+import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onNodeWithTag
@@ -34,18 +36,12 @@ class OrtziAndroid2Test : Android2Screen() {
         rule.onNodeWithTag("draft_up").performClick()
         waitForHome()
 
-        // 3. "+" in the top bar of a conversation -> same bot and project (Orbit › Meridian)
+        // 3. A conversation has no "+" of its own
         rule.onNodeWithTag("session_s_mer378").performClick()
-        rule.waitUntil(5_000) {
-            rule.onAllNodes(hasTestTag("chat_plus")).fetchSemanticsNodes().isNotEmpty()
-        }
-        rule.onNodeWithTag("chat_plus").performClick()
-        assertDraftPlace("Orbit", "Meridian")
-        // Back on empty draft returns to the chat, then Up returns home
-        rule.onNodeWithTag("draft_up").performClick()
         rule.waitUntil(5_000) {
             rule.onAllNodes(hasTestTag("chat_screen")).fetchSemanticsNodes().isNotEmpty()
         }
+        rule.onAllNodes(hasContentDescription("New session", substring = true)).assertCountEquals(0)
         rule.onNodeWithTag("chat_up").performClick()
         waitForHome()
 

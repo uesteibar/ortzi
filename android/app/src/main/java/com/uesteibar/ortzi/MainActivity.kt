@@ -271,9 +271,6 @@ fun OrtziRoot(state: OrtziState) {
                             conversation = conv,
                             state = state,
                             onBack = { state.back() },
-                            onNewSessionHere = { place ->
-                                state.openDraft(place, returnToConversationId = conv.id)
-                            },
                         )
                     } else {
                         ChatLoadingScaffold(
