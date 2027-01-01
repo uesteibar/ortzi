@@ -66,7 +66,8 @@ fun appTime(): CoroutineContext = UnconfinedTestDispatcher().also { dispatcher -
     ApplicationProvider.getApplicationContext<Application>().registerActivityLifecycleCallbacks(
         object : ActivityLifecycleCallbacks {
             override fun onActivityDestroyed(activity: Activity) {
-                if (activity is MainActivity && !activity.isChangingConfigurations) clock.cancel()
+                // The activity that the rule runs: `MainActivity`, or the empty one of a Compose rule.
+                if (!activity.isChangingConfigurations) clock.cancel()
             }
 
             override fun onActivityCreated(activity: Activity, savedInstanceState: Bundle?) = Unit

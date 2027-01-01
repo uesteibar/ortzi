@@ -1,6 +1,7 @@
 package com.uesteibar.ortzi
 
 import android.os.Looper
+import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
@@ -20,8 +21,10 @@ import org.junit.runner.RunWith
 @RunWith(AndroidJUnit4::class)
 class OrtziStartTest {
 
+    /** With the app's time: the sign-in and a picked file are read on threads, and come to the app later. */
+    @OptIn(ExperimentalTestApi::class)
     @get:Rule
-    val rule = createComposeRule()
+    val rule = createComposeRule(effectContext = appTime())
 
     /** It answers when the test lets it, or after [patience] seconds, so that no test hangs. */
     private class SlowStore(
