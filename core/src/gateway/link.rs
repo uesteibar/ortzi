@@ -126,6 +126,10 @@ impl Address {
         Some(Self { base, credential })
     }
 
+    pub fn base(&self) -> &Url {
+        &self.base
+    }
+
     /// Scheme, host and port: what may be shown.
     pub fn shown(&self) -> String {
         self.base.origin().ascii_serialization()
@@ -264,6 +268,11 @@ impl Rest {
             },
             Err(error) => error,
         }
+    }
+
+    /// The status of a GET, for a caller that asks only whether it is allowed.
+    pub async fn status(&self, path: &str) -> Result<StatusCode, LinkError> {
+        Ok(self.ask(Verb::GET, path).await?.status())
     }
 
     pub async fn get<T: DeserializeOwned>(&self, path: &str) -> Result<T, LinkError> {

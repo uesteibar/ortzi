@@ -32,6 +32,8 @@ mod view;
 pub use clock::{Clock, ManualClock, SystemClock};
 #[doc(hidden)]
 pub use gateway::GatewayTiming;
+/// The gateway as the push daemon reads it.
+pub use gateway::reader::{Bot, ReadError, Reader, token_works};
 pub use handle::OrtziCore;
 pub use view::*;
 
