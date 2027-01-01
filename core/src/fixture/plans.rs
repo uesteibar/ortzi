@@ -48,8 +48,8 @@ pub(super) fn quotas<'a>(bots: impl Iterator<Item = &'a str>, now_ms: i64) -> Qu
         opus,
     ]);
     let own = live(vec![
-        window("Session", 91.0, at(74 * MINUTE)),
-        window("Week", 46.0, at(5 * DAY)),
+        window("Session", 9.0, at(74 * MINUTE)),
+        window("Week", 54.0, at(5 * DAY)),
     ]);
     let work = Login {
         id: Some("work".to_string()),
