@@ -413,6 +413,13 @@ fn the_steps_of_a_long_turn_heard_from_here_stay_in_the_order_they_ran() {
     let gateway = FakeGateway::start(state(ID));
     let (harness, submission) = sent(&gateway);
     say(&gateway, &[command("c0"), command("c1")]);
+    let ran = || {
+        let status = harness.conversation(ID).status;
+        let steps = status.map_or_else(Vec::new, |status| status.steps);
+        steps.into_iter().map(|step| step.id).collect::<Vec<_>>()
+    };
+    // Heard before the connection drops: what the core still holds then is not applied.
+    wait_for("the steps that are heard", || ran() == ["c0", "c1"]);
     store(&gateway, running_rows(&submission, BLOCK));
 
     reconnect(
@@ -420,13 +427,8 @@ fn the_steps_of_a_long_turn_heard_from_here_stay_in_the_order_they_ran() {
         json!({"events": [], "truncated": true, "snapshot_required": true}),
     );
 
-    let steps = || {
-        let status = harness.conversation(ID).status;
-        status.map_or_else(Vec::new, |status| status.steps)
-    };
-    wait_for("the steps of the rows", || steps().len() > 2);
-    let ran: Vec<String> = steps().into_iter().map(|step| step.id).collect();
-    assert_eq!(ran[..2], ["c0", "c1"]);
+    wait_for("the steps of the rows", || ran().len() > 2);
+    assert_eq!(ran()[..2], ["c0", "c1"]);
 }
 
 /// The held rows begin after the first messages of the turn.
@@ -436,6 +438,12 @@ fn subagents_started_while_this_device_was_away_stand_where_the_bot_started_them
     let (harness, submission) = sent(&gateway);
     say(&gateway, &message(1, "Halfway."));
     say(&gateway, &[tool(), streams(2, "Nearly there.")]);
+    wait_for("what is said", || {
+        let lines = transcript(&harness.conversation(ID));
+        lines
+            .last()
+            .is_some_and(|line| line == "replying: Nearly there.")
+    });
     let mut rows = running_rows(&submission, BLOCK);
     let args = json!({"tasks": [{"goal": "Count the boats"}]});
     let after = rows.iter().position(|row| row["row_id"] == 600).unwrap() + 1;
