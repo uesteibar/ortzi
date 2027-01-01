@@ -33,5 +33,6 @@
 - **The gateway is asked for the UI sources only.** Rows of cron and of chat platforms no longer take room. A session of another source that waits for him is no longer attached either: it was never shown.
 - **Rows that move between two pages:** pages overlap by 50 rows, for rows that went, and the first page is read once more, for a session with news. A row that is missed in spite of this comes with the next change, which the gateway tells.
 - **A change of one bot reads only that bot,** also past 500 rows: a bot read alone now shows the same rows as a reading of all of them, so the core counts no rows any more.
+- **The project of an old session is not covered.** The gateway's project tree covers the latest 2000 sessions of a bot (`session_limit`, its default). An older one is listed, with no project.
 - **The cost grows faster than the list.** For a page further back the gateway reads all the rows before it again. A gateway with thousands of sessions of his own takes longer for its first roster.
 
