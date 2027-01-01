@@ -2,6 +2,7 @@
 //! order of a live turn. No network here.
 
 use std::collections::{BTreeMap, HashMap, HashSet};
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use serde_json::{Value, json};
@@ -26,6 +27,7 @@ use super::wire::{
 };
 use super::words::words;
 use crate::backend::Attached;
+use crate::picture::Picture;
 use crate::project;
 use crate::state::{Bot, Conv, Fallback, Model, Offer, Project, Question, World};
 use crate::steps::{self, Doing, WORKING, WRITING, Work};
@@ -1438,8 +1440,8 @@ impl Sessions {
         }
     }
 
-    /// Drops what is held of a conversation that is not followed any more: its rows, its turns
-    /// and what waits in it. What only this device or the listing knows stays.
+    /// Drops what is held of a conversation that is not followed any more: its rows, its turns,
+    /// its pictures and what waits in it. What only this device or the listing knows stays.
     pub fn release(&mut self, world: &mut World, id: &str) {
         let Some(thread) = self.threads.get_mut(id) else {
             return;
@@ -1480,6 +1482,7 @@ impl Sessions {
             chose: held.chose,
             ..Thread::default()
         };
+        thread.kept.forget_pictures();
         let Some(conv) = world.conv_mut(id) else {
             return;
         };
@@ -1487,6 +1490,7 @@ impl Sessions {
             conv.stored_preview = project::last_said(conv);
         }
         conv.items = Vec::new();
+        conv.pictures.clear();
         conv.loaded = false;
         conv.partial = false;
         conv.has_older = false;
@@ -1701,18 +1705,21 @@ impl Sessions {
         world: &mut World,
         id: &str,
         path: &str,
-        answer: Result<String, LinkError>,
+        answer: Result<Option<Arc<Picture>>, LinkError>,
     ) {
         let Some(thread) = self.threads.get_mut(id) else {
             return;
         };
         match answer {
-            Ok(data_url) => {
-                let Some(size) = attach::shown_picture(&data_url) else {
+            Ok(picture) => {
+                let Some(picture) = picture else {
                     return;
                 };
-                thread.kept.pictured(path, data_url, size);
-                self.compose(world, id);
+                // Asked before the chat was let go, it is dropped.
+                if thread.kept.pictured(path, &picture) {
+                    world.hold(id, picture);
+                    self.compose(world, id);
+                }
             }
             Err(LinkError::Unreachable | LinkError::Starting | LinkError::Busy) => {
                 thread.kept.not_asked(path);
@@ -2225,7 +2232,7 @@ impl Sessions {
             return;
         };
         if let Some(shown) = world.bots.iter_mut().find(|b| b.id == bot) {
-            shown.face.image = Some(picture);
+            shown.show(Some(picture));
         }
     }
 
@@ -2554,9 +2561,9 @@ impl Sessions {
             if self.pictures.pending(profile)
                 && let Some(bot) = bots.iter_mut().find(|b| b.id == profile.name)
                 && let Some(shown) = world.bots.iter().find(|b| b.id == profile.name)
-                && bot.face.image.is_none()
+                && bot.picture.is_none()
             {
-                bot.face.image.clone_from(&shown.face.image);
+                bot.show(shown.picture.clone());
             }
         }
         // The start is over once a whole listing is in.
@@ -2651,6 +2658,7 @@ impl Sessions {
                 tasks: Vec::new(),
                 subagents_run: false,
                 unsaid: false,
+                pictures: HashMap::new(),
             });
             thread.listed = true;
             // The tree leaves the archived sessions out: theirs is the project they were in.
@@ -2838,19 +2846,19 @@ fn wanted(listing: &Listing, pictures: &Pictures) -> (Vec<Bot>, Vec<Project>, Ve
             .unwrap_or_default();
         let chat = profile.canonical_session.as_ref();
         let chat_id = chat.map_or_else(|| format!("{PLACEHOLDER_CHAT}{name}"), |c| c.id.clone());
-        bots.push(Bot {
+        let mut bot = Bot {
             id: name.clone(),
             name: face::name(
                 &name,
                 profile.display_name.as_deref(),
                 profile.ui_meta.as_ref(),
             ),
-            face: Face {
-                image: pictures.of(profile),
-                ..face(&name, profile.ui_meta.as_ref())
-            },
+            face: face(&name, profile.ui_meta.as_ref()),
+            picture: None,
             chat_id: chat_id.clone(),
-        });
+        };
+        bot.show(pictures.of(profile));
+        bots.push(bot);
         if !listing.read.has(&name) {
             continue;
         }

@@ -1,7 +1,9 @@
 //! What the core knows. The view models are projections of this.
 
 use std::collections::{HashMap, HashSet};
+use std::sync::Arc;
 
+use crate::picture::Picture;
 use crate::project;
 use crate::quota::Quotas;
 use crate::said::Search;
@@ -13,8 +15,18 @@ pub(crate) struct Bot {
     pub id: String,
     pub name: String,
     pub face: Face,
+    /// The content of the picture that `face.image` names.
+    pub picture: Option<Arc<Picture>>,
     /// The bot chat.
     pub chat_id: String,
+}
+
+impl Bot {
+    /// Takes a picture for its face.
+    pub fn show(&mut self, picture: Option<Arc<Picture>>) {
+        self.face.image = picture.as_ref().map(|p| p.id.clone());
+        self.picture = picture;
+    }
 }
 
 pub(crate) struct Project {
@@ -114,6 +126,8 @@ pub(crate) struct Conv {
     pub subagents_run: bool,
     /// Its marks are the ones that were kept on the device: the gateway has not said them yet.
     pub unsaid: bool,
+    /// The content of the pictures of its messages, by id. It goes with the conversation.
+    pub pictures: HashMap<String, Arc<Picture>>,
 }
 
 impl Conv {
@@ -345,6 +359,23 @@ impl World {
 
     pub fn conv(&self, id: &str) -> Option<&Conv> {
         self.convs.iter().find(|c| c.id == id)
+    }
+
+    /// The picture that a bot or a conversation holds by this id.
+    pub fn picture(&self, id: &str) -> Option<Arc<Picture>> {
+        let bots = self.bots.iter().filter_map(|b| b.picture.as_ref());
+        let shown = { bots }.find(|p| p.id == id);
+        shown
+            .or_else(|| self.convs.iter().find_map(|c| c.pictures.get(id)))
+            .cloned()
+    }
+
+    /// Holds a picture for a conversation. Equal pictures are held once.
+    pub fn hold(&mut self, conversation_id: &str, picture: Arc<Picture>) {
+        let picture = self.picture(&picture.id).unwrap_or(picture);
+        if let Some(conv) = self.conv_mut(conversation_id) {
+            conv.pictures.insert(picture.id.clone(), picture);
+        }
     }
 
     pub fn conv_mut(&mut self, id: &str) -> Option<&mut Conv> {

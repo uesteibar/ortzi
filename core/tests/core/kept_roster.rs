@@ -682,11 +682,13 @@ fn a_picture_from_the_file_stays_until_the_gateway_gives_it_again() {
     hold(&gateway, ASSET);
     let harness = start(&gateway, &folder);
 
+    // The face names it from the first frame on, and the core holds what it shows.
+    assert_eq!(harness.face_picture("alpha"), Some(png()));
     harness.core.wait_online(PATIENCE).expect("online");
     wait_for("the picture is asked for", || {
         !gateway.state.lock().unwrap().held.is_empty()
     });
-    assert_eq!(harness.bot("alpha").face.image, Some(png()));
+    assert_eq!(harness.face_picture("alpha"), Some(png()));
 
     // He removed it: the face is the drawn one again.
     set(&gateway, |state| {

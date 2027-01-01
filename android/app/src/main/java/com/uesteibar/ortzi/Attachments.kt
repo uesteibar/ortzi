@@ -1,8 +1,7 @@
 package com.uesteibar.ortzi
 
 import android.content.Context
-import android.graphics.Bitmap
-import android.graphics.BitmapFactory
+import android.graphics.ImageDecoder
 import android.net.Uri
 import android.provider.OpenableColumns
 import android.webkit.MimeTypeMap
@@ -292,29 +291,18 @@ class AndroidAttachmentReader(context: Context) : AttachmentReader {
         return AttachmentReadResult.Ready(bytes)
     }
 
-    override fun decodeThumbnail(uriString: String, maxPx: Int): ImageBitmap? {
-        val uri = Uri.parse(uriString)
-        return try {
-            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-            resolver.openInputStream(uri)?.use { stream ->
-                BitmapFactory.decodeStream(stream, null, bounds)
-            }
-            if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
+    /** ImageDecoder turns a camera photo the right way, as the row of the sent file does. */
+    override fun decodeThumbnail(uriString: String, maxPx: Int): ImageBitmap? = try {
+        val source = ImageDecoder.createSource(resolver, Uri.parse(uriString))
+        ImageDecoder.decodeBitmap(source) { decoder, info, _ ->
             var sample = 1
-            while ((bounds.outWidth / sample) > maxPx * 2 || (bounds.outHeight / sample) > maxPx * 2) {
+            while ((info.size.width / sample) > maxPx * 2 || (info.size.height / sample) > maxPx * 2) {
                 sample *= 2
             }
-            val opts = BitmapFactory.Options().apply {
-                inSampleSize = sample
-                inPreferredConfig = Bitmap.Config.ARGB_8888
-            }
-            val decoded = resolver.openInputStream(uri)?.use { stream ->
-                BitmapFactory.decodeStream(stream, null, opts)
-            }
-            decoded?.asImageBitmap()
-        } catch (_: Throwable) {
-            null
-        }
+            decoder.setTargetSampleSize(sample)
+        }.asImageBitmap()
+    } catch (_: Throwable) {
+        null
     }
 
     private fun guessMimeFromName(name: String): String? {

@@ -15,6 +15,7 @@ mod fixture;
 mod gateway;
 mod handle;
 mod patch;
+mod picture;
 mod project;
 mod quota;
 mod said;

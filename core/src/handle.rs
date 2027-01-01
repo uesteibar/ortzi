@@ -660,6 +660,12 @@ impl Inner {
         // A steer hands the bot bare text: a skill or a command is read only at the start of a
         // message.
         let command = self.world.starts_a_command(id, &said.text);
+        // Held before its item is there, so that what shows it can ask at once.
+        if live(&mut self.world, id).is_ok() {
+            for picture in &said.attached.shown {
+                self.world.hold(id, picture.clone());
+            }
+        }
         let conv = live(&mut self.world, id)?;
         let has_files = !said.attached.files.is_empty();
         match &conv.request {
@@ -1252,6 +1258,17 @@ impl OrtziCore {
 
     pub fn roster(&self) -> Roster {
         self.run(|inner, _| inner.roster.clone())
+    }
+
+    /// The content of a picture that a view model names by its id. It may be called from any
+    /// thread: only the handle on the picture is taken under the lock, and it is copied outside.
+    pub fn picture(&self, id: String) -> Result<PictureContent, OrtziError> {
+        let held = lock(&self.inner).world.picture(&id);
+        let picture = held.ok_or_else(|| not_found(&id))?;
+        Ok(PictureContent {
+            mime_type: picture.mime_type.to_string(),
+            bytes: picture.bytes.clone(),
+        })
     }
 
     /// The conversation as it is now. It does not open it.
@@ -2316,7 +2333,11 @@ impl OrtziCore {
                 tasks: Vec::new(),
                 subagents_run: false,
                 unsaid: false,
+                pictures: HashMap::new(),
             });
+            for picture in &said.attached.shown {
+                inner.world.hold(&id, picture.clone());
+            }
             remember(&mut inner.world.recent_places, place.clone());
             if let Some(effort) = choice {
                 inner.world.prefs.efforts.insert(model_id.clone(), effort);

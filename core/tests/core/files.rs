@@ -10,7 +10,8 @@ use base64::engine::general_purpose::STANDARD;
 use ortzi_core::{Attachment, FileKind, FileRef, ItemBody, OrtziError, PlaceRef};
 use serde_json::{Value, json};
 
-const PNG: &[u8] = b"\x89PNG\r\n\x1a\nnot really a picture";
+/// A PNG as far as the core reads one: its signature and its size, 2 by 1.
+const PNG: &[u8] = b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR\0\0\0\x02\0\0\0\x01not really a picture";
 const NOTES: &[u8] = b"One line of notes.\n";
 const DOCUMENT_REF: &str = "@file:/cache/documents/notes.txt";
 
@@ -89,7 +90,12 @@ fn a_picture_and_a_document_reach_the_gateway_with_the_message() {
     assert_eq!(text, "Look at these.");
     assert_eq!(names(&files), ["shot.png", "notes.txt"]);
     assert_eq!(files[0].kind, FileKind::Image);
-    assert_eq!(files[0].image, Some(data_url("image/png", PNG)));
+    let image = files[0].image.as_ref().unwrap();
+    assert_eq!((image.width, image.height), (2, 1));
+    assert_eq!(
+        harness.file_picture(&files[0]),
+        Some(data_url("image/png", PNG))
+    );
     assert_eq!(files[1].kind, FileKind::File);
     assert_eq!(files[1].size_bytes, Some(NOTES.len() as u64));
     assert_eq!(files[1].image, None);
@@ -273,8 +279,12 @@ fn a_picture_that_the_gateway_still_serves_is_fetched_again() {
     let harness = opened(&gateway, CHAT);
 
     wait_for("the picture", || {
-        said(&harness, CHAT)[0].1[0].image == Some(data_url("image/png", PNG))
+        said(&harness, CHAT)[0].1[0].image.is_some()
     });
+    assert_eq!(
+        harness.file_picture(&said(&harness, CHAT)[0].1[0]),
+        Some(data_url("image/png", PNG))
+    );
 
     // Both pictures are asked for once; the one it does not serve keeps its name.
     gateway.called(READ_DATA_URL);
@@ -326,6 +336,9 @@ fn a_picture_that_he_just_sent_is_not_fetched_back() {
     std::thread::sleep(std::time::Duration::from_millis(50));
     let (_, files) = said(&harness, CHAT).pop().unwrap();
     assert_eq!(names(&files), ["shot.png"]);
-    assert_eq!(files[0].image, Some(data_url("image/png", PNG)));
+    assert_eq!(
+        harness.file_picture(&files[0]),
+        Some(data_url("image/png", PNG))
+    );
     assert_eq!(gateway.calls(READ_DATA_URL), 0);
 }

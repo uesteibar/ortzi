@@ -54,8 +54,8 @@ fn a_picture_that_he_uploaded_is_the_face_of_the_bot() {
     wait_for("the picture is there", || {
         harness.roster().bots.len() == 3 && harness.bot("alpha").face.image.is_some()
     });
-    assert_eq!(harness.bot("alpha").face.image, Some(stored.clone()));
-    assert_eq!(harness.bot("gamma").face.image, Some(inline));
+    assert_eq!(harness.face_picture("alpha"), Some(stored.clone()));
+    assert_eq!(harness.face_picture("gamma"), Some(inline));
     assert_eq!(harness.bot("delta").face.image, None);
 
     gateway.state.lock().unwrap().profiles[2]["display_name"] = json!("Delta");
@@ -63,7 +63,7 @@ fn a_picture_that_he_uploaded_is_the_face_of_the_bot() {
     wait_for("the bots are listed again", || {
         harness.bot("delta").name == "Delta"
     });
-    assert_eq!(harness.bot("alpha").face.image, Some(stored));
+    assert_eq!(harness.face_picture("alpha"), Some(stored));
     assert_eq!(gateway.calls(FETCH), 1);
 }
 
@@ -85,7 +85,7 @@ fn a_picture_that_is_too_large_or_only_a_copy_of_a_face_is_not_used() {
     wait_for("the last picture is there", || {
         harness.roster().bots.len() == 3 && harness.bot("delta").face.image.is_some()
     });
-    assert_eq!(harness.bot("delta").face.image, Some(good));
+    assert_eq!(harness.face_picture("delta"), Some(good));
     assert_eq!(harness.bot("alpha").face.image, None);
     assert_eq!(harness.bot("gamma").face.image, None);
 }
@@ -109,6 +109,6 @@ fn a_picture_that_cannot_be_fetched_leaves_the_face_until_a_new_connection() {
     gateway.state.lock().unwrap().refusals.clear();
     gateway.drop_clients();
     wait_for("the picture comes with the next connection", || {
-        harness.bot("alpha").face.image == Some(stored.clone())
+        harness.face_picture("alpha") == Some(stored.clone())
     });
 }

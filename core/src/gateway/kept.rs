@@ -2,15 +2,19 @@
 //! It holds what the list of bots needs and no more: no message, request, status, task, folder,
 //! quota, model or credential, and of the address only what tells one gateway from another.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
-use std::sync::{Mutex, PoisonError};
+use std::sync::{Arc, Mutex, PoisonError};
 
-use serde::{Deserialize, Serialize};
+use base64::Engine as _;
+use base64::engine::general_purpose::STANDARD;
+use serde::de::Error as _;
+use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
 use super::session;
+use crate::picture::Picture;
 use crate::project;
 use crate::state::{Bot, Conv, Project, World};
 use crate::view::{ConversationKind, Effort, Face, Queue};
@@ -36,7 +40,28 @@ struct KeptBot {
     id: String,
     name: String,
     face: Face,
+    /// What `face.image` names.
+    #[serde(serialize_with = "encoded", deserialize_with = "decoded")]
+    picture: Option<Arc<Picture>>,
     chat_id: String,
+}
+
+/// A picture is its content in base64. It is encoded as the file is written, not under the lock
+/// of the core.
+fn encoded<S: Serializer>(picture: &Option<Arc<Picture>>, to: S) -> Result<S::Ok, S::Error> {
+    let data = picture
+        .as_ref()
+        .map(|picture| STANDARD.encode(&picture.bytes));
+    data.serialize(to)
+}
+
+/// Content that is no picture is none: the bot has its drawn face.
+fn decoded<'de, D: Deserializer<'de>>(from: D) -> Result<Option<Arc<Picture>>, D::Error> {
+    let Some(data) = Option::<String>::deserialize(from)? else {
+        return Ok(None);
+    };
+    let bytes = STANDARD.decode(data).map_err(D::Error::custom)?;
+    Ok(Picture::read(bytes))
 }
 
 #[derive(Serialize, Deserialize)]
@@ -99,6 +124,7 @@ impl Keeper {
             id: bot.id.clone(),
             name: bot.name.clone(),
             face: bot.face.clone(),
+            picture: bot.picture.clone(),
             chat_id: bot.chat_id.clone(),
         });
         let projects = world.projects.iter().map(|project| KeptProject {
@@ -204,11 +230,16 @@ impl Roster {
         world.bots = self
             .bots
             .into_iter()
-            .map(|bot| Bot {
-                id: bot.id,
-                name: bot.name,
-                face: bot.face,
-                chat_id: bot.chat_id,
+            .map(|kept| {
+                let mut bot = Bot {
+                    id: kept.id,
+                    name: kept.name,
+                    face: kept.face,
+                    picture: None,
+                    chat_id: kept.chat_id,
+                };
+                bot.show(kept.picture);
+                bot
             })
             .collect();
         world.projects = self
@@ -255,6 +286,7 @@ impl Roster {
                 held: Vec::new(),
                 held_queued: Vec::new(),
                 stored_preview: kept.line.unwrap_or_default(),
+                pictures: HashMap::new(),
                 tasks: Vec::new(),
                 subagents_run: false,
                 unsaid: true,

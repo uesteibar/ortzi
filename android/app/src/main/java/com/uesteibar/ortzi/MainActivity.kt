@@ -33,6 +33,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -52,6 +53,7 @@ import com.uesteibar.ortzi.ui.ConnectionBanner
 import com.uesteibar.ortzi.ui.DraftScreen
 import com.uesteibar.ortzi.ui.ControlsSheet
 import com.uesteibar.ortzi.ui.HomeScreen
+import com.uesteibar.ortzi.ui.LocalPictureSource
 import com.uesteibar.ortzi.ui.ModelSheet
 import com.uesteibar.ortzi.ui.OrtziIconButton
 import com.uesteibar.ortzi.ui.ReturnSign
@@ -80,7 +82,9 @@ class MainActivity : ComponentActivity() {
         }
         setContent {
             OrtziTheme {
-                OrtziRoot(state = ortziState)
+                CompositionLocalProvider(LocalPictureSource provides ortziState.pictureSource) {
+                    OrtziRoot(state = ortziState)
+                }
             }
         }
     }

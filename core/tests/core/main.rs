@@ -11,6 +11,7 @@ mod finder;
 mod first_roster;
 mod gateway;
 mod guard;
+mod held;
 mod intents;
 mod kept_roster;
 mod late;

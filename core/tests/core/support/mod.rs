@@ -10,6 +10,8 @@ use std::sync::{Arc, Mutex};
 use std::thread::sleep;
 use std::time::{Duration, Instant};
 
+use base64::Engine as _;
+use base64::engine::general_purpose::STANDARD;
 use ortzi_core::*;
 
 #[derive(Default)]
@@ -156,6 +158,29 @@ impl Harness {
             _ => None,
         });
         found.collect()
+    }
+
+    /// The content of a picture, as the data URL that a gateway serves it in.
+    pub fn picture_url(&self, id: &str) -> String {
+        let picture = self.core.picture(id.into()).expect("a held picture");
+        let data = STANDARD.encode(&picture.bytes);
+        format!("data:{};base64,{data}", picture.mime_type)
+    }
+
+    /// The picture of a bot's face, if it has one.
+    pub fn face_picture(&self, bot: &str) -> Option<String> {
+        let id = self.bot(bot).face.image?;
+        Some(self.picture_url(&id))
+    }
+
+    /// The picture of a file of a message, if it is shown as one.
+    pub fn file_picture(&self, file: &FileRef) -> Option<String> {
+        Some(self.picture_url(&file.image.as_ref()?.id))
+    }
+
+    /// Everything that was pushed, in order.
+    pub fn pushes(&self) -> Vec<Push> {
+        self.recorder.pushes.lock().unwrap().clone()
     }
 
     pub fn roster_pushes(&self) -> usize {

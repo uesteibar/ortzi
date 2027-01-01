@@ -784,20 +784,10 @@ class PatchApplierTest {
     }
 
     @Test
-    fun facePathGeometryReadsHexColoursAndPictureAddresses() {
+    fun facePathGeometryReadsHexColours() {
         assertEquals(0xFFF2701DL, FacePathGeometry.parseHexColorArgb("#f2701d"))
         assertEquals(0xFFFFFFFFL, FacePathGeometry.parseHexColorArgb("#ffffff"))
         assertEquals(0xFF9B9BA1L, FacePathGeometry.parseHexColorArgb("invalid"))
-
-        val pngBytes = FacePathGeometry.decodeImageDataUrl("data:image/png;base64,SGVsbG8=")
-        assertEquals("Hello", pngBytes?.decodeToString())
-        val webpBytes = FacePathGeometry.decodeImageDataUrl("data:image/webp;base64,V2ViUA==")
-        assertEquals("WebP", webpBytes?.decodeToString())
-        val jpegBytes = FacePathGeometry.decodeImageDataUrl("data:image/jpeg;base64,SlBFRw==")
-        assertEquals("JPEG", jpegBytes?.decodeToString())
-        assertNull(FacePathGeometry.decodeImageDataUrl("data:text/plain;base64,SGVsbG8="))
-        assertNull(FacePathGeometry.decodeImageDataUrl("data:image/png,raw"))
-        assertNull(FacePathGeometry.decodeImageDataUrl("https://example.com/a.png"))
     }
 
     @Test

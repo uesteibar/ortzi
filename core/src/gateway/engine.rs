@@ -35,6 +35,7 @@ use super::wire::{
 };
 use crate::OrtziCore;
 use crate::backend::{Attached, Carried, Secret};
+use crate::picture::Picture;
 use crate::said::Hit;
 use crate::slash::{Catalog, Scope};
 use crate::view::{Approval, Connection, ConnectionState, FileKind, TaskKind, VoiceNote};
@@ -316,8 +317,8 @@ enum Note {
     TaskStopped(String, String, Stopped, Sender<Stopped>),
     /// A bot's stored picture. Not `Debug`: it is never written to a log.
     Picture(String, Result<Asset, LinkError>),
-    /// A file of a message, by conversation and path.
-    FileRead(String, String, Result<ServedFile, LinkError>),
+    /// A file of a message, by conversation and path: the picture in it, if one can be shown.
+    FileRead(String, String, Result<Option<Arc<Picture>>, LinkError>),
     Pinned {
         conversation_id: String,
         pinned: bool,
@@ -674,6 +675,7 @@ impl Gateway {
                 return Err(format!("{NOT_TAKEN} {}", upload.shown.name));
             }
             attached.files.push(upload.shown);
+            attached.shown.extend(upload.picture);
         }
         Ok(attached)
     }
@@ -1169,7 +1171,9 @@ fn fetch_pictures(gateway: &Gateway, id: String, wanted: Option<(String, Vec<Str
         for path in paths {
             let query = [("path", path.as_str()), ("profile", profile.as_str())];
             let file = gateway.rest.get_with(attach::READ_PATH, &query).await;
-            gateway.note(Note::FileRead(id.clone(), path, file));
+            // Decoded and hashed here, before the state is locked.
+            let picture = file.map(|file: ServedFile| attach::shown_picture(&file.data_url));
+            gateway.note(Note::FileRead(id.clone(), path, picture));
         }
     });
 }
@@ -2697,9 +2701,8 @@ impl Engine {
                 core.older_read(&id, came);
                 fetch_pictures(gateway, id, wanted);
             }
-            Note::FileRead(id, path, file) => core.update(|world, _, _| {
-                let file = file.map(|file| file.data_url);
-                self.sessions().picture_read(world, &id, &path, file);
+            Note::FileRead(id, path, picture) => core.update(|world, _, _| {
+                self.sessions().picture_read(world, &id, &path, picture);
             }),
             Note::Attached {
                 conversation_id,

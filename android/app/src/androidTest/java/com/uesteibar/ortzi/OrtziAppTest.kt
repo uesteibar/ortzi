@@ -325,6 +325,10 @@ class OrtziAppTest {
         // Scroll Home to Vesta, the fixture bot with a data-URL avatar picture (drawn at 44 dp)
         rule.onNodeWithTag("home_list").performScrollToNode(hasTestTag("bot_row_vesta"))
         rule.onNodeWithTag("bot_row_vesta").assertIsDisplayed()
+        // The picture is read from the core away from the main thread, after the row is drawn.
+        rule.waitUntil(5_000) {
+            rule.onAllNodes(hasTestTag("face_image"), useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
+        }
         val homeImgNodes = rule.onAllNodes(hasTestTag("face_image"), useUnmergedTree = true)
             .fetchSemanticsNodes()
         assertEquals(1, homeImgNodes.size)
@@ -335,6 +339,9 @@ class OrtziAppTest {
         rule.onNodeWithTag("bot_hit_vesta").performClick()
         rule.waitUntil(5_000) {
             rule.onAllNodes(hasTestTag("chat_screen")).fetchSemanticsNodes().isNotEmpty()
+        }
+        rule.waitUntil(5_000) {
+            rule.onAllNodes(hasTestTag("face_image")).fetchSemanticsNodes().size == 1
         }
         val headerImg = rule.onNodeWithTag("face_image").assertIsDisplayed().fetchSemanticsNode()
         assertEquals(30f, headerImg.layoutInfo.width / density, 1f)
