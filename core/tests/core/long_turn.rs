@@ -317,8 +317,12 @@ fn a_chat_opened_while_a_long_turn_runs_reads_the_same_once_it_ends() {
     store(&gateway, ended_rows(&submission, &[]));
     complete(&gateway, &submission, &[PROMPT]);
 
-    reads(&harness, &NEWEST);
-    scroll_to_the_top(&harness, &[], 397);
+    // One step more than the newest page: the page moved on by one row, and that step is held.
+    reads(
+        &harness,
+        &["reply: Nearly there.", "worked: 199", "reply: All done."],
+    );
+    scroll_to_the_top(&harness, &[], 398);
 }
 
 #[test]
@@ -494,4 +498,34 @@ fn one_scroll_up_reads_on_past_a_page_that_shows_nothing() {
             "reply: All done.",
         ],
     );
+}
+
+/// A chat that is already here is asked only for its newest rows when the gateway is back, and
+/// they can begin at the same message as the held ones.
+#[test]
+fn a_shorter_read_of_a_long_turn_keeps_the_steps_and_the_place_that_are_held() {
+    let gateway = FakeGateway::start(state(ID));
+    let mut rows = ended_rows(&json!("s1"), &[]);
+    store(&gateway, rows.clone());
+    let harness = opened(&gateway, ID);
+    reads(&harness, &NEWEST);
+
+    rows.push(asked(901, "Next.", "s2"));
+    rows.push(row(902, "assistant", "Sure."));
+    store(&gateway, rows);
+    reconnect(&gateway, json!({"events": []}));
+
+    let mut lines = NEWEST.to_vec();
+    lines.extend(["user: Next.", "reply: Sure."]);
+    reads(&harness, &lines);
+    // The way up goes on from where it was.
+    older(&harness);
+    let mut up = vec![
+        "reply: Halfway.",
+        "reply: Nearly there.",
+        "worked: 397",
+        "reply: All done.",
+    ];
+    up.extend(["user: Next.", "reply: Sure."]);
+    reads(&harness, &up);
 }

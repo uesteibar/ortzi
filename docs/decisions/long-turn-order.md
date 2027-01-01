@@ -17,6 +17,9 @@ screen beside the stored one.
 - **One scroll up reads on, up to 25 pages, while a page shows nothing above the chat.** A page of a
   long turn is mostly calls, which fold into its "Worked" line. The shells ask again only when the
   first line changes, so such a page stopped the scroll. This was so before for a finished turn.
+- **A shorter read keeps what is held before it.** In a long turn the newest page can begin at the
+  same message as the held rows and go back less far, and a read after a reconnect asks for 40 rows.
+  The older steps and the cursor to the rows before them stay.
 - **The steps stay in the order that they ran.** The held rows have the newest ones. What this device
   saw before them comes first.
 

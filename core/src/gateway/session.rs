@@ -628,7 +628,7 @@ fn effort_named(name: &str) -> Option<Effort> {
 impl Thread {
     /// The row from which on the live turns stand for the rows.
     fn live_from(&self) -> Option<i64> {
-        self.turns.first().and_then(|turn| self.from_row(turn))
+        self.turns.first().and_then(|turn| self.begins_at(turn))
     }
 
     /// The row of the message that started a turn: the held one, else the one that the gateway
@@ -638,7 +638,7 @@ impl Thread {
     }
 
     /// Where the rows of a turn begin: with its message, or what stands for it.
-    fn from_row(&self, turn: &Turn) -> Option<i64> {
+    fn begins_at(&self, turn: &Turn) -> Option<i64> {
         self.message_row(turn).or_else(|| self.above_held(turn))
     }
 
@@ -659,7 +659,7 @@ impl Thread {
 
     /// What the rows hold of the reply of a turn.
     fn saved(&self, turn: &Turn) -> Vec<map::Stored<'_>> {
-        let own = self.from_row(turn);
+        let own = self.begins_at(turn);
         own.map_or_else(Vec::new, |own| map::stored_after(&self.rows, own))
     }
 
@@ -696,7 +696,7 @@ impl Thread {
 
     /// What the rows say that the bot did in a turn.
     fn stored_steps(&self, turn: &Turn) -> Vec<Work> {
-        let own = self.from_row(turn);
+        let own = self.begins_at(turn);
         if own.is_none() && !self.cut_off(turn) {
             return Vec::new();
         }
@@ -706,7 +706,7 @@ impl Thread {
     /// When the turn of the status line began, and its steps.
     fn doing(&self) -> Option<(i64, Vec<Work>)> {
         let turn = self.at_work()?;
-        let own = self.from_row(turn).and_then(|own| self.rows.get(&own));
+        let own = self.begins_at(turn).and_then(|own| self.rows.get(&own));
         let stored_ms = || own?.timestamp.map(map::millis);
         let began_ms = turn.began_ms.or_else(stored_ms);
         let steps = turn.did(self.stored_steps(turn));
@@ -788,7 +788,7 @@ impl Thread {
         }
         match turn.final_row {
             Some(row) => self.rows.contains_key(&row),
-            None => self.from_row(turn).is_some(),
+            None => self.begins_at(turn).is_some(),
         }
     }
 
@@ -797,7 +797,7 @@ impl Thread {
         let turn = self.turns.remove(index);
         self.done.insert(turn.submission_id.clone());
         if turn.ran.is_none() {
-            let own = self.from_row(&turn);
+            let own = self.begins_at(&turn);
             self.kept.keep(&self.rows, own, &turn);
             self.settled_row = self.settled_row.max(turn.final_row.unwrap_or(0));
             return;
@@ -1845,17 +1845,26 @@ impl Sessions {
             // A page that reaches what is held stands for everything from its first row on: what
             // is before it stays. One that does not reach it takes its place.
             let reaches = first.is_some_and(|first| thread.rows.range(first..).next().is_some());
+            let same_first = first.is_some() && first == thread.rows.keys().next().copied();
             if page.reset && !reaches {
                 thread.rows.clear();
             } else if let Some(first) = first {
                 thread.rows.split_off(&first);
             }
-            if thread.rows.is_empty() {
-                thread.older = page.next_cursor.clone();
+            let reset = page.reset;
+            let cursor = page.next_cursor.clone();
+            let (steps, rows) = page.into_rows();
+            // In a long turn a shorter read can begin at the same message as the held rows:
+            // those go further back, to a step that it does not have.
+            let further = same_first
+                && thread.before.first().is_some_and(|oldest| {
+                    let mut read = steps.iter();
+                    read.all(|step| step.id() != oldest.id())
+                });
+            if thread.rows.is_empty() && !further {
+                thread.older = cursor;
                 thread.before.clear();
             }
-            let reset = page.reset;
-            let (steps, rows) = page.into_rows();
             let last_held = thread.rows.values_mut().next_back();
             let held = last_held.map_or(&mut thread.before, |row| &mut row.steps);
             steps::join(held, steps);
