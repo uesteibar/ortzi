@@ -43,6 +43,7 @@ export type { ModelList } from '@bindings/ModelList';
 export type { ModelGroup } from '@bindings/ModelGroup';
 export type { ModelPrefs } from '@bindings/ModelPrefs';
 export type { ModelOption } from '@bindings/ModelOption';
+export type { ProviderSign } from '@bindings/ProviderSign';
 export type { Place } from '@bindings/Place';
 export type { PlaceRef } from '@bindings/PlaceRef';
 export type { Places } from '@bindings/Places';

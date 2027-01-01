@@ -482,7 +482,14 @@ test('approvals chosen in the drop-down are what the gateway holds', async ({
 }) => {
   const mode = () => dropDown(page).getByRole('radiogroup', { name: /^Approvals/ });
   const choice = (name: string) => mode().getByRole('radio', { name, exact: true });
-  const shield = () => chip(page).locator('.lucide-shield-off');
+  /**
+   * The chip says that the approvals are Off, and shows the mark of the provider that serves the
+   * model: the rig's is Hermes's own `custom`, which has no drawing, so the first letter.
+   */
+  const saysOff = async () => {
+    await expect(chip(page)).toHaveAccessibleName(/provider Custom.*approvals Off$/);
+    await expect(chip(page).locator('.pmark')).toHaveAttribute('data-letter', 'C');
+  };
   /** The row of the card, which says the choice in use and opens the page. */
   const row = () => dropDown(page).getByRole('button', { name: /^Approvals/ });
   /** Takes a choice in the chat on screen, and closes the drop-down. */
@@ -498,7 +505,7 @@ test('approvals chosen in the drop-down are what the gateway holds', async ({
   await newSession(page, 'Atlas', 'Ready to be trusted.');
   const id = await openRow(project(page, 'Atlas')).getAttribute('data-session');
   await approve('Off'); // this chat's own switch
-  await expect(shield()).toBeVisible();
+  await saysOff();
 
   // The bot's mode, from its bot chat: another than the one that it has.
   await botRow(page, named.alpha).click();
@@ -520,7 +527,7 @@ test('approvals chosen in the drop-down are what the gateway holds', async ({
 
     await project(page, 'Atlas').locator(`.srow[data-session="${id}"]`).click();
     await expect(said(page, 'Ready to be trusted.')).toBeVisible(TURN);
-    await expect(shield()).toBeVisible();
+    await saysOff();
   } finally {
     await fresh.stop();
   }

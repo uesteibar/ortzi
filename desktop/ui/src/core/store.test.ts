@@ -79,6 +79,7 @@ function conversation(id: string, items: Item[], revision = 1): Conversation {
       refused: null,
       confirm: null,
       fallback: null,
+      provider: null,
     },
     archive: { archived: false, allowed: false, reason: null },
     pin: { pinned: false, allowed: false },
@@ -439,6 +440,7 @@ describe('a new session', () => {
       refused: null,
       confirm: null,
       fallback: null,
+      provider: null,
     },
   };
 

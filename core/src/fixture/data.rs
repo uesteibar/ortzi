@@ -478,8 +478,9 @@ fn long_session(now_ms: i64) -> Conv {
     long
 }
 
-/// Provider and model names. The last group is a route with many models.
-const MODELS: [(&str, &[&str]); 3] = [
+/// Provider and model names. OpenRouter is a route with many models. The last provider is one of
+/// his own, which has no mark.
+const MODELS: [(&str, &[&str]); 4] = [
     (
         "Anthropic",
         &[
@@ -531,6 +532,7 @@ const MODELS: [(&str, &[&str]); 3] = [
             "Ernie 5",
         ],
     ),
+    ("Homelab", &["Homelab 70B"]),
 ];
 /// The other models of the list offer every level.
 const SOME_LEVELS: [&str; 5] = [
@@ -640,6 +642,7 @@ fn conv(id: &str, bot: &str, kind: ConversationKind, title: &str, updated_ms: i6
         queue: Queue::default(),
         request: None,
         model_id: model_id(DEFAULT_MODEL),
+        provider: None,
         effort: match kind {
             ConversationKind::BotChat => Effort::Medium,
             ConversationKind::Session => Effort::High,
@@ -1060,6 +1063,7 @@ pub(super) fn world(now_ms: i64) -> World {
             Fallback {
                 held_id: model_id(FALLEN.1),
                 line: FALLEN.2.to_string(),
+                unsure: false,
             },
         )]),
         default_model_id: model_id(DEFAULT_MODEL),

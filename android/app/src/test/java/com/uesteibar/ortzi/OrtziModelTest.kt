@@ -146,7 +146,7 @@ class OrtziModelTest : ModelScreen() {
 
         rule.onNodeWithTag("composer_name")
             .assertIsDisplayed()
-            .assertContentDescriptionEquals("Model Opus 5.6, effort High, approvals Ask")
+            .assertContentDescriptionEquals("Model Opus 5.6, provider Anthropic, effort High, approvals Ask")
             .assertWidthIsAtLeast(48.dp)
             .assertHeightIsAtLeast(48.dp)
 

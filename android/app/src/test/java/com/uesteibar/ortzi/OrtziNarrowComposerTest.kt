@@ -89,7 +89,7 @@ class OrtziNarrowComposerTest {
         openById("s_mer378")
 
         assertFalse("the name stands at rest", rule.shows("composer_name"))
-        assertOneRow("composer_attach", "composer_input", "composer_mic", "composer_action")
+        assertOneRow("composer_attach", "composer_input", "composer_mark", "composer_mic", "composer_action")
     }
 
     private fun assertTypingKeepsOneRowOfButtons(modelFits: Boolean) {
@@ -160,14 +160,16 @@ class OrtziNarrowComposerTest {
 
     @Test
     @Phone(320)
-    fun offStandsAsItsShieldAtRestAndBeforeTheNameWhenOpen() {
-        openById("s_q4")
+    fun aLongNameIsCutAndTheMarkBeforeItStaysWhole() {
+        openById("s_mer378")
+        rule.onNodeWithTag("composer_input").performTextInput("and the docs")
+        rule.awaitShown("queue_button")
+        rule.awaitStill()
 
-        assertOneRow("composer_attach", "composer_input", "composer_off", "composer_mic")
-
-        rule.openComposer()
-        rule.awaitNotShown("composer_off")
-        assertTrue(rule.shows("composer_name_off"))
+        assertTrue("the name fits, so this proves nothing", isCut("Opus 5.6"))
+        val mark = bounds("provider_mark_claude")
+        assertEquals(15f, (mark.right - mark.left).value, 0.5f)
+        assertTrue("the mark is not before the name", mark.right <= bounds("composer_name_model").left)
     }
 
     @Test

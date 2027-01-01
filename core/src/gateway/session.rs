@@ -508,6 +508,7 @@ impl Thread {
     fn show_model(&self, models: &[Model], conv: &mut Conv) {
         if let Some(model) = self.runs(models) {
             conv.model_id = model;
+            conv.provider = self.heard_provider.clone();
         }
     }
 
@@ -1159,6 +1160,7 @@ impl Sessions {
                 match &thread.holds {
                     Some((model, provider)) => {
                         conv.model_id = listed(models, model, provider.as_deref());
+                        conv.provider = provider.clone();
                     }
                     None => thread.show_model(models, conv),
                 }
@@ -1166,6 +1168,8 @@ impl Sessions {
             return;
         };
         conv.model_id = listed(models, ran.0, ran.1);
+        conv.provider = ran.1.map(str::to_string);
+        let unsure = ran.1.is_none() && models.iter().filter(|m| m.name == ran.0).count() > 1;
         let line = match reason {
             Some(reason) => {
                 let answers = if thread.busy {
@@ -1181,9 +1185,14 @@ impl Sessions {
             None => format!("{} answered in place of {}.", ran.0, held.0),
         };
         let held_id = listed(models, held.0, held.1);
-        world
-            .fallbacks
-            .insert(id.to_string(), Fallback { held_id, line });
+        world.fallbacks.insert(
+            id.to_string(),
+            Fallback {
+                held_id,
+                line,
+                unsure,
+            },
+        );
     }
 
     pub fn folder(&self, project_id: &str) -> Option<String> {
@@ -2792,6 +2801,7 @@ impl Sessions {
                 queue: Queue::default(),
                 request: None,
                 model_id: String::new(),
+                provider: None,
                 effort: Effort::High,
                 unread: false,
                 archived: false,
