@@ -1,0 +1,15 @@
+# Ortzi's push daemon as a user service. Install: docs/push.md, "Setting up the daemon".
+[Unit]
+Description=Ortzi push daemon
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+ExecStart=%h/.local/bin/ortzi-daemon --home %h/.config/ortzi-daemon run
+Restart=on-failure
+RestartSec=5
+NoNewPrivileges=yes
+PrivateTmp=yes
+
+[Install]
+WantedBy=default.target

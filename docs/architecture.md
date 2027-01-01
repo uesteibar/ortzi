@@ -108,13 +108,13 @@ From the research notes, where each rule has its evidence.
 gateway ── hooks.outbound ──▶ daemon ── Web Push (encrypted) ──▶ relay ── FCM ──▶ Ortzi on the phone
 ```
 
-- `hooks.outbound` in the gateway's `config.yaml` posts signed JSON for hook events. `on_session_prompt` covers approvals and questions, and `on_session_end` covers replies (W8). The daemon checks the signature, then reads the text from the gateway like a client.
-- **Rules:** a push for an approval or a question in any conversation, and for a finished reply in a bot chat. No push for a reply in a session.
-- **The relay is Ortzi's own**, built in increment 7 with Ortzi's own Firebase project. The proof of concept has no push. Its address comes from configuration, in the app and in the daemon, and is never hard-coded. Its contract:
-  - The phone posts its FCM token to `/register` and gets a sealed endpoint URL.
-  - The daemon treats that URL as a normal Web Push endpoint (RFC 8291 and RFC 8292).
-  - The relay sees only ciphertext and stores nothing. The app decrypts with its own keys.
-- FCM tokens work only with the Firebase project that the app was built for. Creating that project is the owner's step (`plan.md`, increment 7).
+`docs/push.md` is the wire contract of all the parts, and how to set up the daemon.
+
+- `hooks.outbound`, one entry in **each bot profile's** `config.yaml`, posts signed JSON: `on_session_prompt` and `on_session_prompt_settled` for approvals, questions, sudo, keys and the password manager, and `on_session_end` for the end of a turn. Verified on a rig at Hermes 1.1.3 (gate 3): an entry in the top-level `config.yaml` alone sends nothing for the bots' sessions, and no hook carries the text of a reply.
+- **The daemon** (`daemon/`, `ortzi-daemon`, on the core) checks the signature, reads the names, the title and the text of a bot chat reply from the gateway with a sign-in of its own (`ortzi_core::Reader`), applies the rules and sends Web Push (RFC 8291 and RFC 8292) to the relay.
+- **Rules:** a push for a prompt in any conversation and for a finished reply in a bot chat; none for a reply in a session, a failed or a stopped turn. Quiet while a device is active: a new item is held and rings when the last device goes away. Per bot, the owner can turn off the pushes of its bot chat or of its other sessions. One notification per conversation, replaced or cleared.
+- **The relay is Ortzi's own**: a stateless forwarder from Web Push to FCM, with Ortzi's own Firebase project. It sees only ciphertext and stores nothing. Its address comes from configuration, in the app and in the daemon, and is never hard-coded. FCM tokens work only with the Firebase project that the app was built for.
+- The apps call the daemon (`/v1/…`) with their gateway token: to register the phone, to say whether they are active and which conversation is open, and to read and change the per-bot settings. The Mac shows its own notifications while Ortzi runs, by the same rules, and gets no push.
 
 ## Tests without the owner
 
@@ -139,7 +139,6 @@ Hermes ships a stable release every 2.8 days, with no compatibility promise. On 
 
 ## Not verified
 
-- That `hooks.outbound` delivers `on_session_prompt` and `on_session_end` in practice.
 - That the newest gateway release still returns duplicates after compaction.
 - How a session gets its project when it is created.
 - Where unread state lives: the gateway keeps a read mark per session, which the core reads and writes, and the core remembers for itself only the sessions that were never marked.

@@ -43,8 +43,8 @@ pub(crate) type Outcome = Result<Option<Guard>, Option<String>>;
 /// The sessions that he starts himself. Cron, chat platforms and subagents stay out.
 pub(crate) const KEPT_SOURCES: [&str; 6] = ["local", "desktop", "gui", "tui", "cli", "acp"];
 const PLACEHOLDER_CHAT: &str = "chat:";
-const BOT_CHAT: &str = "Bot chat";
-const UNTITLED: &str = "Untitled";
+pub(super) const BOT_CHAT: &str = "Bot chat";
+pub(super) const UNTITLED: &str = "Untitled";
 pub(super) const WAITING: &str = "waiting";
 /// The status of a session with a message that waits to run and no turn yet. A held queue keeps
 /// it for as long as it is held.
@@ -1060,7 +1060,7 @@ fn last_ms(items: &[Item]) -> Option<i64> {
 }
 
 /// The first line of a preview or a name of the gateway, which it may have cut from a note.
-fn listed_line(text: Option<&str>) -> String {
+pub(super) fn listed_line(text: Option<&str>) -> String {
     let text = words(attach::listed(text.unwrap_or_default()));
     let line = one_line(&cut_in_words(&text, false));
     if notes::opens_note(&line) {
