@@ -161,14 +161,12 @@ import uniffi.ortzi_core.FileKind
 import uniffi.ortzi_core.FileRef
 import uniffi.ortzi_core.Item
 import uniffi.ortzi_core.ItemBody
-import uniffi.ortzi_core.Mark
 import java.util.Base64
 import java.util.Locale
 import uniffi.ortzi_core.ModelOption
 import uniffi.ortzi_core.PlaceRef
 import uniffi.ortzi_core.Queue
 import uniffi.ortzi_core.Request
-import uniffi.ortzi_core.StatusLine
 
 @Composable
 fun ChatScreen(
@@ -189,7 +187,9 @@ fun ChatScreen(
         }
     }
 
-    val status = conversation.status
+    val status = remember(conversation.items, conversation.status) {
+        conversation.status?.takeUnless { staysIn(conversation.items, it) }
+    }
     val pendingSends = state.pendingSendsForConversation(conversation.id)
     val loadingOlder = state.loadingOlderConversationId == conversation.id
     val isGateway = state.sessionMode is SessionMode.Gateway
@@ -291,13 +291,9 @@ fun ChatScreen(
             listState.requestScrollToItem(prefix + latestItems.lastIndex - at + 1, -top)
         }
     }
-    val onToggleSubagents = { item: Item, id: String ->
-        // He reads what he opens: the view must not run to the end past it.
-        if (id !in openSubagents) pinnedToBottom = false
-        tappedSubagents = item.id
-        openSubagents = toggledSubagents(openSubagents, item, id)
+    val pinOnceOpen: () -> Unit = {
         coroutineScope.launch {
-            // The group has its new height.
+            // What he opened has its new height.
             delay(OrtziMotion.ROW_MS + 50L)
             pinnedToBottom = TranscriptScrollPolicy.isAtBottom(
                 listState.firstVisibleItemIndex,
@@ -305,7 +301,18 @@ fun ChatScreen(
                 atBottomSlopPx,
             )
         }
-        Unit
+    }
+    val onToggleSubagents = { item: Item, id: String ->
+        // He reads what he opens: the view must not run to the end past it.
+        if (id !in openSubagents) pinnedToBottom = false
+        tappedSubagents = item.id
+        openSubagents = toggledSubagents(openSubagents, item, id)
+        pinOnceOpen()
+    }
+    val openSteps = remember(conversation.id, listState) { OpenSteps(listState) }
+    val onHoldStep = {
+        pinnedToBottom = false
+        pinOnceOpen()
     }
 
     val showGoToBottom by remember(conversation.id) {
@@ -539,7 +546,7 @@ fun ChatScreen(
         is ItemBody.Receipt -> tailBody.text.length
         is ItemBody.Peer -> tailBody.markdown.length
         is ItemBody.Ran -> tailBody.markdown.length
-        is ItemBody.Subagents, null -> 0
+        is ItemBody.Subagents, is ItemBody.Worked, null -> 0
     }
     var lastObservedTailId by remember(conversation.id) { mutableStateOf(tailItemId) }
     var lastObservedTailLength by remember(conversation.id) { mutableIntStateOf(tailTextLength) }
@@ -656,14 +663,13 @@ fun ChatScreen(
                     }
 
                     if (status != null) {
-                        item(key = "status_line", contentType = "status_line") {
-                            Box(
-                                modifier = Modifier
-                                    .inColumn(TRANSCRIPT_MARGIN)
-                                    .padding(horizontal = TRANSCRIPT_MARGIN),
-                            ) {
-                                StatusLineRow(status = status)
-                            }
+                        item(key = STATUS_KEY, contentType = STATUS_KEY) {
+                            StatusSteps(
+                                status = status,
+                                open = openSteps,
+                                onHold = onHoldStep,
+                                modifier = STEPS_MODIFIER,
+                            )
                         }
                     }
 
@@ -678,6 +684,7 @@ fun ChatScreen(
                                 is ItemBody.Peer -> "peer"
                                 is ItemBody.Ran -> "ran"
                                 is ItemBody.Subagents -> "subagents"
+                                is ItemBody.Worked -> "worked"
                             }
                         },
                     ) { idx ->
@@ -700,6 +707,8 @@ fun ChatScreen(
                                     openSubagents = openSubagents,
                                     onToggleSubagents = onToggleSubagents,
                                     onResizeSubagents = onResizeSubagents,
+                                    openSteps = openSteps,
+                                    onHoldStep = onHoldStep,
                                 )
                             }
                         }
@@ -898,7 +907,7 @@ private fun transcriptKeyAtLayoutIndex(
     }
     var cursor = idx - pCount
     if (hasStatus) {
-        if (cursor == 0) return "status_line"
+        if (cursor == 0) return STATUS_KEY
         cursor -= 1
     }
     val itemIdx = items.lastIndex - cursor
@@ -990,8 +999,12 @@ private fun TranscriptRow(
     openSubagents: Set<String>,
     onToggleSubagents: (Item, String) -> Unit,
     onResizeSubagents: (String, Boolean) -> Unit,
+    openSteps: OpenSteps,
+    onHoldStep: () -> Unit,
 ) {
     when (val body = item.body) {
+        is ItemBody.Worked -> WorkedSteps(item.id, body, openSteps, onHoldStep, STEPS_MODIFIER)
+
         is ItemBody.Subagents -> SubagentsItem(
             itemId = item.id,
             body = body,
@@ -1309,6 +1322,11 @@ internal fun Modifier.inColumn(margin: Dp = 0.dp): Modifier = fillMaxWidth()
     .widthIn(max = COLUMN_WIDTH + margin * 2)
     .fillMaxWidth()
 
+/** The line of a turn and its steps: as the rows of subagents, their text stands under the messages. */
+private val STEPS_MODIFIER = Modifier
+    .inColumn(TRANSCRIPT_MARGIN)
+    .padding(start = TRANSCRIPT_MARGIN - SUBAGENT_PADDING, end = TRANSCRIPT_MARGIN - SUBAGENT_PADDING, top = 8.dp)
+
 /** How much of the width a message of his takes at most. */
 private const val BUBBLE_SHARE = 0.8f
 
@@ -1425,45 +1443,6 @@ private fun GoToBottomButton(
                 }
             }
         }
-    }
-}
-
-@Composable
-private fun StatusLineRow(
-    status: StatusLine,
-) {
-    var nowMs by remember { mutableLongStateOf(System.currentTimeMillis()) }
-    LaunchedEffect(status.startedAtMs) {
-        while (true) {
-            delay(1_000L)
-            nowMs = System.currentTimeMillis()
-        }
-    }
-    Row(
-        modifier = Modifier
-            .padding(top = 14.dp)
-            .heightIn(min = 32.dp)
-            .testTag("status_line"),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(9.dp),
-    ) {
-        SignMark(mark = Mark.WORKING)
-        Text(
-            text = status.text,
-            fontSize = 15.sp,
-            lineHeight = 20.sp,
-            color = OrtziColors.Ink2,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.weight(1f, fill = false),
-        )
-        Text(
-            text = Formatting.formatElapsed(status.startedAtMs, nowMs),
-            fontSize = 15.sp,
-            lineHeight = 20.sp,
-            color = OrtziColors.Ink3,
-            maxLines = 1,
-        )
     }
 }
 

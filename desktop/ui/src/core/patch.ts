@@ -1,5 +1,5 @@
 // The patch rule of docs/seam.md.
-import type { Change, Conversation, ConversationPatch, Item } from './types';
+import type { Change, Conversation, ConversationPatch, Item, Step } from './types';
 
 /** `gap`: a revision is missing, so only a new snapshot helps. */
 export type Patched = Conversation | 'ignore' | 'gap';
@@ -17,6 +17,17 @@ function replace(items: Item[], id: string, next: (item: Item) => Item): Item[] 
   const copy = items.slice();
   copy[at] = next(items[at]!);
   return copy;
+}
+
+/** The steps that changed in their places, and the new ones at the end. */
+function joined(steps: readonly Step[], changed: readonly Step[]): Step[] {
+  const next = steps.slice();
+  for (const step of changed) {
+    const at = next.findLastIndex((held) => held.id === step.id);
+    if (at < 0) next.push(step);
+    else next[at] = step;
+  }
+  return next;
 }
 
 function changed(held: Conversation, change: Change): Partial<Conversation> {
@@ -42,6 +53,14 @@ function changed(held: Conversation, change: Change): Partial<Conversation> {
       return { hasOlder: change.hasOlder };
     case 'statusChanged':
       return { status: change.status };
+    case 'statusSaid': {
+      const { type: _, ...said } = change;
+      return { status: held.status && { ...held.status, ...said } };
+    }
+    case 'stepsChanged':
+      return {
+        status: held.status && { ...held.status, steps: joined(held.status.steps, change.steps) },
+      };
     case 'queueChanged':
       return { queue: change.queue };
     case 'requestChanged':

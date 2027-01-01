@@ -128,7 +128,6 @@ class OrtziColumnTest {
 
         assertIsTheColumn("composer_box")
         assertIsTheColumn("queue_tray", -TRAY_INSET)
-        assertInColumn("status_line")
         val rows = messageRows()
         assertTrue("no message on the screen", rows.isNotEmpty())
         rows.forEach { assertIsTheColumn(it, TEXT_MARGIN) }
@@ -157,6 +156,18 @@ class OrtziColumnTest {
 
         // A row is touched a little outside its words, as on a phone.
         rows.forEach { assertInColumn(it, TEXT_MARGIN) }
+    }
+
+    @Test
+    @Screen(WIDE)
+    fun theStepsOfATurnStandInTheColumn() {
+        openById("s_mer378")
+        rule.onNodeWithTag("status_line").performClick()
+        rule.awaitShown("steps_list")
+        rule.awaitStill()
+
+        // Each is touched a little outside its words, as the rows of subagents.
+        for (tag in listOf("status_line", "steps_list")) assertInColumn(tag, TEXT_MARGIN)
     }
 
     @Test

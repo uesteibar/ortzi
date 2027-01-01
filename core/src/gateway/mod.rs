@@ -45,6 +45,7 @@ use crate::backend::{
 };
 use crate::handle::{NOT_BUILT, refused};
 use crate::state::{Conv, World};
+use crate::steps::STAYS_MS;
 use crate::view::{
     ApprovalDecision, Attachment, Connection, ConnectionState, Effort, PlaceRef, Task, VoiceNote,
 };
@@ -397,7 +398,7 @@ impl Backend for GatewayBackend {
                 }
             }
             Command::Stop { conversation_id } => {
-                let generation = lock(&self.sessions).stop(world, &conversation_id);
+                let generation = lock(&self.sessions).stop(world, &conversation_id, now_ms);
                 let _ = self.orders.send(Order::Stop {
                     conversation_id,
                     generation,
@@ -648,6 +649,8 @@ pub struct GatewayTiming {
     pub quota_gap: Duration,
     /// How long a closed conversation with nothing of his under way is kept.
     pub let_go: Duration,
+    /// How long the status line goes on saying a step that is over, when no other one begins.
+    pub step_stays: Duration,
     /// How long he has not typed when the messages are searched.
     pub typed: Duration,
 }
@@ -671,6 +674,7 @@ impl Default for GatewayTiming {
             quota_last: engine::quota::LAST,
             quota_gap: engine::quota::GAP,
             let_go: engine::follow::LET_GO,
+            step_stays: Duration::from_millis(STAYS_MS as u64),
             typed: engine::said::TYPED,
         }
     }

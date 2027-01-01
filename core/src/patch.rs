@@ -2,6 +2,7 @@
 
 use crate::project;
 use crate::state::{Conv, World};
+use crate::steps::{Doing, Work};
 use crate::view::*;
 
 impl Conversation {
@@ -47,6 +48,29 @@ impl Conversation {
             }
             Change::OlderChanged { has_older } => self.has_older = *has_older,
             Change::StatusChanged { status } => self.status = status.clone(),
+            Change::StatusSaid {
+                text,
+                command,
+                open_text,
+            } => {
+                let Some(status) = &mut self.status else {
+                    return false;
+                };
+                status.text.clone_from(text);
+                status.command = *command;
+                status.open_text.clone_from(open_text);
+            }
+            Change::StepsChanged { steps } => {
+                let Some(status) = &mut self.status else {
+                    return false;
+                };
+                for step in steps {
+                    match status.steps.iter_mut().find(|held| held.id == step.id) {
+                        Some(held) => *held = step.clone(),
+                        None => status.steps.push(step.clone()),
+                    }
+                }
+            }
             Change::QueueChanged { queue } => self.queue = queue.clone(),
             Change::RequestChanged { request } => self.request = request.clone(),
             Change::ComposerChanged { composer } => self.composer = composer.clone(),
@@ -102,6 +126,56 @@ fn inserted(mut items: Vec<Item>, before_item_id: Option<String>) -> Change {
             before_item_id,
         },
     }
+}
+
+/// What changed in the status line. A turn can have hundreds of steps, so only those that are new
+/// or say something else are sent.
+fn status_changes(shadow: &mut Option<StatusLine>, now: Option<&Doing>) -> Vec<Change> {
+    let same_turn = |old: &StatusLine, new: &Doing| {
+        let ids = new.steps.iter().map(Work::id);
+        old.started_at_ms == new.started_at_ms
+            && old.steps.len() <= new.steps.len()
+            && old
+                .steps
+                .iter()
+                .map(|step| step.id.as_str())
+                .zip(ids)
+                .all(|(old, new)| old == new)
+    };
+    let (old, new) = match (shadow.as_mut(), now) {
+        (None, None) => return Vec::new(),
+        (Some(old), Some(new)) if same_turn(old, new) => (old, new),
+        (_, now) => {
+            let status = now.map(Doing::line);
+            shadow.clone_from(&status);
+            return vec![Change::StatusChanged { status }];
+        }
+    };
+    let mut changes = Vec::new();
+    let mut steps = Vec::new();
+    for (at, work) in new.steps.iter().enumerate() {
+        match old.steps.get_mut(at) {
+            Some(held) if *held == work.step => continue,
+            Some(held) => *held = work.step.clone(),
+            None => old.steps.push(work.step.clone()),
+        }
+        steps.push(work.step.clone());
+    }
+    if !steps.is_empty() {
+        changes.push(Change::StepsChanged { steps });
+    }
+    let said = new.said();
+    if (&old.text, old.command, &old.open_text) != (&said.text, said.command, &said.open_text) {
+        old.text.clone_from(&said.text);
+        old.command = said.command;
+        old.open_text.clone_from(&said.open_text);
+        changes.push(Change::StatusSaid {
+            text: said.text,
+            command: said.command,
+            open_text: said.open_text,
+        });
+    }
+    changes
 }
 
 /// Brings `shadow`, what the shell has, up to the state of `conv`, and returns the changes in
@@ -162,10 +236,7 @@ pub(crate) fn changes(
         set(&mut shadow.has_older, conv.has_older)
             .map(|has_older| Change::OlderChanged { has_older }),
     );
-    changes.extend(
-        set(&mut shadow.status, project::status(conv))
-            .map(|status| Change::StatusChanged { status }),
-    );
+    changes.extend(status_changes(&mut shadow.status, project::status(conv)));
     changes.extend(
         set(&mut shadow.queue, project::queue(conv)).map(|queue| Change::QueueChanged { queue }),
     );

@@ -1,18 +1,17 @@
 // The subagents of a conversation: a row for each where the bot started them, until the last is
 // over and they close into one line.
-import type { Locator, Page } from '@playwright/test';
-import type { Item, Push, Subagent, SubagentState } from '../src/core/types';
+import type { Page } from '@playwright/test';
+import type { Item, Subagent, SubagentState } from '../src/core/types';
 import { botRow, expect, test } from './harness';
+import { box, main, pressInPlace, replies, reply, scroller, staged, toEnd } from './staged';
 
 /** The fixture's three end within twelve seconds after their conversation opens. */
 const ENDS = { timeout: 20_000 };
 
-const main = (app: Page) => app.getByRole('main');
 const group = (app: Page) => main(app).locator('.ags');
 const row = (app: Page, goal: string) => group(app).locator('.ag-r', { hasText: goal });
 const session = (app: Page, name: string) =>
   app.getByRole('complementary', { name: 'Sessions' }).locator('.srow', { hasText: name });
-const box = async (at: Locator) => (await at.boundingBox())!;
 
 async function openSession(app: Page, bot: string, name: string) {
   await botRow(app, bot).click();
@@ -126,13 +125,6 @@ test('one subagent alone is a row with no line over it', async ({ app }) => {
   await expect(group(app).locator('.ag-b')).toHaveCount(0);
 });
 
-const reply = (id: string, markdown: string): Item => ({
-  id,
-  timeMs: 0,
-  body: { type: 'reply', markdown, streaming: false, to: null },
-});
-const replies = (name: string, count: number) =>
-  Array.from({ length: count }, (_, i) => reply(`${name}${i}`, `Short ${name} ${i}.`));
 const GOALS = ['Look at the tides', 'Count the boats', 'Read the harbour log'];
 /** Three subagents in these states. Only one that is over has found something. */
 function subagents(states: SubagentState[], found = 'It is done.'): Item {
@@ -152,33 +144,6 @@ function subagents(states: SubagentState[], found = 'It is done.'): Item {
   const body = { type: 'subagents' as const, line, tookMs: over ? 60_000 : null, subagents: rows };
   return { id: 'group', timeMs: 0, body };
 }
-
-/** The app with these items in its first conversation, which changes only as the test says. */
-async function staged(page: Page, site: string, core: string, items: Item[]) {
-  let send = (_push: Push) => {};
-  let at = { conversationId: '', revision: 0 };
-  await page.routeWebSocket(core, (socket) => {
-    send = (push) => socket.send(JSON.stringify(push));
-    socket.connectToServer().onMessage((message) => {
-      const push = JSON.parse(String(message)) as Push;
-      if ('event' in push && push.event === 'patch') return;
-      if (!('event' in push) || push.event !== 'conversation') return socket.send(message);
-      const { id, revision } = push.payload;
-      at = { conversationId: id, revision };
-      send({ ...push, payload: { ...push.payload, items, firstNewItemId: null, hasOlder: false } });
-    });
-  });
-  await page.goto(`${site}/?bridge=${encodeURIComponent(core)}`);
-  await expect(group(page).or(main(page).getByText('Short'))).not.toHaveCount(0);
-  return (item: Item) => {
-    at = { ...at, revision: at.revision + 1 };
-    send({ event: 'patch', payload: { ...at, change: { type: 'itemReplaced', item } } });
-  };
-}
-
-const scroller = (page: Page) => main(page).locator('.scroll');
-const toEnd = (page: Page) =>
-  scroller(page).evaluate((node) => node.scrollHeight - node.scrollTop - node.clientHeight);
 
 test('the view stays at the end while rows change and the group closes', async ({ page, site, core, problems }) => {
   void problems;
@@ -231,14 +196,6 @@ test('further up, the message he reads stays where it is while a group above it 
     expect((await box(read)).y).toBeCloseTo(y, 0);
   }
 });
-
-/** Presses `at` with the mouse itself, as `click` may scroll the view first. It must not move. */
-async function pressInPlace(page: Page, at: Locator) {
-  const { x, y, height } = await box(at);
-  await page.mouse.click(x + 40, y + height / 2);
-  await page.waitForTimeout(500);
-  expect((await box(at)).y).toBeCloseTo(y, 0);
-}
 
 test('at the end, what he opens stays under the pointer', async ({ page, site, core, problems }) => {
   void problems;

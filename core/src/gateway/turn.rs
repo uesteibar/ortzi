@@ -13,6 +13,7 @@ use super::subagents::{Delegation, Report};
 use super::wire::TextPlace;
 use crate::slash;
 use crate::state::Bot;
+use crate::steps::{self, Work, Worked};
 use crate::view::{Item, ItemBody, STAYED_SILENT};
 
 pub(super) const NOT_SENT: &str = "Not sent";
@@ -91,6 +92,15 @@ pub(super) struct Turn {
     pub cuts: Vec<Cut>,
     /// The calls that started subagents, in their order.
     places: Vec<Place>,
+    /// What the bot does, as it was heard, in the order in which it began.
+    pub steps: Vec<Work>,
+    /// The last message that had begun before the last of them did.
+    said_before: Option<Offset>,
+    /// By the clock of this device. `None`: it was taken up in its middle, and only its row can
+    /// say when it began.
+    pub began_ms: Option<i64>,
+    /// When something was last heard of it.
+    pub heard_ms: i64,
     /// What the note that started it says of subagents.
     pub reports: Vec<Report>,
     /// When the gateway ended it. The stored rows take its place when they arrive.
@@ -110,6 +120,10 @@ pub(super) struct Turn {
 impl Turn {
     pub fn new(bubble: Item, submission_id: String) -> Self {
         Self {
+            steps: Vec::new(),
+            said_before: None,
+            began_ms: Some(bubble.time_ms),
+            heard_ms: bubble.time_ms,
             bubble,
             unsaid: false,
             mine: false,
@@ -213,6 +227,55 @@ impl Turn {
                 above: self.segments.keys().next_back().map(|_| self.end()),
                 call,
             });
+        }
+    }
+
+    /// The gateway runs it, not before `free_ms`, when the turn before it ended.
+    pub fn start(&mut self, free_ms: i64) {
+        self.started = true;
+        self.began_ms = self.began_ms.map(|began_ms| began_ms.max(free_ms));
+    }
+
+    /// The bot does something. Told again, the step stays as it is. `live`: it begins now.
+    pub fn step(&mut self, mut step: Work, live: bool, now_ms: i64) {
+        self.heard_ms = now_ms;
+        if self.steps.iter().all(|held| held.id() != step.id()) {
+            step.step.started_ms = live.then_some(now_ms);
+            self.steps.push(step);
+            self.said_before = self.segments.keys().next_back().copied();
+        }
+    }
+
+    /// A step is over. Its start may not have been heard.
+    pub fn end_step(&mut self, step: Work, took_ms: Option<i64>, failed: bool, now_ms: i64) {
+        let id = step.id().to_string();
+        self.step(step, false, now_ms);
+        let held = self.steps.iter_mut().find(|held| held.id() == id);
+        if let Some(held) = held.filter(|held| held.runs()) {
+            held.end(now_ms, took_ms, failed);
+        }
+    }
+
+    /// Its steps. `stored`: the ones that the rows hold.
+    pub fn did(&self, stored: Vec<Work>) -> Vec<Work> {
+        let mut steps = steps::as_seen(stored, &self.steps);
+        steps::join(&mut steps, self.steps.iter().cloned());
+        steps
+    }
+
+    /// Its line, once it is over. `whole`: no step of it is missing.
+    pub fn worked(&self, stored: Vec<Work>, whole: bool) -> Worked {
+        let mut steps = self.did(stored);
+        for step in steps.iter_mut().filter(|step| step.runs()) {
+            step.end(self.heard_ms, None, false);
+        }
+        let last = self.segments.iter().next_back();
+        let said = last.filter(|(_, said)| !silent::is_silent(&said.text));
+        Worked {
+            steps,
+            took_ms: self.began_ms.map(|began_ms| self.heard_ms - began_ms),
+            whole,
+            replied: said.is_some_and(|(number, _)| Some(*number) > self.said_before),
         }
     }
 
@@ -500,6 +563,7 @@ impl Turn {
 
     /// The message that starts there, for text that arrived now.
     fn hear(&mut self, number: Offset, now_ms: i64) -> &mut Segment {
+        self.heard_ms = now_ms;
         if let Some(cut) = self.cuts.last_mut() {
             cut.below_ms.get_or_insert(now_ms);
         }

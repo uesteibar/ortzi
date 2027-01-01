@@ -9,10 +9,12 @@ use serde_json::{Value, json};
 use super::asked::{Asked, OpenRequest};
 use super::dm;
 use super::engine::roster::Bots;
+use super::map::millis;
 use super::session::Change;
 use super::subagents::{self, Delegation, Dispatched, News, Report};
 use super::tasks::Call;
 use crate::slash::{Catalog, Skill};
+use crate::steps::Work;
 
 /// The role of the row of a tool.
 const TOOL: &str = "tool";
@@ -230,14 +232,20 @@ pub(crate) enum Signal {
     Lost,
     /// The full text of a segment that is not the last one.
     Interim(TextPlace),
+    /// The bot writes a call.
+    ToolComing,
     ToolStarted {
-        name: String,
+        /// `None`: the chat shows this call in a way of its own.
+        step: Option<Box<Work>>,
         /// Of a terminal call.
         call: Option<Call>,
         /// Of a call that starts subagents.
         delegation: Option<Delegation>,
     },
     ToolEnded {
+        step: Option<Box<Work>>,
+        took_ms: Option<i64>,
+        failed: bool,
         call: Option<Call>,
         delegation: Option<(Delegation, Box<Dispatched>)>,
     },
@@ -331,9 +339,17 @@ struct Tool {
     tool_call_id: Option<String>,
     args: Option<Value>,
     result: Option<Value>,
+    is_error: Option<bool>,
+    /// Seconds. Not every end has it.
+    duration_s: Option<f64>,
 }
 
 impl Tool {
+    fn step(&self) -> Option<Box<Work>> {
+        let id = self.tool_call_id.as_deref();
+        Work::of(self.name(), self.args.as_ref(), id).map(Box::new)
+    }
+
     fn name(&self) -> &str {
         let name = self.name.as_deref().or(self.tool_name.as_deref());
         name.unwrap_or_default()
@@ -483,10 +499,11 @@ impl Event {
             "message.delta" => Signal::Delta(read(&self.payload)),
             "message.interim" => Signal::Interim(read(&self.payload)),
             "message.complete" => Signal::Complete(read(&self.payload)),
-            "tool.generating" | "tool.start" => {
+            "tool.generating" => Signal::ToolComing,
+            "tool.start" => {
                 let tool: Tool = read(&self.payload);
                 Signal::ToolStarted {
-                    name: tool.name().to_string(),
+                    step: tool.step(),
                     call: tool.call(),
                     delegation: tool.delegation(),
                 }
@@ -495,6 +512,9 @@ impl Event {
                 let tool: Tool = read(&self.payload);
                 let result = || Box::new(Dispatched::of(tool.result.as_ref()));
                 Signal::ToolEnded {
+                    step: tool.step(),
+                    took_ms: tool.duration_s.map(millis),
+                    failed: tool.is_error.unwrap_or_default(),
                     call: tool.call(),
                     delegation: tool.delegation().map(|delegation| (delegation, result())),
                 }
@@ -893,12 +913,20 @@ impl Transcript {
         tools.filter_map(|row| Call::of(row.name.as_deref()?, row.args.as_ref(), None))
     }
 
-    /// Its rows by their id. A tool row has none and is not kept: the row before it says that
-    /// tools ran, to which bots they wrote, and which subagents they started.
-    pub fn into_rows(self) -> Vec<(i64, Row)> {
+    /// The steps before its first row, and its rows by their id. A tool row has none and is not
+    /// kept: the row before it says that tools ran, what they did, to which bots they wrote, and
+    /// which subagents they started. A long turn can fill a page with tool rows alone.
+    pub fn into_rows(self) -> (Vec<Work>, Vec<(i64, Row)>) {
         let mut rows: Vec<(i64, Row)> = Vec::with_capacity(self.rows.len());
         let mut first: Vec<Delegation> = Vec::new();
+        let mut steps_before = Vec::new();
         for mut row in self.rows {
+            if row.role == TOOL {
+                let steps = rows
+                    .last_mut()
+                    .map_or(&mut steps_before, |(_, row)| &mut row.steps);
+                steps.extend(row.step());
+            }
             let called = (row.role == TOOL).then(|| Delegation::of_row(&row));
             if row.role == TOOL
                 && let Some((_, before)) = rows.last_mut()
@@ -922,7 +950,7 @@ impl Transcript {
                 rows.push((id, row));
             }
         }
-        rows
+        (steps_before, rows)
     }
 }
 
@@ -951,14 +979,29 @@ pub(crate) struct Row {
     pub called: Vec<Delegation>,
     #[serde(skip)]
     pub called_before: Vec<Delegation>,
+    /// Set by [`Transcript::into_rows`]: what the bot did after this row, before the next one.
+    #[serde(skip)]
+    pub steps: Vec<Work>,
     /// Set by [`Transcript::into_rows`]: what a note of the gateway says of subagents.
     #[serde(skip)]
     pub reports: Vec<Report>,
 }
 
+impl Row {
+    /// What a tool row says that the bot did. It has the time of its end only.
+    fn step(&self) -> Option<Work> {
+        let id = self.tool_call_id.as_deref();
+        let mut step = Work::of(self.name.as_deref()?, self.args.as_ref(), id)?;
+        step.end(self.timestamp.map(millis).unwrap_or_default(), None, false);
+        Some(step)
+    }
+}
+
 #[derive(Debug, Clone, Default, Deserialize)]
 pub(crate) struct DisplayMetadata {
     pub submission_id: Option<String>,
+    /// Who sent the message that started a turn.
+    pub gateway_input_owner: Option<String>,
     /// Of a turn that failed.
     #[serde(default, deserialize_with = "if_known")]
     pub error: Option<String>,
@@ -1121,7 +1164,9 @@ mod tests {
                                 Signal::Complete(complete) => {
                                     assert!(complete.text.is_some(), "{what}");
                                 }
-                                Signal::ToolStarted { name, .. } => assert!(!name.is_empty()),
+                                Signal::ToolStarted {
+                                    step: Some(step), ..
+                                } => assert!(!step.step.line.is_empty(), "{what}"),
                                 _ => {}
                             }
                             read.insert(event.kind.clone());

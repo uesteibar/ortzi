@@ -39,6 +39,8 @@ pub const FAST: GatewayTiming = GatewayTiming {
     quota_gap: Duration::from_secs(600),
     // Long: the tests of what is let go have their own.
     let_go: Duration::from_secs(600),
+    // Long: a busy machine can hold the next event back. The test of it has its own.
+    step_stays: Duration::from_secs(600),
     typed: Duration::from_millis(50),
 };
 
@@ -90,6 +92,21 @@ pub fn wait_for_listing(gateway: &FakeGateway) {
 pub fn ids(harness: &Harness, id: &str) -> Vec<String> {
     let conversation = harness.conversation(id);
     conversation.items.into_iter().map(|i| i.id).collect()
+}
+
+/// The same without the line of what a turn did, which comes when the turn is over.
+pub fn said_ids(harness: &Harness, id: &str) -> Vec<String> {
+    let mut items = harness.conversation(id).items;
+    items.retain(|item| !matches!(item.body, ItemBody::Worked { .. }));
+    items.into_iter().map(|i| i.id).collect()
+}
+
+/// A row of a tool that ran.
+pub fn ran(call: &str, tool: &str, args: &Value) -> Value {
+    json!({
+        "role": "tool", "name": tool, "tool_call_id": call, "args": args,
+        "timestamp": THEN - 10.0,
+    })
 }
 
 pub fn status(harness: &Harness, id: &str) -> Option<String> {

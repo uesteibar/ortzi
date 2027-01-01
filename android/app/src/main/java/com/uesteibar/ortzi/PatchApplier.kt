@@ -6,6 +6,7 @@ import uniffi.ortzi_core.ConversationPatch
 import uniffi.ortzi_core.Item
 import uniffi.ortzi_core.ItemBody
 import uniffi.ortzi_core.Roster
+import uniffi.ortzi_core.Step
 
 sealed interface PatchResult {
     data class Applied(val conversation: Conversation) : PatchResult
@@ -105,6 +106,14 @@ object PatchApplier {
                     status = change.status
                 }
 
+                is Change.StatusSaid -> {
+                    status = status?.copy(text = change.text, command = change.command, openText = change.openText)
+                }
+
+                is Change.StepsChanged -> {
+                    status = status?.let { it.copy(steps = joined(it.steps, change.steps)) }
+                }
+
                 is Change.QueueChanged -> {
                     queue = change.queue
                 }
@@ -155,6 +164,16 @@ object PatchApplier {
                 tasks = tasks,
             ),
         )
+    }
+
+    /** The steps that changed in their places, and the new ones at the end. */
+    private fun joined(steps: List<Step>, changed: List<Step>): List<Step> {
+        val next = steps.toMutableList()
+        for (step in changed) {
+            val at = next.indexOfLast { it.id == step.id }
+            if (at < 0) next.add(step) else next[at] = step
+        }
+        return next
     }
 
     private fun findLastIndexById(items: List<Item>, id: String): Int {
