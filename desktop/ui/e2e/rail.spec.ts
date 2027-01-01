@@ -37,15 +37,44 @@ test('the number says only the strongest thing of the sessions', async ({ page, 
   set({ needsYou: 2, working: 1, unread: 3 });
   await expect(shown).toHaveText('2');
   await expect(shown).toHaveAttribute('data-k', 'needs');
+  // Work comes before the unread, and shows no number.
   set({ needsYou: 0, working: 1, unread: 3 });
-  await expect(shown).toHaveText('3');
-  await expect(shown).toHaveAttribute('data-k', 'unread');
-  // At work only: no number.
-  set({ needsYou: 0, working: 4, unread: 0 });
+  await expect(shown).toHaveAttribute('data-k', 'work');
   await expect(shown).toHaveText('');
   await expect(shown).toBeVisible();
+  // The work ends, and the number is back.
+  set({ needsYou: 0, working: 0, unread: 3 });
+  await expect(shown).toHaveText('3');
+  await expect(shown).toHaveAttribute('data-k', 'unread');
   set({ needsYou: 0, working: 0, unread: 0 });
   await expect(shown).toHaveCount(0);
+});
+
+test('the dots of work breathe, bare but for a white ground on the rail, and stand still with reduced motion', async ({ page, app, core }) => {
+  const roster = await changeRoster(page, core);
+  await app.reload();
+  await expect(botRow(app, 'Orbit')).toBeVisible();
+  roster.send((next) => {
+    Object.assign(next.bots.find((bot) => bot.id === 'orbit')!.sessions, { needsYou: 0, working: 1, unread: 3 });
+  });
+  const shown = number(botRow(app, 'Orbit'));
+  await expect(shown).toHaveAttribute('data-k', 'work');
+  const opacity = () => shown.locator('i').first().evaluate((dot) => Number(getComputedStyle(dot).opacity));
+  const ground = () => shown.evaluate((mark) => getComputedStyle(mark).backgroundColor);
+
+  // On the rail the mark sits on the picture.
+  expect(await ground()).toBe('rgb(255, 255, 255)');
+  await app.keyboard.press('Meta+b');
+  await expect.poll(ground).toBe('rgba(0, 0, 0, 0)');
+
+  await expect.poll(opacity, { intervals: [100] }).toBeLessThan(0.8);
+  await app.emulateMedia({ reducedMotion: 'reduce' });
+  await expect.poll(opacity).toBe(1);
+  // A whole low of the breath would fall in this time.
+  for (let i = 0; i < 8; i += 1) {
+    await app.waitForTimeout(100);
+    expect(await opacity()).toBe(1);
+  }
 });
 
 test('⌘B shows names, remembers it, and Ctrl+B goes back', async ({ app }) => {
