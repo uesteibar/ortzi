@@ -2167,6 +2167,9 @@ impl Engine {
                 conversation_id,
                 unread,
             } => {
+                if !unread {
+                    self.sessions().he_read(&conversation_id);
+                }
                 if let Some(gateway) = gateway {
                     self.mark_again(gateway, &conversation_id, Some(unread));
                 }

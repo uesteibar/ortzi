@@ -1829,12 +1829,14 @@ impl Sessions {
 
         // The stored rows take the place of a turn once they reach its end.
         let mut settled = false;
+        let mut read = false;
         while let Some(index) = thread
             .turns
             .iter()
             // Also one that was given up, such as a message whose answer was lost.
             .position(|t| (t.ended.is_some() || t.over) && thread.stored(t))
         {
+            read |= thread.turns[index].read;
             thread.retire(index);
             settled = true;
         }
@@ -1857,7 +1859,7 @@ impl Sessions {
         conv.loaded = true;
         let read_at_start = std::mem::take(&mut thread.read_at_start);
         if let Some(newest) = map::last_reply_ms(&thread.rows, thread.live_from()) {
-            let new = thread.seen_ms.is_some_and(|seen| newest > seen) && !read_at_start;
+            let new = thread.seen_ms.is_some_and(|seen| newest > seen) && !read_at_start && !read;
             if new && !is_open(id) {
                 conv.unread = true;
                 conv.unsaid = false;
@@ -2539,6 +2541,18 @@ impl Sessions {
             }
         }
         self.compose(world, id);
+    }
+
+    /// He read what is held here, or said so. A page that brings no later reply is no news, also
+    /// while the gateway's mark still says a time before.
+    pub fn he_read(&mut self, id: &str) {
+        if let Some(thread) = self.threads.get_mut(id) {
+            // A turn that has ended can still wait for its rows.
+            let ended = thread.turns.iter_mut().filter(|turn| turn.ended.is_some());
+            ended.for_each(|turn| turn.read = true);
+            let newest = map::last_reply_ms(&thread.rows, thread.live_from());
+            thread.seen_ms = thread.seen_ms.max(newest);
+        }
     }
 
     /// The read mark of a conversation that was asked for on its own.
