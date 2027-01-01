@@ -652,13 +652,11 @@ class PatchApplierTest {
             modelId = "",
             modelName = "",
             effort = Effort.HIGH,
-            returnToConversationId = "s_prev",
         )
         val learned = DraftRefreshPolicy.merge(initial, afterModels)
         assertEquals("custom/fake-model", learned.modelId)
         assertEquals("fake-model", learned.modelName)
         assertEquals(Effort.HIGH, learned.effort)
-        assertEquals("s_prev", learned.returnToConversationId)
         assertFalse(learned.modelPicked)
         assertFalse(learned.effortPicked)
 

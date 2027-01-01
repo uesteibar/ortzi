@@ -162,7 +162,6 @@ import uniffi.ortzi_core.Item
 import uniffi.ortzi_core.ItemBody
 import uniffi.ortzi_core.ModelOption
 import uniffi.ortzi_core.Part
-import uniffi.ortzi_core.PlaceRef
 import uniffi.ortzi_core.Queue
 import uniffi.ortzi_core.Request
 
@@ -171,7 +170,6 @@ fun ChatScreen(
     conversation: Conversation,
     state: OrtziState,
     onBack: () -> Unit,
-    onNewSessionHere: (PlaceRef) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     var openPeerIds by remember(conversation.id) { mutableStateOf(emptySet<String>()) }
@@ -624,11 +622,6 @@ fun ChatScreen(
             conversation = conversation,
             connection = state.roster?.connection,
             onBack = onBack,
-            onNewSessionHere = {
-                onNewSessionHere(
-                    PlaceRef(botId = conversation.botId, projectId = conversation.projectId),
-                )
-            },
             tasks = {
                 TasksControl(
                     conversationId = conversation.id,
@@ -970,8 +963,7 @@ private fun ChatTopBar(
     conversation: Conversation,
     connection: Connection?,
     onBack: () -> Unit,
-    onNewSessionHere: () -> Unit,
-    /** Stands before "+". */
+    /** At the right end of the bar. */
     tasks: @Composable () -> Unit,
 ) {
     val isBotChat = conversation.kind == ConversationKind.BOT_CHAT
@@ -982,7 +974,7 @@ private fun ChatTopBar(
             modifier = Modifier
                 .fillMaxWidth()
                 .height(64.dp)
-                .padding(horizontal = 4.dp),
+                .padding(start = 4.dp, end = 12.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(4.dp),
         ) {
@@ -1030,14 +1022,6 @@ private fun ChatTopBar(
                 ReturnSign(connection, Modifier.align(Alignment.BottomEnd))
             }
             tasks()
-            OrtziIconButton(
-                resId = R.drawable.ic_plus,
-                contentDescription = "New session in ${conversation.path}",
-                onClick = onNewSessionHere,
-                iconSize = 22.dp,
-                tint = OrtziColors.Ink,
-                modifier = Modifier.testTag("chat_plus"),
-            )
         }
     }
 }
