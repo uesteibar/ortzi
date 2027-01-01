@@ -26,7 +26,7 @@ fn his_message_from_this_device_comes_live_and_is_named_before_it_comes() {
 
     let sent = h.caught_up("c_civic");
     let his = sent.items.last().unwrap().id.clone();
-    assert_eq!(sent.came, [his.clone()]);
+    assert_eq!(sent.came, std::slice::from_ref(&his));
     let changes: Vec<Change> = h.patches("c_civic").into_iter().map(|p| p.change).collect();
     let named = changes
         .iter()
