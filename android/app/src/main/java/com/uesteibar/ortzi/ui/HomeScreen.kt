@@ -734,7 +734,7 @@ private fun SessionsToggle(
             },
         )
         lastNumber?.let {
-            SessionNumberPill(
+            SessionMark(
                 number = it,
                 modifier = Modifier
                     // The target says the number, and more.
