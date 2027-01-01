@@ -52,6 +52,8 @@ internal class CoreCommandWorker(
  */
 internal interface CoreClient {
     fun wake()
+    fun pause()
+    fun resume()
     fun refreshQuota()
     fun roster(): Roster
     fun conversation(conversationId: String): Conversation
@@ -120,6 +122,8 @@ internal class RealCoreClient(
     private val raw: OrtziCore,
 ) : CoreClient {
     override fun wake() = raw.wake()
+    override fun pause() = raw.pause()
+    override fun resume() = raw.resume()
     override fun refreshQuota() = raw.refreshQuota()
     override fun roster(): Roster = raw.roster()
     override fun conversation(conversationId: String): Conversation = raw.conversation(conversationId)

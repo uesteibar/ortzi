@@ -3,6 +3,7 @@
 #![allow(dead_code)]
 
 use std::collections::{HashMap, HashSet};
+use std::hash::{DefaultHasher, Hash, Hasher};
 use std::sync::{Arc, Mutex, mpsc};
 use std::thread;
 use std::time::{Duration, Instant};
@@ -52,6 +53,13 @@ pub struct State {
     pub starting: u32,
     /// The paths that came with a WebSocket, and the headers of the REST calls.
     pub seen: Vec<String>,
+    /// While set, a connection that brought a REST call stays open for the next one, as with
+    /// the real gateway.
+    pub keeps_alive: bool,
+    /// The number of the connection that brought each REST call.
+    pub rest_over: Vec<u32>,
+    /// How many listings were answered with "not changed".
+    pub unchanged: u32,
     /// The methods whose answers wait for `release`. `TRANSCRIBE` is one: a slow transcription.
     pub holding: Vec<String>,
     pub held: Vec<String>,
@@ -70,6 +78,8 @@ pub struct State {
     pub swallowed: u32,
     /// How many connections were tried.
     pub dials: u32,
+    /// Each `session.resume`: the number of the connection that asked, and the session.
+    pub resumed: Vec<(u32, String)>,
     /// How long a new socket takes to be greeted: a slow line.
     pub slow: Duration,
     /// How many greeted sockets are open.
@@ -512,7 +522,11 @@ async fn serve(
     seen: mpsc::Sender<(String, Value)>,
     events: broadcast::Receiver<Option<String>>,
 ) {
-    state.lock().unwrap().dials += 1;
+    let number = {
+        let mut state = state.lock().unwrap();
+        state.dials += 1;
+        state.dials
+    };
     if state.lock().unwrap().down {
         return;
     }
@@ -522,9 +536,10 @@ async fn serve(
         tokio::task::yield_now().await;
     }
     if start.starts_with(b"GET /api/ws") {
-        socket(stream, state, seen, events).await;
+        socket(stream, state, seen, events, number).await;
     } else {
-        http(stream, state, seen).await;
+        let mut stream = stream;
+        while http(&mut stream, &state, &seen, number).await {}
     }
 }
 
@@ -605,20 +620,25 @@ fn bears(state: &State, head: &str) -> bool {
     taken.is_some_and(|taken| head.contains(&format!("authorization: bearer {taken}")))
 }
 
+/// Answers one request of the connection numbered `number`, and says whether it stays open.
 async fn http(
-    mut stream: TcpStream,
-    state: Arc<Mutex<State>>,
-    seen: mpsc::Sender<(String, Value)>,
-) {
-    let Some((head, sent)) = read_request(&mut stream).await else {
-        return;
+    stream: &mut TcpStream,
+    state: &Mutex<State>,
+    seen: &mpsc::Sender<(String, Value)>,
+    number: u32,
+) -> bool {
+    let Some((head, sent)) = read_request(stream).await else {
+        return false;
     };
     let request = head.to_ascii_lowercase();
     // Set for a transcription that is held: it answers at the next release.
     let mut slow = None;
+    let mut keeps_alive = false;
     let (status, headers, body) = {
         let mut state = state.lock().unwrap();
         state.seen.push(request.clone());
+        state.rest_over.push(number);
+        keeps_alive |= state.keeps_alive;
         let line = request.lines().next().unwrap_or_default();
         if line.contains("/auth/") {
             sign_in(&mut state, &head, &sent)
@@ -631,12 +651,27 @@ async fn http(
             let all = request.contains("archived=include");
             let held = state.holding.iter().any(|held| held == LISTING);
             slow = held.then_some(state.releases);
+            // Of all profiles, or of the one that is named.
+            let profile = request.split("profile=").nth(1).unwrap_or_default();
+            let profile = profile.split([' ', '&']).next().unwrap_or_default();
             let listed: Vec<&Value> = state
                 .sessions
                 .iter()
                 .filter(|s| all || s["archived"] != true)
+                .filter(|s| profile == "all" || s["profile"] == profile)
                 .collect();
-            ("200 OK", String::new(), json!({"sessions": listed}))
+            let listing = json!({"sessions": listed});
+            // As the real gateway does: a tag of the content, and nothing when it is held.
+            let mut tag = DefaultHasher::new();
+            listing.to_string().hash(&mut tag);
+            let tag = format!("\"{:x}\"", tag.finish());
+            let header = format!("ETag: {tag}\r\n");
+            if request.contains(&format!("if-none-match: {tag}")) {
+                state.unchanged += 1;
+                ("304 Not Modified", header, Value::Null)
+            } else {
+                ("200 OK", header, listing)
+            }
         } else if request.starts_with("get /api/sessions/search") {
             let params = query(&head);
             let _ = seen.send((SEARCH.to_string(), json!(params)));
@@ -722,13 +757,18 @@ async fn http(
             tokio::time::sleep(Duration::from_millis(5)).await;
         }
     }
-    let body = body.to_string();
+    // An answer that says "not changed" has no body.
+    let body = match body {
+        Value::Null if status.starts_with("304") => String::new(),
+        body => body.to_string(),
+    };
+    let connection = if keeps_alive { "keep-alive" } else { "close" };
     let response = format!(
         "HTTP/1.1 {status}\r\n{headers}Content-Type: application/json\r\n\
-         Content-Length: {}\r\nConnection: close\r\n\r\n{body}",
+         Content-Length: {}\r\nConnection: {connection}\r\n\r\n{body}",
         body.len()
     );
-    let _ = stream.write_all(response.as_bytes()).await;
+    stream.write_all(response.as_bytes()).await.is_ok() && keeps_alive
 }
 
 /// As the image upload of a real gateway: it keeps the picture under a name of its own.
@@ -856,6 +896,7 @@ async fn socket(
     state: Arc<Mutex<State>>,
     seen: mpsc::Sender<(String, Value)>,
     mut events: broadcast::Receiver<Option<String>>,
+    number: u32,
 ) {
     let slow = state.lock().unwrap().slow;
     tokio::time::sleep(slow).await;
@@ -931,6 +972,10 @@ async fn socket(
                 }
                 let method = frame["method"].as_str().unwrap_or_default().to_string();
                 state.lock().unwrap().options_asked += u32::from(method == "model.options");
+                if method == "session.resume" {
+                    let session = frame["params"]["session_id"].as_str().unwrap_or_default();
+                    state.lock().unwrap().resumed.push((number, session.to_string()));
+                }
                 if method == "approval.respond" || method == "clarify.respond" {
                     state.lock().unwrap().forget(&frame["params"]["prompt_id"]);
                 }
@@ -959,7 +1004,14 @@ async fn socket(
                     match guarded(&state, &frame["params"]) {
                         _ if state.deferring => result = json!({"status": "deferred"}),
                         Some(question) => result = question,
-                        None => pick(&mut state, &frame["params"]),
+                        None => {
+                            pick(&mut state, &frame["params"]);
+                            // A taken write moves the session on, and is answered where to.
+                            if let Some(revision) = state.revision.as_mut() {
+                                *revision += 1;
+                                result = json!({"revision": *revision, "execution_generation": 9});
+                            }
+                        }
                     }
                 }
                 let response = match refusal {

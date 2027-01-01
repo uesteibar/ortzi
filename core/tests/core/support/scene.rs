@@ -37,6 +37,8 @@ pub const FAST: GatewayTiming = GatewayTiming {
     quota_again: Duration::from_secs(600),
     quota_last: Duration::from_secs(600),
     quota_gap: Duration::from_secs(600),
+    // Long: the tests of what is let go have their own.
+    let_go: Duration::from_secs(600),
     // Long: a busy machine can hold the next event back. The test of it has its own.
     step_stays: Duration::from_secs(600),
     typed: Duration::from_millis(50),

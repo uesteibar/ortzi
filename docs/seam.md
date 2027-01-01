@@ -14,6 +14,7 @@ One handle, `OrtziCore`, and one listener, `CoreListener`.
 | `gateway(listener, url, token)` | the core on a Hermes gateway (`http` or `https`, session token). It returns at once |
 | `gatewayWithPassword(listener, url, username, password)` | the same, on a gateway that asks for a username and a password |
 | `wake()` | makes sure of the connection, now. Call it when he comes back to the app and when the network changes. See "On a gateway" |
+| `pause()` / `resume()` | the app is not in front of him any more, and is again. See "A pause" |
 | `refreshQuota()` | asks for a fresh reading of the quota. Call it when he opens the tally. See "The quota" |
 | `roster()` | `Roster` |
 | `conversation(id)` | `Conversation`, without opening it |
@@ -565,6 +566,24 @@ empty list draws no meter. A change of it is a new roster.
 - `OrtziCore::wait_online` and `wait_loaded` block until the whole roster, or a conversation's
   rows, are there, or until the gateway is said to be offline. They are for a caller that asks
   once, like the CLI. A shell uses the listener.
+
+### A pause
+
+A shell calls `pause()` when the app leaves the front for good (a phone app in the background, a
+hidden or minimized window, not one that only lost the focus) and `resume()` when it is back.
+Both return at once. The fixture ignores them.
+
+- Paused, the core makes no call of its own: no timer runs, and no event starts a status read, a
+  listing, a reading of tasks, sub-agents, quota or models, or a read mark. A link that is lost is
+  not dialed again, and `wake()` does nothing.
+- What he asks for still goes out, and what is under way, an upload or a send, finishes. An intent
+  without a connection connects for it and waits as in any other gap.
+- The events of the attached conversations still apply, so what shows is not stale by what they
+  say, and a request from one of them shows.
+- A link that is lost while paused leaves the connection `returning`, with no end until he asks for
+  something or comes back.
+- `resume()` makes sure of the connection as `wake()` does, reads the roster once, at once, and
+  reads what the events of the pause left unread. Without a `pause()` before it, it is a `wake()`.
 
 ## The dev bridge
 

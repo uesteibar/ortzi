@@ -289,6 +289,57 @@ fn a_step_that_is_over_stays_in_the_line_for_a_moment_only() {
 }
 
 #[test]
+fn a_step_that_ends_while_he_is_away_leaves_the_line_at_once() {
+    let gateway = FakeGateway::start(state(ID));
+    let harness = opened(&gateway, ID);
+    sent(&gateway, &harness);
+    let args = command("git status");
+    starts(&gateway, "c1", "terminal", &args);
+    shows(&harness, "git status", true, "Running a command");
+
+    harness.core.pause();
+    std::thread::sleep(Duration::from_millis(100));
+    ends(&gateway, "c1", "terminal", &args);
+
+    // FAST keeps a step that is over for ten minutes: no timer of that runs in a pause.
+    shows(&harness, "Working", false, "Working");
+}
+
+#[test]
+fn a_chat_that_was_let_go_while_it_works_says_no_step_that_it_saw_run() {
+    let mut state = state(ID);
+    state
+        .rows
+        .insert(ID.into(), json!([asks(5, &json!(INPUT), 60.0)]));
+    let runs = call("c9", "terminal", &command("sleep 60"));
+    runs_already(&mut state, &[("tool.start", runs)], false);
+    let listed = json!({"id": ID, "session_key": ID, "status": "working"});
+    state.active.insert("alpha".into(), vec![listed]);
+    let gateway = FakeGateway::start(state);
+    let timing = GatewayTiming {
+        let_go: Duration::from_millis(100),
+        ..FAST
+    };
+    let harness = connect_with(&gateway, std::sync::Arc::new(SystemClock), timing);
+    harness.core.wait_online(PATIENCE).expect("online");
+    open(&harness, ID);
+    shows(&harness, "sleep 60", true, "Running a command");
+
+    harness.core.close_conversation(ID.into()).unwrap();
+    // The first read without rows is what he sees when he opens it again.
+    let mut first = None;
+    wait_for("the rows to be let go", || {
+        let now = harness.conversation(ID);
+        let gone = now.items.is_empty();
+        first = gone.then_some(now);
+        gone
+    });
+
+    let status = first.and_then(|first| first.status).expect("it works");
+    assert_eq!((status.text.as_str(), status.steps), ("Working", vec![]));
+}
+
+#[test]
 fn while_a_request_waits_there_is_no_line_and_it_comes_back_with_its_steps() {
     let gateway = FakeGateway::start(state(ID));
     let harness = opened(&gateway, ID);

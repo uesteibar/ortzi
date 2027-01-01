@@ -1,7 +1,7 @@
 //! The loop that talks to the gateway. It never waits for the network itself: each call runs as a
 //! task of its own, which reports back into the one inbox.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::mpsc::Sender;
 use std::sync::{Arc, Mutex, Weak};
 use std::time::{Duration, Instant};
@@ -11,8 +11,8 @@ use futures_util::stream::{FuturesUnordered, StreamExt};
 use serde::Deserialize;
 use serde_json::{Value, json};
 use tokio::sync::{Notify, mpsc};
-use tokio::task::JoinHandle;
-use tokio::time::{interval, sleep_until};
+use tokio::task::{AbortHandle, JoinHandle};
+use tokio::time::{MissedTickBehavior, interval, sleep_until};
 use uuid::Uuid;
 
 use super::DENY;
@@ -23,15 +23,15 @@ use super::map;
 use super::pulse::SLOWEST_UPLOAD;
 use super::queue::Replacement;
 use super::session::{
-    ABOUT_TO_START, Change, Listing, Outcome, Reported, Sessions, Statuses, WAITING,
+    ABOUT_TO_START, Change, Fences, Listing, Outcome, Reported, Sessions, Statuses, WAITING,
 };
 use super::subagents::Told;
 use super::tasks::{self, Processes, Stopped, Subagents};
 use super::usage;
 use super::wire::{
-    ActiveSessions, Asset, Event, Guard, Method, ModelOptions, ModelUsage, Profile, Profiles,
-    ProjectTree, ReadState, Replay, Resumed, SKILLS_CHANGED, ServedFile, SessionList, Signal,
-    SubagentRoster, Submitted, Transcript, TreeProject, UsedModel,
+    ActiveSessions, Asset, Event, Guard, Method, ModelOptions, ModelUsage, Profile, ProjectTree,
+    ReadState, Replay, Resumed, SKILLS_CHANGED, ServedFile, Signal, StoredSession, SubagentRoster,
+    Submitted, Transcript, TreeProject, UsedModel,
 };
 use crate::OrtziCore;
 use crate::backend::{Attached, Carried, Secret};
@@ -42,7 +42,6 @@ use crate::view::{Approval, Connection, ConnectionState, FileKind, TaskKind, Voi
 /// Followed by the name of the file.
 const NOT_TAKEN: &str = "The gateway could not take";
 
-const SESSIONS_PATH: &str = "api/profiles/sessions?profile=all&limit=500&archived=include";
 const TREE_PATH: &str = "api/profiles/projects/tree";
 const USAGE_PATH: &str = "api/analytics/models";
 /// How far back the models that he used count for the first list of them.
@@ -85,14 +84,22 @@ const TRANSCRIBE_PATH: &str = "api/audio/transcribe";
 
 mod approvals;
 mod catalogs;
+pub(super) mod follow;
+mod pause;
 pub(super) mod quota;
+pub(super) mod roster;
 pub(super) mod said;
 pub(super) use approvals::Changing;
+use roster::{Bots, Rows};
 
 /// What the core asks for.
 pub(crate) enum Order {
     /// Make sure of the connection.
     Wake,
+    /// The app is not in front of him any more.
+    Pause,
+    /// It is in front of him again.
+    Resume,
     /// Read the quota anew.
     RefreshQuota,
     SearchMessages {
@@ -243,12 +250,13 @@ fn too_late(error: &LinkError) -> bool {
 
 /// What a task reports.
 enum Note {
-    Connected(Rpc),
+    /// The connection of this number is made.
+    Connected(u64, Rpc),
     Approvals(approvals::Told),
     /// What was asked for in this era of the catalogs.
     Catalog(Scope, u64, Result<Catalog, LinkError>),
-    /// A try to connect failed.
-    Unconnected(LinkError),
+    /// A try of this number to connect failed.
+    Unconnected(u64, LinkError),
     /// What the connection of this number hears.
     Link(u64, Incoming),
     /// The events of this session are now heard under its live id.
@@ -273,7 +281,7 @@ enum Note {
     FirstListed(u64, Box<Listing>),
     /// A whole listing, by the connection of this number.
     Listed(u64, Result<Box<Listing>, LinkError>),
-    Polled(Option<Statuses>),
+    Polled(Option<BTreeMap<String, Statuses>>),
     /// The read mark of a bot chat, and the number of the ask that it answers.
     Marked(String, u64, ReadState),
     /// A conversation's rows, whether they are a whole page, and when they were asked for.
@@ -379,6 +387,8 @@ struct Gateway {
     sessions: Arc<Mutex<Sessions>>,
     /// Held by each call that brings in or moves a message, so that they arrive in his order.
     turnstile: Arc<tokio::sync::Mutex<()>>,
+    /// Held by each write of a session.
+    writing: Arc<tokio::sync::Mutex<()>>,
 }
 
 impl Gateway {
@@ -539,7 +549,7 @@ impl Gateway {
         Ok(resumed)
     }
 
-    /// Changes a setting of a session, naming the state that it is in.
+    /// Changes something of a session, naming the state that it is in.
     /// The guard that stopped the change, when one did: then nothing was changed.
     async fn mutate(
         &self,
@@ -547,17 +557,22 @@ impl Gateway {
         id: &str,
         change: &Change,
     ) -> Result<Option<Guard>, LinkError> {
-        let resumed = self.attach(profile, id).await?;
-        let mut fences = (
-            resumed.state.revision.unwrap_or_default(),
-            resumed.state.execution_generation.unwrap_or_default(),
-        );
+        // A pick is for the agent of the session, so the session is taken up for it. The rest
+        // is stored, and a take-up would build an agent for nothing.
+        if change.picks() {
+            let state = self.attach(profile, id).await?.state;
+            let mut sessions = self.sessions();
+            sessions.hear_fences(id, state.revision, state.execution_generation);
+        }
+        // Writes go one at a time: each names what the one before it left.
+        let _writing = self.writing.lock().await;
+        let mut fences = self.sessions().fences(id);
         let request_id = Uuid::new_v4().to_string();
         let mut moved = false;
         loop {
             let params = json!({
                 "profile": profile, "session_id": id, "request_id": request_id,
-                "expected_revision": fences.0, "expected_generation": fences.1,
+                "expected_revision": fences.revision, "expected_generation": fences.generation,
                 "operation": change.operation, "payload": change.payload,
             });
             match self.rpc.call::<Value>(Method::Mutate, params).await {
@@ -566,9 +581,18 @@ impl Gateway {
                     generation,
                 }) if !moved => {
                     moved = true;
-                    fences = (revision, generation);
+                    fences = Fences {
+                        revision,
+                        generation,
+                    };
                 }
-                result => return result.map(|said| Guard::of(&said)),
+                Ok(said) => {
+                    let revision = said["revision"].as_u64();
+                    let generation = said["execution_generation"].as_u64();
+                    self.sessions().hear_fences(id, revision, generation);
+                    return Ok(Guard::of(&said));
+                }
+                Err(error) => return Err(error),
             }
         }
     }
@@ -1019,12 +1043,15 @@ impl Gateway {
     }
 
     /// The poll asks one bot after the other: nothing waits for it.
-    async fn poll_statuses(&self, profiles: &[String]) -> Result<Statuses, LinkError> {
-        let mut answers = Vec::new();
+    async fn poll_statuses(
+        &self,
+        profiles: &[String],
+    ) -> Result<BTreeMap<String, Statuses>, LinkError> {
+        let mut answers = BTreeMap::new();
         for profile in profiles {
-            answers.push(self.active(profile).await?);
+            answers.insert(profile.clone(), statuses(self.active(profile).await?));
         }
-        Ok(statuses(answers))
+        Ok(answers)
     }
 
     async fn picture(&self, bot: String) {
@@ -1033,22 +1060,21 @@ impl Gateway {
         self.note(Note::Picture(bot, asset));
     }
 
-    /// `listed` says what was read before. A bot chat that changed since comes with its rows, so
-    /// that the roster has its preview and its mark at once. `first`, the number of the
-    /// connection, says that no roster is shown yet: then the bots, projects and sessions are
-    /// told ahead of the rest.
+    /// Reads the bots that `asked` names: see `sessions_of`. `listed` says what was read
+    /// before. A bot chat that changed since comes with its rows, so that the roster has its
+    /// preview and its mark at once. `first`, the number of the connection, says that no roster
+    /// is shown yet: then the bots, projects and sessions are told ahead of the rest.
     async fn listing(
         &self,
+        asked: Bots,
+        rows: Rows,
         listed: HashMap<String, i64>,
         first: Option<u64>,
     ) -> Result<Listing, LinkError> {
         let started = Instant::now();
-        let (profiles, sessions) = tokio::try_join!(
-            self.rpc.call::<Profiles>(Method::Profiles, json!({})),
-            self.rest.get::<SessionList>(SESSIONS_PATH),
-        )?;
-        let profiles = profiles.profiles;
-        let names: Vec<String> = profiles.iter().map(|p| p.name.clone()).collect();
+        let (profiles, read, sessions) = self.sessions_of(asked, &rows, &listed).await?;
+        let read_bots = profiles.iter().filter(|p| read.has(&p.name));
+        let names: Vec<String> = read_bots.map(|p| p.name.clone()).collect();
         // The tree of all profiles at once folds equal folders into one project, so an empty
         // project has no owner in it and only one bot's sessions keep their ids: ask each bot.
         let trees: HashMap<String, Vec<TreeProject>> =
@@ -1062,18 +1088,17 @@ impl Gateway {
             .flatten()
             .collect();
         if let Some(link) = first {
-            let roster = Listing::first(
-                profiles.clone(),
-                sessions.sessions.clone(),
-                trees.clone(),
-                started,
-            );
+            let roster = Listing::first(profiles.clone(), sessions.clone(), trees.clone(), started);
             self.note(Note::FirstListed(link, Box::new(roster)));
         }
-        let active = names.iter().map(|name| self.active(name));
-        let statuses = statuses(try_join_all(active).await?);
+        let active = names.iter().map(|name| async move {
+            let answer = self.active(name).await?;
+            Ok::<_, LinkError>((name.clone(), statuses(answer)))
+        });
+        let statuses: BTreeMap<String, Statuses> =
+            try_join_all(active).await?.into_iter().collect();
 
-        let waiting = statuses.iter().filter_map(|(key, status)| {
+        let waiting = statuses.values().flatten().filter_map(|(key, status)| {
             if status != WAITING && status != ABOUT_TO_START {
                 return None;
             }
@@ -1097,7 +1122,8 @@ impl Gateway {
             let asked = Instant::now();
             Some((name.clone(), asked, self.at_work(name).await?))
         }));
-        let changed = profiles.iter().filter_map(|profile| {
+        let read_bots = profiles.iter().filter(|p| read.has(&p.name));
+        let changed = read_bots.filter_map(|profile| {
             let chat = profile.canonical_session.as_ref()?;
             let last_ms = chat.last_active.map(map::millis).unwrap_or_default();
             let changed = listed.get(&chat.id).is_none_or(|seen| last_ms > *seen);
@@ -1114,7 +1140,8 @@ impl Gateway {
             at_work: at_work.into_iter().flatten().collect(),
             pages: pages.into_iter().flatten().collect(),
             whole: true,
-            ..Listing::first(profiles, sessions.sessions, trees, started)
+            read,
+            ..Listing::first(profiles, sessions, trees, started)
         })
     }
 
@@ -1163,23 +1190,23 @@ struct MarkAsk {
     last_ms: i64,
 }
 
-/// The status of each chat that has one, from what the bots answered.
-fn statuses(answers: Vec<ActiveSessions>) -> Statuses {
-    let sessions = answers.into_iter().flat_map(|active| active.sessions);
+/// The status of each chat that has one, from what a bot answered.
+fn statuses(active: ActiveSessions) -> Statuses {
+    let sessions = active.sessions.into_iter();
     sessions
         .filter_map(|s| Some((s.session_key.unwrap_or(s.id), s.status?)))
         .collect()
 }
 
 /// The profile and the conversation of a session key.
-fn owner(key: &str, profiles: &[Profile], sessions: &SessionList) -> Option<(String, String)> {
+fn owner(key: &str, profiles: &[Profile], sessions: &[StoredSession]) -> Option<(String, String)> {
     let chat = profiles.iter().find_map(|p| {
         let chat = p.canonical_session.as_ref()?;
         (chat.id == key || chat.resolved_id.as_deref() == Some(key))
             .then(|| (p.name.clone(), chat.id.clone()))
     });
     chat.or_else(|| {
-        let session = sessions.sessions.iter().find(|s| s.id == key)?;
+        let session = sessions.iter().find(|s| s.id == key)?;
         Some((session.profile.clone(), session.id.clone()))
     })
 }
@@ -1195,7 +1222,7 @@ struct Mark {
 /// A try that hangs is left to go on, for a slow line needs its time, and others begin beside it.
 /// The first to get in is the connection, and the others end with it.
 async fn dial(
-    address: Address,
+    rest: Rest,
     link: u64,
     notes: mpsc::UnboundedSender<Note>,
     wakes: Arc<Notify>,
@@ -1211,7 +1238,7 @@ async fn dial(
             () = sleep_until(next.into()) => {
                 let heard = notes.clone();
                 let incoming = move |incoming| heard.send(Note::Link(link, incoming)).is_ok();
-                tries.push(link::connect(&address, incoming));
+                tries.push(link::connect(&rest, incoming));
                 last = Instant::now();
                 // He waits for it now. Later the hanging ones need not pile up.
                 let hurried = began.elapsed() < timing.gap;
@@ -1220,12 +1247,12 @@ async fn dial(
             Some(tried) = tries.next() => match tried {
                 // Sent with no wait in between, so that it arrives before what the gateway says.
                 Ok(rpc) => {
-                    let _ = notes.send(Note::Connected(rpc));
+                    let _ = notes.send(Note::Connected(link, rpc));
                     return;
                 }
                 Err(error) => {
                     let refused = error == LinkError::Unauthorized;
-                    if notes.send(Note::Unconnected(error)).is_err() || refused {
+                    if notes.send(Note::Unconnected(link, error)).is_err() || refused {
                         return;
                     }
                     next = Instant::now() + wait;
@@ -1259,7 +1286,7 @@ struct Gap {
 pub(crate) struct Engine {
     core: Weak<OrtziCore>,
     sessions: Arc<Mutex<Sessions>>,
-    address: Address,
+    rest: Rest,
     timing: super::GatewayTiming,
     online: bool,
     /// The gateway has given a roster, which stays over a loss.
@@ -1269,8 +1296,11 @@ pub(crate) struct Engine {
     gap: Option<Gap>,
     /// The number of the connection, or of the one that is being made.
     link: u64,
+    /// The one that connects, until it has.
+    dialing: Option<AbortHandle>,
     /// Tells the one that connects to try now.
     wakes: Arc<Notify>,
+    pause: pause::Pause,
     /// The time of the system at the last tick.
     ticked_ms: Option<i64>,
     /// Live session id → conversation id.
@@ -1289,6 +1319,8 @@ pub(crate) struct Engine {
     /// a message behind one.
     in_line: HashMap<String, JoinHandle<()>>,
     marks: HashMap<String, Mark>,
+    /// Which followed conversations are on their way to be let go.
+    idle: follow::Idle,
     /// When what runs for the conversations is read.
     tasks: tasks::Reads,
     /// When it is read, by bot, which sessions subagents run for.
@@ -1298,9 +1330,13 @@ pub(crate) struct Engine {
     /// The number of the last ask for a read mark.
     asked: u64,
     profiles: Vec<String>,
-    statuses: Statuses,
-    /// The roster is out of date.
-    dirty: bool,
+    /// Bot → what of it works and waits.
+    statuses: BTreeMap<String, Statuses>,
+    /// The bots whose part of the roster is out of date.
+    stale: Bots,
+    /// The ones that the listing under way reads.
+    reading: Bots,
+    rows: Rows,
     refreshing: bool,
     polling: bool,
     /// The models of the bots are asked for.
@@ -1322,14 +1358,16 @@ impl Engine {
         Self {
             core,
             sessions,
-            address,
+            rest: Rest::new(address),
             timing,
             online: false,
             listed: false,
             refused: false,
             gap: None,
             link: 0,
+            dialing: None,
             wakes: Arc::default(),
+            pause: pause::Pause::default(),
             ticked_ms: None,
             attached: HashMap::new(),
             followed: HashSet::new(),
@@ -1337,13 +1375,16 @@ impl Engine {
             unnamed: Vec::new(),
             in_line: HashMap::new(),
             marks: HashMap::new(),
+            idle: follow::Idle::default(),
             tasks: tasks::Reads::default(),
             at_work: tasks::Reads::default(),
             mark_asks: HashMap::new(),
             asked: 0,
             profiles: Vec::new(),
-            statuses: Statuses::new(),
-            dirty: true,
+            statuses: BTreeMap::new(),
+            stale: Bots::All,
+            reading: Bots::default(),
+            rows: Rows::default(),
             refreshing: false,
             polling: false,
             models_read: false,
@@ -1362,6 +1403,8 @@ impl Engine {
         // It stays after a loss, so that what was under way can still say that it failed.
         let mut gateway: Option<Gateway> = None;
         let mut tick = interval(self.timing.tick);
+        // The ticks that a pause left out are not made up for.
+        tick.set_missed_tick_behavior(MissedTickBehavior::Delay);
         loop {
             tokio::select! {
                 order = orders.recv() => {
@@ -1369,7 +1412,15 @@ impl Engine {
                         return;
                     };
                     let reached = gateway.as_ref().filter(|_| self.online);
+                    let asks = !matches!(order, Order::Wake | Order::Pause | Order::Resume);
+                    if asks && self.pause.on && reached.is_none() {
+                        self.reach_out(&core, &notes);
+                    }
                     match &order {
+                        Order::Pause => self.pause(),
+                        Order::Resume => self.resume(&core, reached, &notes),
+                        // Nothing is tried while paused.
+                        Order::Wake if self.pause.on => {}
                         Order::Wake => self.wake(&core, reached),
                         _ if self.gap.is_some() => self.hold(&core, order),
                         _ => self.order(&core, reached, order),
@@ -1380,23 +1431,29 @@ impl Engine {
                         return;
                     };
                     match note {
-                        Note::Connected(rpc) => {
+                        // Of a try that was given up.
+                        Note::Connected(link, rpc) if link != self.link => rpc.close(),
+                        Note::Connected(_, rpc) => {
+                            self.dialing = None;
                             let connected = Gateway {
                                 rpc,
-                                rest: Rest::new(self.address.clone()),
+                                rest: self.rest.clone(),
                                 notes: notes.clone(),
                                 sessions: self.sessions.clone(),
                                 turnstile: Arc::default(),
+                                writing: Arc::default(),
                             };
                             self.back(&core, &connected);
                             gateway = Some(connected);
                         }
-                        Note::Unconnected(error) => self.failed(&core, error),
                         // Of a connection that was given up.
-                        Note::Link(link, _) if link != self.link => {}
+                        Note::Link(link, _) | Note::Unconnected(link, _) if link != self.link => {}
+                        Note::Unconnected(_, error) => self.failed(&core, error),
                         Note::Link(_, Incoming::Closed) => {
                             self.lost(&core);
-                            self.dial(&notes);
+                            if !self.pause.on {
+                                self.dial(&notes);
+                            }
                         }
                         note => {
                             if let Some(gateway) = &gateway {
@@ -1405,10 +1462,17 @@ impl Engine {
                         }
                     }
                 }
-                _ = tick.tick() => {
+                // Paused, there is nothing to wake for but the end of a gap.
+                _ = tick.tick(), if !self.pause.on || self.gap.is_some() => {
                     let Some(core) = self.core.upgrade() else {
                         return;
                     };
+                    if self.pause.on {
+                        if self.gap_over() {
+                            self.end_gap(&core);
+                        }
+                        continue;
+                    }
                     let reached = gateway.as_ref().filter(|_| self.online);
                     if self.slept(core.now_ms()) {
                         self.wake(&core, reached);
@@ -1424,11 +1488,10 @@ impl Engine {
                         Some(gateway) => {
                             self.read_tasks(&core, gateway);
                             self.read_at_work(gateway);
+                            self.let_go_idle(&core);
                             self.tick(gateway);
                         }
-                        None if self.gap.as_ref().is_some_and(|gap| gap.until <= Instant::now()) => {
-                            self.end_gap(&core);
-                        }
+                        None if self.gap_over() => self.end_gap(&core),
                         None => {}
                     }
                 }
@@ -1438,13 +1501,19 @@ impl Engine {
 
     fn dial(&mut self, notes: &mpsc::UnboundedSender<Note>) {
         self.link += 1;
-        tokio::spawn(dial(
-            self.address.clone(),
+        let trying = tokio::spawn(dial(
+            self.rest.clone(),
             self.link,
             notes.clone(),
             self.wakes.clone(),
             self.timing,
         ));
+        self.dialing = Some(trying.abort_handle());
+    }
+
+    fn gap_over(&self) -> bool {
+        let gap = self.gap.as_ref();
+        gap.is_some_and(|gap| gap.until <= Instant::now())
     }
 
     /// Whether this device slept since the last tick. `Instant` stands still while a Mac sleeps:
@@ -1499,12 +1568,19 @@ impl Engine {
             return;
         };
         let said = gap.failure.map(|error| self.refusal(&error));
-        let (state, message) = said.unzip();
+        let (state, message) = match said {
+            Some((state, message)) => (state, Some(message)),
+            // Paused, nothing goes on being tried.
+            None if self.pause.on => (ConnectionState::Offline, Some(LOST.to_string())),
+            None => (ConnectionState::Connecting, None),
+        };
         core.update(|world, _, _| self.sessions().connection_lost(world));
-        let state = state.unwrap_or(ConnectionState::Connecting);
         self.connection(core, state, message.as_deref());
         for order in gap.held {
             self.order(core, None, order);
+        }
+        if self.pause.on {
+            self.stop_dialing();
         }
     }
 
@@ -1548,7 +1624,7 @@ impl Engine {
         let (state, message) = match error {
             LinkError::Starting => (ConnectionState::Connecting, STARTING.to_string()),
             LinkError::Unauthorized => {
-                let message = if self.address.by_password() {
+                let message = if self.rest.address().by_password() {
                     REFUSED_PASSWORD
                 } else {
                     UNAUTHORIZED
@@ -1558,7 +1634,7 @@ impl Engine {
             LinkError::NoPassword => (ConnectionState::Offline, NO_PASSWORD_SIGN_IN.to_string()),
             LinkError::Busy => (ConnectionState::Offline, BUSY.to_string()),
             LinkError::Address => {
-                let message = format!("{NOT_ACCEPTED} {}", self.address.shown());
+                let message = format!("{NOT_ACCEPTED} {}", self.rest.address().shown());
                 (ConnectionState::Offline, message)
             }
             LinkError::Refused(_) => (ConnectionState::Offline, REFUSED.to_string()),
@@ -1573,7 +1649,7 @@ impl Engine {
     /// gap goes out.
     fn back(&mut self, core: &OrtziCore, gateway: &Gateway) {
         self.online = true;
-        self.dirty = true;
+        self.stale = Bots::All;
         self.models_read = false;
         self.quota.stop();
         self.mark_asks.clear();
@@ -1583,7 +1659,7 @@ impl Engine {
         if self.listed {
             self.connection(core, ConnectionState::Online, None);
         }
-        for id in self.followed.clone() {
+        for id in self.take_stock(core) {
             self.catch_up(gateway, id);
         }
         for order in self.gap.take().into_iter().flat_map(|gap| gap.held) {
@@ -1634,19 +1710,27 @@ impl Engine {
         self.mark(&conversation_id, &event);
         let ended = matches!(signal, Signal::Complete(_));
         let subagent = matches!(signal, Signal::Subagent(_));
+        // The line goes on saying a step that ended for a moment. Paused, nobody reads it: it
+        // rests at once, and no timer runs.
+        let mut rests_now = None;
         if let Signal::ToolEnded {
             step: Some(step), ..
         } = &signal
         {
-            let rests = Note::StepRests {
-                conversation_id: conversation_id.clone(),
-                step_id: step.id().to_string(),
-            };
-            let (gateway, stays) = (gateway.clone(), self.timing.step_stays);
-            tokio::spawn(async move {
-                tokio::time::sleep(stays).await;
-                gateway.note(rests);
-            });
+            let step_id = step.id().to_string();
+            if self.pause.on {
+                rests_now = Some(step_id);
+            } else {
+                let rests = Note::StepRests {
+                    conversation_id: conversation_id.clone(),
+                    step_id,
+                };
+                let (gateway, stays) = (gateway.clone(), self.timing.step_stays);
+                tokio::spawn(async move {
+                    tokio::time::sleep(stays).await;
+                    gateway.note(rests);
+                });
+            }
         }
         if ended || subagent || matches!(signal, Signal::ToolEnded { .. } | Signal::TasksStirred) {
             self.tasks.stirred(&conversation_id);
@@ -1661,31 +1745,56 @@ impl Engine {
         if ended {
             self.wish_quota(core);
         }
-        let (read, seen) = core.update(|world, is_open, now_ms| {
-            let read = self
-                .sessions()
-                .apply_signal(world, &conversation_id, signal, now_ms);
-            // He is looking and has not marked it unread: the gateway may know that he saw it,
-            // also when the app never gets to close it.
-            let seen = ended
-                && is_open(&conversation_id)
-                && world.conv(&conversation_id).is_some_and(|c| !c.unread);
-            (read, seen)
+        let read = core.update(|world, _, now_ms| {
+            let mut sessions = self.sessions();
+            let read = sessions.apply_signal(world, &conversation_id, signal, now_ms);
+            if let Some(step_id) = &rests_now {
+                sessions.step_rests(world, &conversation_id, step_id);
+            }
+            read
         });
-        if seen {
-            let order = Order::Mark {
-                conversation_id: conversation_id.clone(),
-                unread: false,
-            };
-            self.order(core, Some(gateway), order);
-        } else if ended {
-            self.mark_again(gateway, &conversation_id, None);
+        let asks = pause::Asks {
+            read,
+            ended,
+            subagents: subagent,
+        };
+        if self.pause.on {
+            self.pause.leave(conversation_id.clone(), asks);
+        } else {
+            self.follow_up(core, gateway, conversation_id.clone(), asks);
         }
         self.change_again(core, gateway, &conversation_id);
-        if subagent {
+    }
+
+    /// Makes the calls that what was heard of a conversation asks for.
+    fn follow_up(
+        &mut self,
+        core: &OrtziCore,
+        gateway: &Gateway,
+        conversation_id: String,
+        asks: pause::Asks,
+    ) {
+        if asks.ended {
+            // He is looking and has not marked it unread: the gateway may know that he saw it,
+            // also when the app never gets to close it.
+            let seen = core.update(|world, is_open, _| {
+                let unread = world.conv(&conversation_id).map(|c| c.unread);
+                is_open(&conversation_id) && unread == Some(false)
+            });
+            if seen {
+                let order = Order::Mark {
+                    conversation_id: conversation_id.clone(),
+                    unread: false,
+                };
+                self.order(core, Some(gateway), order);
+            } else {
+                self.mark_again(gateway, &conversation_id, None);
+            }
+        }
+        if asks.subagents {
             self.read_unclear(gateway, &conversation_id);
         }
-        if read {
+        if asks.read {
             self.read(gateway, conversation_id);
         }
     }
@@ -1801,21 +1910,25 @@ impl Engine {
         self.tasks.reset();
         self.at_work.reset();
         self.quota.stop();
+        self.pause.forget();
         self.refreshing = false;
         self.polling = false;
         // Also in a gap that says nothing: another client may change a mode meanwhile.
         self.forget_approvals(core);
-        if self.listed {
-            self.begin_gap(core, false);
-        } else {
+        if !self.listed {
             self.connection(core, ConnectionState::Offline, Some(LOST));
+        } else if self.pause.on {
+            // No timer runs: the first thing that he asks for starts the gap.
+            self.connection(core, ConnectionState::Returning, None);
+        } else {
+            self.begin_gap(core, false);
         }
     }
 
     fn order(&mut self, core: &OrtziCore, gateway: Option<&Gateway>, order: Order) {
         match order {
             // Handled by the loop.
-            Order::Wake => {}
+            Order::Wake | Order::Pause | Order::Resume => {}
             Order::RefreshQuota => self.wish_quota(core),
             Order::SearchMessages { number, query } => {
                 self.search_messages(core, gateway, number, query);
@@ -2006,9 +2119,7 @@ impl Engine {
                         let answered = Instant::now();
                         // What runs now: the gateway does not say which provider a pick was taken
                         // to, nor what stayed after a refusal.
-                        let picks =
-                            change.operation == Change::MODEL || change.operation == Change::EFFORT;
-                        let read_back = match picks {
+                        let read_back = match change.picks() {
                             true => gateway.attach(&profile, &id).await.ok(),
                             false => None,
                         };
@@ -2179,7 +2290,7 @@ impl Engine {
                             &receipt_id,
                         );
                     });
-                    self.dirty = true;
+                    self.stale_for(&conversation_id);
                 }
             },
             Order::ResumeQueue { conversation_id } => match self.reach(gateway, &conversation_id) {
@@ -2266,7 +2377,7 @@ impl Engine {
     fn note(&mut self, core: &OrtziCore, gateway: &Gateway, note: Note) {
         match note {
             // Handled by the loop.
-            Note::Connected(_) | Note::Unconnected(_) | Note::Link(_, Incoming::Closed) => {}
+            Note::Connected(..) | Note::Unconnected(..) | Note::Link(_, Incoming::Closed) => {}
             // What an old connection asked for says nothing about this one.
             Note::FirstListed(link, _) | Note::Listed(link, _) if link != self.link => {}
             Note::FirstListed(..) | Note::Listed(..) | Note::Polled(_) | Note::Marked(..)
@@ -2369,13 +2480,17 @@ impl Engine {
                     return;
                 }
                 let signal = event.signal();
-                if matches!(signal, Signal::RosterChanged) {
-                    self.dirty = true;
+                if let Signal::RosterChanged(bots) = signal {
+                    self.stale.add(bots);
                     return;
                 }
                 // The roster says which conversations wait, also those that are not attached.
                 if matches!(signal, Signal::Asked(_) | Signal::Settled(_)) {
-                    self.dirty = true;
+                    let session = event.session_id.as_ref();
+                    match session.and_then(|session| self.attached.get(session).cloned()) {
+                        Some(id) => self.stale_for(&id),
+                        None => self.stale = Bots::All,
+                    }
                 }
                 let Some(session) = event.session_id.as_ref() else {
                     return;
@@ -2398,7 +2513,11 @@ impl Engine {
                 self.refreshing = false;
                 self.listed = true;
                 self.profiles = listing.profiles.iter().map(|p| p.name.clone()).collect();
-                self.statuses = listing.statuses.clone();
+                let profiles = &self.profiles;
+                self.statuses.retain(|bot, _| profiles.contains(bot));
+                self.statuses.extend(listing.statuses.clone());
+                self.rows
+                    .listed(&listing.profiles, &listing.read, &listing.sessions);
                 for (bot, _, sessions) in &listing.at_work {
                     self.at_work.answered(bot, !sessions.is_empty());
                 }
@@ -2410,6 +2529,7 @@ impl Engine {
                 let chats: Vec<(String, String, i64)> = listing
                     .profiles
                     .iter()
+                    .filter(|p| listing.read.has(&p.name))
                     .filter_map(|p| {
                         let chat = p.canonical_session.as_ref()?;
                         let last_ms = chat.last_active.map(map::millis).unwrap_or_default();
@@ -2454,7 +2574,8 @@ impl Engine {
             }
             Note::Listed(_, Err(_)) => {
                 self.refreshing = false;
-                self.dirty = true;
+                let unread = std::mem::take(&mut self.reading);
+                self.stale.add(unread);
                 core.update(|world, _, _| {
                     if world.connection.state == ConnectionState::Connecting {
                         world.connection.message = Some(UNREADABLE.to_string());
@@ -2463,11 +2584,13 @@ impl Engine {
             }
             Note::Polled(statuses) => {
                 self.polling = false;
-                if let Some(statuses) = statuses
-                    && statuses != self.statuses
-                {
-                    self.statuses = statuses;
-                    self.dirty = true;
+                for (bot, polled) in statuses.unwrap_or_default() {
+                    let held = self.statuses.get(&bot);
+                    let same = held.map_or(polled.is_empty(), |held| *held == polled);
+                    if !same {
+                        self.stale.add(Bots::one(&bot));
+                        self.statuses.insert(bot, polled);
+                    }
                 }
             }
             Note::Read(id, whole, asked, page) => {
@@ -2588,7 +2711,7 @@ impl Engine {
                     sessions.pin_answered(world, &conversation_id, pinned, taken);
                 });
                 // Listings from before the answer were left aside.
-                self.dirty = true;
+                self.stale_for(&conversation_id);
                 // After the state, so that he is told of a refusal with the pin taken back.
                 let _ = reply.send(outcome);
             }
@@ -2600,7 +2723,9 @@ impl Engine {
                 read_back,
             } => {
                 // Which project an archived or restored session is in, the roster says.
-                self.dirty |= change.operation == Change::ARCHIVE;
+                if change.operation == Change::ARCHIVE {
+                    self.stale_for(&conversation_id);
+                }
                 core.update(|world, _, _| {
                     let read = read_back.map(|read| *read);
                     self.sessions().changed(
@@ -2652,7 +2777,7 @@ impl Engine {
                         &receipt_id,
                     );
                 });
-                self.dirty = true;
+                self.stale_for(&conversation_id);
             }
             Note::SubmitFailed {
                 conversation_id,
@@ -2743,19 +2868,30 @@ impl Engine {
         }
     }
 
-    /// Reads the roster again, when something may have changed and the last reading is over.
+    /// The part of the roster that shows this conversation is out of date.
+    fn stale_for(&mut self, conversation_id: &str) {
+        let bot = self.sessions().profile(conversation_id).map(Bots::one);
+        self.stale.add(bot.unwrap_or(Bots::All));
+    }
+
+    /// Reads the roster again, where something may have changed, once the last reading is over.
     fn list(&mut self, gateway: &Gateway) {
-        if self.dirty && !self.refreshing && self.refreshed.elapsed() >= self.timing.refresh_gap {
-            self.dirty = false;
+        if !self.stale.is_none()
+            && !self.refreshing
+            && self.refreshed.elapsed() >= self.timing.refresh_gap
+        {
+            let asked = std::mem::take(&mut self.stale);
+            self.reading = asked.clone();
             self.refreshing = true;
             self.refreshed = Instant::now();
             let gateway = gateway.clone();
             let listed = self.sessions().listed();
+            let rows = self.rows.clone();
             let link = self.link;
             let first = (!self.listed).then_some(link);
             tokio::spawn(async move {
-                let listing = gateway.listing(listed, first).await.map(Box::new);
-                gateway.note(Note::Listed(link, listing));
+                let listing = gateway.listing(asked, rows, listed, first).await;
+                gateway.note(Note::Listed(link, listing.map(Box::new)));
             });
         }
     }

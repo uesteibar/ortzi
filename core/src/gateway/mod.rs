@@ -191,6 +191,12 @@ impl Backend for GatewayBackend {
             Command::Wake => {
                 let _ = self.orders.send(Order::Wake);
             }
+            Command::Pause => {
+                let _ = self.orders.send(Order::Pause);
+            }
+            Command::Resume => {
+                let _ = self.orders.send(Order::Resume);
+            }
             Command::RefreshQuota => {
                 let _ = self.orders.send(Order::RefreshQuota);
             }
@@ -641,6 +647,8 @@ pub struct GatewayTiming {
     pub quota_last: Duration,
     /// The least time between two readings of the quota.
     pub quota_gap: Duration,
+    /// How long a closed conversation with nothing of his under way is kept.
+    pub let_go: Duration,
     /// How long the status line goes on saying a step that is over, when no other one begins.
     pub step_stays: Duration,
     /// How long he has not typed when the messages are searched.
@@ -665,6 +673,7 @@ impl Default for GatewayTiming {
             quota_again: engine::quota::AGAIN,
             quota_last: engine::quota::LAST,
             quota_gap: engine::quota::GAP,
+            let_go: engine::follow::LET_GO,
             step_stays: Duration::from_millis(STAYS_MS as u64),
             typed: engine::said::TYPED,
         }
