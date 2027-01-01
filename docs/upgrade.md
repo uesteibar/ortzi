@@ -37,12 +37,14 @@ upgrade the gateway: the check changes no installed app and uses only throwaway 
 - A change of behaviour with the same shape shows only if a suite meets it.
 - The Android app is not run: it needs an emulator. It talks to the gateway through the same core.
 
-## 3. Move the pin and the rig default
+## 3. Move the rig default and the pin
 
-The pin and the default say what your gateway runs, so move them when it runs the new release.
+The rig default is the latest stable release: rig tests run on that one version. The pin says what
+your gateway runs, so move it when your gateway runs the new release.
 
 - `just drift --pin v1.2.0` writes the contract and `contract/pin.json`, and prints the commit.
-- In `tools/rig/rig.py`, set `DEFAULT_REF` to that commit and correct the comment above it.
+- For a new stable release, set `DEFAULT_REF` in `tools/rig/rig.py` to its commit and correct the
+  comment above it.
 - In `docs/rig.md`, correct the line that names the default.
 - To keep a recording of the new release: `just rig-up fixtures`, `just rig-smoke fixtures`,
   `just rig-down fixtures`. It writes `fixtures/<version>/`.
