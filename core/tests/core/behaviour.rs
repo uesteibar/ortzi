@@ -516,10 +516,10 @@ fn the_finder_groups_matches_places_and_the_rest() {
 #[test]
 fn models_match_every_word_of_the_query() {
     let h = harness();
-    let matches = h
+    let found = h
         .core
-        .models("open luna".into(), None, None, false, None)
-        .matches;
+        .models("open luna".into(), None, None, false, None);
+    let matches: Vec<_> = found.groups.iter().flat_map(|g| &g.models).collect();
     assert_eq!(matches.len(), 1);
 
     h.core
