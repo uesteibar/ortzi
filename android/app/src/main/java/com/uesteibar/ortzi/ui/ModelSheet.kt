@@ -20,7 +20,6 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -36,9 +35,11 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.style.LineBreak
+import androidx.compose.ui.semantics.text
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.uesteibar.ortzi.Formatting
@@ -51,9 +52,32 @@ import uniffi.ortzi_core.Effort
 import uniffi.ortzi_core.ModelGroup
 import uniffi.ortzi_core.ModelOption
 
-/** A long model name goes to a second line, with no lone last letter. */
+/** A `-` or `/` that does not end the name: a line of the name can break after it. */
+private val BREAK_AFTER = Regex("[-/](?!$)")
+private const val BREAK_MARK = "\u200B"
+
+/**
+ * A model's name, whole, on as many lines as it needs. Android keeps a hyphenated name together and
+ * breaks it inside a word, so the drawn text holds zero-width break marks. Its semantics, which
+ * TalkBack reads, hold the plain [name].
+ */
 @Composable
-internal fun modelNameStyle(): TextStyle = LocalTextStyle.current.copy(lineBreak = LineBreak.Paragraph)
+internal fun ModelName(
+    name: String,
+    color: Color,
+    modifier: Modifier = Modifier,
+    lineHeight: TextUnit = 21.sp,
+    fontWeight: FontWeight? = null,
+) {
+    Text(
+        text = name.replace(BREAK_AFTER, "$0$BREAK_MARK"),
+        fontSize = 16.sp,
+        lineHeight = lineHeight,
+        fontWeight = fontWeight,
+        color = color,
+        modifier = modifier.semantics { text = AnnotatedString(name) },
+    )
+}
 
 /** The model that a composer is on, as the core lists it; null until it is listed. */
 @Composable
@@ -241,14 +265,7 @@ private fun ModelRow(
                 )
             }
         }
-        Text(
-            text = model.name,
-            fontSize = 16.sp,
-            lineHeight = 21.sp,
-            style = modelNameStyle(),
-            color = OrtziColors.Ink,
-            modifier = Modifier.weight(1f),
-        )
+        ModelName(model.name, color = OrtziColors.Ink, modifier = Modifier.weight(1f))
         effort?.let {
             Text(text = Formatting.effortLabel(it), fontSize = 14.sp, color = OrtziColors.Ink3, maxLines = 1)
         }
@@ -269,11 +286,8 @@ private fun EditRow(model: ModelOption, onKeep: (Boolean) -> Unit) {
         horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         CheckBox(model.kept)
-        Text(
-            text = model.name,
-            fontSize = 16.sp,
-            lineHeight = 21.sp,
-            style = modelNameStyle(),
+        ModelName(
+            model.name,
             color = if (model.kept) OrtziColors.Ink else OrtziColors.Ink3,
             modifier = Modifier.weight(1f),
         )

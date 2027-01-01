@@ -107,7 +107,7 @@ class OrtziModelListTest : ModelScreen() {
         assertEquals(list.value, heading.top.value, 1f)
     }
 
-    /** All of [name] is drawn in [tag], on more than one line. */
+    /** All of [name] is drawn in [tag], on more than one line that each end after a `-` or a `/`, or end it. */
     private fun expectWhole(tag: String, name: String) {
         val layouts = mutableListOf<TextLayoutResult>()
         rule.onNode(hasText(name) and hasAnyAncestor(hasTestTag(tag)), useUnmergedTree = true)
@@ -117,6 +117,12 @@ class OrtziModelListTest : ModelScreen() {
         val cut = (0 until layout.lineCount).any { layout.isLineEllipsized(it) } || layout.didOverflowHeight
         assertTrue("$tag cuts \"$name\"", !cut)
         assertTrue("$tag keeps \"$name\" on one line", layout.lineCount > 1)
+        val drawn = layout.layoutInput.text.text
+        val lines = (0 until layout.lineCount).map {
+            drawn.substring(layout.getLineStart(it), layout.getLineEnd(it)).replace("\u200B", "")
+        }
+        assertEquals(name, lines.joinToString(""))
+        assertTrue("$tag breaks inside a part: $lines", lines.dropLast(1).all { it.endsWith('-') || it.endsWith('/') })
     }
 
     private fun giveLongNames() = InstrumentationRegistry.getInstrumentation().runOnMainSync {

@@ -169,14 +169,12 @@ private fun ModelRow(model: ModelOption, selected: Boolean, onClick: () -> Unit)
                 OrtziIcon(resId = R.drawable.ic_check, contentDescription = null, size = CHECK_SIZE)
             }
         }
-        Text(
-            text = model.name,
-            fontSize = 16.sp,
-            lineHeight = 22.sp,
-            style = modelNameStyle(),
-            fontWeight = if (selected) OrtziWeights.MediumStrong else OrtziWeights.Regular,
+        ModelName(
+            model.name,
             color = OrtziColors.Ink,
             modifier = Modifier.weight(1f),
+            lineHeight = 22.sp,
+            fontWeight = if (selected) OrtziWeights.MediumStrong else OrtziWeights.Regular,
         )
     }
 }
