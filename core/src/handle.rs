@@ -885,6 +885,13 @@ impl Inner {
 
     /// Turns the difference between the state and what the listener has into pushes.
     fn publish(&mut self, now_ms: i64) {
+        // A fold goes with its card: one that has the same id later is open.
+        let World { folded, convs, .. } = &mut self.world;
+        folded.retain(|id, card| {
+            let conv = convs.iter().find(|c| c.id == *id);
+            conv.and_then(|c| c.request.as_ref())
+                .is_some_and(|request| request.id() == card)
+        });
         for (id, open) in &mut self.open {
             let Some(conv) = self.world.conv(id) else {
                 continue;
@@ -1841,6 +1848,30 @@ impl OrtziCore {
                 receipt,
                 now_ms,
             )
+        })
+    }
+
+    /// Folds the open card to its title, or opens it again. A fold lasts as long as its card, and
+    /// no longer than the app runs.
+    pub fn fold_request(
+        &self,
+        conversation_id: String,
+        request_id: String,
+        folded: bool,
+    ) -> Result<(), OrtziError> {
+        self.run(|inner, now_ms| {
+            let conv = inner.world.conv(&conversation_id);
+            let open = conv.and_then(|conv| conv.request.as_ref());
+            if open.is_none_or(|request| request.id() != request_id) {
+                return Err(not_found(&request_id));
+            }
+            if folded {
+                inner.world.folded.insert(conversation_id, request_id);
+            } else {
+                inner.world.folded.remove(&conversation_id);
+            }
+            inner.publish(now_ms);
+            Ok(())
         })
     }
 

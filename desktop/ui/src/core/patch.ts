@@ -69,7 +69,7 @@ function changed(held: Conversation, change: Change): Partial<Conversation> {
     case 'queueChanged':
       return { queue: change.queue };
     case 'requestChanged':
-      return { request: change.request };
+      return { request: change.request, requestFolded: change.folded };
     case 'composerChanged':
       return { composer: change.composer };
     case 'archiveChanged':

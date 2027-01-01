@@ -86,7 +86,10 @@ const always = () => true;
 
 /** The control that does it, if it is on screen: a key does what a click would do. */
 export const control = (act: string) =>
-  [...document.querySelectorAll<HTMLButtonElement>(`[data-act="${act}"]`)].at(-1);
+  [...document.querySelectorAll<HTMLButtonElement>(`[data-act="${act}"]`)]
+    // A folded card or a closed list holds controls that he cannot see.
+    .filter((button) => !button.closest('[inert]'))
+    .at(-1);
 const has = (act: string) => () => !!control(act);
 export function press(act: string): boolean {
   const button = control(act);

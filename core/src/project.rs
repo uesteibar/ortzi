@@ -436,6 +436,12 @@ fn model_name(world: &World, id: &str) -> String {
         .map_or_else(|| id.to_string(), |m| m.name.clone())
 }
 
+/// Whether he holds the card that is there folded.
+pub(crate) fn folded(world: &World, conv: &Conv) -> bool {
+    let card = conv.request.as_ref().map(Request::id);
+    card.is_some() && world.folded.get(&conv.id).map(String::as_str) == card
+}
+
 pub(crate) fn conversation(world: &World, conv: &Conv) -> Conversation {
     let bot = bot_of(world, conv);
     let project = conv
@@ -459,6 +465,7 @@ pub(crate) fn conversation(world: &World, conv: &Conv) -> Conversation {
         status: status(conv).map(Doing::line),
         queue: queue(conv),
         request: conv.request.clone(),
+        request_folded: folded(world, conv),
         composer: composer(world, conv),
         archive: conv.archive_state(),
         pin: conv.pin_state(),

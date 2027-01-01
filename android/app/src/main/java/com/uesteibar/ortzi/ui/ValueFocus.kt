@@ -20,6 +20,7 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.InterceptPlatformTextInput
 import androidx.compose.ui.platform.PlatformTextInputInterceptor
 import androidx.lifecycle.Lifecycle
@@ -83,6 +84,9 @@ internal fun OpensNoKeyboard(cursor: Cursor, content: @Composable () -> Unit) {
 internal class ChatCursors {
     val composer = Cursor()
     val card = Cursor()
+
+    /** The card that asks for a value and that he holds folded. */
+    var foldedAsk: String? = null
 }
 
 private val Request.asksForValue: String?
@@ -96,12 +100,14 @@ private val Request.asksForValue: String?
  * A card that asks for a value takes the cursor from an empty composer, and gives it back when it
  * goes: from the composer a key or a password would go to the bot. [composerHolds]: something is in
  * the composer, and keeps the cursor there. He can still tap the composer and write to the bot.
+ * [folded]: he holds the card folded, and then no field of it can have the cursor.
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun rememberChatCursors(
     conversationId: String,
     request: Request?,
+    folded: Boolean,
     composerHolds: Boolean,
     composerShown: Boolean,
 ): ChatCursors {
@@ -113,11 +119,23 @@ internal fun rememberChatCursors(
     LaunchedEffect(cursors, asks) {
         when {
             asks == null -> if (wasInCard && composerShown) cursors.composer.take(keyboardOpen)
-            !composerHolds && (wasInCard || cursors.composer.isHere) -> cursors.card.take(keyboardOpen)
+            !folded && !composerHolds && (wasInCard || cursors.composer.isHere) -> cursors.card.take(keyboardOpen)
+        }
+    }
+    val focus = LocalFocusManager.current
+    LaunchedEffect(cursors, folded) {
+        if (folded) {
+            cursors.foldedAsk = asks
+            // The keyboard of a field of the card closes with it. One for the composer stays.
+            if (cursors.card.isHere) focus.clearFocus()
+        } else {
+            // He opened the card: its field has the cursor again.
+            if (asks != null && cursors.foldedAsk == asks && !composerHolds) cursors.card.take(keyboardOpen)
+            cursors.foldedAsk = null
         }
     }
     val leaveEmptyComposer = {
-        if (asks != null && !composerHolds && cursors.composer.isHere) cursors.card.take(keyboardOpen)
+        if (asks != null && !folded && !composerHolds && cursors.composer.isHere) cursors.card.take(keyboardOpen)
     }
     // It empties when he sends.
     LaunchedEffect(cursors, composerHolds) { leaveEmptyComposer() }

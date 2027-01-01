@@ -218,6 +218,51 @@ fn a_pinned_session_keeps_its_card_and_an_archived_one_can_answer_it_once_restor
     assert_eq!(gateway.called(ANSWER)["result"], json!({"value": VALUE}));
 }
 
+#[test]
+fn a_fold_lasts_through_a_lost_connection() {
+    let gateway = FakeGateway::start(state(SLOW));
+    let harness = mid_turn(&gateway, SLOW);
+    gateway.ask(SLOW, ID, "sudo", json!({"command": "sudo true"}));
+    let id = card(&harness).id().to_string();
+    harness.core.fold_request(SLOW.into(), id, true).unwrap();
+
+    let state_is = |state| harness.connections().last().map(|c| c.state) == Some(state);
+    gateway.state.lock().unwrap().down = true;
+    gateway.drop_clients();
+    wait_for("the loss", || state_is(ConnectionState::Offline));
+    gateway.state.lock().unwrap().down = false;
+    wait_for("the way back", || state_is(ConnectionState::Online));
+    assert_eq!(card(&harness).title(), "Alpha needs the sudo password");
+    assert!(harness.conversation(SLOW).request_folded);
+}
+
+/// A card for a wait that the gateway cannot name has the same id each time.
+#[test]
+fn a_card_that_comes_back_after_it_went_is_open() {
+    let gateway = FakeGateway::start(state(SLOW));
+    let harness = opened(&gateway, SLOW);
+    let listed = || gateway.event(Some(SLOW), "session.info", json!({}));
+    {
+        let mut state = gateway.state.lock().unwrap();
+        let why = "not now".to_string();
+        state.refusals.insert("session.resume".into(), why);
+        state.wait(SLOW);
+    }
+    listed();
+    let first = card(&harness);
+    let id = first.id().to_string();
+    harness.core.fold_request(SLOW.into(), id, true).unwrap();
+
+    gateway.state.lock().unwrap().active.clear();
+    listed();
+    gone(&harness);
+    gateway.state.lock().unwrap().wait(SLOW);
+    listed();
+
+    assert_eq!(card(&harness).id(), first.id());
+    assert!(!harness.conversation(SLOW).request_folded);
+}
+
 /// Everything that the shells and the log could see of the core.
 /// What a real gateway asked, on each version that is recorded.
 fn recorded(version: &str) -> Vec<Value> {
