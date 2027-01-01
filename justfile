@@ -351,13 +351,28 @@ android-rig-test ref="" build="debug": android-emulator
     pw_name="android-rig-pw-$$"
     rig_port=""
     pw_port=""
+    daemon_port=""
+    relay_port=""
+    daemon_pid=""
+    relay_pid=""
+    daemon_home=""
     cleanup() {
+        if [ -n "$daemon_pid" ]; then kill "$daemon_pid" >/dev/null 2>&1 || true; wait "$daemon_pid" 2>/dev/null || true; fi
+        if [ -n "$relay_pid" ]; then kill "$relay_pid" >/dev/null 2>&1 || true; wait "$relay_pid" 2>/dev/null || true; fi
+        if [ -n "$daemon_home" ]; then rm -rf "$daemon_home" >/dev/null 2>&1 || true; fi
+        if [ -n "$daemon_port" ]; then "$ADB" -s "$SERIAL" reverse --remove "tcp:$daemon_port" >/dev/null 2>&1 || true; fi
+        if [ -n "$relay_port" ]; then "$ADB" -s "$SERIAL" reverse --remove "tcp:$relay_port" >/dev/null 2>&1 || true; fi
         if [ -n "$pw_port" ]; then "$ADB" -s "$SERIAL" reverse --remove "tcp:$pw_port" >/dev/null 2>&1 || true; fi
         if [ -n "$rig_port" ]; then "$ADB" -s "$SERIAL" reverse --remove "tcp:$rig_port" >/dev/null 2>&1 || true; fi
         just rig-down "$pw_name" >/dev/null 2>&1 || true
         just rig-down "$name" >/dev/null 2>&1 || true
     }
     trap cleanup EXIT
+
+    cargo build -p ortzi-daemon --locked
+    target_dir="${CARGO_TARGET_DIR:-target}"
+    daemon_bin="$target_dir/debug/ortzi-daemon"
+    relay_bin="$target_dir/debug/ortzi-fake-relay"
 
     pw_rig_json="$(just rig-up "$pw_name" "{{ref}}" password | tail -n 1)"
     readarray -t pw_info < <(
@@ -371,6 +386,74 @@ android-rig-test ref="" build="debug": android-emulator
     "$ADB" -s "$SERIAL" reverse "tcp:$pw_port" "tcp:$pw_port" >/dev/null
     echo "emulator password gateway url: $pw_url (via adb reverse tcp:$pw_port)"
 
+    # Start ortzi-fake-relay and ortzi-daemon against the password rig.
+    daemon_home="$(mktemp -d)"
+    chmod 700 "$daemon_home"
+    relay_out="$daemon_home/relay.out"
+    "$relay_bin" 127.0.0.1:0 > "$relay_out" &
+    relay_pid=$!
+    for _ in $(seq 1 50); do
+        [ -s "$relay_out" ] && break
+        sleep 0.1
+    done
+    readarray -t relay_info < <(
+        /usr/bin/python3 -c 'import json, sys; from urllib.parse import urlparse; d = json.load(open(sys.argv[1])); u = urlparse(d["origin"]); print(d["origin"]); print(str(u.port))' "$relay_out"
+    )
+    relay_url="${relay_info[0]}"
+    relay_port="${relay_info[1]}"
+    hook_port="$(/usr/bin/python3 -B tools/dev.py free-port)"
+    daemon_port="$(/usr/bin/python3 -B tools/dev.py free-port "$hook_port")"
+    daemon_url="http://127.0.0.1:$daemon_port"
+
+    umask 077
+    cat > "$daemon_home/config.toml" <<EOF
+    gateway = "$pw_url"
+    hook_listen = "127.0.0.1:$hook_port"
+    hook_secret = "android-rig-test-hook-secret-1234"
+    app_listen = "127.0.0.1:$daemon_port"
+    relay = "$relay_url"
+    EOF
+    printf '%s' "$pw_password" > "$daemon_home/pw"
+    "$daemon_bin" --home "$daemon_home" sign-in --username "$pw_username" --password-file "$daemon_home/pw"
+    rm -f "$daemon_home/pw"
+    "$daemon_bin" --home "$daemon_home" run > "$daemon_home/daemon.log" 2>&1 &
+    daemon_pid=$!
+    for _ in $(seq 1 50); do
+        grep -q "apps on" "$daemon_home/daemon.log" 2>/dev/null && break
+        sleep 0.1
+    done
+
+    daemon_token="$(PW_URL="$pw_url" PW_USER="$pw_username" PW_PASS="$pw_password" /usr/bin/python3 - <<'PY'
+    import base64, hashlib, json, os, urllib.parse, urllib.request, uuid
+    base = os.environ["PW_URL"].rstrip("/")
+    user = os.environ["PW_USER"]
+    pw = os.environ["PW_PASS"]
+    provs = json.loads(urllib.request.urlopen(f"{base}/api/auth/providers").read())
+    prov = next(p["name"] for p in provs["providers"] if p.get("supports_password"))
+    verifier = uuid.uuid4().hex + uuid.uuid4().hex
+    challenge = base64.urlsafe_b64encode(hashlib.sha256(verifier.encode()).digest()).rstrip(b"=").decode()
+    q = urllib.parse.urlencode({"provider": prov, "code_challenge": challenge, "code_challenge_method": "S256", "redirect_uri": "http://127.0.0.1:1/callback"})
+    class NoRedirect(urllib.request.HTTPRedirectHandler):
+        def redirect_request(self, *a, **k): return None
+    opener = urllib.request.build_opener(NoRedirect)
+    try:
+        r = opener.open(f"{base}/auth/native/authorize?{q}")
+        hdrs = r.headers
+    except urllib.error.HTTPError as e:
+        hdrs = e.headers
+    cookies = "; ".join(c.split(";")[0] for c in hdrs.get_all("Set-Cookie") or [])
+    req = urllib.request.Request(f"{base}/auth/password-login", data=json.dumps({"provider": prov, "username": user, "password": pw}).encode(), headers={"Content-Type": "application/json", "Cookie": cookies})
+    nxt = json.loads(urllib.request.urlopen(req).read())["next"]
+    code = urllib.parse.parse_qs(urllib.parse.urlparse(nxt).query)["code"][0]
+    req2 = urllib.request.Request(f"{base}/auth/native/token", data=json.dumps({"code": code, "code_verifier": verifier}).encode(), headers={"Content-Type": "application/json"})
+    print(json.loads(urllib.request.urlopen(req2).read())["access_token"])
+    PY
+    )"
+
+    "$ADB" -s "$SERIAL" reverse "tcp:$daemon_port" "tcp:$daemon_port" >/dev/null
+    "$ADB" -s "$SERIAL" reverse "tcp:$relay_port" "tcp:$relay_port" >/dev/null
+    echo "emulator push daemon: $daemon_url, fake relay: $relay_url (via adb reverse)"
+
     echo "=== connectWithPassword_refusedThenSignsInRestartsAndDisconnects ==="
     "$ADB" -s "$SERIAL" shell pm clear com.uesteibar.ortzi.debug >/dev/null
     pw_out="$("$ADB" -s "$SERIAL" shell am instrument -w \
@@ -378,13 +461,26 @@ android-rig-test ref="" build="debug": android-emulator
         -e ortzi_rig_url "'$pw_url'" \
         -e ortzi_rig_username "'$pw_username'" \
         -e ortzi_rig_password "'$pw_password'" \
+        -e ortzi_rig_daemon_url "'$daemon_url'" \
+        -e ortzi_rig_relay_url "'$relay_url'" \
+        -e ortzi_rig_daemon_token "'$daemon_token'" \
         com.uesteibar.ortzi.debug.test/androidx.test.runner.AndroidJUnitRunner 2>&1)"
     echo "$pw_out"
     if ! printf '%s\n' "$pw_out" | grep -q '^OK (1 test)'; then
         echo "FAILED: connectWithPassword_refusedThenSignsInRestartsAndDisconnects"
         exit 1
     fi
+    kill "$daemon_pid" "$relay_pid" >/dev/null 2>&1 || true
+    wait "$daemon_pid" "$relay_pid" 2>/dev/null || true
+    daemon_pid=""
+    relay_pid=""
+    rm -rf "$daemon_home" >/dev/null 2>&1 || true
+    daemon_home=""
+    "$ADB" -s "$SERIAL" reverse --remove "tcp:$daemon_port" >/dev/null 2>&1 || true
+    "$ADB" -s "$SERIAL" reverse --remove "tcp:$relay_port" >/dev/null 2>&1 || true
     "$ADB" -s "$SERIAL" reverse --remove "tcp:$pw_port" >/dev/null 2>&1 || true
+    daemon_port=""
+    relay_port=""
     pw_port=""
     just rig-down "$pw_name" >/dev/null 2>&1 || true
 

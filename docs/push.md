@@ -162,6 +162,21 @@ Where the contract leaves a choice, `ortzi-daemon` makes these (`docs/decisions/
 - A reply that is only the gateway's marker for nothing to say (`[SILENT]` and the like) opens
   nothing.
 
+### How the phone reads the contract
+
+- Every call from the app to the relay (`/register`) and the daemon carries `User-Agent:
+  ortzi/<version>`.
+- When the app leaves the front (backgrounded or screen off), the core reports `active: false` and
+  `open: null` immediately; while active it beats every 30 s, and at 3 minutes without input it
+  reports `active: false` with the current `open` and stops beating until input or a state change.
+- One notification per conversation is tagged with its conversation id under one Ortzi group
+  summary (`ortzi_needs_you` "Needs you" for `approval`/`question`/`sudo`/`secret`/`vault`;
+  `ortzi_bot_replies` "Bot replies" for `reply`). `alert: false` updates silently without sound or
+  vibration; `clear` removes the conversation's notification and removes the summary once no
+  conversation notifications remain.
+- Turning "On this phone" off in Notifications, or tapping "Disconnect" in Settings, calls
+  `DELETE /v1/devices/<device id>`.
+
 ## Setting up the daemon
 
 The daemon runs next to the gateway, as the user the gateway runs as or another one. It needs
