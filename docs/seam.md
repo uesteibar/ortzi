@@ -18,6 +18,7 @@ One handle, `OrtziCore`, and one listener, `CoreListener`.
 | `refreshQuota()` | asks for a fresh reading of the quota. Call it when he opens the tally. See "The quota" |
 | `roster()` | `Roster` |
 | `conversation(id)` | `Conversation`, without opening it |
+| `picture(id)` | `PictureContent`: the type and the content of a picture. See "Pictures" |
 | `openConversation(id)` / `closeConversation(id)` | starts or stops the snapshot and patches |
 | `loadOlder(id)` | adds the messages before the first one that shows. See "A long conversation" |
 | `send(id, text, voice?, attachments?)` | message when idle, steer while a turn runs, answer to an open question, queued while any other request waits. With files, see "Attached files" |
@@ -87,7 +88,8 @@ running turn is a steer.
 
 `send` and `createSession` take `attachments: Attachment[]`: `{ name, mimeType, dataBase64 }`.
 `text` may be empty. A message of his has `files: FileRef[]`, empty when none:
-`{ name, mimeType, kind: "image" | "file", sizeBytes, image }`. `image` is a `data:` URL.
+`{ name, mimeType, kind: "image" | "file", sizeBytes, image }`. `image` is `{ id, width, height }`
+or null (see "Pictures").
 
 - **Kind.** A PNG, JPEG, GIF or WebP, told by its content, is a picture: the model sees it.
   Anything else (also HEIC, audio and video) goes up as a document that the bot can read.
@@ -99,12 +101,31 @@ running turn is a steer.
   A gateway may be set lower for a message, and refuses it then.
 - **While a turn runs** a message with files is queued: a steer takes words only. While a
   question of the bot is open it is refused.
-- **`image`** is there for a picture of 8 MiB at most.
+- **`image`** is there for a picture of 8 MiB at most, whose head says its size.
 - **Later, and on another device,** the gateway stores only paths. The core reads them back into
   `files`. It asks the gateway for each picture of an open conversation once
   (`GET /api/fs/read-data-url`), and a picture that the gateway serves has `image` and
   `sizeBytes`. One that it no longer has keeps its name. A document is never fetched back:
   `sizeBytes` is null and `image` is null.
+
+## Pictures
+
+No roster, snapshot or patch holds the content of a picture. It holds an id, and the shell asks
+for the content once: `picture(id)` gives `{ mimeType, bytes }`.
+
+- **The id says the content** (its SHA-256). The same picture in two chats, or of two bots, has one
+  id; another picture has another. What a shell keeps by an id is never wrong, so it may keep it as
+  long as it likes, also past a new core. It bounds that cache by bytes, and reads again what it
+  let go.
+- **The size** is `width` and `height` in pixels as the picture is drawn: the turn that the EXIF of
+  a photo asks for is applied. The shell holds the place with it before the content is there. An
+  avatar has no size: its place is the face.
+- **The core has a picture** while a bot or a conversation that it holds shows it. It goes with the
+  conversation, also when a closed one is let go; opening it again reads its pictures again.
+  `picture` of an id that the core does not have is `notFound`. A shell then waits for the row or
+  the roster to come again, and asks again.
+- **Call it off the thread that draws:** it copies megabytes. It waits for no gateway.
+- **Over JSON** the answer is a `data:` URL. Kotlin gets the bytes.
 
 ## Effort and the model list
 
@@ -548,9 +569,11 @@ empty list draws no meter. A change of it is a new roster.
 - A message of his, in the transcript, the queue and the preview, is what he typed: blocks that the
   gateway or a memory plugin added are gone, and a context reference such as `` @url:`…` `` is the
   plain address, or the plain name of what it points to. Code stays as written.
-- `Face.image`, when set, is the whole face: a `data:` URL of a png, jpeg or webp. Else
+- `Face.image`, when set, is the whole face: the id of a picture (see "Pictures"). Else
   `Face.paths`, when not empty: draw exactly these, in order, in a square of 0 to 100. Else `shape`
-  in `color`. A picture arrives after the first roster, as a new roster.
+  in `color`. A picture arrives after the first roster, as a new roster. While it is read, and when
+  it cannot be read, the shell draws what the rest of `Face` says. A place that showed another
+  picture may keep it until the new one is read, never after the read failed.
 - While the connection is down a conversation keeps what it shows. The core connects again by
   itself.
 - A refused token, username or password is the exception: the core does not try again. A shell
@@ -644,7 +667,8 @@ moment it starts. Nothing is kept: a restart gives the same content again.
   switch of every chat is off.
 - Every voice note is "transcribed" to `This is a sample voice note from the fixture backend.`
 - A message with attachments shows its files at once. A message of his in `s_ortzi_stack` has one
-  picture and one file.
+  picture and one file, and one in `s_keys` a photo that its EXIF turns. The bot Vesta has a
+  picture as its face.
 - The model list has three groups. `OpenRouter` is long, and some models offer every level, some
   three, `GPT-5.6 Tera` two (`low`, `high`) and some, such as `Gemma 4 27B`, none. The bot
   `sentinel` is offered the Anthropic and OpenAI groups only.

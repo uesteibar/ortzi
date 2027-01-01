@@ -1,7 +1,6 @@
 package com.uesteibar.ortzi.ui
 
 import android.Manifest
-import android.graphics.BitmapFactory
 import android.view.KeyEvent
 import androidx.annotation.DrawableRes
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -85,9 +84,7 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.SolidColor
-import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.shadow.Shadow
 import androidx.compose.ui.input.key.onPreInterceptKeyBeforeSoftKeyboard
@@ -161,8 +158,6 @@ import uniffi.ortzi_core.FileKind
 import uniffi.ortzi_core.FileRef
 import uniffi.ortzi_core.Item
 import uniffi.ortzi_core.ItemBody
-import java.util.Base64
-import java.util.Locale
 import uniffi.ortzi_core.ModelOption
 import uniffi.ortzi_core.PlaceRef
 import uniffi.ortzi_core.Queue
@@ -1537,67 +1532,6 @@ private fun QueueTray(
     }
 }
 
-private val transcriptImageCacheLock = Any()
-private val transcriptImageCache = object : LinkedHashMap<String, ImageBitmap?>(32, 0.75f, true) {
-    override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, ImageBitmap?>?): Boolean =
-        size > 32
-}
-
-private fun decodeTranscriptImageBitmap(dataUrl: String): ImageBitmap? {
-    synchronized(transcriptImageCacheLock) {
-        if (transcriptImageCache.containsKey(dataUrl)) {
-            return transcriptImageCache[dataUrl]
-        }
-    }
-    val decoded = decodeAnyImageDataUrl(dataUrl)
-    synchronized(transcriptImageCacheLock) {
-        transcriptImageCache[dataUrl] = decoded
-    }
-    return decoded
-}
-
-private fun decodeAnyImageDataUrl(dataUrl: String): ImageBitmap? {
-    if (!dataUrl.startsWith("data:", ignoreCase = true)) return null
-    val comma = dataUrl.indexOf(',')
-    if (comma <= 5 || comma == dataUrl.lastIndex) return null
-    val header = dataUrl.substring(5, comma).lowercase(Locale.US)
-    val parts = header.split(';')
-    val mime = parts.firstOrNull()?.trim().orEmpty()
-    if (!mime.startsWith("image/")) return null
-    if (parts.none { it.trim() == "base64" }) return null
-    val payload = dataUrl.substring(comma + 1)
-    val bytes = try {
-        Base64.getMimeDecoder().decode(payload)
-    } catch (_: IllegalArgumentException) {
-        return null
-    }
-    if (bytes.isEmpty()) return null
-    return try {
-        BitmapFactory.decodeByteArray(bytes, 0, bytes.size)?.asImageBitmap()
-    } catch (_: Throwable) {
-        null
-    }
-}
-
-private fun fitTranscriptImageSize(
-    pixelWidth: Int,
-    pixelHeight: Int,
-    maxWidth: Dp,
-    maxHeight: Dp = 320.dp,
-    minWidth: Dp = 120.dp,
-): Pair<Dp, Dp> {
-    val wPx = pixelWidth.coerceAtLeast(1).toFloat()
-    val hPx = pixelHeight.coerceAtLeast(1).toFloat()
-    val aspect = wPx / hPx
-    var width = wPx.dp.coerceAtLeast(minWidth).coerceAtMost(maxWidth)
-    var height = width / aspect
-    if (height > maxHeight) {
-        height = maxHeight
-        width = (height * aspect).coerceAtMost(maxWidth)
-    }
-    return width to height
-}
-
 @Composable
 private fun TranscriptUserFiles(
     itemId: String,
@@ -1611,33 +1545,7 @@ private fun TranscriptUserFiles(
         modifier = Modifier.testTag("transcript_files_$itemId"),
     ) {
         files.forEachIndexed { index, file ->
-            val imageUrl = file.image
-            val bitmap = if (file.kind == FileKind.IMAGE && !imageUrl.isNullOrBlank()) {
-                remember(imageUrl) { decodeTranscriptImageBitmap(imageUrl) }
-            } else {
-                null
-            }
-            if (bitmap != null) {
-                val (drawW, drawH) = remember(bitmap.width, bitmap.height, imageMaxWidth) {
-                    fitTranscriptImageSize(
-                        pixelWidth = bitmap.width,
-                        pixelHeight = bitmap.height,
-                        maxWidth = imageMaxWidth,
-                    )
-                }
-                val shape = RoundedCornerShape(OrtziRadii.Bubble)
-                Image(
-                    bitmap = bitmap,
-                    contentDescription = file.name,
-                    contentScale = ContentScale.Fit,
-                    modifier = Modifier
-                        .size(width = drawW, height = drawH)
-                        .clip(shape)
-                        .background(OrtziColors.Sunk)
-                        .border(1.dp, OrtziColors.Line, shape)
-                        .testTag("transcript_file_image_${itemId}_$index"),
-                )
-            } else {
+            val chip = @Composable {
                 TranscriptFileChip(
                     name = file.name,
                     sizeBytes = file.sizeBytes?.toLong(),
@@ -1645,6 +1553,19 @@ private fun TranscriptUserFiles(
                     maxWidth = maxWidth,
                     modifier = Modifier.testTag("transcript_file_chip_${itemId}_$index"),
                 )
+            }
+            val image = file.image?.takeIf { file.kind == FileKind.IMAGE }
+            if (image != null) {
+                ChatPicture(
+                    image = image,
+                    name = file.name,
+                    maxWidth = imageMaxWidth,
+                    modifier = Modifier.testTag("transcript_file_image_${itemId}_$index"),
+                    standIn = sentPictures[sentKey(file.name, file.sizeBytes?.toLong())],
+                    unread = chip,
+                )
+            } else {
+                chip()
             }
         }
     }

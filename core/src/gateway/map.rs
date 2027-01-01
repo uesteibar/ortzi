@@ -12,9 +12,10 @@ use super::turn::{Turn, not_sent};
 use super::wire::Row;
 use super::words::words;
 use crate::backend::Attached;
+use crate::picture::Picture;
 use crate::state::Bot;
 use crate::steps::{self, Work, Worked};
-use crate::view::{FileRef, Item, ItemBody, STAYED_SILENT};
+use crate::view::{FileKind, FileRef, Item, ItemBody, STAYED_SILENT};
 
 const USER: &str = "user";
 const ASSISTANT: &str = "assistant";
@@ -469,12 +470,19 @@ impl Kept {
         unseen
     }
 
-    /// What the gateway served of one of them.
-    pub fn pictured(&mut self, path: &str, data_url: String, size_bytes: u64) {
-        if let Some(file) = self.files.get_mut(attach::key(path, true)) {
-            file.image = Some(data_url);
-            file.size_bytes = Some(size_bytes);
-        }
+    /// What the gateway served of one of them. False: nothing is known of it any more.
+    pub fn pictured(&mut self, path: &str, picture: &Picture) -> bool {
+        let Some(file) = self.files.get_mut(attach::key(path, true)) else {
+            return false;
+        };
+        file.image = Some(picture.image_ref());
+        file.size_bytes = Some(picture.bytes.len() as u64);
+        true
+    }
+
+    /// Their content is held no more: they are unseen again, and are asked for with the rows.
+    pub fn forget_pictures(&mut self) {
+        self.files.retain(|_, file| file.kind != FileKind::Image);
     }
 
     /// It could not be asked for: it is unseen again.

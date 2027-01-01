@@ -16,7 +16,7 @@ color: string,
  */
 paths: Array<FacePath>, 
 /**
- * The picture of the bot as a `data:` URL (png, jpeg or webp). When set, the shell draws it
- * as the face and nothing else.
+ * The id of the bot's picture (png, jpeg or webp), for `picture`. When set, the shell draws
+ * it as the face and nothing else, and the drawn face until it has it.
  */
 image: string | null, };

@@ -2,8 +2,13 @@
 //! true at one moment, so here every time is counted back from the moment the core starts.
 
 use std::collections::HashMap;
+use std::sync::Arc;
+
+use base64::Engine as _;
+use base64::engine::general_purpose::STANDARD;
 
 use super::work;
+use crate::picture::Picture;
 use crate::project;
 use crate::state::{Bot, Conv, Fallback, Model, Offer, OtherResult, Project, Question, World};
 use crate::steps::{WORKING, Worked};
@@ -45,6 +50,11 @@ const DRAWN_FACE: [(&str, &str); 3] = [
 
 /// The bot with a picture, and its picture: a pale disc on a teal square.
 const PICTURED_BOT: &str = "vesta";
+/// A made-up photo, stored on its side: 48 by 32 pixels that stand 32 by 48.
+const TURNED: &[u8] = include_bytes!("turned.jpg");
+/// The conversations whose messages have the two pictures.
+const PHOTOGRAPHED: &str = "s_keys";
+const PICTURED_SESSION: &str = "s_ortzi_stack";
 const PICTURE: &str = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAABgAAAAYCAIAAABvFaqvAAAAQUlEQVR42mPgK5lAFcQwahBFBn34+R8NkWwQphEEjWMg1RRcZtHMIGJMwWrWqEEDaNDgS0fUzCLUzLSjJSRNDAIAyBGVxhZS8IIAAAAASUVORK5CYII=";
 
 fn drawn(bot: &str) -> Vec<FacePath> {
@@ -649,6 +659,7 @@ fn conv(id: &str, bot: &str, kind: ConversationKind, title: &str, updated_ms: i6
         stored_preview: String::new(),
         tasks: Vec::new(),
         subagents_run: false,
+        pictures: HashMap::new(),
     }
 }
 
@@ -665,6 +676,28 @@ fn user_with_files(text: &str, files: Vec<FileRef>) -> ItemBody {
     }
 }
 
+/// The content of `PICTURE`.
+fn sample_picture() -> Arc<Picture> {
+    let (_, data) = PICTURE.split_once(',').expect("a data URL");
+    made(STANDARD.decode(data).expect("base64"))
+}
+
+fn made(content: Vec<u8>) -> Arc<Picture> {
+    Picture::read(content).expect("a picture that says its size")
+}
+
+/// A message of his with a photo that was taken on its side.
+fn turned_photo() -> FileRef {
+    let picture = made(TURNED.to_vec());
+    FileRef {
+        name: "key_card.jpg".to_string(),
+        mime_type: "image/jpeg".to_string(),
+        kind: FileKind::Image,
+        size_bytes: Some(picture.bytes.len() as u64),
+        image: Some(picture.image_ref()),
+    }
+}
+
 /// One picture and one file.
 fn sample_files() -> Vec<FileRef> {
     vec![
@@ -673,7 +706,7 @@ fn sample_files() -> Vec<FileRef> {
             mime_type: "image/png".to_string(),
             kind: FileKind::Image,
             size_bytes: Some(1_204),
-            image: Some(PICTURE.to_string()),
+            image: Some(sample_picture().image_ref()),
         },
         FileRef {
             name: "requirements.md".to_string(),
@@ -805,7 +838,7 @@ fn transcripts() -> Vec<(&'static str, i64, ItemBody)> {
         ("s_mer357", 1_475, user("Are the due reminders ready to merge?")),
         ("s_mer357", 1_471, reply("I have three things checked first.")),
         ("s_mer357", 1_440, reply("The time zones are right. I stopped the reading of the old clients: they show no due dates.")),
-        ("s_keys", 850, user("Who copies security keys around here?")),
+        (PHOTOGRAPHED, 850, user_with_files("Who copies security keys around here?", vec![turned_photo()])),
         ("s_keys", 840, reply("Corner Keys does, on Saturday until 14:00. Bring the card of the key.")),
         ("s_harbor_pub", 20_190, user("Where does the Harbor site build?")),
         ("s_harbor_pub", 20_180, reply("On every push to `main`. The preview takes about two minutes.")),
@@ -817,7 +850,7 @@ fn transcripts() -> Vec<(&'static str, i64, ItemBody)> {
         ("s_harbor_pub", 40, user("Publish it, and give me the command so that I can run it again.")),
         ("s_harbor_pub", 35, reply(HARBOR_COMMAND)),
         ("s_ortzi_audit", 4, user("Audit the gateway protocol against the wishlist. Sources only, no changes.")),
-        ("s_ortzi_stack", 50, user_with_files("Which UI stack fits a Rust core on desktop and Android?", sample_files())),
+        (PICTURED_SESSION, 50, user_with_files("Which UI stack fits a Rust core on desktop and Android?", sample_files())),
         ("s_ortzi_stack", 25, reply("Pure-Rust UI is not ready on Android for a text-heavy chat. Use native Compose there.\n\nOn desktop the report ranks two options: a native Rust UI, or a web UI in a Tauri shell. The second is the one you already ship.")),
     ]
 }
@@ -838,16 +871,21 @@ const WENT_ON: (&str, [(i64, &str); 2]) = (
 pub(super) fn world(now_ms: i64) -> World {
     let bots = BOTS
         .iter()
-        .map(|(id, name, shape, color)| Bot {
-            id: id.to_string(),
-            name: name.to_string(),
-            face: Face {
-                shape: *shape,
-                color: color.to_string(),
-                paths: drawn(id),
-                image: (*id == PICTURED_BOT).then(|| PICTURE.to_string()),
-            },
-            chat_id: format!("c_{id}"),
+        .map(|(id, name, shape, color)| {
+            let mut bot = Bot {
+                id: id.to_string(),
+                name: name.to_string(),
+                face: Face {
+                    shape: *shape,
+                    color: color.to_string(),
+                    paths: drawn(id),
+                    image: None,
+                },
+                picture: None,
+                chat_id: format!("c_{id}"),
+            };
+            bot.show((*id == PICTURED_BOT).then(sample_picture));
+            bot
         })
         .collect();
     let projects: Vec<Project> = PROJECTS
@@ -1074,6 +1112,9 @@ pub(super) fn world(now_ms: i64) -> World {
         replied: true,
     };
     worked.put(&mut conv.items, 0);
+
+    world.hold(PICTURED_SESSION, sample_picture());
+    world.hold(PHOTOGRAPHED, made(TURNED.to_vec()));
 
     for (id, unread) in [("c_orbit", true), ("s_ortzi_stack", true)] {
         world.conv_mut(id).expect("a seeded conversation").unread = unread;
