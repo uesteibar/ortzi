@@ -7,6 +7,7 @@ mod faces;
 mod fallback;
 mod files;
 mod finder;
+mod first_roster;
 mod gateway;
 mod guard;
 mod intents;

@@ -995,16 +995,17 @@ impl OrtziCore {
         })
     }
 
-    /// Blocks until the roster of the gateway is there, or until the gateway cannot give it. A
-    /// gateway that is starting is waited for. For a terminal or a test: a shell reads
-    /// `Roster.connection` and listens.
+    /// Blocks until the whole roster of the gateway is there, or until the gateway cannot give it.
+    /// A gateway that is starting is waited for. For a terminal or a test: a shell reads
+    /// `Roster.connection` and listens, and draws the first roster of a start before it is whole.
     pub fn wait_online(&self, timeout: Duration) -> Result<(), OrtziError> {
         let deadline = Instant::now() + timeout;
         loop {
             let Some(connection) = self.roster().connection else {
                 return Ok(());
             };
-            if connection.state == ConnectionState::Online {
+            let partial = self.run(|inner, _| inner.world.partial_roster);
+            if connection.state == ConnectionState::Online && !partial {
                 return Ok(());
             }
             let failed = connection.state == ConnectionState::Offline;

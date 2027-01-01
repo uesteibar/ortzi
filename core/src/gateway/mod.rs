@@ -149,6 +149,7 @@ fn new_submission() -> String {
 fn world(connection: Connection) -> World {
     World {
         connection,
+        partial_roster: false,
         bots: Vec::new(),
         pinned: Vec::new(),
         projects: Vec::new(),

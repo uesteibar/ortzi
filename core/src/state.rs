@@ -226,6 +226,8 @@ impl Conv {
 
 pub(crate) struct World {
     pub connection: Connection,
+    /// The roster is the first one of a start: the rest of its listing is still to come.
+    pub partial_roster: bool,
     pub bots: Vec<Bot>,
     /// The bots that he pinned, in his order. It may name bots that are not there.
     pub pinned: Vec<String>,
