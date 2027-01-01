@@ -109,7 +109,7 @@ class OrtziStepsTest {
 
     /** A quiet conversation of so many replies, with [kept] steps between those above and below. */
     private fun staged(above: Int, kept: List<Step>? = null, below: Int = 0, status: StatusLine? = null) {
-        open("s_mer366")
+        open("s_mer342")
         val items = (1..above).map { reply("before_$it") } +
             listOfNotNull(kept?.let(::kept)) + (1..below).map { reply("after_$it") }
         apply(*(items.map { Change.ItemAdded(it) } + Change.StatusChanged(status)).toTypedArray())
