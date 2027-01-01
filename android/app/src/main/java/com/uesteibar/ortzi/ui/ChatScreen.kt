@@ -2,6 +2,7 @@ package com.uesteibar.ortzi.ui
 
 import android.Manifest
 import android.view.KeyEvent
+import android.os.SystemClock
 import androidx.annotation.DrawableRes
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -57,6 +58,7 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
@@ -317,6 +319,24 @@ fun ChatScreen(
     val onHoldStep = {
         pinnedToBottom = false
         pinOnceOpen()
+    }
+
+    // A card that folds or opens changes the height of the list. At the end the list stays there by
+    // itself. Further up, what he reads stays where it is.
+    val foldHold = remember(conversation.id) { FoldHold() }
+    val cardId = conversation.request?.id
+    val cardFolded = conversation.requestFolded
+    SideEffect {
+        if (foldHold.see(cardId, cardFolded)) {
+            coroutineScope.launch {
+                delay(FoldHold.MS)
+                pinnedToBottom = TranscriptScrollPolicy.isAtBottom(
+                    listState.firstVisibleItemIndex,
+                    listState.firstVisibleItemScrollOffset,
+                    atBottomSlopPx,
+                )
+            }
+        }
     }
 
     var listPlace by remember { mutableStateOf<LayoutCoordinates?>(null) }
@@ -653,6 +673,7 @@ fun ChatScreen(
                 verticalArrangement = Arrangement.Top,
                 modifier = Modifier
                     .fillMaxSize()
+                    .keepsPlace(foldHold, listState) { !pinnedToBottom }
                     .onGloballyPositioned { listPlace = it }
                     .graphicsLayer { alpha = if (initialPositioned) 1f else 0f }
                     .testTag("transcript_list"),
@@ -828,6 +849,7 @@ fun ChatScreen(
             val cursors = rememberChatCursors(
                 conversationId = conversation.id,
                 request = shownRequest,
+                folded = conversation.requestFolded,
                 composerHolds = chatVoiceRecording != null ||
                     state.draftFor(conversation.id).isNotBlank() ||
                     state.attachedFilesFor(conversation.id).isNotEmpty(),
@@ -843,6 +865,7 @@ fun ChatScreen(
                             state = state,
                             conversationId = conversation.id,
                             request = shownRequest,
+                            folded = conversation.requestFolded,
                             cursor = cursors.card,
                             modifier = Modifier.weight(1f, fill = false),
                         )
@@ -907,6 +930,49 @@ fun ChatScreen(
         }
     }
 }
+
+/**
+ * The time after a press on a card's title in which the list keeps its place: the card moves, and
+ * the keyboard of one of its fields closes.
+ */
+private class FoldHold {
+    private var card: String? = null
+    private var folded = false
+    private var until = 0L
+    var height = 0
+
+    /** True when the card that is there folded or opened. */
+    fun see(id: String?, isFolded: Boolean): Boolean {
+        val changed = id != null && id == card && isFolded != folded
+        card = id
+        folded = isFolded
+        if (changed) until = SystemClock.uptimeMillis() + MS
+        return changed
+    }
+
+    val holds: Boolean get() = SystemClock.uptimeMillis() < until
+
+    companion object {
+        const val MS = 600L
+    }
+}
+
+/**
+ * While [hold] holds and [reading] is true, the upper edge of the list keeps what it shows: a list
+ * with a reversed layout keeps its lower edge by itself.
+ */
+private fun Modifier.keepsPlace(hold: FoldHold, list: LazyListState, reading: () -> Boolean): Modifier =
+    layout { measurable, constraints ->
+        val by = constraints.maxHeight - hold.height
+        hold.height = constraints.maxHeight
+        if (by != 0 && hold.holds && reading()) {
+            Snapshot.withoutReadObservation {
+                list.requestScrollToItem(list.firstVisibleItemIndex, list.firstVisibleItemScrollOffset - by)
+            }
+        }
+        val placed = measurable.measure(constraints)
+        layout(placed.width, placed.height) { placed.place(0, 0) }
+    }
 
 /// What stands in the composer's place in an archived session.
 @Composable

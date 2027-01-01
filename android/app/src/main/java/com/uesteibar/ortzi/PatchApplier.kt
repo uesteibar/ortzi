@@ -42,6 +42,7 @@ object PatchApplier {
         var status = current.status
         var queue = current.queue
         var request = current.request
+        var requestFolded = current.requestFolded
         var composer = current.composer
         var archive = current.archive
         var pin = current.pin
@@ -127,6 +128,7 @@ object PatchApplier {
 
                 is Change.RequestChanged -> {
                     request = change.request
+                    requestFolded = change.folded
                 }
 
                 is Change.ComposerChanged -> {
@@ -165,6 +167,7 @@ object PatchApplier {
                 status = status,
                 queue = queue,
                 request = request,
+                requestFolded = requestFolded,
                 composer = composer,
                 archive = archive,
                 pin = pin,

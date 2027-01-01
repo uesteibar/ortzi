@@ -1,5 +1,12 @@
 package com.uesteibar.ortzi.ui
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -12,6 +19,8 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.requiredSize
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -34,9 +43,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.autofill.ContentDataType
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.Placeable
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
@@ -44,20 +55,27 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDataType
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.offset
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.zIndex
 import com.uesteibar.ortzi.Formatting
 import com.uesteibar.ortzi.OrtziState
 import com.uesteibar.ortzi.R
 import com.uesteibar.ortzi.theme.OrtziBaseTextStyle
 import com.uesteibar.ortzi.theme.OrtziColors
+import com.uesteibar.ortzi.theme.OrtziMotion
 import com.uesteibar.ortzi.theme.OrtziRadii
 import com.uesteibar.ortzi.theme.OrtziWeights
 import kotlinx.coroutines.delay
@@ -74,9 +92,18 @@ private val FieldHeight = 52.dp
 /** Between the sheet and a box, and between two boxes. */
 private val PartGap = 8.dp
 private val TitleLine = 21.sp
+
+/** What the card takes to close or open, and what it takes to fade. */
+private const val FOLD_MS = 220
+private const val FOLD_FADE_MS = 180
+
+private val HeaderSpare = 3.dp
+
+/** The most of the card that a long title takes, before it scrolls. */
+private const val HEADER_SHARE = 0.5f
 private const val KEY_NOTE = "Saved on the gateway. The bot does not see it."
 
-private val Request.id: String
+internal val Request.id: String
     get() = when (this) {
         is Request.Approval -> id
         is Request.Question -> id
@@ -106,16 +133,19 @@ private val Request.sinceMs: Long
 /**
  * What waits for him, docked above the composer: a grey tray, on it a white sheet with what the bot
  * shows, under it a white box for each thing that he types, then the buttons that answer. A tall
- * card scrolls inside itself, and the actions of an approval stay in sight.
+ * card scrolls inside itself, and the actions of an approval stay in sight. A press on the title
+ * row folds the card to that row.
  */
 @Composable
 internal fun RequestCard(
     state: OrtziState,
     conversationId: String,
     request: Request,
+    folded: Boolean,
     cursor: Cursor,
     modifier: Modifier = Modifier,
 ) = key(request.id) {
+    val typed = remember { Typed() }
     val maxHeight = (LocalConfiguration.current.screenHeightDp * MAX_SHARE).dp
     Surface(
         modifier = modifier
@@ -126,33 +156,77 @@ internal fun RequestCard(
         shape = RoundedCornerShape(OrtziRadii.R4),
         color = OrtziColors.Tray,
     ) {
-        Column(modifier = Modifier.padding(12.dp)) {
+        Column {
+            // Outside the scroll: the title of a tall card is always there to fold it.
             Column(
                 modifier = Modifier
-                    .weight(1f, fill = false)
-                    .verticalScroll(rememberScrollState())
-                    .testTag("request_scroll"),
+                    .zIndex(1f)
+                    .heightIn(max = maxHeight * HEADER_SHARE)
+                    .verticalScroll(rememberScrollState()),
             ) {
-                Header(request)
-                when (request) {
-                    is Request.Approval -> Paper { Reading(code = request.command, words = request.reason) }
-                    is Request.Question -> Question(state, conversationId, request)
-                    is Request.Secret -> SecretFields(state, conversationId, request, cursor)
-                    is Request.Login -> LoginFields(state, conversationId, request, cursor)
-                    is Request.Unsupported -> Paper {
-                        Reading(words = "Ortzi cannot show this request. Answer it in the official app.")
+                Header(request, folded) { state.foldRequest(conversationId, request.id, !folded) }
+            }
+            Folds(folded, Modifier.weight(1f, fill = false).pulledUp(HeaderSpare)) {
+                Column(modifier = Modifier.padding(start = 12.dp, end = 12.dp, bottom = 12.dp)) {
+                    Column(
+                        modifier = Modifier
+                            .weight(1f, fill = false)
+                            .verticalScroll(rememberScrollState())
+                            .testTag("request_scroll"),
+                    ) {
+                        when (request) {
+                            is Request.Approval -> Paper { Reading(code = request.command, words = request.reason) }
+                            is Request.Question -> Question(state, conversationId, request, typed)
+                            is Request.Secret -> SecretFields(state, conversationId, request, typed, cursor)
+                            is Request.Login -> LoginFields(state, conversationId, request, typed, cursor)
+                            is Request.Unsupported -> Paper {
+                                Reading(words = "Ortzi cannot show this request. Answer it in the official app.")
+                            }
+                        }
+                    }
+                    if (request is Request.Approval) {
+                        Actions(request.choices) { state.answerApproval(conversationId, request.id, it) }
                     }
                 }
-            }
-            if (request is Request.Approval) {
-                Actions(request.choices) { state.answerApproval(conversationId, request.id, it) }
             }
         }
     }
 }
 
+/**
+ * The title row takes 48 dp, which is [HeaderSpare] more than it shows above an open card's body:
+ * the body starts that much higher, and stays where the design has it.
+ */
+private fun Modifier.pulledUp(by: Dp): Modifier = layout { measurable, constraints ->
+    val spare = by.roundToPx()
+    val placed = measurable.measure(constraints.offset(vertical = spare))
+    layout(placed.width, (placed.height - spare).coerceAtLeast(0)) { placed.place(0, -spare) }
+}
+
+/** What he has typed and ticked on a card. It outlives a fold, and nothing saves it. */
+private class Typed {
+    var words by mutableStateOf("")
+    var picked by mutableStateOf(emptySet<String>())
+    var value by mutableStateOf("")
+    var name by mutableStateOf("")
+    var password by mutableStateOf("")
+}
+
+/** What a fold hides. It is gone then: no field of it can have the cursor. */
 @Composable
-private fun Header(request: Request) {
+private fun Folds(folded: Boolean, modifier: Modifier, content: @Composable () -> Unit) {
+    val move = tween<IntSize>(FOLD_MS, easing = OrtziMotion.Out)
+    val fade = tween<Float>(FOLD_FADE_MS)
+    AnimatedVisibility(
+        visible = !folded,
+        modifier = modifier,
+        enter = expandVertically(move, expandFrom = Alignment.Top) + fadeIn(fade),
+        exit = shrinkVertically(move, shrinkTowards = Alignment.Top) + fadeOut(fade),
+    ) { content() }
+}
+
+@Composable
+private fun Header(request: Request, folded: Boolean, onToggle: () -> Unit) {
     var nowMs by remember { mutableLongStateOf(System.currentTimeMillis()) }
     LaunchedEffect(Unit) {
         while (true) {
@@ -162,10 +236,18 @@ private fun Header(request: Request) {
     }
     val waited = Formatting.formatWaiting(request.sinceMs, nowMs)
     val step = (request as? Request.Question)?.step
+    val turn by animateFloatAsState(
+        targetValue = if (folded) 180f else 0f,
+        animationSpec = tween(OrtziMotion.CHANGE_MS, easing = OrtziMotion.Out),
+        label = "fold_chevron",
+    )
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(start = 4.dp, end = 4.dp, top = 1.dp, bottom = 11.dp),
+            .clickable(role = Role.Button, onClickLabel = if (folded) "Open" else "Fold", onClick = onToggle)
+            .semantics { stateDescription = if (folded) "Folded" else "Open" }
+            .testTag("request_title")
+            .padding(start = 16.dp, end = 16.dp, top = 13.dp, bottom = 11.dp + HeaderSpare),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         Text(
@@ -174,6 +256,8 @@ private fun Header(request: Request) {
             lineHeight = TitleLine,
             fontWeight = OrtziWeights.SemiBold,
             color = OrtziColors.Ink,
+            maxLines = if (folded) 1 else Int.MAX_VALUE,
+            overflow = TextOverflow.Ellipsis,
             modifier = Modifier.weight(1f).alignByBaseline(),
         )
         Text(
@@ -187,6 +271,19 @@ private fun Header(request: Request) {
             contentAlignment = Alignment.Center,
             modifier = Modifier.height(with(LocalDensity.current) { TitleLine.toDp() }),
         ) { SignMark(mark = Mark.NEEDS_YOU) }
+        // 20 dp of chevron in 16 dp of the row, as in the mock.
+        Box(
+            contentAlignment = Alignment.Center,
+            modifier = Modifier.width(16.dp).height(with(LocalDensity.current) { TitleLine.toDp() }),
+        ) {
+            OrtziIcon(
+                resId = R.drawable.ic_chevron_down,
+                contentDescription = null,
+                modifier = Modifier.requiredSize(20.dp).rotate(turn),
+                size = 20.dp,
+                tint = OrtziColors.Ink3,
+            )
+        }
     }
 }
 
@@ -257,16 +354,14 @@ private fun Actions(offered: List<ApprovalDecision>, onDecision: (ApprovalDecisi
 }
 
 @Composable
-private fun Question(state: OrtziState, conversationId: String, request: Request.Question) {
-    var words by remember { mutableStateOf("") }
-    var picked by remember { mutableStateOf(emptySet<String>()) }
+private fun Question(state: OrtziState, conversationId: String, request: Request.Question, typed: Typed) {
     if (request.choices.isNotEmpty()) {
         Paper {
             request.choices.forEachIndexed { index, choice ->
                 if (index > 0) HorizontalDivider(thickness = 1.dp, color = OrtziColors.Line2)
                 if (request.multiSelect) {
-                    val on = choice in picked
-                    PickedChoice(choice, on) { picked = if (on) picked - choice else picked + choice }
+                    val on = choice in typed.picked
+                    PickedChoice(choice, on) { typed.picked = if (on) typed.picked - choice else typed.picked + choice }
                 } else {
                     Choice(choice) { state.answerQuestion(conversationId, request.id, choice) }
                 }
@@ -275,21 +370,22 @@ private fun Question(state: OrtziState, conversationId: String, request: Request
         Spacer(Modifier.height(PartGap))
     }
     CardField(
-        value = words,
-        onValueChange = { words = it },
+        value = typed.words,
+        onValueChange = { typed.words = it },
         label = "Another answer",
         tag = "question_input",
         sentences = true,
         onSend = {
-            if (words.isNotBlank() && state.answerQuestion(conversationId, request.id, words)) words = ""
+            val words = typed.words
+            if (words.isNotBlank() && state.answerQuestion(conversationId, request.id, words)) typed.words = ""
         },
     )
     if (request.multiSelect) {
         PrimaryButton(
             label = "Send",
-            enabled = picked.isNotEmpty(),
+            enabled = typed.picked.isNotEmpty(),
             // In the order of the card, not of his presses.
-            onClick = { state.answerChoices(conversationId, request.id, request.choices.filter { it in picked }) },
+            onClick = { state.answerChoices(conversationId, request.id, request.choices.filter { it in typed.picked }) },
             modifier = Modifier.padding(top = 8.dp).fillMaxWidth(),
         )
     }
@@ -347,15 +443,20 @@ private fun PickedChoice(label: String, on: Boolean, onToggle: () -> Unit) {
 
 /** A key, a password or a code. What he types is in this field and nowhere else: it is not saved. */
 @Composable
-private fun SecretFields(state: OrtziState, conversationId: String, request: Request.Secret, cursor: Cursor) {
-    var value by remember { mutableStateOf("") }
+private fun SecretFields(
+    state: OrtziState,
+    conversationId: String,
+    request: Request.Secret,
+    typed: Typed,
+    cursor: Cursor,
+) {
     if (request.detail.isNotEmpty() || request.prompt.isNotBlank()) {
         Paper { Reading(code = request.detail, words = request.prompt) }
         Spacer(Modifier.height(PartGap))
     }
     CardField(
-        value = value,
-        onValueChange = { value = it },
+        value = typed.value,
+        onValueChange = { typed.value = it },
         label = when (request.kind) {
             SecretKind.KEY -> "Value"
             SecretKind.SUDO -> "Password"
@@ -365,7 +466,7 @@ private fun SecretFields(state: OrtziState, conversationId: String, request: Req
         tag = "secret_input",
         masked = true,
         cursor = cursor,
-        onSend = { if (value.isNotEmpty()) state.answerSecret(conversationId, request.id, value) },
+        onSend = { if (typed.value.isNotEmpty()) state.answerSecret(conversationId, request.id, typed.value) },
     )
     Row(
         verticalAlignment = Alignment.CenterVertically,
@@ -384,18 +485,22 @@ private fun SecretFields(state: OrtziState, conversationId: String, request: Req
 }
 
 @Composable
-private fun LoginFields(state: OrtziState, conversationId: String, request: Request.Login, cursor: Cursor) {
-    var name by remember { mutableStateOf("") }
-    var password by remember { mutableStateOf("") }
-    val ready = name.isNotBlank() && password.isNotEmpty()
-    val save = { if (ready) state.answerLogin(conversationId, request.id, name, password) }
+private fun LoginFields(
+    state: OrtziState,
+    conversationId: String,
+    request: Request.Login,
+    typed: Typed,
+    cursor: Cursor,
+) {
+    val ready = typed.name.isNotBlank() && typed.password.isNotEmpty()
+    val save = { if (ready) state.answerLogin(conversationId, request.id, typed.name, typed.password) }
     if (request.site.isNotEmpty()) {
         Paper { Reading(code = request.site) }
         Spacer(Modifier.height(PartGap))
     }
     CardField(
-        value = name,
-        onValueChange = { name = it },
+        value = typed.name,
+        onValueChange = { typed.name = it },
         label = "Email or user name",
         tag = "login_name",
         plain = true,
@@ -403,8 +508,8 @@ private fun LoginFields(state: OrtziState, conversationId: String, request: Requ
     )
     Spacer(Modifier.height(PartGap))
     CardField(
-        value = password,
-        onValueChange = { password = it },
+        value = typed.password,
+        onValueChange = { typed.password = it },
         label = "Password",
         tag = "login_password",
         masked = true,
