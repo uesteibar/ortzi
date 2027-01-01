@@ -21,6 +21,9 @@ One handle, `OrtziCore`, and one listener, `CoreListener`.
 | `roster()` | `Roster` |
 | `conversation(id)` | `Conversation`, without opening it |
 | `picture(id)` | `PictureContent`: the type and the content of a picture. See "Pictures" |
+| `getFile(conversationId, itemId, fileId, path)` | writes a file of a message to `path`, **and waits**. Not over the bridge. See "Files and pictures of a message" |
+| `stopFile(fileId)` | stops that |
+| `showPicture(conversationId, itemId, fileId)` | reads a picture that is `unloaded` |
 | `openConversation(id)` / `closeConversation(id)` | starts or stops the snapshot and patches |
 | `loadOlder(id)` | adds the messages before the first one that shows. See "A long conversation" |
 | `send(id, text, voice?, attachments?)` | message when idle, steer while a turn runs, answer to an open question, queued while any other request waits. With files, see "Attached files" |
@@ -59,7 +62,7 @@ The listener gets `rosterChanged(Roster)`, `conversationOpened(Conversation)`,
 `messagesFound(FoundMessages)`. All five must be implemented. As a `Push` the last two are
 `{"event":"modelPrefsChanged","payload":{…}}` and `{"event":"messagesFound","payload":{…}}`.
 
-No method is asynchronous, and only `findOlder` waits: call it off the thread that draws. An intent changes the state and returns; what changed reaches the
+No method is asynchronous, and only `findOlder` and `getFile` wait: call them off the thread that draws. An intent changes the state and returns; what changed reaches the
 listener in order, one call at a time, on a thread of the core or the caller's thread. A listener
 may call the core. It must not throw.
 
@@ -89,9 +92,8 @@ running turn is a steer.
 ## Attached files
 
 `send` and `createSession` take `attachments: Attachment[]`: `{ name, mimeType, dataBase64 }`.
-`text` may be empty. A message of his has `files: FileRef[]`, empty when none:
-`{ name, mimeType, kind: "image" | "file", sizeBytes, image }`. `image` is `{ id, width, height }`
-or null (see "Pictures").
+`text` may be empty. A message of his has `files: FileRef[]`, empty when none. See "Files and
+pictures of a message".
 
 - **Kind.** A PNG, JPEG, GIF or WebP, told by its content, is a picture: the model sees it.
   Anything else (also HEIC, audio and video) goes up as a document that the bot can read.
@@ -103,12 +105,56 @@ or null (see "Pictures").
   A gateway may be set lower for a message, and refuses it then.
 - **While a turn runs** a message with files is queued: a steer takes words only. While a
   question of the bot is open it is refused.
-- **`image`** is there for a picture of 8 MiB at most, whose head says its size.
 - **Later, and on another device,** the gateway stores only paths. The core reads them back into
-  `files`. It asks the gateway for each picture of an open conversation once
-  (`GET /api/fs/read-data-url`), and a picture that the gateway serves has `image` and
-  `sizeBytes`. One that it no longer has keeps its name. A document is never fetched back:
-  `sizeBytes` is null and `image` is null.
+  `files`, and asks for them as for those of a bot.
+
+## Files and pictures of a message
+
+**The parts.** `reply`, `peer`, `ran` and a subagent have `parts: Part[]` beside the text. Empty:
+all of it is the text. Otherwise draw the parts, in their order, and not the text, which holds the
+names of the files in their place. Copy, read aloud and the finder take the text.
+
+| Part | What it is |
+|---|---|
+| `markdown { text }` | whole Markdown |
+| `pictures { pictures: FileRef[] }` | one picture, or several with nothing between them. Without `image` one is on its way: hold its place |
+| `file { file: FileRef }` | a chip |
+| `unloaded { id, label, reason, loads }` | a picture that is not there: of the web, or one that failed. `showPicture` reads it |
+
+A `textAppended` adds its text to `markdown` **and** to the last part, if that is `markdown`.
+
+**`FileRef`** is `{ id, name, mimeType, kind: "image" | "file", sizeBytes, image, opens, gone }`, for
+his files and a bot's. No path and no address is ever in it. `image` is `{ id, width, height }` or
+null (see "Pictures"): there is one for a PNG, JPEG, GIF or WebP of 8 MiB at most, whose head says
+its size. `sizeBytes` is null until the gateway has said it. `gone` has the words for a file that
+cannot be had.
+
+- **What is a file:** `MEDIA:` with an absolute path or one under `~/`, and the line
+  `::preview{file="…"}`. Not in code and not in a quotation. What does not read as one stays as
+  text. While a reply streams, no half path shows.
+- **When it is asked for:** only for a conversation that is open, once. The gateway says the size
+  (`GET /api/fs/stat`) and gives a picture (`GET /api/fs/read-data-url`), each with the `profile`
+  of the bot. 404 and 403 are `gone`. Any other failure is asked again with the next reading.
+- **A picture of the web** (`https` only, `![…](…)` on a line of its own or in a sentence) is asked for
+  by `showPicture`, by the core and not through the gateway. It follows at most 5 redirects, all
+  `https`, sends no cookie, credential or referrer, and takes 8 MiB at most, and only a picture.
+  The hosts `fal.media` and `fal.run` are read at once, through the gateway
+  (`GET /api/media/proxy`). `storage.googleapis.com` is not one of them: anyone can have a bucket.
+
+**What a shell does to open or save a file**
+
+- It names the item and the file. **A path or an address never comes from the page.**
+- `getFile` writes to a path of the shell's own (`GET /api/fs/download`). It creates the file and
+  refuses to write over one. When it fails or is stopped nothing is left there.
+- It opens a file only when `opens` is true. Any other one may be a program, and is only saved.
+- `nameToKeep(name)` gives the name on disk: no folder, no leading dot, 240 bytes at most. Saved,
+  it never takes the place of a file: "report (1).pdf". In Rust, `keep::Kept` and `keep::put` do
+  both.
+- What it opened is in a folder of the app's cache, which it empties at its start.
+- **Mac:** the commands `open_file` and `save_file` mark each file with `com.apple.quarantine`. A
+  file that cannot be marked is not handed over.
+- **Phone:** another app gets the right to read that one file, through the `FileProvider`. Photos
+  and Downloads are written through the `MediaStore`, without a permission.
 
 ## Pictures
 
@@ -122,10 +168,10 @@ for the content once: `picture(id)` gives `{ mimeType, bytes }`.
 - **The size** is `width` and `height` in pixels as the picture is drawn: the turn that the EXIF of
   a photo asks for is applied. The shell holds the place with it before the content is there. An
   avatar has no size: its place is the face.
-- **The core has a picture** while a bot or a conversation that it holds shows it. It goes with the
-  conversation, also when a closed one is let go; opening it again reads its pictures again.
-  `picture` of an id that the core does not have is `notFound`. A shell then waits for the row or
-  the roster to come again, and asks again.
+- **The core holds the avatars, and 32 MiB of the pictures of messages.** The ones that nobody asked
+  for the longest go first. `picture` of an id that an open conversation shows and the core does
+  not hold is `notFound`, and has it read again: the item comes again when it is there. A shell
+  then asks again. It does the same when the row or the roster comes again.
 - **Call it off the thread that draws:** it copies megabytes. It waits for no gateway.
 - **Over JSON** the answer is a `data:` URL. Kotlin gets the bytes.
 
@@ -650,6 +696,10 @@ It refuses a browser whose page is not of this machine (`Origin` other than `loc
 every change, and snapshots and patches only for the conversations it opened (`createSession`
 opens one). A response and the pushes it caused are not ordered against each other.
 
+The bridge has two calls of its own for a page, in place of the commands of the desktop app:
+`openFile` and `saveFile`, with the conversation, the item and the file. Nothing opens: both put
+the file in the folder of `serve --files <folder>`, or in one among the temporary ones.
+
 The method names and parameters are the table above (`core/bindings/ts/Call.ts`). The pushes are
 `core/bindings/ts/Push.ts`. A Tauri shell can use the same two types from the crate
 (`ortzi_core::bridge::Call` and `ortzi_core::Push`).
@@ -702,6 +752,9 @@ moment it starts. Nothing is kept: a restart gives the same content again.
   `sentinel` is offered the Anthropic and OpenAI groups only.
 - Until he edits it, the list is `Opus 5.6`, `Fable 5.2`, `GPT-6.2 Sol`, `GPT-5.6 Tera` and
   `Gemma 4 27B`; `Sonnet 5.6` is not on it. `Fable 5.2` remembers `xhigh`.
+- `s_mer366` has the files and pictures of a bot and one picture of his: a chart, a row of three, a
+  PDF, two tables, a script that is only saved, a picture of the web, and `orders-may.csv`, which is
+  gone. The first download of `orders-april.csv` breaks off. No address is asked for anything.
 - "heron" was said in the archived `s_mer90` and far up in `s_long`: in a message of his, and above
   that in the middle of a reply that is taller than a screen.
 - `s_long` (bot `sentinel`, 40 days old) holds 2,000 generated items, to try the speed of a shell.
