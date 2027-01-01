@@ -438,13 +438,15 @@ Whether a chat asks before a risky action, chosen in the composer (decided by th
 
 ## Quota
 
-How much is used of each AI provider's quota, and when it resets. Decided by the owner on 2026-12-31, from a prototype. Greys only: a low quota is not "needs you".
+How much is used of each AI provider's quota, and when it resets. Decided by the owner on 2026-12-31, from a prototype. Greys only until the owner approved colour and bot faces on a drawing (2027-01-01). Magenta still means only "needs you".
 
+- **Colour** says how much leeway is left: under 50 % used none, from 50 % amber (`--mid`), from 75 % red (`--bad`). It colours the lit strokes and the percent of a limit, and the meter bar of a login. An old reading has none. No dot, and no green. The core says the level; both apps only paint it.
 - **The meter** is always in sight: one thin bar for each login, as high as what is used of its tightest limit, and a dot for a login with no reading. Six at most, those with a reading first. With no provider there is no meter.
   - Mac: over "Ortzi" at the foot of the bots column, which stays in sight over a long list. Hover or a press opens the tally beside the column, like "Pinned".
   - Phone: in the top bar of Home, before Search. A tap opens the tally as a bottom sheet.
-- **The tally** has a block for each login: the provider, the account in grey when the provider has more than one, then a row for each limit with its name, twenty strokes, the percent used and the time of the reset. One stroke comes on for each 5 % that is used. The heading row stays while the rest scrolls.
-  - 80 % used or more: the percent is bold. 100 %: the time of the reset is bold too.
+- **The tally** has a block for each login: the provider, whose login it is when the provider has more than one (an account's label in grey, or else the faces of its bots), then a row for each limit with its name, twenty strokes, the percent used and the time of the reset. One stroke comes on for each 5 % that is used. The heading row stays while the rest scrolls.
+  - 75 % used or more: the percent is bold. 100 %: the time of the reset is bold too.
+  - **Faces** stand on the provider's line in place of the bot names, in the order of the names, half stacked with a white edge: 22 dp and 4 dp over on the phone, 18 px and 5 px over on the Mac. Up to six bots all have one; from seven on, five faces and "+N". A press shows the names on a line under the heading and a second press hides it. TalkBack and a screen reader say the names; on the Mac a hover does too, and the keyboard reaches the faces. On the phone the place that takes a touch is 48 dp and takes no room.
   - The time is "17:50" today, "Mon 04:00" on another day, and "12 Jan" more than six days away.
   - An old reading is lighter and says "read at 14:16". Without numbers a block says "Limited until 15:30", "Reading…" or "No reading". It never shows a guessed number.
 - With a large font on the phone the strokes give way first, then a name takes a line of its own over its numbers.

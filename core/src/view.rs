@@ -241,6 +241,11 @@ pub struct QuotaBlock {
     /// What tells this login from the others of the provider: its label, or the names of the bots
     /// that use it. Null when there is one login.
     pub account: Option<String>,
+    /// The faces to draw in place of the names: those of the first bots in `account`, in its order.
+    /// Empty when `account` does not name bots.
+    pub faces: Vec<Face>,
+    /// How many bots of `account` have no face here: "+N" after the faces.
+    pub more_faces: u32,
     pub state: QuotaState,
     /// What is known of a login without numbers, such as "Limited", in place of "No reading".
     pub note: Option<String>,
@@ -249,6 +254,8 @@ pub struct QuotaBlock {
     /// The whole percent used of its tightest limit, for the meter. A limit of some models only
     /// does not count beside one of the whole login. Null: no reading.
     pub used: Option<u32>,
+    /// The colour of the meter's bar, by `used`.
+    pub level: QuotaLevel,
     /// In the order of the provider. Empty without a reading.
     pub limits: Vec<QuotaLimit>,
 }
@@ -270,6 +277,18 @@ pub enum QuotaState {
     None,
 }
 
+/// How much leeway a limit has left. An old reading is always `Plain`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS, uniffi::Enum)]
+#[serde(rename_all = "camelCase")]
+pub enum QuotaLevel {
+    /// Under 50 % used: no colour.
+    Plain,
+    /// 50 % used or more.
+    Mid,
+    /// 75 % used or more.
+    Tight,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS, uniffi::Record)]
 #[serde(rename_all = "camelCase")]
 pub struct QuotaLimit {
@@ -279,8 +298,10 @@ pub struct QuotaLimit {
     pub used: u32,
     /// How many of the 20 strokes are on, by the same rule.
     pub strokes: u32,
-    /// 80 % used or more.
+    /// 75 % used or more: the percent is bold.
     pub low: bool,
+    /// The colour of the strokes and of the percent.
+    pub level: QuotaLevel,
     /// Nothing is left.
     pub out: bool,
     pub resets_ms: Option<i64>,

@@ -43,6 +43,8 @@ object OrtziColors {
     val Work = Color(0xFFE2E2E2)
     val WorkInk = Color(0xFF3A3A3A)
 
+    /** A quota with less leeway: 50 % used or more. A tight one is [Bad]. */
+    val Mid = Color(0xFFA86400)
     val Bad = Color(0xFFC43A1F)
 
     val SpinnerTrack = Color(0xFFCFCFCF)

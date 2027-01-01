@@ -29,7 +29,8 @@
   --work: #e2e2e2;      /* the capsule of a bot at work; white on a selected row */
   --work-ink: #3a3a3a;  /* its three dots */
 
-  --bad: #c43a1f;       /* errors and Deny only */
+  --mid: #a86400;       /* a quota with less leeway: 50 % used or more */
+  --bad: #c43a1f;       /* errors, Deny and a tight quota only */
 
   /* Shape */
   --r1: 6px; --r2: 10px; --r3: 14px; --r4: 22px;

@@ -6,7 +6,7 @@
 
 use std::collections::{BTreeSet, HashSet};
 
-use crate::view::{QuotaBlock, QuotaLimit, QuotaState};
+use crate::view::{Face, QuotaBlock, QuotaLevel, QuotaLimit, QuotaState};
 
 const MINUTE: i64 = 60_000;
 /// From this age on a reading is old. The gateway holds its own for as long.
@@ -16,8 +16,14 @@ const GONE_AFTER: i64 = 6 * 60 * MINUTE;
 /// The resets of one limit, as two bots tell it, are no further apart.
 const SAME_RESET: i64 = MINUTE;
 const STROKES: u32 = 20;
-/// The least percent used at which a limit is low.
-const LOW: u32 = 80;
+/// The least percent used at which a limit has no longer much leeway.
+const MID: u32 = 50;
+/// The least percent used at which it is tight.
+const TIGHT: u32 = 75;
+/// The most bots that all have their face.
+const ALL_FACES: usize = 6;
+/// How many of more bots have theirs: the others are a number.
+const FACES_BEFORE_MORE: usize = 5;
 const LIMITED: &str = "Limited";
 
 /// A limit as the provider said it last.
@@ -310,11 +316,11 @@ impl Quotas {
         groups.collect()
     }
 
-    /// What the shells draw. `bot_name` gives the name of a bot.
+    /// What the shells draw. `bot` gives the name and the face of a bot.
     pub fn blocks<'a>(
         &self,
         now_ms: i64,
-        bot_name: impl Fn(&str) -> Option<&'a str>,
+        bot: impl Fn(&str) -> Option<(&'a str, &'a Face)>,
     ) -> Vec<QuotaBlock> {
         let mut blocks = Vec::new();
         for (slug, groups) in self.groups(now_ms) {
@@ -332,6 +338,7 @@ impl Quotas {
             let several = groups.len().max(accounts.len()) > 1;
             let mut single = false;
             for group in &groups {
+                let mut faces = Vec::new();
                 let account = match group.account_id {
                     Some(id) => {
                         let at = accounts.iter().position(|known| *known == id);
@@ -342,9 +349,17 @@ impl Quotas {
                             let teller = entry.told_by.as_ref().unwrap_or(&entry.bot_id);
                             group.bots.contains(&teller.as_str())
                         });
-                        let names = on_it.filter_map(|entry| bot_name(&entry.bot_id));
-                        names.collect::<Vec<_>>().join(", ")
+                        let (names, theirs): (Vec<&str>, Vec<&Face>) =
+                            on_it.filter_map(|entry| bot(&entry.bot_id)).unzip();
+                        if several {
+                            faces = theirs;
+                        }
+                        names.join(", ")
                     }
+                };
+                let shown_faces = match faces.len() {
+                    all if all <= ALL_FACES => all,
+                    _ => FACES_BEFORE_MORE,
                 };
                 // The first single login has the plain id, as a provider without a reading has.
                 let id = match group.account_id {
@@ -357,6 +372,8 @@ impl Quotas {
                     id,
                     name: own[0].name.clone(),
                     account: Some(account).filter(|name| several && !name.is_empty()),
+                    more_faces: (faces.len() - shown_faces) as u32,
+                    faces: faces.into_iter().take(shown_faces).cloned().collect(),
                     ..shown(group, own.iter().any(|entry| entry.waits), now_ms)
                 });
             }
@@ -440,29 +457,46 @@ fn shown(group: &Group, waits: bool, now_ms: i64) -> QuotaBlock {
     let limited = group.limited.filter(|_| windows.is_empty());
     let whole = windows.iter().any(|w| w.whole);
     let counted = windows.iter().filter(|w| w.whole || !whole);
+    let used = counted.map(|w| part(w.used, 100)).max();
+    let state = match reading {
+        Some(reading) => reading.state(now_ms),
+        None if waits && limited.is_none() => QuotaState::Reading,
+        None => QuotaState::None,
+    };
+    let old = matches!(state, QuotaState::Old { .. });
     QuotaBlock {
         id: String::new(),
         name: String::new(),
         account: None,
-        state: match reading {
-            Some(reading) => reading.state(now_ms),
-            None if waits && limited.is_none() => QuotaState::Reading,
-            None => QuotaState::None,
-        },
+        state,
         note: limited.map(|_| LIMITED.to_string()),
         note_until_ms: limited.and_then(|limited| limited.until_ms),
-        used: counted.map(|w| part(w.used, 100)).max(),
-        limits: windows.iter().map(|w| limit(w)).collect(),
+        used,
+        level: used.map_or(QuotaLevel::Plain, |used| level(used, old)),
+        faces: Vec::new(),
+        more_faces: 0,
+        limits: windows.iter().map(|w| limit(w, old)).collect(),
     }
 }
 
-fn limit(window: &Window) -> QuotaLimit {
+/// An old reading may not be so any more, so it has no colour.
+fn level(used: u32, old: bool) -> QuotaLevel {
+    match used {
+        _ if old => QuotaLevel::Plain,
+        TIGHT.. => QuotaLevel::Tight,
+        MID.. => QuotaLevel::Mid,
+        _ => QuotaLevel::Plain,
+    }
+}
+
+fn limit(window: &Window, old: bool) -> QuotaLimit {
     let used = part(window.used, 100);
     QuotaLimit {
         name: window.name.clone(),
         used,
         strokes: part(window.used, STROKES),
-        low: used >= LOW,
+        low: used >= TIGHT,
+        level: level(used, old),
         out: used == 100,
         resets_ms: window.resets_ms,
     }
