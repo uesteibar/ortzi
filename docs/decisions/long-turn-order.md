@@ -13,7 +13,19 @@ screen beside the stored one.
   a message that is older than the held rows.
 - **What the core keeps of the turn waits there for its rows.** Nothing of the live turn stays beside
   the stored rows, and a steer whose row is older is not called "Not sent".
-- **No larger page and no walk to the start of a turn.** Opening a chat reads what it read before.
+- **No larger page.** Opening a chat reads what it read before, also while a long turn runs.
+- **The end of a long turn is read back to its message, and taken at once.** The newest page alone
+  would take the message and the first replies off the screen (product rule 2). When a newest page
+  would take something of an ended turn away, the core reads the rows before it, 25 pages at most,
+  puts them in front of it and applies all of it as one page. It asks this of the rows, so it also
+  holds for a chat that was opened mid-turn and for a turn whose end was lost with the connection.
+  A turn that the newest page holds costs no read.
+  - Nothing changes on screen while the reads are on their way.
+  - If one of them fails, nothing of the page is applied. The screen keeps what it showed, and the
+    next read of the chat tries again.
+  - One read back runs at a time for a chat. Newest rows that arrive meanwhile are asked for again
+    when it is done.
+  - The next message does not drop an ended turn whose stored rows are still to be read.
 - **One scroll up reads on, up to 25 pages, while a page shows nothing above the chat.** A page of a
   long turn is mostly calls, which fold into its "Worked" line. The shells ask again only when the
   first line changes, so such a page stopped the scroll. This was so before for a finished turn.
@@ -26,14 +38,18 @@ screen beside the stored one.
 Limits
 
 - A chat opened while a long turn runs shows the newest page, with the message of the turn above it.
-  What was said between is one scroll up.
-- When a long turn ends, each device shows the newest page of the stored rows. The message of the
-  turn leaves the screen, also where it was sent, and one scroll up reads to it. To keep it there
-  would take more reads at the end of each long turn.
-- One ask reads 25 pages at most, about 5,000 stored rows. For a turn longer than that the shells
-  may not ask again until the chat is opened again.
+  What was said between is one scroll up, or shows when the turn ends.
+- Until the reads of an ended long turn are back, its last reply still shows as arriving and it has
+  no "worked" line. After a failed read this lasts until the next read of the chat: a change in it,
+  a reconnect, or opening it again.
+- The gateway counts the page limit in stored messages, and a tool call is two of them. One ask
+  reads 25 older pages at most: with the newest page, about 5,000 messages or 2,500 tool calls. A
+  longer turn gets the page as it is after them, so its message can leave the screen, and the shells
+  may not ask for more until the chat is opened again.
 - A turn taken up before its own message is stored, right after a long turn, can hide the rows of
-  that turn until the next read.
+  that turn until the next read. The held rows of a chat opened mid-turn look the same to the core,
+  and there they are the rows of the running turn. The gateway stores the message when the turn
+  starts, so the moment is short.
 - A receipt that stood among rows that are not held comes back at the place of the message of the
   turn, so it can show below what was said after it once older rows are here.
 - The "worked" line of a turn that is not all held says "Worked", without a number, as before.
