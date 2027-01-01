@@ -1033,6 +1033,7 @@ dependencies = [
  "futures-util",
  "icu_normalizer",
  "log",
+ "p256",
  "reqwest",
  "ring",
  "rustls",
