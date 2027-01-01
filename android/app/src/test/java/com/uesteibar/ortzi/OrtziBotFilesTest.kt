@@ -39,6 +39,9 @@ import uniffi.ortzi_core.ItemBody
 import uniffi.ortzi_core.Part
 import java.io.File
 import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
 
 /** The files and pictures in the messages of a chat, and the pictures over the whole window. */
 @RunWith(AndroidJUnit4::class)
@@ -116,11 +119,30 @@ class OrtziBotFilesTest : BotFilesScreen() {
 
     @Test
     fun aPressWhileItComesStopsIt() {
+        // The fixture sends a file in under a second: the first one waits here until it is stopped.
+        val gets = AtomicInteger()
+        val stopped = CountDownLatch(1)
+        onMain {
+            app.ortziState.wrapCoreForTest { real ->
+                object : CoreClient by real {
+                    override fun getFile(conversationId: String, itemId: String, fileId: String, path: String) {
+                        real.getFile(conversationId, itemId, fileId, path)
+                        if (gets.getAndIncrement() == 0) stopped.await(WAIT_MS, TimeUnit.MILLISECONDS)
+                    }
+
+                    override fun stopFile(fileId: String) {
+                        real.stopFile(fileId)
+                        stopped.countDown()
+                    }
+                }
+            }
+        }
         scrollTo("file_$ORDERS")
         press(ORDERS)
         rule.waitUntil(WAIT_MS) { clickLabel("file_$ORDERS") == "Stop" }
         press(ORDERS)
         rule.waitUntil(WAIT_MS) { clickLabel("file_$ORDERS") == "Open" }
+        assertTrue("the core is told to stop", stopped.await(WAIT_MS, TimeUnit.MILLISECONDS))
 
         // It is got anew, and only that is opened.
         press(ORDERS)

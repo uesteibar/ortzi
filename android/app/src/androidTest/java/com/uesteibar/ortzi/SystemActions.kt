@@ -1,34 +1,41 @@
 package com.uesteibar.ortzi
 
 import android.accessibilityservice.AccessibilityServiceInfo
+import android.app.UiAutomation
 import android.view.accessibility.AccessibilityNodeInfo
+import androidx.compose.ui.test.junit4.ComposeTestRule
 import androidx.test.platform.app.InstrumentationRegistry
 
-/** Presses an action of the system, such as "Copy" over selected text. False when it is not there. */
-fun clickSystemAction(label: String): Boolean {
-    val uiAuto = InstrumentationRegistry.getInstrumentation().uiAutomation
-    uiAuto.serviceInfo = uiAuto.serviceInfo?.apply {
-        flags = flags or AccessibilityServiceInfo.FLAG_RETRIEVE_INTERACTIVE_WINDOWS
+/**
+ * Presses an action of the system, such as "Copy" over selected text, and waits until the system no
+ * longer offers it. The toolbar is on offer for a moment after a press: a press for the next
+ * selection that comes then lands on the old one and does nothing.
+ */
+fun ComposeTestRule.pressSystemAction(label: String) {
+    waitUntil(5_000) { systemActions(label).any { it.performAction(AccessibilityNodeInfo.ACTION_CLICK) } }
+    waitUntil(5_000) { systemActions(label).isEmpty() }
+}
+
+/** The test's view of the screen, with every window of the system in it. */
+internal fun automationOfAllWindows(): UiAutomation =
+    InstrumentationRegistry.getInstrumentation().uiAutomation.also { automation ->
+        automation.serviceInfo = automation.serviceInfo?.apply {
+            flags = flags or AccessibilityServiceInfo.FLAG_RETRIEVE_INTERACTIVE_WINDOWS
+        }
     }
+
+/** What can be clicked that says [label], in every window of the system. */
+private fun systemActions(label: String): List<AccessibilityNodeInfo> {
+    val uiAuto = automationOfAllWindows()
     val roots = buildList {
         uiAuto.windows.mapNotNullTo(this) { it.root }
         uiAuto.rootInActiveWindow?.let { add(it) }
     }
-    for (root in roots) {
-        val matches = root.findAccessibilityNodeInfosByText(label)
-        for (node in matches) {
-            val textMatches = node.text?.toString()?.equals(label, ignoreCase = true) == true
-            val descMatches = node.contentDescription?.toString()?.equals(label, ignoreCase = true) == true
-            if (textMatches || descMatches) {
-                var target: AccessibilityNodeInfo? = node
-                while (target != null && !target.isClickable) {
-                    target = target.parent
-                }
-                if (target != null && target.performAction(AccessibilityNodeInfo.ACTION_CLICK)) {
-                    return true
-                }
-            }
+    return roots
+        .flatMap { it.findAccessibilityNodeInfosByText(label) }
+        .filter { node ->
+            node.text?.toString()?.equals(label, ignoreCase = true) == true ||
+                node.contentDescription?.toString()?.equals(label, ignoreCase = true) == true
         }
-    }
-    return false
+        .mapNotNull { node -> generateSequence(node) { it.parent }.firstOrNull { it.isClickable } }
 }

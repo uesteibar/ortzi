@@ -33,6 +33,7 @@ import uniffi.ortzi_core.OrtziException
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicReference
 
 @RunWith(AndroidJUnit4::class)
 class OrtziAndroid18Test {
@@ -54,11 +55,19 @@ class OrtziAndroid18Test {
         val refuseFirst = AtomicBoolean(true)
         val ranOnMain = AtomicBoolean(false)
         val stopGate = CountDownLatch(1)
+        val tellTheCore = AtomicReference<() -> Unit>()
 
         InstrumentationRegistry.getInstrumentation().runOnMainSync {
             val st = appState()
             st.wrapCoreForTest { delegate ->
                 object : CoreClient by delegate {
+                    // The chat shows as the core has it, but the core is told only when the test
+                    // says: the fixture's task ends on a timer from that moment.
+                    override fun openConversation(conversationId: String) {
+                        tellTheCore.set { delegate.openConversation(conversationId) }
+                        st.deliverOpenedAsCoreForTest(delegate.conversation(conversationId))
+                    }
+
                     override fun stopTask(conversationId: String, taskId: String) {
                         if (Looper.myLooper() == Looper.getMainLooper()) {
                             ranOnMain.set(true)
@@ -107,7 +116,8 @@ class OrtziAndroid18Test {
 
         captureScreenshot("i3-android-18-tasks-stop.png")
 
-        // Fixture ends task_tests after ~4 seconds -> updates live to "1 task running"
+        // Fixture ends task_tests ~4 seconds after this -> updates live to "1 task running"
+        tellTheCore.get().invoke()
         rule.waitUntil(8_000) {
             rule.onAllNodes(hasText("1 task running")).fetchSemanticsNodes().isNotEmpty() &&
                 rule.onAllNodes(hasTestTag("task_row_task_tests")).fetchSemanticsNodes().isEmpty()

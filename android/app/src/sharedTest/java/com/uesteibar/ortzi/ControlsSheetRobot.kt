@@ -6,12 +6,12 @@ import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.junit4.AndroidComposeTestRule
 import androidx.compose.ui.test.junit4.ComposeTestRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performSemanticsAction
-import androidx.test.espresso.Espresso
 
 /** How a test reaches the composer's name and the one sheet behind it, as he does: by taps. */
 
@@ -38,28 +38,27 @@ fun ComposeTestRule.awaitStill() {
 private const val STILL_MILLIS = 300L
 
 /** The name stands in the composer once it is open: a composer at rest opens with its field. */
-fun ComposeTestRule.openComposer() {
+fun AndroidComposeTestRule<*, MainActivity>.openComposer() {
     if (!shows("composer_name")) {
         onNodeWithTag("composer_input").performClick()
         awaitShown("composer_name")
-        Espresso.closeSoftKeyboard()
-        waitForIdle()
+        closeKeyboard()
     }
 }
 
-fun ComposeTestRule.openControls() {
+fun AndroidComposeTestRule<*, MainActivity>.openControls() {
     openComposer()
     onNodeWithTag("composer_name").performClick()
     awaitShown("controls_sheet")
 }
 
 fun ComposeTestRule.closeControls() {
-    pressBack()
+    closeSheet("controls_sheet")
     awaitNotShown("controls_sheet")
 }
 
 /** The model sheet, with its search and "Edit list", over the one sheet. */
-fun ComposeTestRule.openAllModels() {
+fun AndroidComposeTestRule<*, MainActivity>.openAllModels() {
     openControls()
     onNodeWithTag("controls_all_models").performScrollTo().performClick()
     awaitShown("model_sheet")
