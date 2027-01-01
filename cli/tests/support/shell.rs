@@ -39,8 +39,14 @@ pub struct Shell {
 impl Shell {
     /// A core of its own on the gateway at `url`, once it has the roster.
     pub async fn start(url: &str, token: &str) -> Self {
+        Self::start_with(url, token, &[]).await
+    }
+
+    /// The same, with more that is said to `ortzi serve`.
+    pub async fn start_with(url: &str, token: &str, more: &[&str]) -> Self {
         let mut server = Command::new(env!("CARGO_BIN_EXE_ortzi"))
             .args(["--gateway", url, "serve", "--port", "0"])
+            .args(more)
             .env("ORTZI_TOKEN", token)
             .stdout(Stdio::piped())
             .spawn()

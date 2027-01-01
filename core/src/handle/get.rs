@@ -13,7 +13,7 @@ use crate::OrtziError;
 use crate::backend::{Chunk, Command};
 use crate::chat_files::{has_unloaded, of_item};
 use crate::handle::refused;
-use crate::view::Item;
+use crate::view::{FileRef, Item};
 
 /// How many pieces of a file wait to be written at most.
 const WAITING: usize = 8;
@@ -142,6 +142,18 @@ impl OrtziCore {
 }
 
 impl OrtziCore {
+    /// The file that an item shows under this id.
+    pub(crate) fn file(
+        &self,
+        conversation_id: &str,
+        item_id: &str,
+        file_id: &str,
+    ) -> Result<FileRef, OrtziError> {
+        let inner = lock(&self.inner);
+        let file = of_item(inner.item(conversation_id, item_id)?, file_id);
+        file.cloned().ok_or_else(|| not_found(file_id))
+    }
+
     /// For a backend: whether he looks at a conversation.
     pub(crate) fn is_open(&self, conversation_id: &str) -> bool {
         lock(&self.inner).open.contains_key(conversation_id)

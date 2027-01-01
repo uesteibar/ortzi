@@ -18,7 +18,7 @@ const MOST_FILES: usize = 10;
 const LARGEST_PICTURE: usize = 25 * MEGABYTE;
 const LARGEST_MESSAGE: usize = 128 * MEGABYTE;
 const MEGABYTE: usize = 1024 * 1024;
-const UNNAMED: &str = "file";
+pub(crate) const UNNAMED: &str = "file";
 /// How much of the content says what kind of picture it is, in base64.
 const HEAD: usize = 16;
 

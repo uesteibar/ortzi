@@ -16,6 +16,7 @@ mod fixture;
 mod gateway;
 mod handle;
 mod held;
+pub mod keep;
 mod parts;
 mod patch;
 mod picture;
