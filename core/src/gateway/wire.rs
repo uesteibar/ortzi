@@ -991,6 +991,9 @@ pub(crate) struct StoredSession {
     pub pinned: Option<bool>,
     pub last_active: Option<f64>,
     pub model: Option<String>,
+    /// What a write of the session has to name.
+    pub runtime_revision: Option<u64>,
+    pub runtime_generation: Option<u64>,
     #[serde(flatten)]
     pub read: ReadState,
 }

@@ -94,6 +94,12 @@ impl Change {
     /// A new title. It is never held for later, and its answer is waited for.
     pub const RENAME: &str = "rename";
 
+    /// Whether it is a pick for the agent that the session runs with, and not something that the
+    /// gateway stores with the session.
+    pub fn picks(&self) -> bool {
+        self.operation == Self::MODEL || self.operation == Self::EFFORT
+    }
+
     pub fn rename(title: &str) -> Self {
         Change {
             operation: Self::RENAME,
@@ -201,6 +207,21 @@ pub(crate) fn is_placeholder(conversation_id: &str) -> bool {
     conversation_id.starts_with(PLACEHOLDER_CHAT)
 }
 
+/// What a write of a session has to name. The gateway only counts them up.
+#[derive(Debug, Clone, Copy, Default)]
+pub(crate) struct Fences {
+    pub revision: u64,
+    pub generation: u64,
+}
+
+impl Fences {
+    /// Takes in what is said of them. Word that is older takes nothing back.
+    fn hear(&mut self, revision: Option<u64>, generation: Option<u64>) {
+        self.revision = self.revision.max(revision.unwrap_or_default());
+        self.generation = self.generation.max(generation.unwrap_or_default());
+    }
+}
+
 /// What `session.resume` or `session.create` answered. The answer can arrive after newer news.
 #[derive(Clone)]
 pub struct Reported {
@@ -232,6 +253,8 @@ struct Thread {
     admissions: HashMap<String, String>,
     /// Which run of the session the gateway is at: calls that act on it name it.
     generation: Option<u64>,
+    /// What a write of the session names: the latest from the list and from the gateway's words.
+    fences: Fences,
     /// The turn id of the last turn that started.
     turn_id: Option<String>,
     /// The requests that are answered or over: news that is older must not show them again.
@@ -654,6 +677,7 @@ impl Thread {
     /// Takes the word of the gateway on what runs and what waits.
     fn take_in(&mut self, info: Info) {
         self.generation = info.execution_generation.or(self.generation);
+        self.fences.hear(info.revision, info.execution_generation);
         self.busy = info.running.unwrap_or(self.busy);
         if let Some(pending) = info.pending {
             let named = pending
@@ -818,6 +842,24 @@ impl Sessions {
         self.threads
             .get(conversation_id)
             .map(|t| t.profile.as_str())
+    }
+
+    /// What a write of the conversation's session names.
+    pub fn fences(&self, conversation_id: &str) -> Fences {
+        let thread = self.threads.get(conversation_id);
+        thread.map(|t| t.fences).unwrap_or_default()
+    }
+
+    /// The gateway has said where a session is.
+    pub fn hear_fences(
+        &mut self,
+        conversation_id: &str,
+        revision: Option<u64>,
+        generation: Option<u64>,
+    ) {
+        if let Some(thread) = self.threads.get_mut(conversation_id) {
+            thread.fences.hear(revision, generation);
+        }
     }
 
     /// What a pick asks of the gateway, if anything.
@@ -2190,7 +2232,7 @@ impl Sessions {
             thread.row = None;
             thread.fell = None;
         }
-        if change.operation == Change::MODEL || change.operation == Change::EFFORT {
+        if change.picks() {
             thread.answered = thread.answered.max(Some(answered));
             thread.refused |= !done;
             if let Some(Reported { asked, state }) = &read {
@@ -2460,6 +2502,14 @@ impl Sessions {
                 thread.hear_mark(&mut conv, mark);
             }
             world.convs.push(conv);
+        }
+
+        for listed in &listing.sessions {
+            self.hear_fences(
+                &listed.id,
+                listed.runtime_revision,
+                listed.runtime_generation,
+            );
         }
 
         // What is no longer listed goes, unless he looks at it or a turn of ours runs in it.

@@ -958,7 +958,14 @@ async fn socket(
                     match guarded(&state, &frame["params"]) {
                         _ if state.deferring => result = json!({"status": "deferred"}),
                         Some(question) => result = question,
-                        None => pick(&mut state, &frame["params"]),
+                        None => {
+                            pick(&mut state, &frame["params"]);
+                            // A taken write moves the session on, and is answered where to.
+                            if let Some(revision) = state.revision.as_mut() {
+                                *revision += 1;
+                                result = json!({"revision": *revision, "execution_generation": 9});
+                            }
+                        }
                     }
                 }
                 let response = match refusal {

@@ -1,0 +1,103 @@
+//! What he says of a session: read, pin, name and archive. The gateway stores these with the
+//! session, so they go with no take-up of it, which would build an agent there.
+
+use crate::support::fake_gateway::{FakeGateway, State};
+use crate::support::scene::*;
+use ortzi_core::OrtziError;
+use serde_json::{Value, json};
+
+/// The gateway with every session at these numbers in the listing.
+fn numbered(revision: u64, generation: u64) -> State {
+    let mut state = state("slow");
+    for session in &mut state.sessions {
+        session["runtime_revision"] = revision.into();
+        session["runtime_generation"] = generation.into();
+    }
+    state
+}
+
+/// The next write that the gateway was asked for: the session, what is written, and the numbers
+/// that it names.
+fn written(gateway: &FakeGateway) -> (String, Value, u64, u64) {
+    let params = gateway.called("session.mutate");
+    (
+        params["session_id"].as_str().unwrap_or_default().into(),
+        params["payload"].clone(),
+        params["expected_revision"].as_u64().unwrap_or_default(),
+        params["expected_generation"].as_u64().unwrap_or_default(),
+    )
+}
+
+fn taken_up(gateway: &FakeGateway) -> usize {
+    gateway.state.lock().unwrap().resumed.len()
+}
+
+#[test]
+fn a_read_mark_a_pin_a_name_and_an_archive_are_written_with_no_take_up() {
+    let gateway = FakeGateway::start(numbered(4, 2));
+    let harness = online(&gateway);
+
+    harness.core.mark_unread("slow".into()).unwrap();
+    assert_eq!(
+        written(&gateway),
+        ("slow".into(), json!({"unread": true}), 4, 2)
+    );
+    harness.core.mark_read("slow".into()).unwrap();
+    assert_eq!(
+        written(&gateway),
+        ("slow".into(), json!({"unread": false}), 4, 2)
+    );
+    harness
+        .core
+        .set_session_pinned("atlas-1".into(), true)
+        .unwrap();
+    assert_eq!(
+        written(&gateway),
+        ("atlas-1".into(), json!({"pinned": true}), 4, 2)
+    );
+    harness
+        .core
+        .rename_session("atlas-2".into(), "Index plan".into())
+        .unwrap();
+    assert_eq!(
+        written(&gateway),
+        ("atlas-2".into(), json!({"title": "Index plan"}), 4, 2)
+    );
+    harness.core.archive("borealis-1".into()).unwrap();
+    assert_eq!(
+        written(&gateway),
+        ("borealis-1".into(), json!({"archived": true}), 4, 2)
+    );
+
+    assert_eq!(taken_up(&gateway), 0);
+}
+
+#[test]
+fn writes_made_at_once_on_numbers_that_have_passed_all_arrive() -> Result<(), OrtziError> {
+    let mut state = numbered(1, 1);
+    state.revision = Some(7);
+    let gateway = FakeGateway::start(state);
+    let harness = online(&gateway);
+
+    harness.core.mark_unread("atlas-1".into())?;
+    harness.core.set_session_pinned("atlas-1".into(), true)?;
+    harness.core.set_session_pinned("atlas-1".into(), false)?;
+
+    let asked: Vec<(Value, u64, u64)> = (0..4)
+        .map(|_| written(&gateway))
+        .map(|(_, payload, revision, generation)| (payload, revision, generation))
+        .collect();
+    // The first is told the present numbers and goes again. Each later one names what the
+    // one before it was answered.
+    assert_eq!(
+        asked,
+        [
+            (json!({"unread": true}), 1, 1),
+            (json!({"unread": true}), 7, 9),
+            (json!({"pinned": true}), 8, 9),
+            (json!({"pinned": false}), 9, 9),
+        ]
+    );
+    assert_eq!(taken_up(&gateway), 0);
+    Ok(())
+}

@@ -23,7 +23,7 @@ use super::map;
 use super::pulse::SLOWEST_UPLOAD;
 use super::queue::Replacement;
 use super::session::{
-    ABOUT_TO_START, Change, Listing, Outcome, Reported, Sessions, Statuses, WAITING,
+    ABOUT_TO_START, Change, Fences, Listing, Outcome, Reported, Sessions, Statuses, WAITING,
 };
 use super::subagents::Told;
 use super::tasks::{self, Processes, Stopped, Subagents};
@@ -368,6 +368,8 @@ struct Gateway {
     sessions: Arc<Mutex<Sessions>>,
     /// Held by each call that brings in or moves a message, so that they arrive in his order.
     turnstile: Arc<tokio::sync::Mutex<()>>,
+    /// Held by each write of a session.
+    writing: Arc<tokio::sync::Mutex<()>>,
 }
 
 impl Gateway {
@@ -528,7 +530,7 @@ impl Gateway {
         Ok(resumed)
     }
 
-    /// Changes a setting of a session, naming the state that it is in.
+    /// Changes something of a session, naming the state that it is in.
     /// The guard that stopped the change, when one did: then nothing was changed.
     async fn mutate(
         &self,
@@ -536,17 +538,22 @@ impl Gateway {
         id: &str,
         change: &Change,
     ) -> Result<Option<Guard>, LinkError> {
-        let resumed = self.attach(profile, id).await?;
-        let mut fences = (
-            resumed.state.revision.unwrap_or_default(),
-            resumed.state.execution_generation.unwrap_or_default(),
-        );
+        // A pick is for the agent of the session, so the session is taken up for it. The rest
+        // is stored, and a take-up would build an agent for nothing.
+        if change.picks() {
+            let state = self.attach(profile, id).await?.state;
+            let mut sessions = self.sessions();
+            sessions.hear_fences(id, state.revision, state.execution_generation);
+        }
+        // Writes go one at a time: each names what the one before it left.
+        let _writing = self.writing.lock().await;
+        let mut fences = self.sessions().fences(id);
         let request_id = Uuid::new_v4().to_string();
         let mut moved = false;
         loop {
             let params = json!({
                 "profile": profile, "session_id": id, "request_id": request_id,
-                "expected_revision": fences.0, "expected_generation": fences.1,
+                "expected_revision": fences.revision, "expected_generation": fences.generation,
                 "operation": change.operation, "payload": change.payload,
             });
             match self.rpc.call::<Value>(Method::Mutate, params).await {
@@ -555,9 +562,18 @@ impl Gateway {
                     generation,
                 }) if !moved => {
                     moved = true;
-                    fences = (revision, generation);
+                    fences = Fences {
+                        revision,
+                        generation,
+                    };
                 }
-                result => return result.map(|said| Guard::of(&said)),
+                Ok(said) => {
+                    let revision = said["revision"].as_u64();
+                    let generation = said["execution_generation"].as_u64();
+                    self.sessions().hear_fences(id, revision, generation);
+                    return Ok(Guard::of(&said));
+                }
+                Err(error) => return Err(error),
             }
         }
     }
@@ -1369,6 +1385,7 @@ impl Engine {
                                 notes: notes.clone(),
                                 sessions: self.sessions.clone(),
                                 turnstile: Arc::default(),
+                                writing: Arc::default(),
                             };
                             self.back(&core, &connected);
                             gateway = Some(connected);
@@ -2011,9 +2028,7 @@ impl Engine {
                         let answered = Instant::now();
                         // What runs now: the gateway does not say which provider a pick was taken
                         // to, nor what stayed after a refusal.
-                        let picks =
-                            change.operation == Change::MODEL || change.operation == Change::EFFORT;
-                        let read_back = match picks {
+                        let read_back = match change.picks() {
                             true => gateway.attach(&profile, &id).await.ok(),
                             false => None,
                         };
