@@ -11,12 +11,13 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.findRootCoordinates
 import androidx.compose.ui.layout.onGloballyPositioned
 
 /** The list of the transcript, where a time asks what he can see. */
 internal val LocalTranscriptList = compositionLocalOf<() -> LayoutCoordinates?> { { null } }
 
-/** What floats over the lower end of the transcript now: it is not room for a time. */
+/** What floats over the lower end of a transcript now, of every screen: it is not room for a time. */
 private val covering = mutableStateMapOf<Any, LayoutCoordinates>()
 
 /** Goes on a control or a notice that floats over the transcript. */
@@ -66,7 +67,12 @@ internal class TimePlace {
         fun inView(place: LayoutCoordinates) = view.localBoundingBoxOf(place, clipBounds = false)
         val bounds = inView(all)
         val spot = inView(time)
-        val cover = covering.values.filter { it.isAttached }.minOfOrNull { inView(it).top }
+        // Only this screen's covers. A share can start a second instance while the first stays
+        // composed, and places of two windows cannot be compared.
+        val root = view.findRootCoordinates()
+        val cover = covering.values
+            .filter { it.isAttached && it.findRootCoordinates() === root }
+            .minOfOrNull { inView(it).top }
         val top = timeTop(
             usual = spot.top,
             height = spot.height,

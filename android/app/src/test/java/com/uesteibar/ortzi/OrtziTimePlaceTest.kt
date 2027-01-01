@@ -1,7 +1,12 @@
 package com.uesteibar.ortzi
 
+import android.app.Activity
+import android.content.Intent
+import android.view.View
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.test.core.app.ActivityScenario
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.onNodeWithTag
@@ -190,6 +195,60 @@ class OrtziTimePlaceTest {
         rule.waitForIdle()
         heldTime(asked) { time, _, _ ->
             assertDp("over the notice", bounds("home_snackbar").top - GAP, time.bottom)
+        }
+    }
+
+    /** A share from another app starts a second instance, while the first stays composed. */
+    @Test
+    fun aControlOfAnotherInstanceDoesNotMoveTheTime() {
+        val share = Intent(Intent.ACTION_SEND)
+            .setType("text/plain")
+            .putExtra(Intent.EXTRA_TEXT, "A line to send")
+            .setClass(rule.activity, MainActivity::class.java)
+        ActivityScenario.launch<MainActivity>(share).use { shared ->
+            lateinit var second: MainActivity
+            shared.onActivity { second = it }
+            fun of(activity: Activity, tag: String) = rule.onNode(
+                hasTestTag(tag) and SemanticsMatcher("in that instance") {
+                    (it.root as View).rootView === activity.window.decorView
+                },
+                useUnmergedTree = true,
+            )
+            val (asked, answered) = open(long = true)
+            // The chat ends on one line of his, so that its time stands low, where the first
+            // instance is going to have its Go to bottom.
+            InstrumentationRegistry.getInstrumentation().runOnMainSync {
+                val conv = checkNotNull(state.conversation)
+                val (question, reply) = conv.items.takeLast(2)
+                val short = (question.body as ItemBody.User).copy(text = "One line")
+                state.applyTestPatches(
+                    listOf(
+                        ConversationPatch(
+                            conv.id,
+                            conv.revision + 1uL,
+                            Change.ItemReplaced(reply.copy(body = short)),
+                        ),
+                    ),
+                )
+            }
+            rule.waitForIdle()
+
+            // He had read back in the first one, more than a screen. The list is reversed: its
+            // scroll counts up towards what is older.
+            of(rule.activity, "transcript_list")
+                .performSemanticsAction(SemanticsActions.ScrollBy) { it(0f, 3_000f) }
+            rule.waitForIdle()
+            val button = of(rule.activity, "go_to_bottom").getUnclippedBoundsInRoot()
+
+            of(second, "msg_$answered").performTouchInput {
+                down(Offset(width * 0.75f, 8.dp.toPx()))
+                moveBy(Offset(-240f, 0f), delayMillis = 50L)
+            }
+            rule.waitForIdle()
+            val message = of(second, "msg_$answered").getUnclippedBoundsInRoot()
+            val time = of(second, "msg_time_$answered").getUnclippedBoundsInRoot()
+            assertTrue("the first's button is where this time is", time.bottom > button.top + GO_TO_BOTTOM_INSET)
+            assertInMiddle(message, time)
         }
     }
 
