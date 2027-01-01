@@ -66,12 +66,6 @@ private const val QUIET = "composer_attachment_error"
  * The menu at the paperclip, over the fixture. The system's picker and camera are stand-ins: they
  * take the app's own intent and answer it.
  */
-/** Taps the paperclip and then Files, which is what the paperclip alone used to do. */
-internal fun ComposeTestRule.attachFromFiles() {
-    onNodeWithTag("composer_attach").performClick()
-    awaitShown("attach_files")
-    onNodeWithTag("attach_files").performClick()
-}
 
 @RunWith(AndroidJUnit4::class)
 class OrtziAttachMenuTest {
