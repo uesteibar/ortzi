@@ -5,7 +5,7 @@ use std::sync::Arc;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use crate::support::fake_gateway::{FakeGateway, State, TOKEN};
-use crate::support::scene::{FAST, wait_for, wait_for_listing};
+use crate::support::scene::{FAST, ran, wait_for, wait_for_listing};
 use crate::support::{Harness, Recorder, transcript};
 use ortzi_core::*;
 use serde_json::{Value, json};
@@ -340,12 +340,14 @@ fn a_plain_turn_streams_into_one_reply_and_ends_as_the_store_has_it() {
                     ItemBody::Peer { from, .. } => format!("message from {from}"),
                     ItemBody::Ran { command, .. } => command,
                     ItemBody::Subagents { .. } => "subagents".to_string(),
+                    ItemBody::Worked { line, .. } => line,
                 },
                 Change::TextAppended { .. } => "more text".to_string(),
                 Change::ItemReplaced { .. } => "reply settles".to_string(),
                 Change::StatusChanged { status } => {
                     status.map_or("no status".to_string(), |s| s.text)
                 }
+                Change::StatusSaid { text, .. } => text,
                 Change::ComposerChanged { composer } => {
                     format!("turn running {}", composer.turn_running)
                 }
@@ -416,10 +418,16 @@ fn each_text_around_a_tool_is_a_message_and_the_status_line_names_the_tool() {
     say("message.delta", text("Check", 0, 0));
     say("tool.generating", json!({"name": "terminal"}));
     say("message.interim", text("Checking.", 0, 0));
-    wait_for("the tool in the status line", || {
-        status().as_deref() == Some("Running a command")
+    let mut call = json!({
+        "name": "terminal", "tool_call_id": "call_1",
+        "args": {"command": "cd notes && ls -la"},
     });
-    say("tool.complete", json!({"name": "terminal"}));
+    say("tool.start", call.clone());
+    wait_for("the tool in the status line", || {
+        status().as_deref() == Some("ls -la")
+    });
+    call["is_error"] = json!(false);
+    say("tool.complete", call);
     say("message.delta", text("\n\nDone.", 1, 0));
     wait_for("the second text", || {
         transcript_of(&harness, "slow") == ["user: Go.", "reply: Checking.", "replying: Done."]
@@ -433,6 +441,11 @@ fn each_text_around_a_tool_is_a_message_and_the_status_line_names_the_tool() {
         json!([
             asked,
             row(2, "assistant", "Checking."),
+            ran(
+                "call_1",
+                "terminal",
+                &json!({"command": "cd notes && ls -la"})
+            ),
             row(3, "assistant", "Done.")
         ]),
     );
@@ -443,7 +456,7 @@ fn each_text_around_a_tool_is_a_message_and_the_status_line_names_the_tool() {
         }}),
     );
 
-    let stored = ["user: Go.", "reply: Checking.", "reply: Done."];
+    let stored = ["user: Go.", "reply: Checking.", "worked: 1", "reply: Done."];
     wait_for("the end", || transcript_of(&harness, "slow") == stored);
 }
 

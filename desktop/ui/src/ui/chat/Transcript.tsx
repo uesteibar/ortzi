@@ -3,6 +3,7 @@
 import { defaultRangeExtractor, useVirtualizer } from '@tanstack/react-virtual';
 import { ChevronDown } from 'lucide-react';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState } from 'react';
+import { flushSync } from 'react-dom';
 import { useCore, useCoreStore } from '../core';
 import { usePrefs } from '../prefs';
 import { textSize } from '../textSize';
@@ -16,7 +17,7 @@ import { Row } from './Row';
 import { shownNotes } from './sentNotes';
 import { useSent } from './sent';
 import { SentRow } from './SentRow';
-import { Status } from './Status';
+import { type Press, Status, staysIn, UNFOLD_MS } from './Steps';
 import { SubagentNews, toggled } from './Subagents';
 
 const ROW_GAP = 18;
@@ -26,8 +27,9 @@ const DAY_GUESS = 26;
 const TAIL_PX = 40;
 /** Enough rows to fill a tall window, however short each is. */
 const TAIL_ROWS = 30;
-/** How long a group of subagents takes to open: `--t3`, and a frame. */
-const UNFOLD_MS = 340;
+/** How long the steps that he pressed are held in place: they open in less, but a frame can be late. */
+const HOLD_MS = 1000;
+const SCROLL_KEY = /^(Page|Arrow|Home|End)/;
 /** Older rows are asked for when this many views, or fewer, are above the one on screen. */
 const OLDER_SCREENS = 2;
 
@@ -75,7 +77,8 @@ export function Transcript() {
   /** The end as it was when he was last there. */
   const seen = useRef(tail);
   const messages = useMemo(() => messageLines(items), [items]);
-  const lines = linesOf(messages, waiting, !!status, Date.now());
+  const works = status !== null && !staysIn(items, status);
+  const lines = linesOf(messages, waiting, works, Date.now());
   const count = lines.length;
   /** Not yet put where he reads from: the end, or the first reply that he has not seen. */
   const opening = useRef(true);
@@ -91,8 +94,8 @@ export function Transcript() {
   const [, redraw] = useReducer((n: number) => n + 1, 0);
   const first = items[0]?.id;
   const loading = hasOlder && online && first !== undefined && asked.current === first;
-  /** The messages from other bots and the subagents that he opened. Kept here, as rows out of
-      sight are not. */
+  /** The messages from other bots, the subagents and the steps that he opened. Kept here, as rows
+      out of sight are not. */
   const [opened, setOpened] = useState<ReadonlySet<string>>(new Set());
   /** The item that he pressed, until it has its new height: the press moves only what is below. */
   const pressed = useRef<string | undefined>(undefined);
@@ -110,6 +113,37 @@ export function Transcript() {
     },
     [opened],
   );
+  /** What he pressed in the steps of a turn, and where it stood. They open over their line. */
+  const held = useRef<{ at: HTMLElement; block: Element; y: number; until: number }>(undefined);
+  const frame = useRef(0);
+  const press = useCallback<Press>((at, ids) => {
+    const block = at.closest('.steps')!;
+    // A step opens downwards: as with the rest that he opens, the view must not run to the end.
+    if (at.parentElement !== block) atTail.current = false;
+    const until = performance.now() + HOLD_MS;
+    held.current = { at, block, y: at.getBoundingClientRect().top, until };
+    // Each frame is measured before it is painted: a frame later the pressed line would shake.
+    let height = 0;
+    const watch = () => {
+      if (!held.current) return;
+      if (performance.now() > until) {
+        held.current = undefined;
+        return;
+      }
+      const now = block.getBoundingClientRect().height;
+      if (now !== height) flushSync(redraw);
+      height = now;
+      frame.current = requestAnimationFrame(watch);
+    };
+    cancelAnimationFrame(frame.current);
+    frame.current = requestAnimationFrame(watch);
+    setOpened((was) => {
+      const next = new Set(was);
+      const closed = ids.map((id) => next.delete(id));
+      if (!closed.includes(true)) next.add(ids[0]!);
+      return next;
+    });
+  }, []);
 
   const virtualizer = useVirtualizer({
     count,
@@ -171,7 +205,9 @@ export function Transcript() {
   virtualizer.shouldAdjustScrollPositionOnItemSizeChange = (row, delta, list) => {
     const top = list.scrollOffset ?? 0;
     const now = performance.now();
-    if (atTail.current) return false;
+    // `hold` moves the view for the steps that he pressed.
+    const holds = held.current && list.elementsCache.get(row.key)?.contains(held.current.block);
+    if (atTail.current || holds) return false;
     // In what he has open, or has just pressed, he reads the part in the view, not what follows.
     const reads = opened.has(String(row.key)) || pressed.current === row.key;
     if (row.start < top && (row.end <= top || !reads)) {
@@ -197,6 +233,21 @@ export function Transcript() {
     if (!atTail.current) return;
     node.scrollTop = node.scrollHeight;
     lastTop.current = node.scrollTop;
+  };
+  /**
+   * What he pressed in the steps of a turn stays under the pointer while they open over their line
+   * or close. Only where the view has no room for all of them it moves, as far as it must.
+   */
+  const hold = () => {
+    if (!held.current?.at.isConnected) return;
+    const { at, block, y } = held.current;
+    const node = scroller.current!;
+    sizer.current!.style.height = `${virtualizer.getTotalSize()}px`;
+    const view = node.getBoundingClientRect();
+    const steps = block.getBoundingClientRect();
+    const by = Math.max(at.getBoundingClientRect().top - y, steps.bottom - view.bottom);
+    node.scrollTop += Math.min(by, steps.top - view.top);
+    virtualizer.scrollOffset = lastTop.current = node.scrollTop;
   };
   const toEnd = () => {
     atTail.current = true;
@@ -285,6 +336,7 @@ export function Transcript() {
     const from = node.scrollTop;
     if (going.current.goes !== goes) going.current = { goes, tries: 0 };
     if ((!slot || !seen) && going.current.tries++ < MOST_TRIES) {
+      held.current = undefined;
       atTail.current = false;
       opening.current = false;
       node.scrollTop += box.top - view.top - (node.clientHeight - box.height) / 2;
@@ -349,6 +401,7 @@ export function Transcript() {
     }
     painted.current = size;
     pressed.current = undefined;
+    hold();
     follow();
     if (opening.current && items.length > 0) settle();
     remember();
@@ -365,7 +418,16 @@ export function Transcript() {
     const sizes = new ResizeObserver(() => followNow.current());
     sizes.observe(scroller.current!);
     sizes.observe(sizer.current!);
-    return () => sizes.disconnect();
+    // PageUp and the like move the view, as the wheel does.
+    const onKey = ({ key }: KeyboardEvent) => {
+      if (SCROLL_KEY.test(key)) held.current = undefined;
+    };
+    window.addEventListener('keydown', onKey, true);
+    return () => {
+      sizes.disconnect();
+      window.removeEventListener('keydown', onKey, true);
+      held.current = undefined;
+    };
   }, []);
 
   return (
@@ -374,6 +436,8 @@ export function Transcript() {
       // PageUp, PageDown and ⌘↑ find the chat by this.
       data-transcript=""
       ref={scroller}
+      // He moves it himself.
+      onWheel={() => (held.current = undefined)}
       onScroll={() => {
         look();
         remember();
@@ -417,12 +481,12 @@ export function Transcript() {
                         <span>New</span>
                       </div>
                     )}
-                    <Row item={line.item} opened={opened} toggle={toggle} />
+                    <Row item={line.item} opened={opened} toggle={toggle} press={press} />
                   </>
                 ) : line.kind === 'note' ? (
                   <SentRow note={line.note} textKey={id} conversationId={id} />
                 ) : (
-                  status && <Status status={status} />
+                  status && <Status status={status} opened={opened} press={press} />
                 )}
               </div>
             );

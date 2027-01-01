@@ -6,6 +6,7 @@ use crate::project;
 use crate::quota::Quotas;
 use crate::said::Search;
 use crate::slash::{Catalog, Scope};
+use crate::steps::{Doing, Worked};
 use crate::view::*;
 
 pub(crate) struct Bot {
@@ -78,7 +79,7 @@ pub(crate) struct Conv {
     pub updated_ms: i64,
     pub items: Vec<Item>,
     /// Set while a turn runs.
-    pub status: Option<StatusLine>,
+    pub status: Option<Doing>,
     pub queue: Queue,
     pub request: Option<Request>,
     pub model_id: String,
@@ -212,20 +213,33 @@ impl Conv {
         }
     }
 
-    /// Starts the status line, or changes what it says.
+    /// Starts the status line, or changes what it says while no step runs.
     pub fn set_status(&mut self, now_ms: i64, text: &str) {
-        let status = self.status.get_or_insert_with(|| StatusLine {
-            text: String::new(),
-            started_at_ms: now_ms,
-            steps: Vec::new(),
-        });
-        if status.text != text {
-            status.text = text.to_string();
-            status.steps.push(Step {
-                at_ms: now_ms,
-                text: text.to_string(),
-            });
+        let status = self.status.get_or_insert_with(|| Doing::since(now_ms));
+        status.say(text);
+    }
+
+    /// The turn is over: a quiet line keeps what it did.
+    pub fn end_turn(&mut self, now_ms: i64) {
+        self.close_reply();
+        let Some(mut doing) = self.status.take() else {
+            return;
+        };
+        for work in doing.steps.iter_mut().filter(|work| work.runs()) {
+            work.end(now_ms, None, false);
         }
+        let last_step_ms = doing.steps.last().and_then(|work| work.step.ended_ms);
+        let his = |item: &Item| matches!(item.body, ItemBody::User { steer: false, .. });
+        let from = self.items.iter().rposition(his).unwrap_or(0);
+        let worked = Worked {
+            steps: doing.steps,
+            took_ms: Some(now_ms - doing.started_at_ms),
+            whole: true,
+            replied: self.items.last().is_some_and(|item| {
+                matches!(item.body, ItemBody::Reply { .. }) && Some(item.time_ms) >= last_step_ms
+            }),
+        };
+        worked.put(&mut self.items, from);
     }
 }
 

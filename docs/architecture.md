@@ -68,6 +68,7 @@ Details and evidence are in the research notes.
 - **Stopping a task:** `process.kill` for a background process, `subagent.interrupt` for a sub-agent. The second answers `found: false` for one that this connection may not stop.
 - **Subagents:** `delegate_task` starts them and the turn ends while they run. Their ends come from three sides. `subagent.complete` comes at each end, only to a connection that has the chat attached, with the summary cut to 500 characters. The note in the transcript comes when the whole call is over, or at once for a failure. `subagent.list` holds only those that run. A stored call has the goals and names neither its subagents nor its delegation.
 - **Subagents of chats that are not open:** `subagent.roster {profile}`. It is asked with each listing, when a subagent of an attached chat begins or ends (at most once a second), and every 5 seconds only for a bot whose last answer had some. A quiet gateway gets no call on a timer.
+- **Steps:** `tool.start` and `tool.complete` carry the call id and the arguments, and the end also how long the call took and `is_error`; neither says when it was. A stored tool row has the arguments and the time of its end only. The gateway runs reads and searches of one answer at once, and commands one after the other.
 - **Voice:** REST `/api/audio/transcribe` runs the bot's own speech-to-text (W7).
 - **Shared state:** the model, the effort, the busy mode and `show_reasoning` belong to the session, not to the client. Do not change `show_reasoning` to hide noise: it changes every viewer. Hide noise in the client (W6, W14).
 
@@ -88,6 +89,7 @@ From the research notes, where each rule has its evidence.
 11. A reply that is the gateway's silence marker is no message. The gateway stores it, and streams it outside bot chats, so the core knows its forms (`gateway/response_filters.py`).
 
 12. Subagents show where their call stands. The end of the call says which delegation it started; a history without it matches a note to the earliest call before it with the same goals, and matches again when an older page comes. A subagent that is gone from the list with no word of its end is over: its own last words say how (`session.transcript` with `subagent_id`), else it is `ended`. Nothing is guessed.
+13. A step is one call of a tool, matched by its call id, and the words for it are made in `core/src/steps.rs`. The rows say which steps a turn had and in what order; what was seen live adds their times and failures, while the chat is in memory. The steps of a turn come out the same live, after a reconnect, for a client that came in the middle and from the history. Only steps that are new or changed go to the shells.
 
 ## Known gateway defects
 

@@ -145,6 +145,35 @@ describe('patches', () => {
     expect(after.queue).toBe(before.queue);
   });
 
+  it('changes the words of the status line and single steps, and keeps the others', () => {
+    const step = (id: string, line: string, endedMs: number | null) => ({
+      id,
+      command: true,
+      line,
+      text: null,
+      textCut: false,
+      startedMs: 1,
+      endedMs,
+      failed: false,
+    });
+    const core = opened([]);
+    const steps = [step('1', 'ls', 2), step('2', 'make', null)];
+    const status = { text: 'make', command: true, openText: 'Running a command', startedAtMs: 1, steps };
+    core.push(patch(2, { type: 'statusChanged', status }));
+
+    core.push(patch(3, { type: 'stepsChanged', steps: [step('2', 'make', 9), step('3', 'pwd', null)] }));
+    const said = { text: 'pwd', command: true, openText: 'Running a command' };
+    core.push(patch(4, { type: 'statusSaid', ...said }));
+
+    const after = core.store.getState().conversation!.status!;
+    expect(after).toEqual({
+      ...said,
+      startedAtMs: 1,
+      steps: [step('1', 'ls', 2), step('2', 'make', 9), step('3', 'pwd', null)],
+    });
+    expect(after.steps[0]).toBe(steps[0]);
+  });
+
   it('ignores a patch that it already holds or that is for another conversation', () => {
     const core = opened([reply('i1', 'a')]);
     const before = core.store.getState().conversation;

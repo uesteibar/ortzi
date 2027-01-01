@@ -3,11 +3,13 @@
 
 use std::time::{Duration, Instant};
 
-use ortzi_core::{ConnectionState, Conversation, Effort, Mark, ModelList, Request, SessionRow};
+use ortzi_core::{
+    ConnectionState, Conversation, Effort, ItemBody, Mark, ModelList, Request, SessionRow,
+};
 use serde_json::{Value, json};
 
 use super::relay::Relay;
-use super::shell::{PATIENCE, Shell, lines, over};
+use super::shell::{PATIENCE, Shell, as_history, lines, over};
 use crate::Rig;
 
 /// Longer than the two seconds between the listings.
@@ -16,7 +18,8 @@ const PAST_A_LISTING: Duration = Duration::from_secs(5);
 const PAST_THE_GATEWAY: Duration = Duration::from_secs(2);
 const PROJECT: &str = "Atlas";
 const SECOND_MODEL: &str = "fake-model-two";
-const RUNNING_A_COMMAND: &str = "Running a command";
+/// What `[[tool]]` of the fake model runs, after its seconds.
+const THE_COMMAND: &str = "&& echo rig-tool-finished";
 
 /// `part1 part2 …`, as the fake model streams it.
 fn parts(from: u32, to: u32) -> String {
@@ -88,7 +91,7 @@ fn ends_with(shell: &Shell, id: &str, text: &str) -> bool {
 async fn command_runs(shell: &mut Shell, id: &str) {
     shell
         .until("the command runs", |s| {
-            status(s, id) == Some(RUNNING_A_COMMAND)
+            status(s, id).is_some_and(|text| text.ends_with(THE_COMMAND))
         })
         .await;
 }
@@ -107,7 +110,7 @@ async fn equals_a_fresh_read_once_stopped(shell: &mut Shell, rig: &Rig, id: &str
     loop {
         let fresh = rig.conversation(id);
         shell.listen(Duration::from_millis(500)).await;
-        if shell.conversation(id).items == fresh.items {
+        if as_history(shell.conversation(id)) == as_history(&fresh) {
             return fresh;
         }
         assert!(
@@ -124,7 +127,7 @@ async fn equals_a_fresh_read(shell: &mut Shell, rig: &Rig, id: &str) -> Conversa
     let fresh = rig.conversation(id);
     shell
         .until("the items of a fresh read", |s| {
-            s.conversation(id).items == fresh.items
+            as_history(s.conversation(id)) == as_history(&fresh)
         })
         .await;
     fresh
@@ -186,8 +189,13 @@ async fn new_session(shell: &mut Shell, rig: &Rig) -> Value {
     place
 }
 
+/// The ids of what was said. The line of what the turn did comes only when it is over.
 fn item_ids(conversation: &Conversation) -> Vec<String> {
-    conversation.items.iter().map(|i| i.id.clone()).collect()
+    let items = conversation.items.iter();
+    items
+        .filter(|item| !matches!(item.body, ItemBody::Worked { .. }))
+        .map(|item| item.id.clone())
+        .collect()
 }
 
 async fn steer(one: &mut Shell, rig: &Rig, place: &Value) {
@@ -242,7 +250,8 @@ async fn steer(one: &mut Shell, rig: &Rig, place: &Value) {
 
     ends(one, &id, &format!("reply: {}", parts(1, 20))).await;
     let fresh = reads_like_a_fresh_read(one, rig, &id).await;
-    let end = [said.as_slice(), &[format!("reply: {}", parts(1, 20))]].concat();
+    let answer = format!("reply: {}", parts(1, 20));
+    let end = [said.as_slice(), &["worked: 1".into(), answer]].concat();
     assert_eq!(lines(&fresh)[2..], end);
     assert_eq!(one.lines(&id)[2..], end);
     assert_eq!(
@@ -253,7 +262,7 @@ async fn steer(one: &mut Shell, rig: &Rig, place: &Value) {
     println!("steer, fresh read: {:?}", &lines(&fresh)[2..]);
 
     two.until("the split order on the other core", |s| {
-        s.conversation(&id).items == fresh.items
+        as_history(s.conversation(&id)) == as_history(&fresh)
     })
     .await;
     println!("other core, at the end: {:?}", &two.lines(&id)[2..]);
@@ -322,6 +331,7 @@ async fn queue(shell: &mut Shell, rig: &Rig, place: &Value) {
     let end = [
         "user: [[tool 5 | Checking.]] [[say First done.]]",
         "reply: Checking.",
+        "worked: 1",
         "reply: First done.",
         "user: [[say Second, edited.]]",
         "reply: Second, edited.",
@@ -419,7 +429,10 @@ async fn approval(shell: &mut Shell, rig: &Rig, place: &Value, decision: &str, r
     // The gateway stores no receipt: a fresh read has the two messages with nothing between them.
     let fresh = lines(&rig.conversation(&id));
     assert_eq!(fresh[3], "reply: About to clean.", "{fresh:?}");
-    assert!(fresh[4].starts_with("reply: rig: done."), "{fresh:?}");
+    // Also a command that he denied: the bot tried it.
+    assert_eq!(fresh[4], "worked: 1", "{fresh:?}");
+    assert!(fresh[5].starts_with("reply: rig: done."), "{fresh:?}");
+    assert_eq!(live[5..], fresh[4..]);
     println!("{decision}: {:?}", &live[2..]);
 }
 

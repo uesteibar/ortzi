@@ -168,15 +168,15 @@ fn stop_holds_the_queue_until_resume() {
     let stopped = h.conversation(MER378);
     assert!(stopped.status.is_none());
     assert!(stopped.queue.held);
-    assert_eq!(stopped.items.len(), before);
     assert!(transcript(&stopped)[before - 1].starts_with("reply: "));
+    assert_eq!(transcript(&stopped)[before..], ["worked: 7"]);
 
     h.core.resume_queue(MER378.into()).unwrap();
 
     let resumed = h.conversation(MER378);
     assert!(!resumed.queue.held && resumed.queue.messages.is_empty());
     assert_eq!(
-        transcript(&resumed)[before..],
+        transcript(&resumed)[before + 1..],
         ["user: When it is green, open the pull request."]
     );
     assert!(resumed.status.is_some());
@@ -206,7 +206,8 @@ fn a_queued_message_can_be_edited_and_removed() {
 fn a_waiting_chat_has_a_running_turn_and_its_status_line_returns_with_the_answer() {
     let h = harness();
     for (id, after) in [
-        ("s_mer377", "Running the command"),
+        // The command that waited for his yes.
+        ("s_mer377", "git push --force-with-lease origin mer-377"),
         ("c_juno", "Continuing"),
     ] {
         let waiting = h.open(id);

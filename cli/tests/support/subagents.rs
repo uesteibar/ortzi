@@ -8,7 +8,7 @@ use ortzi_core::{ConnectionState, Conversation, ItemBody, Mark, Subagent, Subage
 use serde_json::json;
 
 use super::approvals::restart;
-use super::shell::{Shell, over};
+use super::shell::{Shell, as_history, over};
 use crate::Rig;
 
 const TIDES: &str = "Look at the tides";
@@ -16,6 +16,10 @@ const BOATS: &str = "Count the boats";
 const LOG: &str = "Read the harbour log";
 /// How long the client that only watches is read between two looks at the chat.
 const GLANCE: Duration = Duration::from_millis(100);
+
+/// The items of the turn that starts them: his message, a reply, the subagents, the line of the
+/// command that ran before them, and the last reply.
+const FIRST_TURN: usize = 5;
 
 /// The one item with subagents, and what stands over them.
 fn group(conversation: &Conversation) -> Option<(Option<String>, Option<i64>, Vec<Subagent>)> {
@@ -41,7 +45,7 @@ fn states(conversation: &Conversation) -> Vec<SubagentState> {
 /// The items with no clock in them: a live one has the time of this device, a stored one that of
 /// the gateway. The answer to a note has an id of its own in a history.
 fn told(conversation: &Conversation) -> Vec<(Option<String>, ItemBody)> {
-    let items = conversation.items.iter().cloned();
+    let items = as_history(conversation).into_iter();
     items
         .enumerate()
         .map(|(place, mut item)| {
@@ -51,7 +55,7 @@ fn told(conversation: &Conversation) -> Vec<(Option<String>, ItemBody)> {
                     one.started_ms = 0;
                 }
             }
-            ((place < 4).then_some(item.id), item.body)
+            ((place < FIRST_TURN).then_some(item.id), item.body)
         })
         .collect()
 }
@@ -70,7 +74,7 @@ async fn starts(shell: &mut Shell, text: &str) -> String {
         .until("the end of the turn, with subagents that run", |s| {
             let conversation = s.conversation(&id);
             states(conversation).contains(&SubagentState::Running)
-                && conversation.items.len() >= 4
+                && conversation.items.len() >= FIRST_TURN
                 && over(conversation)
         })
         .await;
@@ -127,7 +131,9 @@ pub async fn each_shows_its_end(rig: &Rig) {
             let (_, _, subagents) = group(conversation).expect("the group");
             let why = subagents[1].found.as_deref().unwrap_or_default();
             // The reason, which only a note says, and the answers to the two notes.
-            why.starts_with("HTTP 400") && conversation.items.len() == 6 && over(conversation)
+            why.starts_with("HTTP 400")
+                && conversation.items.len() == FIRST_TURN + 2
+                && over(conversation)
         })
         .await;
     let live = shell.conversation(&id).clone();
@@ -180,7 +186,7 @@ pub async fn he_stops_one(rig: &Rig) {
         .until("the other end, and the answer to the note", |s| {
             let conversation = s.conversation(&id);
             states(conversation) == [Stopped, Finished]
-                && conversation.items.len() == 5
+                && conversation.items.len() == FIRST_TURN + 1
                 && over(conversation)
         })
         .await;

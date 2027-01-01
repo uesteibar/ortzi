@@ -460,7 +460,7 @@ class OrtziPaginationAndPerfTest {
                     conversationId = baseConv.id,
                     revision = r,
                     change = Change.StatusChanged(
-                        StatusLine("Streaming migration summary", System.currentTimeMillis(), emptyList()),
+                        StatusLine("Working", false, "Working", System.currentTimeMillis(), emptyList()),
                     ),
                 ),
             )
