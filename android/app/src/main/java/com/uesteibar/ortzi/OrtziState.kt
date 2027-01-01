@@ -384,7 +384,8 @@ class OrtziState(
         // The session begins here: what comes in during the read, a picked file say, is part of it.
         val gen = ++coreGeneration
         coreWorker.enqueue {
-            val stored = credentialsStore.load()
+            // The splash waits for this read: however it ends, it has to answer.
+            val stored = runCatching { credentialsStore.load() }.getOrNull()
             postMain {
                 // The demo, a disconnect or a shutdown came first.
                 if (gen != coreGeneration) return@postMain
