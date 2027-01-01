@@ -26,9 +26,9 @@ just -f tools/rig/rig.just rig-prove                # two rigs share nothing
 
 Once the root `justfile` imports `rig.just`, drop the `-f tools/rig/rig.just`.
 
-- `ref` is a tag or a commit. The default is `1eb1c8f2a3ce` (1.0.5), the commit the live install ran
-  when the rig was written. It is a constant in `tools/rig/rig.py`; the rig does not look at the
-  live install.
+- `ref` is a tag or a commit. The default is `d8778557d325` (1.1.2), the latest stable release.
+  It is a constant in `tools/rig/rig.py`; the rig does not look at the live install.
+- Rig tests run on the default only. Do not repeat a suite on a second version.
 - `just drift [ref]` runs the live suites on rigs at a newer release and compares its contract with the pin: `docs/upgrade.md`.
 - The JSON line holds `name`, `ref`, `sha`, `version`, `http_url`, `ws_url`, `auth`, `home` and
   `pids`. It is also in `.rig/homes/<name>/rig.json`.
