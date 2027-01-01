@@ -13,3 +13,9 @@ export function useContent(id: string | null, from: object): string | null {
   useEffect(() => (id === null ? undefined : pictures.hold(id)), [pictures, id, from]);
   return url;
 }
+
+/** The last read of `id` failed. */
+export function useUnread(id: string | null): boolean {
+  const { pictures } = useCoreStore();
+  return useSyncExternalStore(pictures.subscribe, () => id !== null && pictures.failed(id));
+}

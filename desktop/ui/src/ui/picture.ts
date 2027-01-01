@@ -2,7 +2,7 @@
 // Past this file they are all a picture, with the box of what is visible in it.
 import { useEffect, useMemo, useState, useSyncExternalStore } from 'react';
 import type { Face } from '../core/types';
-import { useContent } from './content';
+import { useContent, useUnread } from './content';
 
 export interface Picture extends Measured {
   src: string;
@@ -168,12 +168,15 @@ function subscribe(listener: () => void) {
 
 /**
  * `null` until the picture is read and measured. A new picture takes the place of the old one only
- * then.
+ * then. A picture that cannot be read gives way to the drawn face: what stood there before can be
+ * another bot's.
  */
 export function usePicture(face: Face): Picture | null {
   const content = useContent(face.image, face);
-  const src = face.image === null ? drawn(face) : content;
-  const key = face.image ?? drawn(face);
+  const unread = useUnread(face.image);
+  const image = unread ? null : face.image;
+  const src = image === null ? drawn(face) : content;
+  const key = image ?? drawn(face);
   const measured = useSyncExternalStore(subscribe, () => known.get(key) ?? null);
   const now = useMemo(
     () => (measured && src !== null ? { ...measured, src } : null),

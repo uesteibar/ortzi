@@ -245,6 +245,31 @@ class OrtziPicturesTest {
     }
 
     @Test
+    fun anAvatarThatCannotBeReadLeavesTheDrawnFaceNotThePictureOfTheBotBefore() {
+        val photo = content(jpeg(64, 64))
+        val first = newId()
+        val second = newId()
+        // Two bots that look alike but for their pictures, in one place, as a header is.
+        fun bot(image: String) = Face(FaceShape.CIRCLE, "#f2701d", emptyList(), image)
+        var face by mutableStateOf(bot(first))
+        val source = PictureSource { if (it == first) photo else error("not held") }
+        rule.setContent {
+            CompositionLocalProvider(LocalPictureSource provides source) {
+                BotFace(face = face, size = 44.dp)
+            }
+        }
+        rule.waitUntil(WAIT_MS) {
+            rule.onAllNodes(hasTestTag("face_image")).fetchSemanticsNodes().isNotEmpty()
+        }
+
+        face = bot(second)
+        rule.waitForIdle()
+        awaitReads()
+
+        rule.onAllNodes(hasTestTag("face_image")).assertCountEquals(0)
+    }
+
+    @Test
     fun anAvatarThatWasReadShowsAtOnceWhenItComesAgain() {
         val photo = content(jpeg(64, 64))
         val asked = AtomicInteger()

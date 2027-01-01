@@ -12,6 +12,8 @@ export function createPictureCache(read: (id: string) => Promise<string>, limit 
   /** How many places show each id now. */
   const shown = new Map<string, number>();
   const reading = new Set<string>();
+  /** The ids whose last read failed. */
+  const unread = new Set<string>();
   const listeners = new Set<() => void>();
   let size = 0;
 
@@ -25,6 +27,11 @@ export function createPictureCache(read: (id: string) => Promise<string>, limit 
       held.delete(old);
       size -= content.length;
     }
+    unread.delete(key);
+    tell();
+  }
+
+  function tell() {
     for (const listener of listeners) listener();
   }
 
@@ -32,10 +39,13 @@ export function createPictureCache(read: (id: string) => Promise<string>, limit 
     if (held.has(id) || reading.has(id)) return;
     reading.add(id);
     void read(id)
-      // A failed read is no answer: nothing is kept of it.
+      // A failed read is no answer: no content is kept of it, and it is asked again.
       .then(
         (url) => put(id, url),
-        () => {},
+        () => {
+          unread.add(id);
+          tell();
+        },
       )
       .finally(() => reading.delete(id));
   }
@@ -46,6 +56,7 @@ export function createPictureCache(read: (id: string) => Promise<string>, limit 
       return () => void listeners.delete(listener);
     },
     get: (key: string) => held.get(key),
+    failed: (id: string) => unread.has(id),
     /** Content that the screen has by itself, under a key of its own. */
     put,
     /** A place shows the picture from now on, until the answer is called. */

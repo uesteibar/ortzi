@@ -301,8 +301,9 @@ private fun drawnFace(face: Face): FacePicture = drawn[face] ?: run {
 }
 
 /**
- * The uploaded picture of [face] when it has been read, and the drawn face until then and when it
- * cannot be. A picture that was shown stays until the one that takes its place is read.
+ * The uploaded picture of [face] when it has been read, and the drawn face until then. A picture
+ * that was shown stays until the one that takes its place is read. When that cannot be read, the
+ * drawn face takes the place: what stood there before can be another bot's.
  */
 @Composable
 private fun facePicture(face: Face): FacePicture {
@@ -312,7 +313,7 @@ private fun facePicture(face: Face): FacePicture {
     var last by remember(face.color, face.shape, face.paths) { mutableStateOf(known) }
     LaunchedEffect(id, source) {
         if (id == null || source == null) return@LaunchedEffect
-        loadUploaded(source, id)?.let { last = it }
+        last = loadUploaded(source, id)
     }
     val read = if (id == null) null else (known ?: last)
     return read?.picture ?: remember(face) { drawnFace(face) }

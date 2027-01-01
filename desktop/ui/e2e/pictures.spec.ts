@@ -16,11 +16,19 @@ interface Reads {
   arrive(): Promise<void>;
   /** Reads are refused while this is set. */
   refuse: boolean;
+  /** What the core says passes through this on its way to the page. */
+  alter: (message: string) => string;
 }
 
 const test = base.extend<{ reads: Reads }>({
   reads: async ({}, use) => {
-    await use({ asked: [], hold: false, arrive: async () => {}, refuse: false });
+    await use({
+      asked: [],
+      hold: false,
+      arrive: async () => {},
+      refuse: false,
+      alter: (message) => message,
+    });
   },
   page: async ({ page, core, reads }, use) => {
     const held: string[] = [];
@@ -52,7 +60,7 @@ const test = base.extend<{ reads: Reads }>({
         const answer = JSON.parse(String(message)) as { id?: number };
         if (reads.hold && answer.id !== undefined && waiting.has(answer.id)) {
           held.push(String(message));
-        } else socket.send(message);
+        } else socket.send(reads.alter(String(message)));
       });
     });
     await use(page);
@@ -130,9 +138,9 @@ test('a read that failed is asked again when the row or the roster comes again',
   await app.reload();
   await expect.poll(() => reads.asked.length).toBeGreaterThan(0);
   await openKeys(app);
-  // Its place is held, with nothing in it.
+  // Its place is held, with nothing in it. The bot has its drawn face.
   await expect(photo(app)).toHaveAttribute('src', /^data:image\/svg\+xml,/);
-  await expect(avatar(app)).toHaveCount(0);
+  await expect(avatar(app)).toHaveAttribute('href', /^data:image\/svg\+xml,/);
 
   reads.refuse = false;
   await openResearch(app);
@@ -143,12 +151,36 @@ test('a read that failed is asked again when the row or the roster comes again',
   reads.refuse = true;
   await app.reload();
   await botRow(app, 'Orbit').click();
-  await expect(avatar(app)).toHaveCount(0);
+  await expect(avatar(app)).toHaveAttribute('href', /^data:image\/svg\+xml,/);
   reads.refuse = false;
   const field = main(app).getByRole('textbox', { name: 'Message' });
   await field.fill('and the roster comes again');
   await field.press('Enter');
   await expect(avatar(app)).toHaveAttribute('href', READ);
+});
+
+test('a picture that cannot be read leaves the drawn face, not the picture of the bot before', async ({
+  app,
+  reads,
+}) => {
+  // Two bots that look alike but for their pictures, and the picture of the second is not there.
+  reads.alter = (message) =>
+    JSON.stringify(
+      JSON.parse(message, (_, at) => {
+        const name = at?.name ?? at?.botName;
+        if (!at?.face || (name !== 'Vesta' && name !== 'Juno')) return at;
+        const image = name === 'Vesta' ? at.face.image : 'not-there';
+        return { ...at, face: { shape: 'circle', color: '#888888', paths: [], image } };
+      }),
+    );
+  await app.reload();
+  const header = main(app).locator('header .face image');
+  await botRow(app, 'Vesta').click();
+  await expect(header).toHaveAttribute('href', READ);
+
+  await botRow(app, 'Juno').click();
+  await expect(main(app).locator('header')).toContainText('Juno');
+  await expect(header).toHaveAttribute('href', /^data:image\/svg\+xml,/);
 });
 
 test('what he sends does not blink when it becomes his message', async ({ app, reads }) => {
