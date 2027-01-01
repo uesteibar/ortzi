@@ -722,12 +722,13 @@ impl Thread {
     }
 
     /// The turn that the status line is about: the one that runs, or waits to, else the last one
-    /// that waits for its rows.
+    /// that waits for its rows. One that he stopped, or that failed, is none of these: what it did
+    /// is its "Worked" line at once.
     fn at_work(&self) -> Option<&Turn> {
         let mut turns = self
             .turns
             .iter()
-            .filter(|turn| turn.live() && !turn.stopped);
+            .filter(|turn| turn.live() && !turn.stopped && turn.failed.is_none());
         let receives = |turn: &&Turn| turn.receives();
         let started = turns.clone().find(|turn| turn.receives() && turn.started);
         started
@@ -814,6 +815,11 @@ impl Thread {
 
     fn running(&self) -> Option<&Turn> {
         self.turns.iter().find(|t| t.live())
+    }
+
+    /// Whether a turn is still to come to an end: a queued message, or one that was sent.
+    fn goes_on(&self) -> bool {
+        self.queue.next_comes() || self.turns.iter().any(Turn::receives)
     }
 
     /// The turn that the events are about: the one that started, else the one that waits to.
@@ -2283,7 +2289,7 @@ impl Sessions {
                         if first.is_some_and(|first| first.submission_id == id) {
                             thread.retire(0);
                         }
-                        if !thread.queue.next_comes() && !thread.turns.iter().any(Turn::receives) {
+                        if !thread.goes_on() {
                             conv.status = None;
                         }
                         // The command may have changed the session.
@@ -2307,6 +2313,11 @@ impl Sessions {
                             }
                             turn.ended = Some(Instant::now());
                             read = true;
+                        }
+                        // Its line says how it ended. Nothing says that it works on while the
+                        // gateway has not yet said that the session is idle.
+                        if failed_live && !thread.goes_on() {
+                            conv.status = None;
                         }
                     }
                     None => {

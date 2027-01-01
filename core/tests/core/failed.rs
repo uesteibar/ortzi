@@ -84,6 +84,18 @@ fn running() -> (FakeGateway, Harness, Value) {
 
 /// The end of a turn that failed, as the gateway says it.
 fn fails(gateway: &FakeGateway, submission: &Value, surface: Value, rows: Option<u32>) {
+    completes_with_error(gateway, submission, surface, rows);
+    let idle = json!({"running": false, "pending": []});
+    gateway.event(Some(CHAT_ID), "session.info", idle);
+}
+
+/// Only the reply's end: the gateway says after it that the session is idle.
+fn completes_with_error(
+    gateway: &FakeGateway,
+    submission: &Value,
+    surface: Value,
+    rows: Option<u32>,
+) {
     let text = format!(
         "Anthropic has no quota left.\n\nProvider said: {BROKE}\n\nYour request was not processed."
     );
@@ -92,8 +104,18 @@ fn fails(gateway: &FakeGateway, submission: &Value, surface: Value, rows: Option
         "failure_reason": surface["code"], "error_surface": surface,
         "persisted_turn": persisted});
     gateway.event(Some(CHAT_ID), "message.complete", end);
-    let idle = json!({"running": false, "pending": []});
-    gateway.event(Some(CHAT_ID), "session.info", idle);
+}
+
+fn runs_a_command(gateway: &FakeGateway) {
+    let call = json!({"name": "terminal", "tool_call_id": "c1", "args": {"command": "make"}});
+    gateway.event(Some(CHAT_ID), "tool.start", call.clone());
+    gateway.event(Some(CHAT_ID), "tool.complete", call);
+}
+
+/// The reads of the history get no answer from here on.
+fn hold_the_history(gateway: &FakeGateway) {
+    let held = "session.transcript".to_string();
+    gateway.state.lock().unwrap().holding.push(held);
 }
 
 /// A device that opens the chat now shows what this one shows.
@@ -197,6 +219,37 @@ fn a_live_failure_is_the_line_and_never_a_reply() {
         .iter()
         .any(|patch| format!("{patch:?}").contains("Reply {"));
     assert!(!replied);
+}
+
+/// The gateway says more after the end of the reply, and the history is read: neither is waited for.
+#[test]
+fn the_status_line_goes_and_its_steps_stand_over_the_line_of_the_failure_at_once() {
+    let (gateway, harness, submission) = running();
+    hold_the_history(&gateway);
+    runs_a_command(&gateway);
+
+    completes_with_error(&gateway, &submission, surface("billing"), None);
+
+    let why = "failed: Anthropic has no quota left";
+    lines(&harness, &["user: Go.", "worked: 1", why]);
+    assert_eq!(status(&harness, CHAT_ID), None);
+}
+
+#[test]
+fn the_status_line_stays_over_a_failed_turn_for_the_queued_message_that_runs_next() {
+    let (gateway, harness, submission) = running();
+    harness.core.queue(CHAT_ID.into(), "Then.".into()).unwrap();
+    assert_eq!(gateway.called("prompt.submit")["queued"], true);
+    hold_the_history(&gateway);
+    runs_a_command(&gateway);
+
+    completes_with_error(&gateway, &submission, surface("billing"), None);
+
+    let why = "failed: Anthropic has no quota left";
+    lines(&harness, &["user: Go.", "worked: 1", why]);
+    let line = harness.conversation(CHAT_ID).status.expect("a status line");
+    // It is the line of what comes: the steps of the turn that failed are not on it.
+    assert_eq!((line.text.as_str(), line.steps.len()), ("Working", 0));
 }
 
 #[test]
