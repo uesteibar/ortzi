@@ -56,6 +56,10 @@ internal interface CoreClient : PictureSource {
     /** From any thread: pictures are not read on the worker, behind what it has to do. */
     override fun picture(id: String): PictureContent
 
+    /** From a thread of its own: it blocks until the file is whole. */
+    fun getFile(conversationId: String, itemId: String, fileId: String, path: String)
+    fun stopFile(fileId: String)
+    fun showPicture(conversationId: String, itemId: String, fileId: String)
     fun wake()
     fun pause()
     fun resume()
@@ -127,6 +131,11 @@ internal class RealCoreClient(
     private val raw: OrtziCore,
 ) : CoreClient {
     override fun picture(id: String): PictureContent = raw.picture(id)
+    override fun getFile(conversationId: String, itemId: String, fileId: String, path: String) =
+        raw.getFile(conversationId, itemId, fileId, path)
+    override fun stopFile(fileId: String) = raw.stopFile(fileId)
+    override fun showPicture(conversationId: String, itemId: String, fileId: String) =
+        raw.showPicture(conversationId, itemId, fileId)
     override fun wake() = raw.wake()
     override fun pause() = raw.pause()
     override fun resume() = raw.resume()

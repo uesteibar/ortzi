@@ -90,7 +90,9 @@ import androidx.compose.ui.graphics.shadow.Shadow
 import androidx.compose.ui.input.key.onPreInterceptKeyBeforeSoftKeyboard
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.layout
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
@@ -159,6 +161,7 @@ import uniffi.ortzi_core.FileRef
 import uniffi.ortzi_core.Item
 import uniffi.ortzi_core.ItemBody
 import uniffi.ortzi_core.ModelOption
+import uniffi.ortzi_core.Part
 import uniffi.ortzi_core.PlaceRef
 import uniffi.ortzi_core.Queue
 import uniffi.ortzi_core.Request
@@ -308,6 +311,41 @@ fun ChatScreen(
     val onHoldStep = {
         pinnedToBottom = false
         pinOnceOpen()
+    }
+
+    var listPlace by remember { mutableStateOf<LayoutCoordinates?>(null) }
+    // A picture gets its size, or a file turns out to be gone, while he reads. The list keeps the
+    // lower end of an item, so what he sees over that place would go up: it stays. Under the last
+    // line he looks at the end, which stays by itself.
+    val onGrow = { place: LayoutCoordinates?, by: Int ->
+        val list = listPlace?.takeIf { it.isAttached }
+        val over = list != null && place?.isAttached == true &&
+            list.localPositionOf(place, Offset(0f, place.size.height.toFloat())).y <= 0f
+        val count = latestPendingSends.size + (if (latestHasStatus) 1 else 0) + latestItems.size
+        // With another number of items the places of the last layout do not count. An older page
+        // that is on its way has one of its own.
+        val same = listState.layoutInfo.totalItemsCount - count in 0..1
+        if (!pinnedToBottom && !over && same) {
+            if (listState.isScrollInProgress) {
+                listState.dispatchRawDelta(by.toFloat())
+            } else {
+                listState.requestScrollToItem(
+                    listState.firstVisibleItemIndex,
+                    listState.firstVisibleItemScrollOffset + by,
+                )
+            }
+        }
+    }
+    val latestOnGrow by rememberUpdatedState(onGrow)
+    val files = state.files
+    val acts = remember(conversation.id, files) {
+        MessageActs(
+            conversationId = conversation.id,
+            files = files,
+            show = { state.viewed = it },
+            load = { itemId, fileId -> state.showPicture(conversation.id, itemId, fileId) },
+            grow = { place, by -> latestOnGrow(place, by) },
+        )
     }
 
     val showGoToBottom by remember(conversation.id) {
@@ -605,6 +643,7 @@ fun ChatScreen(
                 verticalArrangement = Arrangement.Top,
                 modifier = Modifier
                     .fillMaxSize()
+                    .onGloballyPositioned { listPlace = it }
                     .graphicsLayer { alpha = if (initialPositioned) 1f else 0f }
                     .testTag("transcript_list"),
                 contentPadding = PaddingValues(top = 4.dp, bottom = 24.dp),
@@ -694,6 +733,7 @@ fun ChatScreen(
                             }
                             CompositionLocalProvider(
                                 LocalSaidMarks provides saidMarks.takeIf { item.id == sought?.itemId },
+                                LocalMessageActs provides acts,
                             ) {
                                 TranscriptRow(
                                     item = item,
@@ -1186,7 +1226,7 @@ private fun TranscriptRow(
                                 .testTag("reply_to_${item.id}"),
                         )
                     }
-                    MarkdownReply(markdown = body.markdown)
+                    Said(item.id, body.markdown, body.parts, margin = TRANSCRIPT_MARGIN)
                 }
                 if (drag.showsTime) {
                     MessageGutterTime(
@@ -1210,6 +1250,7 @@ private fun TranscriptRow(
             label = AnnotatedString("Message from ${body.from}"),
             fontSize = 12.5.sp,
             markdown = body.markdown,
+            parts = body.parts,
         )
 
         // A command that the gateway answered itself: what he typed and the first line of it.
@@ -1227,6 +1268,7 @@ private fun TranscriptRow(
             },
             fontSize = 14.sp,
             markdown = body.markdown,
+            parts = body.parts,
         )
     }
 }
@@ -1241,6 +1283,7 @@ private fun QuietLine(
     label: AnnotatedString,
     fontSize: TextUnit,
     markdown: String,
+    parts: List<Part>,
 ) {
     val chevronRotation by animateFloatAsState(
         targetValue = if (open) 90f else 0f,
@@ -1293,7 +1336,7 @@ private fun QuietLine(
                     .padding(horizontal = 14.dp, vertical = 12.dp)
                     .testTag("${tag}_body_${item.id}"),
             ) {
-                MarkdownReply(markdown = markdown, surface = OrtziColors.Sunk)
+                Said(item.id, markdown, parts, margin = 14.dp, surface = OrtziColors.Sunk)
             }
         }
     }
@@ -1539,6 +1582,15 @@ private fun TranscriptUserFiles(
     maxWidth: Dp,
 ) {
     val imageMaxWidth = if (maxWidth < 240.dp) maxWidth else 240.dp
+    val acts = LocalMessageActs.current
+    fun pictureOf(file: FileRef) = file.image?.takeIf { file.kind == FileKind.IMAGE }
+    val pictures = files.filter { pictureOf(it) != null }
+    val places = remember { Places() }.apply { room = maxWidth }
+    places.Hold {
+        files.map { file ->
+            pictureOf(file)?.let { heightOfChatPicture(it, imageMaxWidth) } ?: CHIP_HEIGHT
+        }
+    }
     Column(
         horizontalAlignment = Alignment.End,
         verticalArrangement = Arrangement.spacedBy(6.dp),
@@ -1546,31 +1598,33 @@ private fun TranscriptUserFiles(
     ) {
         files.forEachIndexed { index, file ->
             val chip = @Composable {
-                TranscriptFileChip(
-                    name = file.name,
-                    sizeBytes = file.sizeBytes?.toLong(),
-                    isImage = file.kind == FileKind.IMAGE,
-                    maxWidth = maxWidth,
-                    modifier = Modifier.testTag("transcript_file_chip_${itemId}_$index"),
-                )
+                FileChip(itemId, file, Modifier.testTag("transcript_file_chip_${itemId}_$index"))
             }
-            val image = file.image?.takeIf { file.kind == FileKind.IMAGE }
-            if (image != null) {
+            val image = pictureOf(file)
+            Box(modifier = places.at(index).widthIn(max = maxWidth)) {
+                if (image == null) {
+                    chip()
+                    return@Box
+                }
                 ChatPicture(
                     image = image,
                     name = file.name,
                     maxWidth = imageMaxWidth,
-                    modifier = Modifier.testTag("transcript_file_image_${itemId}_$index"),
+                    modifier = Modifier
+                        .testTag("transcript_file_image_${itemId}_$index")
+                        .clip(RoundedCornerShape(OrtziRadii.Bubble))
+                        .clickable(onClickLabel = "Open", role = Role.Button) {
+                            acts.show(Viewed(acts.conversationId, itemId, pictures, pictures.indexOf(file)))
+                        },
                     standIn = sentPictures[sentKey(file.name, file.sizeBytes?.toLong())],
                     unread = chip,
                 )
-            } else {
-                chip()
             }
         }
     }
 }
 
+/** A file on its way to the gateway. Once it is there it is a [FileChip]. */
 @Composable
 private fun TranscriptFileChip(
     name: String,
@@ -1578,44 +1632,12 @@ private fun TranscriptFileChip(
     isImage: Boolean,
     maxWidth: Dp,
     modifier: Modifier = Modifier,
-) {
-    Row(
-        modifier = modifier
-            .widthIn(max = maxWidth)
-            .clip(RoundedCornerShape(OrtziRadii.R3))
-            .background(OrtziColors.Sunk)
-            .padding(horizontal = 12.dp, vertical = 9.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(9.dp),
-    ) {
-        OrtziIcon(
-            resId = if (isImage) R.drawable.ic_image else R.drawable.ic_file_text,
-            contentDescription = null,
-            size = 18.dp,
-            tint = OrtziColors.Ink2,
-        )
-        Column(modifier = Modifier.weight(1f, fill = false)) {
-            Text(
-                text = name,
-                fontSize = 14.sp,
-                lineHeight = 19.sp,
-                fontWeight = OrtziWeights.Medium,
-                color = OrtziColors.Ink,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-            if (sizeBytes != null) {
-                Text(
-                    text = AttachmentPolicy.formatFileSize(sizeBytes),
-                    fontSize = 12.sp,
-                    lineHeight = 16.sp,
-                    color = OrtziColors.Ink3,
-                    maxLines = 1,
-                )
-            }
-        }
-    }
-}
+) = Chip(
+    icon = if (isImage) R.drawable.ic_image else R.drawable.ic_file,
+    name = name,
+    small = sizeBytes?.let(AttachmentPolicy::formatFileSize),
+    modifier = modifier.widthIn(max = maxWidth),
+)
 
 @Composable
 internal fun rememberVoiceMicStarter(

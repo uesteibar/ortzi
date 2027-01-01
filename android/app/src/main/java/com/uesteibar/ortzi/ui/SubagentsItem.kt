@@ -139,7 +139,7 @@ internal fun SubagentsItem(
             Column {
                 body.subagents.forEach { one ->
                     key(one.id) {
-                        SubagentRow(one, nowMs, one.id in open, onToggle = { onToggle(one.id) })
+                        SubagentRow(itemId, one, nowMs, one.id in open, onToggle = { onToggle(one.id) })
                     }
                 }
             }
@@ -230,7 +230,13 @@ internal fun Fold(open: Boolean, onResize: () -> Unit, content: @Composable () -
 }
 
 @Composable
-private fun SubagentRow(subagent: Subagent, nowMs: Long, open: Boolean, onToggle: () -> Unit) {
+private fun SubagentRow(
+    itemId: String,
+    subagent: Subagent,
+    nowMs: Long,
+    open: Boolean,
+    onToggle: () -> Unit,
+) {
     val state = subagent.state
     val end = subagent.endedMs ?: nowMs.takeIf { state == SubagentState.RUNNING }
     val time = end?.let { Formatting.formatElapsed(subagent.startedMs, it) }
@@ -296,7 +302,7 @@ private fun SubagentRow(subagent: Subagent, nowMs: Long, open: Boolean, onToggle
         ) {
             val found = subagent.found
             if (found != null) {
-                MarkdownReply(markdown = found, surface = OrtziColors.Sunk)
+                Said(itemId, found, subagent.parts, margin = 14.dp, surface = OrtziColors.Sunk)
             } else {
                 SelectionContainer {
                     Text(
