@@ -2,26 +2,29 @@
 // calls and one event for the pushes.
 import { invoke } from '@tauri-apps/api/core';
 import { listen, type UnlistenFn } from '@tauri-apps/api/event';
-import { CoreError, reasonOf, type CoreTransport, type Failure } from './transport';
+import { CoreError, reasonOf, type CoreTransport, type Failure, type FileAct } from './transport';
 import type { Call, Push } from './types';
 
 /** The names in `desktop/app`. */
 const CALL_COMMAND = 'core_call';
+const FILE_COMMANDS: Record<FileAct, string> = { open: 'open_file', save: 'save_file' };
 const PUSH_EVENT = 'core-push';
 
 export function tauriTransport(): CoreTransport & { stop(): Promise<void> } {
   let listening: Promise<UnlistenFn> | null = null;
 
-  async function call(request: Call): Promise<unknown> {
+  async function ask(command: string, params: Record<string, unknown>): Promise<unknown> {
     try {
-      return await invoke(CALL_COMMAND, { call: request });
+      return await invoke(command, params);
     } catch (failure) {
       throw new CoreError(reasonOf(failure as Failure));
     }
   }
+  const call = (request: Call) => ask(CALL_COMMAND, { call: request });
 
   return {
     call,
+    file: async (act, of) => void (await ask(FILE_COMMANDS[act], { ...of })),
     start(handlers) {
       listening = listen<Push>(PUSH_EVENT, (event) => handlers.push(event.payload));
       void listening.then(async () => {

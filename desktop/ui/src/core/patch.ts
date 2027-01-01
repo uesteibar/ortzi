@@ -30,18 +30,23 @@ function joined(steps: readonly Step[], changed: readonly Step[]): Step[] {
   return next;
 }
 
+/** A reply that grows at its end: what stands before its last words stays as it is. */
+function grown({ body, ...item }: Item, text: string): Item {
+  if (body.type !== 'reply') return { ...item, body };
+  const last = body.parts.at(-1);
+  const parts =
+    last?.type === 'markdown'
+      ? body.parts.with(-1, { ...last, text: last.text + text })
+      : body.parts;
+  return { ...item, body: { ...body, markdown: body.markdown + text, parts } };
+}
+
 function changed(held: Conversation, change: Change): Partial<Conversation> {
   switch (change.type) {
     case 'itemAdded':
       return { items: [...held.items, change.item] };
     case 'textAppended':
-      return {
-        items: replace(held.items, change.itemId, (item) =>
-          item.body.type === 'reply'
-            ? { ...item, body: { ...item.body, markdown: item.body.markdown + change.text } }
-            : item,
-        ),
-      };
+      return { items: replace(held.items, change.itemId, (item) => grown(item, change.text)) };
     case 'itemReplaced':
       return { items: replace(held.items, change.item.id, () => change.item) };
     case 'itemsInserted': {

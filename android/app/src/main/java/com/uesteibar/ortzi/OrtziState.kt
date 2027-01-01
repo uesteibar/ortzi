@@ -14,6 +14,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import kotlin.concurrent.thread
 import com.uesteibar.ortzi.ui.PictureSource
+import com.uesteibar.ortzi.ui.Viewed
 import com.uesteibar.ortzi.ui.sentKey
 import com.uesteibar.ortzi.ui.sentPictures
 import uniffi.ortzi_core.Approval
@@ -356,6 +357,11 @@ class OrtziState(
     /** Where pictures are read from: what is drawn asks again when another core is there. */
     internal val pictureSource: PictureSource?
         get() = core
+    internal var files = ChatFiles(AndroidFileHost(appContext)) { core }
+        private set
+
+    /** The pictures of a message of the open chat that he looks at, over everything else. */
+    internal var viewed: Viewed? by mutableStateOf(null)
     private var activeListener: CoreListener? = null
     private var pendingCore: CoreClient? = null
     private var pendingListener: CoreListener? = null
@@ -572,6 +578,7 @@ class OrtziState(
         network.stop()
         discardVoiceRecording()
         clearPendingSends()
+        files.close()
         closeActiveCores()
         coreWorker.shutdown()
         voiceWorker.shutdown()
@@ -607,6 +614,7 @@ class OrtziState(
         roster = null
         openConversationId = null
         conversation = null
+        viewed = null
         said = null
         sought = null
         loadingOlderConversationId = null
@@ -1362,6 +1370,7 @@ class OrtziState(
         editingQueuedId = null
         openConversationId = conversationId
         conversation = null
+        viewed = null
         sought = null
         consumeShareInto(conversationId)
         if (snackbar?.undoConversationId == null) {
@@ -1395,6 +1404,15 @@ class OrtziState(
                 }
             }
         }
+    }
+
+    /** He wants a picture that is not here: one of the web, or one that did not come. */
+    fun showPicture(conversationId: String, itemId: String, fileId: String) =
+        enqueueIntent { it.showPicture(conversationId, itemId, fileId) }
+
+    internal fun useFileHostForTest(host: FileHost) {
+        files.close()
+        files = ChatFiles(host) { core }
     }
 
     /**
@@ -1455,6 +1473,7 @@ class OrtziState(
         editingQueuedId = null
         openConversationId = null
         conversation = null
+        viewed = null
         sought = null
         closedForBackground = false
         if (snackbar?.undoConversationId == null) {

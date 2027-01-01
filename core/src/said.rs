@@ -433,7 +433,7 @@ fn closing(text: &str, marks: &str) -> Option<usize> {
 }
 
 /// The words of the link that `text` starts with, `[words](address)`, and how long all of it is.
-fn link(text: &str) -> Option<(&str, usize)> {
+pub(crate) fn link(text: &str) -> Option<(&str, usize)> {
     let mut open: VecDeque<usize> = VecDeque::new();
     let end = text.char_indices().find_map(|(at, c)| {
         match c {

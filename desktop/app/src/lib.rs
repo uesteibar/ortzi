@@ -3,6 +3,7 @@
 //! The IPC carries the JSON of `docs/seam.md`: one command for calls, one event for pushes. The
 //! `session_` commands open and close the core; they are not part of that protocol.
 
+pub mod files;
 pub mod frame;
 pub mod links;
 pub mod menu;
@@ -122,6 +123,8 @@ fn commands<R: Runtime>(builder: Builder<R>) -> Builder<R> {
         session_demo,
         session_leave,
         links::open_link,
+        files::open_file,
+        files::save_file,
         updates::app_about,
         #[cfg(feature = "updater")]
         updates::release::update_check,
@@ -146,6 +149,7 @@ pub fn run() -> tauri::Result<()> {
         .manage(Browser::system())
         .setup(|app| {
             frame::hold_minimum(app)?;
+            app.manage(files::Files::system(app.path())?);
             let folder = app.path().app_config_dir()?;
             let vault = Vault::new(folder, Box::new(Keychain));
             let session = Session::new(vault, emitter(app.handle().clone()));
@@ -158,6 +162,7 @@ pub fn run() -> tauri::Result<()> {
 
 #[cfg(test)]
 mod tests {
+    use std::path::{Path, PathBuf};
     use std::sync::Mutex;
     use std::sync::mpsc::{Receiver, Sender, channel};
     use std::time::Duration;
@@ -172,6 +177,7 @@ mod tests {
     use tauri::{App, Listener, Manager, WebviewWindow, WebviewWindowBuilder};
 
     use super::*;
+    use crate::files::Files;
     use crate::vault::Vault;
     use crate::vault::tests::{Fake, folder};
 
@@ -219,27 +225,63 @@ mod tests {
         release
     }
 
-    struct Window {
+    pub(crate) struct Window {
         app: App<MockRuntime>,
         webview: WebviewWindow<MockRuntime>,
         pushes: Receiver<Value>,
         /// The pages that the window asked the system's browser to show.
         opened: Receiver<String>,
+        /// What the system was asked to do with files: "mark" or "show".
+        pub(crate) acts: Receiver<(&'static str, PathBuf)>,
+        pub(crate) cache: PathBuf,
+        pub(crate) downloads: PathBuf,
+    }
+
+    /// The system without its apps. `marks`: whether it can mark a file.
+    fn system(
+        cache: &Path,
+        downloads: &Path,
+        marks: bool,
+    ) -> (Files, Receiver<(&'static str, PathBuf)>) {
+        let (done, acts) = channel();
+        let marked = done.clone();
+        let files = Files::new(
+            cache.to_owned(),
+            downloads.to_owned(),
+            move |path| {
+                if !marks {
+                    return Err(std::io::ErrorKind::Unsupported.into());
+                }
+                let _ = marked.send(("mark", path.to_owned()));
+                Ok(())
+            },
+            move |path| {
+                let _ = done.send(("show", path.to_owned()));
+                Ok(())
+            },
+        );
+        (files, acts)
     }
 
     impl Window {
         fn new() -> Self {
-            Self::with(Slow::default())
+            Self::with(Slow::default(), true)
         }
 
         fn demo_that_can_be_slow() -> (Self, Slow) {
             let slow = Slow::default();
-            let window = Self::with(slow.clone());
+            let window = Self::with(slow.clone(), true);
             window.invoke("session_demo", json!({})).unwrap();
             (window, slow)
         }
 
-        fn with(slow: Slow) -> Self {
+        pub(crate) fn demo_without_marks() -> Self {
+            let window = Self::with(Slow::default(), false);
+            window.invoke("session_demo", json!({})).unwrap();
+            window
+        }
+
+        fn with(slow: Slow, marks: bool) -> Self {
             let app = commands(mock_builder())
                 .build(mock_context(noop_assets()))
                 .unwrap();
@@ -255,6 +297,9 @@ mod tests {
                 let _ = show.send(url.to_string());
                 Ok(())
             }));
+            let (cache, downloads) = (folder(), folder());
+            let (files, acts) = system(&cache, &downloads, marks);
+            app.manage(files);
             let (sender, pushes) = channel();
             app.listen_any(PUSH_EVENT, move |event| {
                 let _ = sender.send(serde_json::from_str(event.payload()).unwrap());
@@ -267,10 +312,13 @@ mod tests {
                 webview,
                 pushes,
                 opened,
+                acts,
+                cache,
+                downloads,
             }
         }
 
-        fn demo() -> Self {
+        pub(crate) fn demo() -> Self {
             let window = Self::new();
             window.invoke("session_demo", json!({})).unwrap();
             window
@@ -288,7 +336,7 @@ mod tests {
             }
         }
 
-        fn invoke(&self, command: &str, arguments: Value) -> Result<Value, Value> {
+        pub(crate) fn invoke(&self, command: &str, arguments: Value) -> Result<Value, Value> {
             let request = Self::request(command, arguments);
             get_ipc_response(&self.webview, request).map(|body| body.deserialize().unwrap())
         }
@@ -309,7 +357,7 @@ mod tests {
             answers
         }
 
-        fn call(&self, call: &Value) -> Result<Value, Value> {
+        pub(crate) fn call(&self, call: &Value) -> Result<Value, Value> {
             self.invoke("core_call", json!({ "call": call }))
         }
 

@@ -3,6 +3,8 @@
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
+use crate::chat_files;
+use crate::held::Held;
 use crate::picture::Picture;
 use crate::project;
 use crate::quota::Quotas;
@@ -126,8 +128,6 @@ pub(crate) struct Conv {
     pub subagents_run: bool,
     /// Its marks are the ones that were kept on the device: the gateway has not said them yet.
     pub unsaid: bool,
-    /// The content of the pictures of its messages, by id. It goes with the conversation.
-    pub pictures: HashMap<String, Arc<Picture>>,
 }
 
 impl Conv {
@@ -265,6 +265,8 @@ pub(crate) struct World {
     /// The bots that he pinned, in his order. It may name bots that are not there.
     pub pinned: Vec<String>,
     pub projects: Vec<Project>,
+    /// The content of the pictures of the messages.
+    pub held: Held,
     pub convs: Vec<Conv>,
     /// Every model that is known by name.
     pub models: Vec<Model>,
@@ -361,21 +363,18 @@ impl World {
         self.convs.iter().find(|c| c.id == id)
     }
 
-    /// The picture that a bot or a conversation holds by this id.
-    pub fn picture(&self, id: &str) -> Option<Arc<Picture>> {
-        let bots = self.bots.iter().filter_map(|b| b.picture.as_ref());
-        let shown = { bots }.find(|p| p.id == id);
-        shown
-            .or_else(|| self.convs.iter().find_map(|c| c.pictures.get(id)))
-            .cloned()
+    /// The picture of a bot or of a message by this id, if its content is held.
+    pub fn picture(&mut self, id: &str) -> Option<Arc<Picture>> {
+        let mut bots = self.bots.iter().filter_map(|b| b.picture.as_ref());
+        let shown = bots.find(|p| p.id == id).cloned();
+        shown.or_else(|| self.held.get(id))
     }
 
-    /// Holds a picture for a conversation. Equal pictures are held once.
-    pub fn hold(&mut self, conversation_id: &str, picture: Arc<Picture>) {
-        let picture = self.picture(&picture.id).unwrap_or(picture);
-        if let Some(conv) = self.conv_mut(conversation_id) {
-            conv.pictures.insert(picture.id.clone(), picture);
-        }
+    /// Lets go of the pictures that no conversation shows any more.
+    pub fn drop_pictures(&mut self) {
+        let items = self.convs.iter().flat_map(|conv| &conv.items);
+        let shown = items.flat_map(chat_files::images_of).collect();
+        self.held.keep_only(&shown);
     }
 
     pub fn conv_mut(&mut self, id: &str) -> Option<&mut Conv> {

@@ -52,7 +52,7 @@ test('a reply to another bot says so above it, and shows whole', async ({ app })
 const reply = (id: string, markdown: string): Item => ({
   id,
   timeMs: 0,
-  body: { type: 'reply', markdown, streaming: false, to: null },
+  body: { type: 'reply', markdown, streaming: false, to: null, parts: [] },
 });
 
 // The fixture's line is far from the newest message, so the test hands the page one near it.
@@ -69,7 +69,11 @@ test('a line that opens at the newest message stays where it is, however long it
       const sent = JSON.parse(String(message)) as Push;
       if (!('event' in sent) || sent.event !== 'conversation') return socket.send(message);
       const before = Array.from({ length: 30 }, (_, i) => reply(`r${i}`, `Short reply ${i}.`));
-      const peer: Item = { id: 'peer', timeMs: 0, body: { type: 'peer', from: 'Juno', markdown: long } };
+      const peer: Item = {
+        id: 'peer',
+        timeMs: 0,
+        body: { type: 'peer', from: 'Juno', markdown: long, parts: [] },
+      };
       const items = [...before, peer, reply('last', 'Noted.')];
       socket.send(
         JSON.stringify({ ...sent, payload: { ...sent.payload, items, firstNewItemId: null } }),

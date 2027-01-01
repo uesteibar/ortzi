@@ -138,6 +138,9 @@ enum Command {
         /// 0 takes a free port.
         #[arg(long)]
         port: u16,
+        /// Where the files go that a page saves. Without it, a folder among the temporary ones.
+        #[arg(long)]
+        files: Option<PathBuf>,
     },
 }
 
@@ -244,7 +247,7 @@ async fn main() -> ExitCode {
             },
         ),
         Command::Send { id, text } => send(&backend, id, text),
-        Command::Serve { port } => serve::serve(port, |hub| backend.open(hub)).await,
+        Command::Serve { port, files } => serve::serve(port, files, |hub| backend.open(hub)).await,
     };
     match result {
         Ok(()) => ExitCode::SUCCESS,

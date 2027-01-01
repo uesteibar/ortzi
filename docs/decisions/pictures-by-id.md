@@ -11,8 +11,8 @@ contract. Here is why.
 - **The size is read from the head of the file,** with the turn of the EXIF of a JPEG, and nothing
   is decoded. A file that does not say its size is not shown; it keeps its name. Only PNG, JPEG,
   GIF and WebP are pictures now: before, any `data:image/` that the gateway served was passed on.
-- **The core holds what a bot or a conversation shows,** and drops it with them. It has no limit of
-  its own: an open chat with ten photos of 4 MB holds 40 MB.
+- **The core holds what a bot or a conversation shows,** and drops it with them. It had no limit of
+  its own: an open chat with ten photos of 4 MB held 40 MB. (Changed: `bot-files.md` has the limit.)
 - **A chat that is let go drops its pictures too,** and what it knew of the files, so opening it
   asks the gateway again. A file that this device sent then shows as after a restart, from its
   stored path.

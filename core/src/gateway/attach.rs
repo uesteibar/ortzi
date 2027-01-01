@@ -13,12 +13,12 @@ use base64::engine::general_purpose::STANDARD;
 use super::words::{whole_reference, whole_value, without_added};
 use crate::OrtziError;
 use crate::backend::{Attached, Carried};
+use crate::chat_files::id_of;
 use crate::files::{self, SHOWN_IMAGE_BYTES};
 use crate::picture::Picture;
 use crate::view::{Attachment, FileKind, FileRef};
 
 pub(super) const IMAGE_UPLOAD_PATH: &str = "api/chat/image-upload";
-pub(super) const READ_PATH: &str = "api/fs/read-data-url";
 
 const FILE_MARK: &str = "@file:";
 const IMAGE_MARK: &str = "@image:";
@@ -32,23 +32,6 @@ const CAPTIONS: [&str; 2] = [
 /// What the gateway puts before the name of an uploaded picture: `dashboard_<day>_<time>_<hex>_`.
 const UPLOADED: &str = "dashboard_";
 const UPLOADED_PARTS: [usize; 3] = [8, 6, 8];
-const UNKNOWN_TYPE: &str = "application/octet-stream";
-const TYPES: [(&str, &str); 14] = [
-    ("png", "image/png"),
-    ("jpg", "image/jpeg"),
-    ("jpeg", "image/jpeg"),
-    ("gif", "image/gif"),
-    ("webp", "image/webp"),
-    ("heic", "image/heic"),
-    ("svg", "image/svg+xml"),
-    ("pdf", "application/pdf"),
-    ("txt", "text/plain"),
-    ("md", "text/markdown"),
-    ("csv", "text/csv"),
-    ("html", "text/html"),
-    ("json", "application/json"),
-    ("zip", "application/zip"),
-];
 
 /// A file on its way to the gateway.
 pub(super) struct Upload {
@@ -113,11 +96,14 @@ impl Named {
             FileKind::File
         };
         FileRef {
-            mime_type: type_of(&name).to_string(),
+            id: id_of(self.key()),
+            mime_type: files::type_of(&name).to_string(),
+            opens: files::opens(&name),
             name,
             kind,
             size_bytes: None,
             image: None,
+            gone: None,
         }
     }
 }
@@ -262,14 +248,6 @@ fn name_of(path: &str) -> String {
         })
     });
     files::shown_name(uploaded.unwrap_or(base))
-}
-
-fn type_of(name: &str) -> &'static str {
-    let extension = name.rsplit_once('.').map(|(_, e)| e.to_ascii_lowercase());
-    let known = TYPES
-        .iter()
-        .find(|(known, _)| Some(*known) == extension.as_deref());
-    known.map_or(UNKNOWN_TYPE, |(_, mime)| mime)
 }
 
 /// The picture that the gateway served, if it is one that a message can show.

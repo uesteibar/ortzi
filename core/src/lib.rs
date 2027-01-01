@@ -8,12 +8,16 @@ use ts_rs::TS;
 
 mod backend;
 pub mod bridge;
+mod chat_files;
 mod clock;
 mod files;
 mod finder;
 mod fixture;
 mod gateway;
 mod handle;
+mod held;
+pub mod keep;
+mod parts;
 mod patch;
 mod picture;
 mod project;
