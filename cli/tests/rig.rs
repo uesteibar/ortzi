@@ -1217,6 +1217,14 @@ async fn a_session_of_a_rig_gateway_is_pinned_archived_opened_and_restored() {
         .await;
 }
 
+/// Something follows his message. The message alone can show before the status of its turn does,
+/// and what is sent then steers that turn.
+fn answered(shell: &Shell, id: &str, text: &str) -> bool {
+    let (lines, his) = (shell.lines(id), format!("user: {text}"));
+    let at = lines.iter().rposition(|line| *line == his);
+    at.is_some_and(|at| lines.len() > at + 1)
+}
+
 /// The conversations in which the gateway finds the words, each with whose the message is and the
 /// line that shows, once it has answered.
 async fn said(shell: &mut Shell, query: &str) -> Vec<(String, bool, String)> {
@@ -1270,9 +1278,10 @@ async fn what_was_said_is_found_on_a_rig_gateway_and_opens_at_its_message() {
                 .until("the turn before", |s| over(s.conversation(id)))
                 .await;
             shell.intent("send", id, json!({"text": text})).await;
-            let began = |s: &Shell| s.lines(id).contains(&format!("user: {text}"));
             shell
-                .until("the turn", |s| began(s) && over(s.conversation(id)))
+                .until("the turn", |s| {
+                    answered(s, id, text) && over(s.conversation(id))
+                })
                 .await;
         }
     }
