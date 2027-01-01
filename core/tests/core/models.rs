@@ -38,6 +38,15 @@ fn names(list: &ModelList) -> Vec<&str> {
     models.map(|m| m.name.as_str()).collect()
 }
 
+/// The providers of a list, each with the names under it.
+fn grouped(list: &ModelList) -> Vec<(&str, Vec<&str>)> {
+    let named = list.groups.iter().map(|g| {
+        let names = g.models.iter().map(|m| m.name.as_str());
+        (g.provider.as_str(), names.collect())
+    });
+    named.collect()
+}
+
 /// `m00`, `m01`, and so on.
 fn numbered(count: usize) -> Vec<String> {
     (0..count).map(|n| format!("m{n:02}")).collect()
@@ -84,11 +93,37 @@ fn every_model_of_a_long_provider_is_listed_and_found() {
         let found = harness
             .core
             .models(query.to_string(), Some("alpha".into()), None, false, None);
-        let found = found.matches.into_iter().map(|m| m.name);
+        let found = names(&found).into_iter().map(String::from);
         found.collect::<Vec<_>>()
     };
     assert_eq!(search("m55"), ["m55"]);
     assert_eq!(search("lab/c"), ["lab/c"]);
+}
+
+#[test]
+fn a_search_is_under_the_providers_of_the_list_in_their_order() {
+    let providers = json!([
+        {"slug": "zed", "name": "Zed", "models": ["sonnet", "opus-2"]},
+        {"slug": "bare", "name": "Bare", "models": ["haiku"]},
+        {"slug": "amp", "name": "Amp", "models": ["opus-1"]},
+    ]);
+    // The bot uses a model that the gateway does not list.
+    let gateway = FakeGateway::start(offering(providers, "zed", "my-own"));
+    let harness = choosing(&gateway);
+    let search = |query: &str, all: bool| {
+        let bot = Some("alpha".into());
+        harness.core.models(query.into(), bot, None, all, None)
+    };
+
+    // A provider with no match is not there. In "Edit list" the search is the same.
+    let expected = [("Zed", vec!["opus-2"]), ("Amp", vec!["opus-1"])];
+    assert_eq!(grouped(&search("opus", false)), expected);
+    assert_eq!(grouped(&search("opus", true)), expected);
+    // Its one match came after those of the others, and its provider stays in its place.
+    let expected = [("Zed", vec!["my-own"]), ("Amp", vec!["opus-1"])];
+    assert_eq!(grouped(&search("m", false)), expected);
+    // The provider's name finds its models.
+    assert_eq!(grouped(&search("amp", false)), [("Amp", vec!["opus-1"])]);
 }
 
 #[test]
@@ -278,7 +313,8 @@ fn the_list_that_he_keeps_holds_those_and_the_model_of_the_conversation() {
     let expected = ["a1", "a2", "a3", "a4", "a5", "b1", "b2", "b3", "b4", "b5"];
     assert_eq!(names(&all), expected);
     let found = core.models("a2".into(), Some("alpha".into()), None, false, None);
-    let found: Vec<_> = found.matches.iter().map(|m| (&*m.name, m.kept)).collect();
+    let found = found.groups.iter().flat_map(|g| &g.models);
+    let found: Vec<_> = found.map(|m| (&*m.name, m.kept)).collect();
     assert_eq!(found, [("a2", false)]);
 }
 

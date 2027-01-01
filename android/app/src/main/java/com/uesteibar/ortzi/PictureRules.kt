@@ -20,18 +20,11 @@ sealed interface PicturePlan {
     data class Convert(val width: Int, val height: Int, val mayKeepTransparency: Boolean) : PicturePlan
 }
 
-/** What a message takes of what was added to it. */
-data class Capped<T>(val files: List<T>, val dropped: Boolean)
-
 object PictureRules {
     const val MAX_SIDE = 2560
     const val JPEG_QUALITY = 85
     const val JPEG = "image/jpeg"
     const val PNG = "image/png"
-
-    /** The core's limit and its words (`core/src/files.rs`). */
-    const val MOST_FILES = 10
-    const val TOO_MANY_FILES = "A message takes at most $MOST_FILES files"
 
     private const val GIF = "image/gif"
     private val HEIC_TYPES = setOf("image/heic", "image/heif")
@@ -83,13 +76,5 @@ object PictureRules {
         if (fits) return name
         val base = name.substringBeforeLast('.').ifEmpty { name }
         return "$base.${if (mimeType == PNG) "png" else "jpg"}"
-    }
-
-    fun roomLeft(held: Int): Int = (MOST_FILES - held).coerceAtLeast(0)
-
-    /** [held] stays whole, and takes of [added] what it has room for. */
-    fun <T> capped(held: List<T>, added: List<T>): Capped<T> {
-        val room = roomLeft(held.size)
-        return Capped(held + added.take(room), dropped = added.size > room)
     }
 }

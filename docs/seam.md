@@ -222,7 +222,8 @@ start, and never edits it.
 - `models` without a query: `groups` holds the models that he keeps and the model in use (that of
   the `conversationId`, or `inUse` for a draft), in the gateway's order. A group with no model is
   left out. With `all: true` it holds every model that the gateway offers this bot, for "Edit list".
-  With a query, `matches` searches every one of them, kept or not.
+  With a query, `groups` holds those of every one of them, kept or not, that match, whatever `all`
+  is. The providers have the same order with and without a query.
 - `ModelOption.kept` says whether the model is on the list. `lastEffort` is the effort that he last
   used with it, null when there is none or the model does not offer that level any more.
   `startEffort` is what a new session with it starts with: `lastEffort`, else the usual one; null
@@ -289,8 +290,8 @@ no rule of its own.
 | `statusChanged`, `queueChanged`, `requestChanged`, `composerChanged`, `archiveChanged` | replace that field |
 
 `came` names the rows that came while the conversation is open: his message sent from this device
-(a steer too), the receipt of his answer here and the "Worked" line of a turn that ends. They move in as they come; every other
-row, and all of an opening snapshot, is history and stands still. A shell moves a row once, the
+(a steer too), the receipt of his answer here and the "Worked" or "Failed" line of a turn that ends.
+They move in as they come; every other row, and all of an opening snapshot, is history and stands still. A shell moves a row once, the
 first time it draws it.
 
 A patch never removes or moves an item: when that happens, a new `conversation` snapshot comes

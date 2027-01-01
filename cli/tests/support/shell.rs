@@ -234,6 +234,7 @@ pub fn lines(conversation: &Conversation) -> Vec<String> {
             format!("{verb}: {}", markdown.trim())
         }
         ItemBody::Receipt { text } => format!("receipt: {text}"),
+        ItemBody::Failed { reason, said, .. } => format!("failed: {reason}: {said}"),
         ItemBody::Peer { from, markdown, .. } => format!("peer {from}: {markdown}"),
         ItemBody::Ran { command, line, .. } => format!("ran {command}: {line}"),
         ItemBody::Subagents { subagents, .. } => {

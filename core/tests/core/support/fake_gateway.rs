@@ -493,6 +493,22 @@ impl FakeGateway {
         }
     }
 
+    /// The names of the calls up to the next one of `method`, and what that one was given.
+    pub fn calls_to(&self, method: &str) -> (Vec<String>, Value) {
+        let deadline = Instant::now() + Duration::from_secs(10);
+        let mut before = Vec::new();
+        loop {
+            let (name, params) = self
+                .requests
+                .recv_timeout(deadline.saturating_duration_since(Instant::now()))
+                .unwrap_or_else(|_| panic!("{method} was never called"));
+            if name == method {
+                return (before, params);
+            }
+            before.push(name);
+        }
+    }
+
     /// Waits for `method` and returns all calls received before it, in order.
     pub fn called_until(&self, method: &str) -> Vec<(String, Value)> {
         let deadline = Instant::now() + Duration::from_secs(10);

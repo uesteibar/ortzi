@@ -316,6 +316,14 @@ button:disabled.gplus { cursor: default; }
 .peer-body .body code, .peer-body .body pre { background: var(--sunk2); }
 .peer-body .body pre code { background: none; }
 .answer { display: flex; flex-direction: column; gap: 4px; }
+/* A turn that failed: one line on the bot's side, which a press opens to what the provider said. */
+.failed { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; }
+.failed-line { display: inline-flex; align-items: center; gap: 5px; max-width: 100%; min-height: 24px; padding: 0 6px; border-radius: 12px; color: var(--ink3); font-size: 12.5px; line-height: 18px; text-align: left; transition: background-color var(--t1), color var(--t1); }
+.failed-line .lucide { flex: none; transition: transform 180ms var(--out); }
+.failed-line[aria-expanded="true"] .lucide:last-child { transform: rotate(90deg); }
+@media (hover: hover) { .failed-line:hover { background: var(--hov); color: var(--ink); } }
+.failed-bad { color: var(--bad); font-weight: 540; }
+.failed-said { max-width: 80%; padding: 9px 13px; border-radius: 12px; background: var(--sunk); color: var(--ink2); font-size: 12.5px; line-height: 18px; white-space: pre-wrap; overflow-wrap: anywhere; }
 .replied { margin: 0; color: var(--ink3); font-size: 12.5px; }
 /* The subagents of one place: a row for each, and over a group the line that it closes into. The
    signs stand under the start of the text. The sizes follow the text of the chat. */
@@ -394,6 +402,9 @@ button:disabled.gplus { cursor: default; }
 .sent.pending :is(.bubble, .fpic, .fchip) { opacity: .65; }
 .sent-why { margin: 0; max-width: min(78%, 560px); color: var(--ink3); font-size: 12.5px; text-align: right; }
 .sent-acts { display: flex; gap: 2px; }
+.sent-bad { color: var(--bad); font-weight: 540; }
+.unsent { display: flex; flex-direction: column; align-items: flex-end; gap: 4px; }
+.unsent > .row { align-self: stretch; }
 .waits { display: flex; flex-direction: column; gap: 18px; }
 
 /* What a turn does and did: the one status line, or the small line that stays, and the steps that
@@ -667,10 +678,9 @@ body:has(.toast) .jump { display: none; }
 .pm-search input::placeholder { color: var(--ink3); }
 .pm-list { flex: 1 1 auto; min-height: 0; overflow-y: auto; padding: 5px; scrollbar-width: thin; scrollbar-color: var(--ink4) transparent; }
 .pm-empty { padding: 14px 10px; color: var(--ink3); font-size: 13px; }
-.pm-h { padding: 10px 10px 3px; color: var(--ink3); font-size: 12px; font-weight: 480; }
-.pm-h:first-child { padding-top: 4px; }
+.pm-h { position: sticky; top: -5px; z-index: 1; padding: 10px 10px 3px; background: var(--bg); color: var(--ink3); font-size: 12px; font-weight: 480; }
 .pm { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 32px; padding: 0 10px; border-radius: 9px; font-size: 13px; text-align: left; }
-.pm .pmn { flex: 1 1 auto; }
+.pm .pmn { flex: 1 1 auto; min-width: 0; padding: 7px 0; line-height: 17px; overflow-wrap: anywhere; }
 .pm .by { flex: none; color: var(--ink3); font-size: 12.5px; }
 .pm-check { flex: none; color: var(--ink); }
 .pm:not([aria-selected="true"]) .pm-check { visibility: hidden; }

@@ -211,7 +211,6 @@ class OrtziAndroid18Test {
                         }
                         return ModelList(
                             groups = listOf(ModelGroup(id = chosen.provider, provider = chosen.provider, models = listOf(chosen))),
-                            matches = if (query.isBlank()) emptyList() else listOf(chosen),
                             efforts = listOf(Effort.LOW, Effort.MEDIUM, Effort.HIGH),
                         )
                     }

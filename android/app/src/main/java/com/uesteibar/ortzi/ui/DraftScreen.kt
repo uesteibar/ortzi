@@ -232,6 +232,7 @@ fun DraftScreen(
                             item = item,
                             onRetry = { state.retryPendingSend(item.id) },
                             onDiscard = { state.discardPendingSend(item.id) },
+                            onEdit = { state.editPendingSend(item.id) },
                         )
                     }
                 }

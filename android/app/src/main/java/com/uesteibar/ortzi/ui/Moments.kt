@@ -84,7 +84,7 @@ internal class Move(
             fade = Part(OrtziMotion.CHANGE_MS, LATE_MS), rise = 6.dp,
         )
 
-        /** The "Worked" line opens over the reply, and shows a little later. */
+        /** The "Worked" or "Failed" line of a turn that ended opens, and shows a little later. */
         val Worked = Move(
             OrtziMotion.CHANGE_MS + LATE_MS, room = Part(OrtziMotion.CHANGE_MS),
             fade = Part(OrtziMotion.CHANGE_MS, LATE_MS),

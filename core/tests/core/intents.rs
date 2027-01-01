@@ -736,8 +736,7 @@ fn a_steer_that_the_gateway_refuses_keeps_its_bubble_and_says_so() {
     let lines = [
         "user: Go.",
         "reply: First.",
-        "steer: Also this.",
-        "receipt: Not sent",
+        "steer: Also this. [not sent: Hermes refused it (nothing_to_steer)]",
     ];
     wait_for_lines(&harness, "slow", &lines);
 }

@@ -8,7 +8,7 @@ use base64::engine::general_purpose::STANDARD;
 use crate::OrtziError;
 use crate::handle::refused;
 use crate::picture::{self, Picture};
-use crate::view::{Attachment, FileKind, FileRef};
+use crate::view::{Attachment, FileKind, FileRef, FileSize, Fitting};
 
 /// A picture of at most this many bytes is shown: its content can be asked for.
 pub(crate) const SHOWN_IMAGE_BYTES: u64 = 8 * MEGABYTE as u64;
@@ -150,32 +150,74 @@ pub(crate) fn opens(name: &str) -> bool {
     type_by_ending(name).is_some()
 }
 
+/// How many files one message takes.
+#[uniffi::export]
+pub fn most_files() -> u32 {
+    MOST_FILES as u32
+}
+
+/// Refuses more files than one message takes.
+pub(crate) fn fit(count: usize) -> Result<(), OrtziError> {
+    if count > MOST_FILES {
+        return Err(refused(too_many()));
+    }
+    Ok(())
+}
+
 /// Refuses, before anything goes up, files that the gateway would not take.
 pub(crate) fn check(attachments: &[Attachment]) -> Result<(), OrtziError> {
-    if attachments.len() > MOST_FILES {
-        return Err(refused(format!(
-            "A message takes at most {MOST_FILES} files"
-        )));
-    }
+    fit(attachments.len())?;
     let mut all = 0;
     for attachment in attachments {
         let size = decoded_length(&attachment.data_base64);
-        if size > LARGEST_PICTURE && starts_as_a_picture(&attachment.data_base64) {
-            return Err(refused(format!(
-                "{} is too large: a picture may have {} MB at most",
-                shown_name(&attachment.name),
-                LARGEST_PICTURE / MEGABYTE
-            )));
+        let picture = starts_as_a_picture(&attachment.data_base64);
+        if let Some(words) = over(&attachment.name, picture, size, all) {
+            return Err(refused(words));
         }
         all += size;
     }
-    if all > LARGEST_MESSAGE {
-        return Err(refused(format!(
-            "The files are too large: one message takes {} MB at most",
-            LARGEST_MESSAGE / MEGABYTE
-        )));
-    }
     Ok(())
+}
+
+/// What a composer takes of the files that he adds to those it holds, and why it leaves the
+/// others. A picture counts as it will be sent.
+#[uniffi::export]
+pub fn fit_files(held: Vec<FileSize>, added: Vec<FileSize>) -> Fitting {
+    let size = |file: &FileSize| usize::try_from(file.size_bytes).unwrap_or(usize::MAX);
+    let mut count = held.len();
+    let mut all = held.iter().map(size).fold(0, usize::saturating_add);
+    let mut refusal = None;
+    let taken = added.iter().map(|file| {
+        let picture = SHOWS.iter().any(|(_, mime)| *mime == file.mime_type);
+        let words = match count < MOST_FILES {
+            true => over(&file.name, picture, size(file), all),
+            false => Some(too_many()),
+        };
+        let taken = words.is_none();
+        if taken {
+            count += 1;
+            all += size(file);
+        }
+        refusal = refusal.take().or(words);
+        taken
+    });
+    let taken = taken.collect();
+    Fitting { taken, refusal }
+}
+
+fn too_many() -> String {
+    format!("A message takes at most {MOST_FILES} files")
+}
+
+/// Why a file of `size` bytes cannot join a message that holds `all` bytes.
+fn over(name: &str, picture: bool, size: usize, all: usize) -> Option<String> {
+    if picture && size > LARGEST_PICTURE {
+        let limit = LARGEST_PICTURE / MEGABYTE;
+        return Some(format!("{} is larger than {limit} MB", shown_name(name)));
+    }
+    let limit = LARGEST_MESSAGE / MEGABYTE;
+    (all.saturating_add(size) > LARGEST_MESSAGE)
+        .then(|| format!("A message takes at most {limit} MB"))
 }
 
 /// How many bytes this base64 text stands for.

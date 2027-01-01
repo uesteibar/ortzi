@@ -8,6 +8,7 @@ mod catalog;
 mod dm;
 mod engine;
 mod face;
+mod failed;
 mod kept;
 mod link;
 mod map;
@@ -23,6 +24,7 @@ mod silent;
 mod subagents;
 mod tasks;
 mod turn;
+mod unsent;
 mod usage;
 mod web;
 mod wire;
@@ -47,7 +49,7 @@ use self::session::Sessions;
 use self::tasks::Stopped;
 use crate::backend::{
     Backend, Chunk, Command, Event, Finishing, Keeping, PictureReader, Pinner, Renamer,
-    SessionMaker, Stager, Stopper, Transcriber,
+    SessionMaker, Stager, Stopper, Transcriber, Unsent,
 };
 use crate::handle::{NOT_BUILT, refused};
 use crate::state::{Conv, World};
@@ -206,6 +208,7 @@ fn world(connection: Connection) -> World {
         unasked: Default::default(),
         quotas: Default::default(),
         said: Default::default(),
+        came: Vec::new(),
     }
 }
 
@@ -292,15 +295,21 @@ impl Backend for GatewayBackend {
                     sessions.voiced(&conversation_id, &item_id, voice_seconds);
                     sessions.files_sent(&conversation_id, &attached);
                     let mut bubble = map::user_item(item_id, now_ms, &text, false);
-                    map::show_files(&mut bubble, attached.files);
-                    sessions.begin(&conversation_id, &submission_id, bubble);
+                    map::show_files(&mut bubble, attached.files.clone());
+                    let carried = attached.carried.clone();
+                    let sent_as = unsent::Payload {
+                        text: text.clone(),
+                        attached,
+                        spent: false,
+                    };
+                    sessions.begin(&conversation_id, &submission_id, bubble, sent_as);
+                    let _ = self.orders.send(Order::Submit {
+                        conversation_id,
+                        submission_id,
+                        text,
+                        carried,
+                    });
                 }
-                let _ = self.orders.send(Order::Submit {
-                    conversation_id,
-                    submission_id,
-                    text,
-                    carried: attached.carried,
-                });
             }
             Command::CreateSession {
                 conversation_id,
@@ -321,7 +330,13 @@ impl Backend for GatewayBackend {
                     sessions.created(&conversation_id, place.bot_id);
                     sessions.voiced(&conversation_id, &bubble.id, voice_seconds);
                     sessions.files_sent(&conversation_id, &attached);
-                    sessions.begin(&conversation_id, &submission_id, bubble);
+                    let carried = attached.carried.clone();
+                    let sent_as = unsent::Payload {
+                        text: text.clone(),
+                        attached,
+                        spent: false,
+                    };
+                    sessions.begin(&conversation_id, &submission_id, bubble, sent_as);
                     // Ahead of the message, which waits for it.
                     if unasked {
                         sessions.approving(&conversation_id, false, true);
@@ -335,7 +350,7 @@ impl Backend for GatewayBackend {
                         conversation_id,
                         submission_id,
                         text,
-                        carried: attached.carried,
+                        carried,
                     });
                 }
             }
@@ -690,6 +705,15 @@ impl Backend for GatewayBackend {
         Some(Box::new(move || {
             answer.recv_timeout(link::TIMEOUT.saturating_mul(2)).ok()
         }))
+    }
+
+    fn take_unsent(
+        &mut self,
+        world: &mut World,
+        conversation_id: &str,
+        item_id: &str,
+    ) -> Option<Unsent> {
+        lock(&self.sessions).take_unsent(world, conversation_id, item_id)
     }
 
     fn bubble_id(&mut self, _world: &mut World) -> String {
