@@ -13,6 +13,7 @@ use crate::handle::refused;
 use crate::{FileRef, OrtziCore, OrtziError};
 
 const NOT_WRITTEN: &str = "It could not be written here";
+const ONLY_SAVED: &str = "It can only be saved";
 /// A file system takes names of 255 bytes: there is room left for a number.
 const LONGEST_NAME: usize = 240;
 
@@ -42,6 +43,7 @@ fn parted(name: &str) -> (&str, &str, &str) {
 
 /// Moves a file into `folder`, next to what is there: "report (1).pdf".
 pub fn put(from: &Path, folder: &Path) -> io::Result<PathBuf> {
+    fs::create_dir_all(folder)?;
     let name = from.file_name().unwrap_or_default().to_string_lossy();
     let (stem, dot, ending) = parted(&name);
     let mut number = 0;
@@ -96,9 +98,17 @@ impl Kept {
         }
     }
 
+    /// Gets a file that the system's app may open. Any other is refused before it is asked for.
+    pub fn get_to_open(&self, core: &OrtziCore, of: &FileOf) -> Result<PathBuf, OrtziError> {
+        if !file(core, of)?.opens {
+            return Err(refused(ONLY_SAVED));
+        }
+        self.get(core, of)
+    }
+
     /// Gets a file of a message into a folder of its own, and says where it is.
     pub fn get(&self, core: &OrtziCore, of: &FileOf) -> Result<PathBuf, OrtziError> {
-        let file = Self::file(core, of)?;
+        let file = file(core, of)?;
         let number = self.made.fetch_add(1, Ordering::Relaxed);
         let folder = self.folder.join(number.to_string());
         fs::create_dir_all(&folder).map_err(|_| refused(NOT_WRITTEN))?;
@@ -115,11 +125,11 @@ impl Kept {
         }
         got.map(|()| path)
     }
+}
 
-    /// The file that a page names, when a message has it.
-    pub fn file(core: &OrtziCore, of: &FileOf) -> Result<FileRef, OrtziError> {
-        core.file(&of.conversation_id, &of.item_id, &of.file_id)
-    }
+/// The file that a page names, when a message has it.
+fn file(core: &OrtziCore, of: &FileOf) -> Result<FileRef, OrtziError> {
+    core.file(&of.conversation_id, &of.item_id, &of.file_id)
 }
 
 #[cfg(test)]

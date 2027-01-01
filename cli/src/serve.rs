@@ -203,21 +203,15 @@ impl Desk {
     }
 
     fn run(&self, core: &OrtziCore, call: FileCall) -> Result<Value, OrtziError> {
-        let refused = |reason: String| OrtziError::Refused { reason };
         match call {
-            FileCall::OpenFile(of) => {
-                if !Kept::file(core, &of)?.opens {
-                    return Err(refused("It is only saved".to_string()));
-                }
-                self.kept.get(core, &of)?;
-            }
+            FileCall::OpenFile(of) => self.kept.get_to_open(core, &of)?,
             FileCall::SaveFile(of) => {
                 let got = self.kept.get(core, &of)?;
-                std::fs::create_dir_all(&self.saved)
-                    .and_then(|()| keep::put(&got, &self.saved))
-                    .map_err(|error| refused(error.to_string()))?;
+                keep::put(&got, &self.saved).map_err(|error| OrtziError::Refused {
+                    reason: error.to_string(),
+                })?
             }
-        }
+        };
         Ok(Value::Null)
     }
 }
