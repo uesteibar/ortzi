@@ -1,7 +1,8 @@
 // The models in the composer's drop-down: those that he keeps, or with "Edit list" every model with a
-// checkbox. Which there are and what each remembers is the core's to say.
+// checkbox, each under its provider. Which there are, their order and what each remembers is the
+// core's to say.
 import { Check, ChevronLeft, Search } from 'lucide-react';
-import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { Effort, ModelList, ModelOption } from '../../core/types';
 import { useCoreStore } from '../core';
 import { composing } from '../keys';
@@ -21,11 +22,6 @@ interface Props {
   onBack: (() => void) | undefined;
 }
 
-interface Group {
-  label: string;
-  models: ModelOption[];
-}
-
 export function ModelsPage({ conversationId, botId, modelId, effort, onUse, onBack }: Props) {
   const store = useCoreStore();
   const [typed, setTyped] = useState('');
@@ -41,11 +37,8 @@ export function ModelsPage({ conversationId, botId, modelId, effort, onUse, onBa
   );
   const answer = useAnswer<ModelList>('models', query, scope);
 
-  const groupsOf = (list: ModelList | undefined, searched: string): Group[] => {
-    if (!list) return [];
-    if (searched) return [{ label: '', models: list.matches }];
-    return list.groups.map(({ provider, models }) => ({ label: provider, models }));
-  };
+  const modelsOf = (list: ModelList | undefined) =>
+    list?.groups.flatMap((group) => group.models) ?? [];
   const highlightIn = (models: ModelOption[], searched: string) => {
     const chosen = models.find((m) => m.id === moved);
     if (chosen) return chosen;
@@ -53,8 +46,7 @@ export function ModelsPage({ conversationId, botId, modelId, effort, onUse, onBa
     return editing ? undefined : models.find((m) => m.id === modelId);
   };
 
-  const groups = groupsOf(answer.result, answer.query ?? '');
-  const rows = groups.flatMap((group) => group.models);
+  const rows = modelsOf(answer.result);
   const highlighted = highlightIn(rows, answer.query ?? '');
 
   const input = useRef<HTMLInputElement>(null);
@@ -76,7 +68,12 @@ export function ModelsPage({ conversationId, botId, modelId, effort, onUse, onBa
     list.current!.scrollTop = 0;
   }, [answer.query, editing]);
   useEffect(() => {
-    list.current!.querySelector('.pm.sel')?.scrollIntoView({ block: 'nearest' });
+    const row = list.current!.querySelector<HTMLElement>('.pm.sel');
+    if (!row) return;
+    // Its provider's heading stays at the top: the row stops under it.
+    const heading = row.parentElement!.querySelector<HTMLElement>('.pm-h')!;
+    row.style.scrollMarginTop = `${heading.offsetHeight}px`;
+    row.scrollIntoView({ block: 'nearest' });
   }, [highlighted?.id]);
 
   const keep = (model: ModelOption) =>
@@ -90,7 +87,7 @@ export function ModelsPage({ conversationId, botId, modelId, effort, onUse, onBa
 
   /** ↵ uses what is in the field now, not what an older answer showed. */
   const enter = async () => {
-    const now = groupsOf(await answer.current(), query).flatMap((group) => group.models);
+    const now = modelsOf(await answer.current());
     const model = highlightIn(now, query);
     if (!model) return;
     if (editing) return keep(model);
@@ -116,7 +113,7 @@ export function ModelsPage({ conversationId, botId, modelId, effort, onUse, onBa
       id: `pm-${at}`,
       className: `pm${model === highlighted ? ' sel' : ''}`,
     } as const;
-    const name = <span className="pmn cut">{model.name}</span>;
+    const name = <span className="pmn">{model.name}</span>;
     if (editing) {
       return (
         <button
@@ -129,7 +126,6 @@ export function ModelsPage({ conversationId, botId, modelId, effort, onUse, onBa
         >
           <span className="pm-box">{model.kept && <Check size={11} strokeWidth={3} />}</span>
           {name}
-          <span className="by">{answer.query ? model.provider : ''}</span>
         </button>
       );
     }
@@ -145,7 +141,7 @@ export function ModelsPage({ conversationId, botId, modelId, effort, onUse, onBa
       >
         <Check className="pm-check" size={14} strokeWidth={2} />
         {name}
-        <span className="by">{answer.query ? model.provider : held && EFFORT_LABEL[held]}</span>
+        <span className="by">{held && EFFORT_LABEL[held]}</span>
       </button>
     );
   };
@@ -185,11 +181,14 @@ export function ModelsPage({ conversationId, botId, modelId, effort, onUse, onBa
         tabIndex={-1}
         ref={list}
       >
-        {groups.map((group) => (
-          <Fragment key={group.label}>
-            {group.label && <div className="pm-h">{group.label}</div>}
+        {answer.result?.groups.map((group) => (
+          // Its own box, so that the heading leaves with the last of its models.
+          <div key={group.id} role="group" aria-label={group.provider}>
+            <div className="pm-h" aria-hidden="true">
+              {group.provider}
+            </div>
             {group.models.map(row)}
-          </Fragment>
+          </div>
         ))}
         {answer.result && !rows.length && (
           <p className="pm-empty">

@@ -588,32 +588,36 @@ pub(crate) fn models(
         start_effort: world.start_effort(&m.id),
         price: m.price.clone(),
     };
-    let mut list = ModelList {
-        groups: Vec::new(),
-        matches: Vec::new(),
-        efforts: Effort::ALL.to_vec(),
+    // A search reaches every model, kept or not.
+    let search = !query.trim().is_empty();
+    let listed = |m: &Model| {
+        if search {
+            return matches(query, &format!("{} {}", m.name, m.provider));
+        }
+        all || kept.contains(m.id.as_str()) || in_use == Some(m.id.as_str())
     };
-    if !query.trim().is_empty() {
-        // A search reaches every model, kept or not.
-        list.matches = offered
-            .iter()
-            .filter(|(m, _)| matches(query, &format!("{} {}", m.name, m.provider)))
-            .map(|(m, _)| option(m))
-            .collect();
-        return list;
-    }
-    let listed = |m: &Model| all || kept.contains(m.id.as_str()) || in_use == Some(m.id.as_str());
-    for (model, _) in offered.iter().filter(|(m, _)| listed(m)) {
-        match list.groups.iter_mut().find(|g| g.id == model.group) {
-            Some(group) => group.models.push(option(model)),
-            None => list.groups.push(ModelGroup {
+    // Every provider has its place before the models are filtered, so a search and the list
+    // have the same order.
+    let mut groups: Vec<ModelGroup> = Vec::new();
+    for (model, _) in &offered {
+        let at = groups.iter().position(|g| g.id == model.group);
+        let at = at.unwrap_or_else(|| {
+            groups.push(ModelGroup {
                 id: model.group.clone(),
                 provider: model.provider.clone(),
-                models: vec![option(model)],
-            }),
+                models: Vec::new(),
+            });
+            groups.len() - 1
+        });
+        if listed(model) {
+            groups[at].models.push(option(model));
         }
     }
-    list
+    groups.retain(|g| !g.models.is_empty());
+    ModelList {
+        groups,
+        efforts: Effort::ALL.to_vec(),
+    }
 }
 
 fn found(world: &World, conv: &Conv) -> FoundConversation {

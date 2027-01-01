@@ -368,15 +368,16 @@ The model's name and the approvals row each open a page in the same drop-down, w
 
 - A search field, "Search models". It has the focus. Before it a chevron goes back, when he came from the card.
 - The models that he keeps, in groups by provider: a check on the one in use, the name, and at the right in grey the effort that the model remembers. In a new-session draft the row of the model in use shows the draft's level. This list is what scrolls. A press on a model uses it, and the card shows its level.
+- In every grouped list, on both apps, the provider's heading stays at the top while its models scroll, and a model's name is never cut: a long one goes to a second line (decided by the owner on 2027-01-01, see `decisions/model-names.md`).
 - A foot: "Edit list", and the keys.
-- Search reaches every model, to use one once without keeping it; a match shows its provider at the right. No match: "No model matches.".
-- "Edit list" turns the list into all the models, each with a checkbox; search filters it; "Done" or Esc goes back.
+- Search reaches every model, to use one once without keeping it. The results are in groups under their provider, with the providers in the order of the list, and each row shows at the right what it shows in the list. The first result is highlighted. No match: "No model matches.".
+- "Edit list" turns the list into all the models, each with a checkbox and nothing at the right; search filters it; "Done" or Esc goes back.
 
 **Its keys:**
 
 - A press on the chip and `⇧⌘E` open the card on the slider, `⇧⌘M` the models, `⇧⌘A` the approvals. With it open, each of the three keys moves to its own part, and closes it from there. On a model with no levels `⇧⌘E` does nothing.
 - On the slider ← → (and ↓ ↑) go one level, Home and End to the ends. The change is sent once, when the keys rest for 400 ms, or at once on ↵, which also closes. Closing it or going to a page sends it too, so it is not lost, and it never goes to another model or chat than the one that it was chosen for.
-- In the search field ↑ ↓ move and ↵ uses the row. In the approvals the arrows move and ↵ or Space takes the choice.
+- In the search field ↑ ↓ move, in the order on screen, and ↵ uses the row. A row that the keys reach is not under a heading. In the approvals the arrows move and ↵ or Space takes the choice.
 - Esc goes back from "Edit list" to the list and from a page to the card, and closes from the card. A page that a key opened closes at once, until he has seen the card. Esc there never stops a turn.
 - ⇥ goes from part to part and to the buttons, and stays inside. No letter is a command while it is open.
 
@@ -400,7 +401,7 @@ On the phone these lines take the place of the ones above. One name in the compo
 "All models" opens the model sheet; a pick there, or Back, returns to the sheet above.
 - It takes about 70 % of the screen. The header row is the search field, without the focus, and the quiet text button "Edit list".
 - Empty query: the models that he keeps, in groups by provider as the core gives them: a check at the left of the one in use, the name, and at the right in grey the effort that the model remembers, or nothing. In a new-session draft the row of the model in use shows the draft's level, as the composer does. An empty list is one line, "No model is on your list."
-- With a query: every model, also one that he does not keep, each with its provider.
+- With a query: every model, also one that he does not keep, in groups under their provider, with the effort at the right as above. The first result is highlighted.
 - "Edit list": every model with a checkbox, the search field filters, "Done" goes back.
 - A tap on a model uses it and goes back to the sheet above.
 - When the gateway refuses a model or a level, the old value stays and one quiet grey line says why, in the sheets and above the composer's text field (two lines there at most). A choice that the gateway did not take is said with its reason until his next choice or message; any other refusal goes after five seconds.

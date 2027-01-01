@@ -132,7 +132,6 @@ class OrtziModelTest : ModelScreen() {
                     val list = delegate.models(query, botId, conversationId, all, inUse)
                     return list.copy(
                         groups = list.groups.map { group -> group.copy(models = group.models.map(change)) },
-                        matches = list.matches.map(change),
                     )
                 }
             }
@@ -402,7 +401,7 @@ class OrtziModelTest : ModelScreen() {
 
         rule.onNodeWithTag("model_search_input").performTextInput("haiku")
         await("model_match_$HAIKU")
-        rule.onNodeWithTag("model_match_$HAIKU").assertTextContains("Anthropic")
+        rule.onNodeWithTag("model_group_anthropic").assertIsDisplayed()
         rule.onNodeWithTag("model_match_$HAIKU").performClick()
         awaitGone("model_sheet")
         rule.closeControls()

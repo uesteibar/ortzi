@@ -1152,12 +1152,11 @@ pub struct SlashRow {
     pub to: u32,
 }
 
-/// Without a query: `groups`. With one: `matches`.
+/// The models under their providers: those of the list, or with a query those that match.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS, uniffi::Record)]
 #[serde(rename_all = "camelCase")]
 pub struct ModelList {
     pub groups: Vec<ModelGroup>,
-    pub matches: Vec<ModelOption>,
     /// Every effort level, from the least to the most: the columns of a selector.
     pub efforts: Vec<Effort>,
 }
