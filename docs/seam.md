@@ -11,8 +11,9 @@ One handle, `OrtziCore`, and one listener, `CoreListener`.
 | Call | Gives |
 |---|---|
 | `fixture(listener)` | the core on the fixture backend, in real time |
-| `gateway(listener, url, token)` | the core on a Hermes gateway (`http` or `https`, session token). It returns at once |
-| `gatewayWithPassword(listener, url, username, password)` | the same, on a gateway that asks for a username and a password |
+| `gateway(listener, url, token, folder?)` | the core on a Hermes gateway (`http` or `https`, session token). It returns at once. With `folder`, see "The kept roster" |
+| `gatewayWithPassword(listener, url, username, password, folder?)` | the same, on a gateway that asks for a username and a password |
+| `forgetRoster()` | deletes what was kept, and keeps nothing from now on. Call it when he disconnects |
 | `wake()` | makes sure of the connection, now. Call it when he comes back to the app and when the network changes. See "On a gateway" |
 | `refreshQuota()` | asks for a fresh reading of the quota. Call it when he opens the tally. See "The quota" |
 | `roster()` | `Roster` |
@@ -469,8 +470,8 @@ empty list draws no meter. A change of it is a new roster.
 ## On a gateway
 
 - `Roster.connection` is `connecting`, `online`, `returning` or `offline`, with a short message
-  that can be shown. The fixture is always `online`. The roster is empty until the first `online`.
-  The core always sends the field; its type is optional so that a roster built by a shell, in a
+  that can be shown. The fixture is always `online`. The roster is empty until the first `online`,
+  unless one was kept. The core always sends the field; its type is optional so that a roster built by a shell, in a
   test, needs none. None means `online`.
   - `online`: the gateway answers. The first one of a start comes with the bots, their projects
     and sessions; the marks, the waiting requests and the rows of the bot chats follow a moment
@@ -566,12 +567,37 @@ empty list draws no meter. A change of it is a new roster.
   rows, are there, or until the gateway is said to be offline. They are for a caller that asks
   once, like the CLI. A shell uses the listener.
 
+## The kept roster
+
+A shell that gives a private folder of the app to `gateway` or `gatewayWithPassword` gets the list
+of the last run at once. The fixture keeps nothing.
+
+- The first roster then holds the kept bots, projects and conversations, with `returning`. It is
+  the gap of a return: intents wait, and after 3 seconds it is `offline`, or `connecting` while no
+  try has failed. `online` comes with the first listing of this run, not with the greeting, and
+  what waited goes out then.
+- Nothing in it works or waits: no status, no request, no count of them. Unread marks are as they
+  were. `archive` is refused with "Waiting for the gateway" until the gateway has listed the
+  session.
+- A conversation of it has no items until the gateway answers. While the connection is `offline` a
+  shell says that the chat opens when the gateway answers.
+- Once the whole first listing is in, the state is as without a kept roster. What the gateway no
+  longer has goes then, also a conversation that is open: `openConversation` of it is `notFound`,
+  and a shell leaves it.
+- The file is `roster.json`, readable by its owner only. It holds the ids and names of bots and
+  projects, the faces, and of each conversation its ids, title, time, unread, pinned and archived,
+  and the last line of a bot chat. No message, request, status, task, folder, quota, model or
+  credential, and of the address only a hash with the user. It is written when what it holds has
+  changed, at most every 2 seconds, and when the core is dropped. A file that is broken, of another
+  version or of another gateway or user is no file.
+
 ## The dev bridge
 
 `cargo run -p ortzi-cli -- serve --port 8787` serves one fixture core on
 `ws://127.0.0.1:8787`. With `--gateway <url>` it serves a core on that gateway; the token comes
 from `ORTZI_TOKEN` or `--token-file <path>`. With `--user <name>` it signs in with a password
-instead, which comes from `ORTZI_PASSWORD` or `--password-file <path>`. The same options work for
+instead, which comes from `ORTZI_PASSWORD` or `--password-file <path>`. With `--keep <dir>` the
+roster is kept in that folder (see "The kept roster"). The same options work for
 `roster --json`, `conversation <id> --json` and `send <id> <text>`, which prints the snapshot and
 then each patch as JSON lines until the turn ends.
 
