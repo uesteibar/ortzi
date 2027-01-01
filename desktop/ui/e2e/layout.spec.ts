@@ -109,22 +109,11 @@ test('with the bots as names, every control of the composer stays inside it at 9
         .map((control) => control.getAttribute('aria-label') ?? control.textContent);
     });
   const name = composer.locator('[data-act="model"] .mdl');
-  /** Whether the model's name is drawn whole: the effort after it is what the chip cuts first. */
-  const whole = () =>
-    name.evaluate((node) => {
-      const run = node.parentElement!;
-      const room = run.getBoundingClientRect().right - node.getBoundingClientRect().right;
-      const ellipsis = 12;
-      return run.scrollWidth <= run.clientWidth || room >= ellipsis;
-    });
+  /** The room of the chip's text, which is cut from its end where the row has too little. */
+  const room = () =>
+    composer.locator('[data-act="model"] .cut').evaluate((node) => node.clientWidth);
   const chip = composer.locator('[data-act="model"]');
-  const shield = chip.locator('.lucide-shield-off');
-  const approve = async (choice: string) => {
-    await chip.click();
-    await app.getByRole('button', { name: /^Approvals/ }).click();
-    await app.getByRole('radiogroup', { name: /^Approvals/ }).getByRole('radio', { name: choice }).click();
-    await app.keyboard.press('Escape');
-  };
+  const mark = chip.locator('.pmark');
 
   await app.keyboard.press('Control+b'); // the bots as names
   await expect
@@ -141,16 +130,15 @@ test('with the bots as names, every control of the composer stays inside it at 9
     await expect(stop).toBeVisible();
     await expect.poll(outside).toEqual([]);
     await stop.click({ trial: true }); // nothing lies over it
-    expect(await whole()).toBe(true);
+    expect(await room()).toBeGreaterThan(40); // the name can still be told
 
     await field.fill('Also check the old links'); // Queue joins the row
     await expect(app.locator('.qbtn')).toBeEnabled();
     await expect.poll(outside).toEqual([]);
-    expect(await whole()).toBe(true);
+    expect(await room()).toBeGreaterThan(40); // the name can still be told
 
-    // Approvals that are Off put a shield in the chip. A long name is what gives way to it.
-    await approve('Off');
-    await expect(shield).toBeVisible();
+    // The chip starts with the provider's mark. A long name is what gives way to it.
+    await expect(mark).toBeVisible();
     const real = (await name.textContent())!;
     await name.evaluate((node) => {
       node.textContent = 'A model with a name far longer than the row has room for';
@@ -165,11 +153,9 @@ test('with the bots as names, every control of the composer stays inside it at 9
           return at.width === 0 || at.left < box.left || at.right > box.right;
         }).length;
     });
-    expect(cut).toBe(0); // the shield and the chevron stay whole
+    expect(cut).toBe(0); // the mark and the chevron stay whole
     // React does not write over a name that did not change: put it back for the other side.
     await name.evaluate((node, text) => (node.textContent = text), real);
-    await approve('Ask');
-    await expect(shield).toHaveCount(0);
   }
 });
 

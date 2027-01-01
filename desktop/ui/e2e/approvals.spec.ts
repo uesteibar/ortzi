@@ -4,8 +4,9 @@ import { botRow, expect, slowHistory, test } from './harness';
 
 const CONTROLS = 'Model, effort and approvals';
 const chip = (app: Page) => app.getByTitle(CONTROLS, { exact: true });
-/** The chip marks approvals that are Off, and no other choice. */
-const shield = (app: Page) => chip(app).locator('.lucide-shield-off');
+/** The chip writes no approvals: a screen reader hears them from it. */
+const hears = (app: Page, choice: string) =>
+  expect(chip(app)).toHaveAccessibleName(new RegExp(`approvals ${choice}$`));
 const picker = (app: Page) => app.getByRole('dialog', { name: CONTROLS, exact: true });
 /** The row of the card with the choice in use, which opens the page. */
 const onCard = (app: Page) => picker(app).locator('.cc-ask');
@@ -69,11 +70,11 @@ test('a session asks as its bot is set, or runs without asking', async ({ app })
     ['Off', 'Run without asking, in this chat only'],
   ]);
   await expect(inUse(app)).toHaveAccessibleName('Ask');
-  await expect(shield(app)).toHaveCount(0);
+  await hears(app, '(Ask|Manual|Smart)');
 
   await choice(app, 'Off').click();
   await expect(onCard(app)).toHaveText('Approvals · this chatOff');
-  await expect(shield(app)).toBeVisible();
+  await hears(app, 'Off');
   await close(app);
   await expect(field(app)).toBeFocused();
 });
@@ -100,7 +101,7 @@ test('the bot chat sets the mode that the sessions of the bot ask by', async ({ 
 
 test('a session of a bot that is Off is Off, and says where to change that', async ({ app }) => {
   await session(app, 'Ledger', 'Q4 summary');
-  await expect(shield(app)).toBeVisible();
+  await hears(app, 'Off');
   await expect(chip(app)).toHaveAccessibleName(/approvals Off$/);
 
   await app.keyboard.press('Control+Shift+A');
@@ -122,18 +123,18 @@ test('a new session starts on Ask, and keeps what was chosen for it', async ({ a
 
   await take(app, 'Off');
   await close(app);
-  await expect(shield(app)).toBeVisible();
+  await hears(app, 'Off');
   // The choice stays with the draft while he looks elsewhere.
   await botChat(app, 'Orbit');
-  await expect(shield(app)).toHaveCount(0);
+  await hears(app, '(Ask|Manual|Smart)');
   await session(app, 'Orbit', 'MER-366');
   await app.keyboard.press('Control+n');
-  await expect(shield(app)).toBeVisible();
+  await hears(app, 'Off');
 
   await field(app).fill('Run the checks.');
   await app.keyboard.press('Enter');
   await expect(title(app)).toContainText('Run the checks');
-  await expect(shield(app)).toBeVisible();
+  await hears(app, 'Off');
 });
 
 test('the page gives way to the card when the settings are not known any more', async ({

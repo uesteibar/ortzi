@@ -8,7 +8,6 @@ import {
   ListPlus,
   Mic,
   Paperclip,
-  ShieldOff,
   Square,
 } from 'lucide-react';
 import {
@@ -43,6 +42,7 @@ import { ComposerFiles } from './ComposerFiles';
 import { type Controls, ControlsPicker, type Section } from './ControlsPicker';
 import { drafts } from './drafts';
 import { EFFORT_LABEL } from './effort';
+import { ProviderMark } from './ProviderMark';
 import { Recording } from './Recording';
 import { sentList, useSent } from './sent';
 import { filesRoute, startSession, voiceRoute } from './sentNotes';
@@ -76,6 +76,8 @@ export function Composer({ conversationId, editing, onEdited }: Props) {
   const approvals = useCore((s) => (s.draft ?? s.conversation)?.composer.approvals);
   const approval = approvals?.rows.find((row) => row.choice === approvals.current);
   const modelId = useCore((s) => (s.draft ?? s.conversation)?.composer.modelId ?? '');
+  /** Who serves the model. */
+  const provider = useCore((s) => (s.draft ?? s.conversation)?.composer.provider);
   const question = useCore((s) => s.conversation?.request?.type === 'question');
   /** The card that asks for a value. */
   const asks = useCore((s) => {
@@ -130,7 +132,7 @@ export function Composer({ conversationId, editing, onEdited }: Props) {
   };
 
   // A draft keeps a choice for its first message. A session takes it at once.
-  const takeModel = ({ id, name, startEffort }: ModelOption) => {
+  const takeModel = ({ id, name, startEffort, sign }: ModelOption) => {
     setRefusal(null);
     const another = id !== modelId;
     if (conversationId) {
@@ -139,7 +141,8 @@ export function Composer({ conversationId, editing, onEdited }: Props) {
       return;
     }
     const level = another ? startEffort : null;
-    store.pickForDraft({ modelId: id, modelName: name, ...(level && { effort: level }) });
+    const choice = { modelId: id, modelName: name, provider: sign };
+    store.pickForDraft({ ...choice, ...(level && { effort: level }) });
   };
   const takeLevel = async (level: Effort) => {
     setRefusal(null);
@@ -147,7 +150,7 @@ export function Composer({ conversationId, editing, onEdited }: Props) {
       return tell({ method: 'setEffort', params: { conversationId, effort: level } });
     }
     // He may have gone to another draft before the keys of the slider rested.
-    store.pickForDraft({ modelId, modelName: model!, effort: level }, place);
+    store.pickForDraft({ modelId, modelName: model!, provider, effort: level }, place);
     return true;
   };
   const takeApproval = (choice: Approval) => {
@@ -326,9 +329,11 @@ export function Composer({ conversationId, editing, onEdited }: Props) {
   if (question) placeholder = 'Another answer';
   else if (turn) placeholder = `Steer ${botName} while it works`;
 
-  // Everything that the chip says, also what it cuts and the shield that it shows only for Off.
+  // Everything that the chip says, also what it cuts, and what it does not write: who serves the
+  // model and how its chat is approved.
   const chipSays = [
     model ? `Model ${model}` : 'Model',
+    provider && `provider ${provider.name}`,
     levels.length > 0 && `effort ${EFFORT_LABEL[effort]}`,
     approval && `approvals ${approval.label}`,
   ]
@@ -460,7 +465,7 @@ export function Composer({ conversationId, editing, onEdited }: Props) {
           aria-expanded={!!picker}
           onClick={toggle}
         >
-          {approval?.choice === 'off' && <ShieldOff size={13} />}
+          {provider && <ProviderMark sign={provider} />}
           {/* Until the gateway has listed its models there is none to name. */}
           {/* One run of text: in a narrow row it is cut from its end, the effort first. */}
           <span className="cut">

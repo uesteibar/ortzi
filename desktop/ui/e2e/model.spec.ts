@@ -113,7 +113,9 @@ test('one chip names the model and its effort, and ⇧⌘M opens and closes the 
 }) => {
   await orbit(app);
   await chipSays(app, 'Opus 5.6', 'Medium');
-  await expect(chip(app)).toHaveAccessibleName('Model Opus 5.6, effort Medium, approvals Smart');
+  await expect(chip(app)).toHaveAccessibleName(
+    'Model Opus 5.6, provider Anthropic, effort Medium, approvals Smart',
+  );
 
   await app.keyboard.press('Control+Shift+M');
   await expect(search(app)).toBeFocused();

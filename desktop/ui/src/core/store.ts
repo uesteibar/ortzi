@@ -46,7 +46,7 @@ export interface ModelStore {
 export type CoreStore = ReturnType<typeof createCoreStore>;
 
 /** What he can choose for a session before it exists. */
-type Choice = Partial<Pick<Composer, 'modelId' | 'modelName' | 'effort'>>;
+type Choice = Partial<Pick<Composer, 'modelId' | 'modelName' | 'provider' | 'effort'>>;
 /** A new session asks unless `approval` says otherwise. */
 type Picks = Choice & { approval?: 'off' };
 
