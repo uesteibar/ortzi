@@ -14,7 +14,7 @@ test('a chat waits for the gateway, says so while it is away, and opens when it 
   problems,
 }) => {
   void problems;
-  let connection: Connection | null = { state: 'returning', message: null };
+  let connection: Connection | null = { state: 'returning', message: null, retry: null };
   let roster: Roster | null = null;
   let revision = 0;
   const held: (string | Buffer)[] = [];
@@ -42,7 +42,7 @@ test('a chat waits for the gateway, says so while it is away, and opens when it 
   await expect(chat('Loading…')).toBeVisible();
   await expect(page.getByRole('status', { name: 'Connecting' })).toBeVisible();
 
-  connection = { state: 'offline', message: UNREACHABLE };
+  connection = { state: 'offline', message: UNREACHABLE, retry: null };
   say();
   await expect(chat(AWAY)).toBeVisible();
   await expect(chat('Loading…')).toHaveCount(0);

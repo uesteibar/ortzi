@@ -7,7 +7,11 @@ import { value } from './screen';
 export const markInSight = value(false);
 
 export function ReturnSign({ word = false }: { word?: boolean }) {
-  const on = useCore((s) => s.roster?.connection?.state === 'returning');
+  // Not after a press of "Retry": the strip stays then, and says it.
+  const on = useCore((s) => {
+    const connection = s.roster?.connection;
+    return connection?.state === 'returning' && connection.retry !== 'trying';
+  });
   return (
     <span className={`retsign${on ? ' on' : ''}`} role="status" aria-label="Connecting">
       <i className="ring" />
