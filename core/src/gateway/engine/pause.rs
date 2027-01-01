@@ -7,7 +7,7 @@ use std::time::Instant;
 
 use tokio::sync::mpsc;
 
-use super::{Engine, Gateway, Note};
+use super::{Bots, Engine, Gateway, Note};
 use crate::OrtziCore;
 
 /// What the events of a conversation ask of the gateway, besides what they say.
@@ -73,7 +73,7 @@ impl Engine {
                     self.follow_up(core, gateway, conversation_id, asks);
                 }
                 let now = Instant::now();
-                self.dirty = true;
+                self.stale = Bots::All;
                 self.refreshed = now.checked_sub(self.timing.refresh_gap).unwrap_or(now);
                 // The listing brings the statuses.
                 self.polled = now;

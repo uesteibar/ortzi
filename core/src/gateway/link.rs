@@ -6,7 +6,7 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use futures_util::{SinkExt, StreamExt};
-use reqwest::header::CONTENT_TYPE;
+use reqwest::header::{CONTENT_TYPE, ETAG, IF_NONE_MATCH};
 use reqwest::{Method as Verb, StatusCode, Url};
 use serde::Deserialize;
 use serde::de::DeserializeOwned;
@@ -145,6 +145,14 @@ impl Address {
 pub(crate) struct Rest {
     client: reqwest::Client,
     address: Address,
+    /// Path → the last answer of it that the gateway tagged, for `get_tagged`.
+    tagged: Arc<Mutex<HashMap<String, Tagged>>>,
+}
+
+#[derive(Clone)]
+struct Tagged {
+    tag: HeaderValue,
+    body: Arc<[u8]>,
 }
 
 impl Rest {
@@ -155,7 +163,11 @@ impl Rest {
             .pool_idle_timeout(HELD)
             .build()
             .expect("an HTTP client");
-        Self { client, address }
+        Self {
+            client,
+            address,
+            tagged: Arc::default(),
+        }
     }
 
     pub fn address(&self) -> &Address {
@@ -164,24 +176,29 @@ impl Rest {
 
     /// A call with the bearer. A bearer that has ended is replaced, and the call made again.
     async fn ask(&self, method: Verb, path: &str) -> Result<reqwest::Response, LinkError> {
-        self.call(method, self.url(path)?, None, TIMEOUT).await
+        self.call(method, self.url(path)?, None, None, TIMEOUT)
+            .await
     }
 
     fn url(&self, path: &str) -> Result<Url, LinkError> {
         self.address.base.join(path).map_err(|_| LinkError::Failed)
     }
 
-    /// `json` is the body, if the call has one.
+    /// `json` is the body, if the call has one. `held` is the tag of an answer that is held.
     async fn call(
         &self,
         method: Verb,
         url: Url,
         json: Option<String>,
+        held: Option<&HeaderValue>,
         patience: Duration,
     ) -> Result<reqwest::Response, LinkError> {
         let send = async |bearer: &str| {
             let mut request = self.client.request(method.clone(), url.clone());
             request = request.timeout(patience);
+            if let Some(tag) = held {
+                request = request.header(IF_NONE_MATCH, tag.as_bytes());
+            }
             if let Some(json) = &json {
                 request = request.header(CONTENT_TYPE, auth::JSON).body(json.clone());
             }
@@ -237,17 +254,34 @@ impl Rest {
     pub async fn get<T: DeserializeOwned>(&self, path: &str) -> Result<T, LinkError> {
         let asked = Instant::now();
         let body = auth::body(self.ask(Verb::GET, path).await?).await?;
-        let waited = asked.elapsed();
-        let read = Instant::now();
-        let answer = serde_json::from_slice(body.as_ref()).map_err(|_| LinkError::Failed);
-        log::debug!(
-            "gateway GET {}: waited {} ms, answer {} bytes, read in {} ms",
-            path.split('?').next().unwrap_or_default(),
-            waited.as_millis(),
-            body.as_ref().len(),
-            read.elapsed().as_millis(),
-        );
-        answer
+        parsed(path, body.as_ref(), asked)
+    }
+
+    /// `get`, of an answer that the gateway tags: one that has not changed is not sent again,
+    /// and the held one is read.
+    pub async fn get_tagged<T: DeserializeOwned>(&self, path: &str) -> Result<T, LinkError> {
+        let asked = Instant::now();
+        let held = self.tagged.lock().expect("tags").get(path).cloned();
+        let tag = held.as_ref().map(|held| &held.tag);
+        let url = self.url(path)?;
+        let response = self.call(Verb::GET, url, None, tag, TIMEOUT).await?;
+        if let Some(held) = &held
+            && response.status() == StatusCode::NOT_MODIFIED
+        {
+            return parsed(path, &held.body, asked);
+        }
+        let tag = response.headers().get(ETAG);
+        let tag = tag.and_then(|tag| HeaderValue::from_bytes(tag.as_bytes()).ok());
+        let body: Arc<[u8]> = auth::body(response).await?.as_ref().into();
+        if let Some(tag) = tag {
+            let answer = Tagged {
+                tag,
+                body: body.clone(),
+            };
+            let mut tagged = self.tagged.lock().expect("tags");
+            tagged.insert(path.to_string(), answer);
+        }
+        parsed(path, &body, asked)
     }
 
     /// Reads `path`, which has no query of its own.
@@ -258,7 +292,7 @@ impl Rest {
     ) -> Result<T, LinkError> {
         let mut url = self.url(path)?;
         url.query_pairs_mut().extend_pairs(query);
-        auth::read(self.call(Verb::GET, url, None, TIMEOUT).await?).await
+        auth::read(self.call(Verb::GET, url, None, None, TIMEOUT).await?).await
     }
 
     /// Posts JSON. `path` has no query of its own. A large body is given longer than `TIMEOUT`.
@@ -272,8 +306,23 @@ impl Rest {
         let mut url = self.url(path)?;
         url.query_pairs_mut().extend_pairs(query);
         let body = Some(body.to_string());
-        auth::read(self.call(Verb::POST, url, body, patience).await?).await
+        auth::read(self.call(Verb::POST, url, body, None, patience).await?).await
     }
+}
+
+/// Reads the body of a GET. `asked` is when it was asked for.
+fn parsed<T: DeserializeOwned>(path: &str, body: &[u8], asked: Instant) -> Result<T, LinkError> {
+    let waited = asked.elapsed();
+    let read = Instant::now();
+    let answer = serde_json::from_slice(body).map_err(|_| LinkError::Failed);
+    log::debug!(
+        "gateway GET {}: waited {} ms, answer {} bytes, read in {} ms",
+        path.split('?').next().unwrap_or_default(),
+        waited.as_millis(),
+        body.len(),
+        read.elapsed().as_millis(),
+    );
+    answer
 }
 
 /// Calls methods of a connected gateway. Cheap to clone.

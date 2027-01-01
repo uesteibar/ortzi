@@ -9,6 +9,7 @@ use serde_json::{Value, json};
 use super::asked::{Asked, Way};
 use super::attach;
 use super::catalog;
+use super::engine::roster::Bots;
 use super::face::{self, face};
 use super::link::LinkError;
 use super::map::{self, Kept, WORKING, WRITING};
@@ -51,14 +52,18 @@ const COMPLETED: &str = "complete";
 /// Stored session id → the status that the gateway gives it.
 pub(crate) type Statuses = BTreeMap<String, String>;
 
-/// One reading of everything the roster shows.
+/// One reading of what the roster shows: of all bots, or of some.
 pub(crate) struct Listing {
+    /// All that there are, whatever was read.
     pub profiles: Vec<Profile>,
+    /// The bots that were read. What follows is theirs: of the others, everything stays.
+    pub read: Bots,
     pub sessions: Vec<StoredSession>,
     /// Bot → its projects. A bot is missing when its reading fails: then none of its sessions
     /// has a project.
     pub trees: HashMap<String, Vec<TreeProject>>,
-    pub statuses: Statuses,
+    /// Bot → what of it works and waits.
+    pub statuses: BTreeMap<String, Statuses>,
     /// What the waiting sessions ask, by conversation id.
     pub asked: HashMap<String, Vec<Asked>>,
     /// The conversations that are listed as starting only because their queue is held.
@@ -84,9 +89,10 @@ impl Listing {
     ) -> Self {
         Self {
             profiles,
+            read: Bots::All,
             sessions,
             trees,
-            statuses: Statuses::new(),
+            statuses: BTreeMap::new(),
             asked: HashMap::new(),
             held: HashSet::new(),
             at_work: Vec::new(),
@@ -1943,7 +1949,7 @@ impl Sessions {
                 thread.fell = Some(*notice);
             }
             // The engine reads the tasks again. A switch was taken above.
-            Signal::RosterChanged
+            Signal::RosterChanged(_)
             | Signal::TasksStirred
             | Signal::Switched { .. }
             | Signal::Other => {}
@@ -2364,14 +2370,37 @@ impl Sessions {
         }
 
         world.bots = bots;
-        world.projects = projects;
+        // Of a bot that was not read, everything stays as it is.
+        let unread: HashSet<&str> = world
+            .bots
+            .iter()
+            .filter(|bot| !listing.read.has(&bot.id))
+            .map(|bot| bot.id.as_str())
+            .collect();
+        world
+            .projects
+            .retain(|p| unread.contains(p.bot_id.as_str()));
+        world.projects.extend(projects);
+        let (kept, before): (Vec<Conv>, Vec<Conv>) = world
+            .convs
+            .drain(..)
+            .partition(|c| unread.contains(c.bot_id.as_str()));
+        if !unread.is_empty() {
+            // In display order again: by bot.
+            let bots = &world.bots;
+            let place = |id: &str| bots.iter().position(|bot| bot.id == id);
+            world.projects.sort_by_key(|p| place(&p.bot_id));
+        }
         if !listing.trees.is_empty() {
             let folder = |p: &TreeProject| Some((p.id.clone(), p.path.clone()?));
             let projects = listing.trees.values().flatten();
-            self.folders = projects.filter_map(folder).collect();
+            if matches!(listing.read, Bots::All) {
+                self.folders.clear();
+            }
+            self.folders.extend(projects.filter_map(folder));
         }
         let mut before: HashMap<String, Conv> =
-            world.convs.drain(..).map(|c| (c.id.clone(), c)).collect();
+            before.into_iter().map(|c| (c.id.clone(), c)).collect();
         let mut read = Vec::new();
 
         for wanted in wanted {
@@ -2383,8 +2412,11 @@ impl Sessions {
 
             let status = listing
                 .statuses
-                .get(&id)
-                .or_else(|| listing.statuses.get(wanted.resolved_id.as_ref()?))
+                .get(&wanted.profile)
+                .and_then(|statuses| {
+                    let resolved = || statuses.get(wanted.resolved_id.as_ref()?);
+                    statuses.get(&id).or_else(resolved)
+                })
                 .map(String::as_str)
                 // A turn that ended while the listing was read is not running.
                 .filter(|_| thread.ended.is_none_or(|ended| ended < listing.started))
@@ -2554,6 +2586,14 @@ impl Sessions {
                 self.threads.remove(&id);
             }
         }
+        if !kept.is_empty() {
+            world.convs.extend(kept);
+            // In display order again: by bot, and within a bot as it was listed.
+            let bots = &world.bots;
+            world
+                .convs
+                .sort_by_key(|c| bots.iter().position(|bot| bot.id == c.bot_id));
+        }
         for (profile, asked, sessions) in &listing.at_work {
             self.apply_at_work(world, profile, *asked, sessions);
         }
@@ -2595,6 +2635,9 @@ fn wanted(listing: &Listing, pictures: &Pictures) -> (Vec<Bot>, Vec<Project>, Ve
             },
             chat_id: chat_id.clone(),
         });
+        if !listing.read.has(&name) {
+            continue;
+        }
         wanted.push(Wanted {
             id: chat_id,
             resolved_id: chat.and_then(|c| c.resolved_id.clone()),

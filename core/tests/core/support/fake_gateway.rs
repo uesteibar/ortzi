@@ -3,6 +3,7 @@
 #![allow(dead_code)]
 
 use std::collections::{HashMap, HashSet};
+use std::hash::{DefaultHasher, Hash, Hasher};
 use std::sync::{Arc, Mutex, mpsc};
 use std::thread;
 use std::time::{Duration, Instant};
@@ -57,6 +58,8 @@ pub struct State {
     pub keeps_alive: bool,
     /// The number of the connection that brought each REST call.
     pub rest_over: Vec<u32>,
+    /// How many listings were answered with "not changed".
+    pub unchanged: u32,
     /// The methods whose answers wait for `release`. `TRANSCRIBE` is one: a slow transcription.
     pub holding: Vec<String>,
     pub held: Vec<String>,
@@ -634,12 +637,27 @@ async fn http(
             let all = request.contains("archived=include");
             let held = state.holding.iter().any(|held| held == LISTING);
             slow = held.then_some(state.releases);
+            // Of all profiles, or of the one that is named.
+            let profile = request.split("profile=").nth(1).unwrap_or_default();
+            let profile = profile.split([' ', '&']).next().unwrap_or_default();
             let listed: Vec<&Value> = state
                 .sessions
                 .iter()
                 .filter(|s| all || s["archived"] != true)
+                .filter(|s| profile == "all" || s["profile"] == profile)
                 .collect();
-            ("200 OK", String::new(), json!({"sessions": listed}))
+            let listing = json!({"sessions": listed});
+            // As the real gateway does: a tag of the content, and nothing when it is held.
+            let mut tag = DefaultHasher::new();
+            listing.to_string().hash(&mut tag);
+            let tag = format!("\"{:x}\"", tag.finish());
+            let header = format!("ETag: {tag}\r\n");
+            if request.contains(&format!("if-none-match: {tag}")) {
+                state.unchanged += 1;
+                ("304 Not Modified", header, Value::Null)
+            } else {
+                ("200 OK", header, listing)
+            }
         } else if let Some(one) = request.strip_prefix("get /api/sessions/") {
             // One session by its id, the hidden ones too.
             let id = one.split('?').next().unwrap_or_default();
@@ -715,7 +733,11 @@ async fn http(
             tokio::time::sleep(Duration::from_millis(5)).await;
         }
     }
-    let body = body.to_string();
+    // An answer that says "not changed" has no body.
+    let body = match body {
+        Value::Null if status.starts_with("304") => String::new(),
+        body => body.to_string(),
+    };
     let connection = if keeps_alive { "keep-alive" } else { "close" };
     let response = format!(
         "HTTP/1.1 {status}\r\n{headers}Content-Type: application/json\r\n\
