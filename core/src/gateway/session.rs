@@ -2554,7 +2554,9 @@ impl Sessions {
             let ended = thread.turns.iter_mut().filter(|turn| turn.ended.is_some());
             ended.for_each(|turn| turn.read = true);
             let newest = map::last_reply_ms(&thread.rows, thread.live_from());
-            thread.seen_ms = thread.seen_ms.max(newest);
+            // The gateway is told that all of it is read, also what has not arrived here.
+            let listed = (thread.listed_ms > 0).then_some(thread.listed_ms);
+            thread.seen_ms = thread.seen_ms.max(newest).max(listed);
         }
     }
 

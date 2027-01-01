@@ -143,10 +143,18 @@ fn a_read_mark_that_another_device_undoes_at_once_shows() -> Result<(), OrtziErr
     let unread = || harness.session("alpha", "atlas-1").unwrap().unread;
     assert!(unread());
 
+    gateway.state.lock().unwrap().holding = vec!["session.mutate".to_string()];
     harness.core.mark_read("atlas-1".into())?;
-
     assert!(!unread());
-    // The gateway lists it as marked unread: another device has marked it again.
+
+    // Another device marks it unread again before the write is answered.
+    wait_for("the write", || {
+        !gateway.state.lock().unwrap().held.is_empty()
+    });
+    elsewhere(&gateway, "atlas-1", "unread", true.into());
+    elsewhere(&gateway, "atlas-1", "last_read_at", 0.0.into());
+    gateway.release();
+
     wait_for("the mark of the other device", unread);
     Ok(())
 }

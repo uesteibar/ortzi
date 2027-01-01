@@ -12,3 +12,9 @@
 - **One waiting key, in the shell.** The chat that it was pressed for is held (`approvalsAwaited`), and its composer opens the page when the approvals are there, also when the chat itself was still on its way. No queue of keys, and only for this key: the other two of the drop-down have nothing to wait for.
 - **What ends the wait:** another chat or a draft, any other key, a press of the mouse, a scroll of the wheel, or the window losing the focus. The same key again does not end it: he presses it again when nothing came. There is no time limit.
 - **Drafts are as before.** The brief is about a chat that opens again.
+
+## A chat that is closed before it was read stays read
+
+- **The failing test was the test's own fault.** The fake gateway did not store a read mark that it took, so its next listing said "unread" again. Hermes stores it. The fake stores it now.
+- **One fault of the app was next to it.** Closing a chat whose rows had not come told the gateway "read", but here only the rows that the core held counted, and it held none. The rows then came and marked the chat unread on this device. "Read" now also covers what the roster had listed for the session.
+- **It is recorded as he closes,** not when the engine gets to the order, so that a page of rows which the engine takes first cannot undo it.

@@ -12,6 +12,8 @@ use base64::Engine;
 use base64::engine::general_purpose::{STANDARD, URL_SAFE_NO_PAD};
 use futures_util::{SinkExt, StreamExt};
 use serde_json::{Value, json};
+
+use super::scene::THEN;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
 use tokio::sync::broadcast;
@@ -222,11 +224,16 @@ fn pick(state: &mut State, params: &Value) {
     let session = params["session_id"].as_str().unwrap_or_default();
     let payload = &params["payload"];
     let mut now = runs(state, session);
-    // A pin is stored with the session, so the list says it from then on.
-    if let Some(pinned) = payload.get("pinned") {
-        let stored = state.sessions.iter_mut().find(|s| s["id"] == session);
-        if let Some(stored) = stored {
+    // A pin and a read mark are stored with the session, so the gateway says them from then on.
+    if let Some(stored) = state.sessions.iter_mut().find(|s| s["id"] == session) {
+        if let Some(pinned) = payload.get("pinned") {
             stored["pinned"] = pinned.clone();
+        }
+        if let Some(unread) = payload["unread"].as_bool() {
+            stored["unread"] = unread.into();
+            // As the real gateway: read up to now, or not at all.
+            let now = stored["last_active"].as_f64().unwrap_or_default().max(THEN);
+            stored["last_read_at"] = if unread { 0.0 } else { now }.into();
         }
     }
     match params["operation"].as_str() {

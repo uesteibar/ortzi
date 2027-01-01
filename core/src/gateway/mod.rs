@@ -376,6 +376,10 @@ impl Backend for GatewayBackend {
                 conversation_id,
                 unread,
             } if !session::is_placeholder(&conversation_id) => {
+                // Here and not only in the engine: it can take rows that arrived first.
+                if !unread {
+                    lock(&self.sessions).he_read(&conversation_id);
+                }
                 let _ = self.orders.send(Order::Mark {
                     conversation_id,
                     unread,

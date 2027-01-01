@@ -601,7 +601,8 @@ empty list draws no meter. A change of it is a new roster.
   ends in an open one, and for `markRead` and `markUnread`; while offline nothing is written. A
   session that was never marked counts as read by the gateway: for it the core remembers, until it
   stops. `firstNewItemId` is the first reply newer than the mark among the loaded items; a reply
-  that he saw begin counts as seen. A bot chat's mark is asked for after the roster is out, at a
+  that he saw begin counts as seen. A chat that is closed before its messages came is read up to
+  what the roster listed. A bot chat's mark is asked for after the roster is out, at a
   connect and then only after a new message, a turn that ends or a mark of this device, so its
   unread mark can follow as a roster change.
 - A project that the gateway made from a folder shows only with a session in it.
