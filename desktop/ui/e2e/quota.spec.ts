@@ -47,13 +47,13 @@ async function expectOnTop(page: Page) {
   expect(covered).toEqual([]);
 }
 
-/** The core's roster with another quota in it. */
-async function withQuota(page: Page, bridge: string, quota: QuotaBlock[]) {
+/** The core's roster with another quota in it, made from its own. */
+async function withQuota(page: Page, bridge: string, other: (own: QuotaBlock[]) => QuotaBlock[]) {
   await page.routeWebSocket(bridge, (socket) => {
     const core = socket.connectToServer();
     core.onMessage((message) => {
       const push = JSON.parse(String(message));
-      if (push.event === 'roster') push.payload.quota = quota;
+      if (push.event === 'roster') push.payload.quota = other(push.payload.quota);
       socket.send(JSON.stringify(push));
     });
   });
@@ -233,6 +233,82 @@ test('bots are shown by their faces, and a press on them names them', async ({ a
   await expect(names).toHaveCount(0);
 });
 
+/** As long as real gateways give them. */
+const CHATGPT = 'ChatGPT or Codex Subscription';
+const LABEL = 'sam.rivera.and.the.night.shift@example.com';
+
+/** The fixture's logins under long names, each with a note. */
+function longNames(own: QuotaBlock[]): QuotaBlock[] {
+  const [shared, vesta, work] = own;
+  const old = { type: 'old', readMs: Date.now() - 3_600_000 } as const;
+  const limited = { note: 'Limited', noteUntilMs: Date.now() + 3_600_000 };
+  return [
+    { ...shared, id: 'code', name: 'Claude Code (subscription)', state: old },
+    { ...shared, id: 'chatgpt', name: CHATGPT, state: old },
+    { ...vesta, id: 'one', name: CHATGPT, ...limited },
+    { ...work, id: 'label', name: CHATGPT, account: LABEL, state: old },
+    // A name and a note that have room beside each other.
+    { ...work, id: 'short', name: 'Codex', account: 'Work', state: old },
+  ];
+}
+
+test('a heading that does not fit goes to a second line, with the note at the right', async ({
+  page,
+  site,
+  core,
+  problems,
+}) => {
+  void problems;
+  await withQuota(page, core, longNames);
+  await open(page, site, core);
+  await meter(page).click();
+  await expect(panel(page).locator('.q h3')).toHaveCount(5);
+  // Nothing scrolls sideways.
+  const [content, room] = await panel(page).evaluate((n) => [n.scrollWidth, n.clientWidth]);
+  expect(content).toBeLessThanOrEqual(room);
+
+  const headings = await panel(page)
+    .locator('.q h3')
+    .evaluateAll((all) =>
+      all.map((heading) => {
+        const h = heading.getBoundingClientRect();
+        const parts = [...heading.children].map((part) => {
+          const r = part.getBoundingClientRect();
+          return {
+            tag: part.tagName,
+            left: r.left - h.left,
+            right: h.right - r.right,
+            middle: r.top + r.height / 2 - h.top,
+            cut: part.scrollWidth > part.clientWidth,
+          };
+        });
+        return { height: h.height, parts };
+      }),
+    );
+  for (const { parts } of headings) {
+    for (const part of parts) {
+      expect(part.left).toBeGreaterThanOrEqual(12);
+      expect(part.right).toBeGreaterThanOrEqual(12 - 0.5);
+      expect(part.cut).toBe(false);
+    }
+    // The note is at the right, on whatever line it is.
+    expect(parts.at(-1)!.tag).toBe('SMALL');
+    expect(parts.at(-1)!.right).toBeCloseTo(12, 0);
+  }
+  const [code, chatgpt, one, label, short] = headings;
+  for (const { height, parts } of [code, chatgpt]) {
+    // The faces stay beside the name, and the note is under them.
+    const [name, faces, note] = parts;
+    expect(Math.abs(faces.middle - name.middle)).toBeLessThan(4);
+    expect(note.middle).toBeGreaterThan(22);
+    expect(height).toBeGreaterThan(22);
+  }
+  expect(one.parts.at(-1)!.middle).toBeGreaterThan(22);
+  expect(label.parts[1].middle).toBeGreaterThan(label.parts[0].middle + 10);
+  // One line, as before.
+  expect(short.height).toBe(22);
+});
+
 test('the keys reach the faces', async ({ app }) => {
   await meter(app).focus();
   await app.keyboard.press('Enter');
@@ -286,7 +362,7 @@ test('without a provider there is no meter, and the finder says that there is no
   problems,
 }) => {
   void problems;
-  await withQuota(page, core, []);
+  await withQuota(page, core, () => []);
   await open(page, site, core);
   await expect(meter(page)).toHaveCount(0);
   await fromFinder(page);
@@ -298,7 +374,7 @@ test('without a provider there is no meter, and the finder says that there is no
 test('a tall tally scrolls under its heading', async ({ page, site, core, problems }) => {
   void problems;
   await page.setViewportSize({ width: 900, height: 600 });
-  await withQuota(page, core, Array.from({ length: 14 }, (_, i) => live(`Provider ${i + 1}`, 50)));
+  await withQuota(page, core, () => Array.from({ length: 14 }, (_, i) => live(`Provider ${i + 1}`, 50)));
   await open(page, site, core);
   await meter(page).click();
   await expectOnTop(page);
@@ -357,7 +433,7 @@ test('the times stay right while the tally is open', async ({ page, site, core, 
   const early = new Date(2027, 0, 6, 1, 30).getTime();
   const one = live('Aster', 50);
   one.limits[0]!.resetsMs = early;
-  await withQuota(page, core, [one]);
+  await withQuota(page, core, () => [one]);
   await open(page, site, core);
   await meter(page).click();
   await expect(block(page, 'Aster').getByRole('img')).toHaveAccessibleName(/resets Wed 01:30$/);

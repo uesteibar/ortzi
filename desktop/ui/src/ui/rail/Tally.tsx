@@ -92,7 +92,7 @@ function Block({ block }: { block: QuotaBlock }) {
             {moreFaces > 0 && <span className="more">+{moreFaces}</span>}
           </button>
         ) : (
-          account && <span className="cut">{account}</span>
+          account && <span>{account}</span>
         )}
         {note && <small>{note}</small>}
       </h3>
