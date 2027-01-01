@@ -628,8 +628,10 @@ empty list draws no meter. A change of it is a new roster.
   when a tool, a turn or a sub-agent ends, and every 5 seconds while an open chat has one. The
   list of a closed chat is brought up to date when it opens. `offline` empties it.
 - A reply keeps one id from its first patch until the stored rows replace the live ones.
-- A steer splits the reply at once, on the device that sends it. Another device sees one reply
-  until the turn ends. The gateway names no steer while the turn runs.
+- A steer splits the reply at once, on the device that sends it. No event names a steer, but the
+  gateway stores it while the turn runs, so another device shows it from the stored rows: when it
+  opens the chat or comes back to it, and, while it stays on it, when the model is next asked,
+  which for a steer during a command is after the command.
 - The receipt of an answer shows only on the device that answered: the gateway stores none.
 - The end of a background process is a receipt on every device, at the place of the gateway's note:
   `Background process finished`, `Background process failed · exit 255` or

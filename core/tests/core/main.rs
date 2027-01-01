@@ -43,6 +43,7 @@ mod short_list;
 mod silent;
 mod slash;
 mod split;
+mod steer_elsewhere;
 mod steps;
 mod subagents;
 mod support;

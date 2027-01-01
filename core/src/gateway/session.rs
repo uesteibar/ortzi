@@ -704,7 +704,23 @@ impl Thread {
     /// What the rows hold of the reply of a turn.
     fn saved(&self, turn: &Turn) -> Vec<map::Stored<'_>> {
         let own = self.begins_at(turn);
-        own.map_or_else(Vec::new, |own| map::stored_after(&self.rows, own))
+        own.map_or_else(Vec::new, |own| {
+            map::stored_after(&self.rows, own, &self.kept)
+        })
+    }
+
+    /// Splits the replies of the live turns where their rows show a steer that was not sent from
+    /// here. No event names one.
+    fn take_steers(&mut self) {
+        for index in 0..self.turns.len() {
+            let Some(own) = self.begins_at(&self.turns[index]) else {
+                continue;
+            };
+            let turn = &mut self.turns[index];
+            for steer in map::steers_after(&self.rows, own, &self.kept) {
+                turn.take_steer(&steer, &self.kept);
+            }
+        }
     }
 
     /// Splits the reply of the turn that the events are about, if there is one.
@@ -1845,6 +1861,7 @@ impl Sessions {
         thread.before = before;
         thread.rows.extend(rows);
         thread.find_his_files();
+        thread.take_steers();
         self.compose(world, id);
         more && top(world) == was
     }
@@ -1917,6 +1934,7 @@ impl Sessions {
             thread.find_his_files();
         }
         thread.files.retry();
+        thread.take_steers();
 
         // The stored rows take the place of a turn once they reach its end.
         let mut settled = false;
@@ -2083,6 +2101,8 @@ impl Sessions {
                     turn.whole(place, now_ms);
                 }
             }
+            // A steer that another device sent shows only in the rows.
+            Signal::Stepped => read = thread.receiving().is_some(),
             Signal::ToolComing => {
                 conv.set_status(now_ms, WORKING);
                 read = thread.receiving().is_some_and(|turn| turn.needs_rows());

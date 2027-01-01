@@ -44,17 +44,102 @@ fn is_said(row: &Row) -> bool {
 /// started subagents.
 pub(crate) enum Stored<'a> {
     Said(i64, i64, &'a str),
-    Called(&'a Delegation),
+    /// With the row that it is stored after: a tool row has no id of its own.
+    Called(i64, &'a Delegation),
 }
 
-/// What the rows hold after the row `own` of his message and before the next one of a user.
-pub(crate) fn stored_after(rows: &BTreeMap<i64, Row>, own: i64) -> Vec<Stored<'_>> {
+/// The rows of the turn that began with the row `own`, after that one: up to the message that
+/// begins the next turn.
+fn rows_of_turn<'a>(
+    rows: &'a BTreeMap<i64, Row>,
+    own: i64,
+    kept: &'a Kept,
+) -> impl Iterator<Item = (i64, &'a Row)> {
+    // A message of this gateway's turn says who sent it, also when its row is not held.
+    let owned = rows.get(&own).is_none_or(has_owner);
+    rows.range(own + 1..)
+        .take_while(move |(id, row)| !begins_turn(**id, row, owned, kept))
+        .map(|(id, row)| (*id, row))
+}
+
+/// What the rows hold of the reply to the message of the row `own`.
+pub(crate) fn stored_after<'a>(
+    rows: &'a BTreeMap<i64, Row>,
+    own: i64,
+    kept: &'a Kept,
+) -> Vec<Stored<'a>> {
     let its_calls = rows.get(&own).into_iter().flat_map(|row| &row.called);
-    let after = rows
-        .range(own + 1..)
-        .take_while(|(_, row)| row.role != USER || row.display_kind.as_deref() == Some(STEER));
-    let after = after.flat_map(|(id, row)| stored(*id, row));
-    its_calls.map(Stored::Called).chain(after).collect()
+    let after = rows_of_turn(rows, own, kept).flat_map(|(id, row)| stored(id, row));
+    its_calls
+        .map(|call| Stored::Called(own, call))
+        .chain(after)
+        .collect()
+}
+
+/// A steer as the rows of its turn hold it.
+pub(crate) struct StoredSteer<'a> {
+    pub row_id: i64,
+    pub row: &'a Row,
+    /// The messages of the turn that were stored before it.
+    pub said_before: Vec<&'a str>,
+}
+
+impl StoredSteer<'_> {
+    pub fn stored_as(&self) -> Option<&str> {
+        submission(self.row)
+    }
+
+    /// The bubble of a steer that this device did not send, under the id that the same row gets
+    /// once its turn is history.
+    pub fn bubble(&self, kept: &Kept) -> Item {
+        let correction = self.row.display_kind.as_deref() != Some(STEER);
+        let id = self
+            .stored_as()
+            .filter(|_| correction)
+            .map(bubble_id)
+            .unwrap_or_else(|| format!("r:{}", self.row_id));
+        let time_ms = self.row.timestamp.map(millis).unwrap_or_default();
+        let text = self.row.text.as_deref().unwrap_or_default();
+        named_item(id, time_ms, text, true, &kept.files)
+    }
+
+    /// Whether the row holds the words of a steer that was sent from here and reads `text`.
+    pub fn reads_as(&self, text: &str) -> bool {
+        says(self.row, text) || holds(self.row, text)
+    }
+}
+
+/// The steers in the turn that began with the row `own`: the messages of the user in it. Without
+/// the ones that a turn of this device had, which is over.
+pub(crate) fn steers_after<'a>(
+    rows: &'a BTreeMap<i64, Row>,
+    own: i64,
+    kept: &'a Kept,
+) -> Vec<StoredSteer<'a>> {
+    let mut said_before = Vec::new();
+    let mut steers = Vec::new();
+    for (row_id, row) in rows_of_turn(rows, own, kept) {
+        let text = row.text.as_deref().unwrap_or_default();
+        let kind = row.display_kind.as_deref();
+        if is_said(row) {
+            said_before.push(text);
+            continue;
+        }
+        // The same rows that history shows as a message of the user, and with words to show.
+        let typed = words(text);
+        if row.role == USER
+            && !kept.names.contains_key(&row_id)
+            && !typed.trim().is_empty()
+            && (kind == Some(STEER) || notes::note(kind, &typed).is_none())
+        {
+            steers.push(StoredSteer {
+                row_id,
+                row,
+                said_before: said_before.clone(),
+            });
+        }
+    }
+    steers
 }
 
 /// What one row holds of a turn.
@@ -63,7 +148,7 @@ fn stored(id: i64, row: &Row) -> impl Iterator<Item = Stored<'_>> {
     let text = row.text.as_deref().unwrap_or_default();
     let said = is_said(row).then_some(Stored::Said(id, time_ms, text));
     said.into_iter()
-        .chain(row.called.iter().map(Stored::Called))
+        .chain(row.called.iter().map(move |call| Stored::Called(id, call)))
 }
 
 /// What came before the held rows.
@@ -593,13 +678,13 @@ impl Kept {
                 let read = if turn.needs_rows() { above } else { &[] };
                 let mut calls = turn.calls_above(number);
                 calls.extend(read.iter().filter_map(|entry| match entry {
-                    Stored::Called(call) => Some(call.call_id.as_str()),
+                    Stored::Called(_, call) => Some(call.call_id.as_str()),
                     Stored::Said(..) => None,
                 }));
                 let stood_above = |call: &&Delegation| calls.contains(&call.call_id.as_str());
                 let last_said = above.iter().rev().find_map(|entry| match entry {
                     Stored::Said(id, ..) => Some(*id),
-                    Stored::Called(_) => None,
+                    Stored::Called(..) => None,
                 });
                 let last_above = of_turn.iter().rev().find(|(id, row)| {
                     Some(*id) == last_said || row.called.iter().any(|call| stood_above(&call))

@@ -79,12 +79,12 @@ Details and evidence are in the research notes.
 
 From the research notes, where each rule has its evidence.
 
-1. One ordered source per region. Settled rows come from the stored transcript in `row_id` order. The running turn is a separate tail, replaced by stored rows at `message.complete`. Never merge by text, with one exception: when events were lost and no full text of the turn is to come (`Turn::needs_rows`), a stored row of the turn stands for a streamed message that reads the same, or, if that message is complete, that the row starts with, one to one and in order, because a streamed message has no row id.
+1. One ordered source per region. Settled rows come from the stored transcript in `row_id` order. The running turn is a separate tail, replaced by stored rows at `message.complete`. Never merge by text, with one exception: when events were lost and no full text of what they held is to come (`Turn::needs_rows`), a stored row of the turn stands for a streamed message that reads the same, or, if that message is complete, that the row starts with, one to one and in order, because a streamed message has no row id.
 2. Keep `(replay_epoch, seq)` per session. On reconnect, hold live frames until the replay is applied, and apply only a higher `seq`.
 3. On `truncated`, `snapshot_required`, an epoch change or a replay gap, drop the tail and take a new snapshot. Assume this on the phone after any long time in the background: the ring holds 512 events.
 4. Apply deltas idempotently by `(turn_id, segment, offset)`. `message.interim` and `message.complete` carry the full text and overwrite. After a steer that ended a reply, the bot goes on in the same segment, and that full text is only the part below the steer. A one-shot turn (`finite`) sends no `message.interim`: its offsets run on over the turn, and a `message.delta` with no text ends a message.
 5. **An accepted steer is a bubble boundary.** Close the current reply, place the steer, and open a new reply for the next delta. What the rows hold of the reply stays on the side where it was said: a split never drops a message. Never key a bubble by `turn_id` alone: that is the bug of the official apps.
-6. The gateway sends no event when a steer is accepted. The sender splits on its own steer result. A second device finds the steer as a stored row with `display_kind: "steer"`, and splits there.
+6. The gateway sends no event when a steer is accepted. The sender splits on its own steer result. Any other device splits where the rows of the turn show a message of the user that begins no turn of its own: a row with `display_kind: "steer"`, or, for a redirect that ended a reply, a plain row without `gateway_input_owner`. It reads the rows when it takes the chat up and when the model is asked again (`agent.step`): `docs/decisions/steer-other-device.md`.
 7. Queued prompts live in the queue tray. A queued prompt becomes a bubble when its turn starts.
 8. A `message.start` with a new `turn_id` always opens a new turn.
 9. Working is per session, keyed by the stored id. The bot-chat mark reads the canonical session only.
@@ -140,7 +140,6 @@ Hermes ships a stable release every 2.8 days, with no compatibility promise. On 
 ## Not verified
 
 - That `hooks.outbound` delivers `on_session_prompt` and `on_session_end` in practice.
-- That a steer from a second device shows as a stored row early enough to split the bubble live.
 - That the newest gateway release still returns duplicates after compaction.
 - How a session gets its project when it is created.
 - Where unread state lives: the gateway keeps a read mark per session, which the core reads and writes, and the core remembers for itself only the sessions that were never marked.
