@@ -588,8 +588,11 @@ impl Kept {
                     .flat_map(|(id, row)| stored(*id, row))
                     .collect();
                 let above = &saved[..turn.saved_above(number, &saved)];
+                // A call that was not heard is above it only where the running view read the
+                // rows. Elsewhere that view placed it by the messages, below one that ends there.
+                let read = if turn.needs_rows() { above } else { &[] };
                 let mut calls = turn.calls_above(number);
-                calls.extend(above.iter().filter_map(|entry| match entry {
+                calls.extend(read.iter().filter_map(|entry| match entry {
                     Stored::Called(call) => Some(call.call_id.as_str()),
                     Stored::Said(..) => None,
                 }));

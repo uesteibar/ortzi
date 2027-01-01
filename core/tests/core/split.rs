@@ -34,6 +34,17 @@ fn lost() -> Value {
 
 /// The chat is opened while its turn runs, after the ring has dropped the start of the turn.
 fn taken_up(gateway: &FakeGateway, saved: &[&str]) -> Harness {
+    save(gateway, &json!(ASKED), saved);
+    resumed(gateway)
+}
+
+/// The same, with the rows as they are.
+fn taken_up_with(gateway: &FakeGateway, rows: &[Value]) -> Harness {
+    store(gateway, rows);
+    resumed(gateway)
+}
+
+fn resumed(gateway: &FakeGateway) -> Harness {
     {
         let mut state = gateway.state.lock().unwrap();
         let input = json!({"admission_id": "a1", "input_id": ASKED, "text": "Go.",
@@ -43,7 +54,6 @@ fn taken_up(gateway: &FakeGateway, saved: &[&str]) -> Harness {
         state.answers.insert("session.resume".into(), resumed);
         state.answers.insert("session.events.since".into(), lost());
     }
-    save(gateway, &json!(ASKED), saved);
     let harness = opened(gateway, ID);
     gateway.state.lock().unwrap().answers.clear();
     harness
@@ -195,6 +205,239 @@ fn the_receipt_stays_below_what_streamed_after_the_rows_of_a_turn_taken_up_midwa
             "reply: Fourth.",
         ],
     );
+}
+
+const CALL: &str = "c1";
+
+fn delegation() -> Value {
+    json!({"tasks": [{"goal": "Count the boats"}]})
+}
+
+/// The bot starts a subagent.
+fn delegates(gateway: &FakeGateway) {
+    let call = json!({"tool_id": CALL, "tool_call_id": CALL, "name": "delegate_task",
+        "args": delegation()});
+    gateway.event(Some(ID), "tool.start", call.clone());
+    gateway.event(Some(ID), "tool.complete", call);
+}
+
+fn call_row() -> Value {
+    json!({"role": "tool", "name": "delegate_task", "tool_call_id": CALL, "args": delegation()})
+}
+
+fn his_row(id: u32, submission: &Value) -> Value {
+    let mut asked = row(id, "user", "Go.");
+    asked["display_metadata"] = json!({"submission_id": submission});
+    asked
+}
+
+fn store(gateway: &FakeGateway, rows: &[Value]) {
+    let mut state = gateway.state.lock().unwrap();
+    state.rows.insert(ID.into(), json!(rows));
+}
+
+/// He picks a choice of the question that the bot asks.
+fn answers(gateway: &FakeGateway, harness: &Harness) {
+    let prompt = json!({"kind": "clarify", "prompt_id": "p1", "question": "Which one?",
+        "choices": ["Alpha", "Beta"]});
+    gateway.event(Some(ID), "clarify.request", prompt);
+    wait_for("the question", || {
+        harness.conversation(ID).request.is_some()
+    });
+    harness
+        .core
+        .answer_question(ID.into(), "p1".into(), "Alpha".into())
+        .unwrap();
+    gateway.called("clarify.respond");
+}
+
+/// What stands where: a message by its first line, the receipt and a subagent line by their kind.
+fn places(harness: &Harness) -> Vec<String> {
+    let lines = transcript(&harness.conversation(ID)).into_iter();
+    lines
+        .filter(|line| !line.starts_with("worked: "))
+        .map(|line| match line.split_once(": ") {
+            Some((kind @ ("receipt" | "subagents"), _)) => kind.to_string(),
+            _ => line.replace("replying: ", "reply: "),
+        })
+        .collect()
+}
+
+fn stands(harness: &Harness, expected: &[&str]) {
+    wait_for(&format!("{expected:?}"), || places(harness) == expected);
+}
+
+/// The last row reads unlike what streamed, which shows that the rows have taken the turn.
+const STORED: &str = "Third, as stored.";
+
+/// Watched from its first word. The rows of the turn are held when the question is answered, as
+/// they are on a real gateway; here a lost connection has them read.
+#[test]
+fn a_subagent_started_after_the_answer_stays_below_the_receipt_when_the_turn_ends() {
+    let gateway = FakeGateway::start(state(ID));
+    let harness = opened(&gateway, ID);
+    harness.core.send(ID.into(), "Go.".into(), None).unwrap();
+    let submission = gateway.called("prompt.submit")["submission_id"].clone();
+    gateway.event(Some(ID), "message.start", json!({"turn_id": "t1"}));
+    say(&gateway, &[delta(0, 0, "First."), interim(0, "First.")]);
+    stands(&harness, &["user: Go.", "reply: First."]);
+    // The earlier row shows that the rows were read.
+    let mut rows = vec![
+        row(1, "assistant", "Before."),
+        his_row(2, &submission),
+        row(3, "assistant", "First."),
+    ];
+    store(&gateway, &rows);
+    reconnect(&gateway, lost());
+    stands(&harness, &["reply: Before.", "user: Go.", "reply: First."]);
+    answers(&gateway, &harness);
+
+    delegates(&gateway);
+    say(&gateway, &[delta(1, 0, "Third.")]);
+    let mut expected = [
+        "reply: Before.",
+        "user: Go.",
+        "reply: First.",
+        "receipt",
+        "subagents",
+        "reply: Third.",
+    ];
+    stands(&harness, &expected);
+
+    rows.extend([call_row(), row(4, "assistant", STORED)]);
+    store(&gateway, &rows);
+    complete(&gateway, &submission, "Third.", 4);
+    expected[5] = "reply: Third, as stored.";
+    stands(&harness, &expected);
+}
+
+#[test]
+fn a_subagent_started_after_the_answer_stays_below_the_receipt_of_a_turn_taken_up_midway() {
+    let gateway = FakeGateway::start(state(ID));
+    let harness = taken_up(&gateway, &["First."]);
+    answers(&gateway, &harness);
+
+    delegates(&gateway);
+    say(&gateway, &[delta(2, 0, "Third.")]);
+    let mut expected = [
+        "user: Go.",
+        "reply: First.",
+        "receipt",
+        "subagents",
+        "reply: Third.",
+    ];
+    stands(&harness, &expected);
+
+    let rows = [
+        his_row(1, &json!(ASKED)),
+        row(2, "assistant", "First."),
+        call_row(),
+        row(3, "assistant", STORED),
+    ];
+    store(&gateway, &rows);
+    complete(&gateway, &json!(ASKED), "Third.", 3);
+    expected[4] = "reply: Third, as stored.";
+    stands(&harness, &expected);
+}
+
+#[test]
+fn a_subagent_line_stays_below_the_receipt_when_the_rows_are_read_again() {
+    let gateway = FakeGateway::start(state(ID));
+    let harness = taken_up(&gateway, &["First."]);
+    answers(&gateway, &harness);
+    delegates(&gateway);
+    stands(
+        &harness,
+        &["user: Go.", "reply: First.", "receipt", "subagents"],
+    );
+
+    // Only the rows have the next message, which shows that they were read.
+    let rows = [
+        his_row(1, &json!(ASKED)),
+        row(2, "assistant", "First."),
+        call_row(),
+        row(3, "assistant", "Third."),
+    ];
+    store(&gateway, &rows);
+    reconnect(&gateway, lost());
+
+    let expected = [
+        "user: Go.",
+        "reply: First.",
+        "receipt",
+        "subagents",
+        "reply: Third.",
+    ];
+    stands(&harness, &expected);
+}
+
+/// The connection was down when the bot made the call, so only the rows tell of it.
+#[test]
+fn a_subagent_that_was_not_heard_of_stays_below_the_receipt_when_the_turn_ends() {
+    let gateway = FakeGateway::start(state(ID));
+    let harness = opened(&gateway, ID);
+    harness.core.send(ID.into(), "Go.".into(), None).unwrap();
+    let submission = gateway.called("prompt.submit")["submission_id"].clone();
+    gateway.event(Some(ID), "message.start", json!({"turn_id": "t1"}));
+    say(&gateway, &[delta(0, 0, "First."), interim(0, "First.")]);
+    stands(&harness, &["user: Go.", "reply: First."]);
+    let mut rows = vec![
+        row(1, "assistant", "Before."),
+        his_row(2, &submission),
+        row(3, "assistant", "First."),
+    ];
+    store(&gateway, &rows);
+    reconnect(&gateway, lost());
+    stands(&harness, &["reply: Before.", "user: Go.", "reply: First."]);
+    answers(&gateway, &harness);
+
+    rows.push(call_row());
+    store(&gateway, &rows);
+    reconnect(&gateway, lost());
+    let mut expected = vec![
+        "reply: Before.",
+        "user: Go.",
+        "reply: First.",
+        "receipt",
+        "subagents",
+    ];
+    stands(&harness, &expected);
+
+    rows.push(row(4, "assistant", STORED));
+    store(&gateway, &rows);
+    complete(&gateway, &submission, "Third.", 4);
+    expected.push("reply: Third, as stored.");
+    stands(&harness, &expected);
+}
+
+/// Only the rows tell of the call here: it was made before the chat was opened.
+#[test]
+fn a_subagent_started_before_a_turn_was_taken_up_stays_above_the_receipt() {
+    let gateway = FakeGateway::start(state(ID));
+    let mut rows = vec![
+        his_row(1, &json!(ASKED)),
+        row(2, "assistant", "First."),
+        call_row(),
+    ];
+    let harness = taken_up_with(&gateway, &rows);
+    stands(&harness, &["user: Go.", "reply: First.", "subagents"]);
+    answers(&gateway, &harness);
+
+    say(&gateway, &[delta(2, 0, "Third.")]);
+    let mut expected = [
+        "user: Go.",
+        "reply: First.",
+        "subagents",
+        "receipt",
+        "reply: Third.",
+    ];
+    stands(&harness, &expected);
+
+    rows.push(row(3, "assistant", STORED));
+    store(&gateway, &rows);
+    complete(&gateway, &json!(ASKED), "Third.", 3);
+    expected[4] = "reply: Third, as stored.";
+    stands(&harness, &expected);
 }
 
 /// The connection is lost again after the steer, and the ring has moved on once more.

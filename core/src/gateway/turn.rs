@@ -401,7 +401,20 @@ impl Turn {
         let (from, to) = ((Offset::default(), 0), (cut.segment, cut.at));
         let mut through = 0;
         self.stood_for(from, to, saved, &self.calls_above(number), &mut through);
-        cut.held_of(saved).max(through).min(saved.len())
+        self.rows_above(number, cut, saved, through)
+    }
+
+    /// How many of `saved` stand above this cut, the one of this number. `through`: how many
+    /// of them stand for something that streamed above it. A call that was heard below it stays
+    /// below, also when its row is read along with what was said before.
+    fn rows_above(&self, number: usize, cut: &Cut, saved: &[Stored], through: usize) -> usize {
+        let heard_below = |row: &Stored| {
+            let mut below = self.places.iter().filter(|place| place.cuts > number);
+            matches!(row, Stored::Called(call)
+                if below.any(|place| place.call.call_id == call.call_id))
+        };
+        let end = saved.iter().position(heard_below).unwrap_or(saved.len());
+        cut.held_of(saved).max(through).min(end)
     }
 
     /// The streamed messages between two places that the rows hold too: each saved message
@@ -567,7 +580,7 @@ impl Turn {
             let to_here = (cut.segment, cut.at);
             let calls = self.calls_above(number);
             let stood = self.stood_for(from, to_here, saved, &calls, &mut through);
-            let end = cut.held_of(saved).max(through).clamp(shown, saved.len());
+            let end = self.rows_above(number, cut, saved, through).max(shown);
             let rows = &saved[shown..end];
             shown = end;
             let held = Held { rows, stood };
