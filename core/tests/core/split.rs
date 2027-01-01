@@ -112,6 +112,91 @@ fn what_was_said_before_it_was_taken_up_stays_above_the_receipt_of_an_answer() {
     assert_eq!(lines.len(), 4, "{lines:?}");
 }
 
+/// The bot asks a question, he picks a choice, the bot ends the turn with `last`, and the rows
+/// take its place.
+fn answers_and_the_turn_ends(
+    gateway: &FakeGateway,
+    harness: &Harness,
+    last: (u32, &str),
+    saved: &[&str],
+) {
+    let prompt = json!({"kind": "clarify", "prompt_id": "p1", "question": "Which one?",
+        "choices": ["Alpha", "Beta"]});
+    gateway.event(Some(ID), "clarify.request", prompt);
+    wait_for("the question", || {
+        harness.conversation(ID).request.is_some()
+    });
+    harness
+        .core
+        .answer_question(ID.into(), "p1".into(), "Alpha".into())
+        .unwrap();
+    gateway.called("clarify.respond");
+
+    say(gateway, &[delta(last.0, 0, last.1)]);
+    save(gateway, &json!(ASKED), saved);
+    let final_row = 1 + u32::try_from(saved.len()).unwrap();
+    complete(gateway, &json!(ASKED), last.1, final_row);
+}
+
+#[test]
+fn the_receipt_stays_below_what_was_said_when_the_rows_take_a_turn_taken_up_midway() {
+    let gateway = FakeGateway::start(state(ID));
+    let harness = taken_up(&gateway, &["First.", "Second."]);
+
+    let saved = ["First.", "Second.", "Third."];
+    answers_and_the_turn_ends(&gateway, &harness, (3, "Third."), &saved);
+
+    reads(
+        &harness,
+        &[
+            "user: Go.",
+            "reply: First.",
+            "reply: Second.",
+            "receipt: Answered: Alpha",
+            "reply: Third.",
+        ],
+    );
+}
+
+/// The rows were read when the chat was opened: what streamed after that is saved too by the end.
+#[test]
+fn the_receipt_stays_below_what_streamed_after_the_rows_of_a_turn_taken_up_midway_were_read() {
+    let gateway = FakeGateway::start(state(ID));
+    let harness = taken_up(&gateway, &["First."]);
+    let heard = [
+        delta(2, 0, "Second."),
+        interim(2, "Second."),
+        tool(),
+        delta(3, 0, "Third."),
+        interim(3, "Third."),
+    ];
+    say(&gateway, &heard);
+    reads(
+        &harness,
+        &[
+            "user: Go.",
+            "reply: First.",
+            "reply: Second.",
+            "reply: Third.",
+        ],
+    );
+
+    let saved = ["First.", "Second.", "Third.", "Fourth."];
+    answers_and_the_turn_ends(&gateway, &harness, (4, "Fourth."), &saved);
+
+    reads(
+        &harness,
+        &[
+            "user: Go.",
+            "reply: First.",
+            "reply: Second.",
+            "reply: Third.",
+            "receipt: Answered: Alpha",
+            "reply: Fourth.",
+        ],
+    );
+}
+
 /// The connection is lost again after the steer, and the ring has moved on once more.
 #[test]
 fn what_is_saved_after_a_steer_goes_below_it_and_nothing_shows_twice() {

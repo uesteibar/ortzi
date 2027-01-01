@@ -13,8 +13,13 @@ dropped those rows, so what was on screen above it was gone until the turn was s
   later stays above it, and takes the saved text with it.
 - **A message being written of which nothing is held stands above too.** Its text was all lost, so
   it does not show yet. Its row comes after the split, and belongs above it: it began before.
+- **A receipt keeps that place when the turn ends.** No stored row stands for it, so the device
+  places it again by the same rule: after what was stored when the request was answered, and what
+  had streamed by then. The streamed text alone is not enough: in a turn taken up midway, or with a
+  gap, it is only the end of what was on screen, and the receipt would go above all the rest.
 
-Limits, all of the running turn only. The stored rows give the true order when it ends.
+Limits. For a steer they last while the turn runs, and its stored row gives its place when the turn
+ends. A receipt has no row, so where it is placed above a message, it stays there.
 
 - A message that began before the split, of which no delta was heard at all, shows below it.
 - The gateway stores a redirect that ends a reply as a plain user row, and the rows of the turn are
