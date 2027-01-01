@@ -98,14 +98,27 @@ internal fun cachedInlineMarkdown(text: String): AnnotatedString {
     return formatted
 }
 
-/** [surface] is what the reply is drawn on: code and the table's fade are told apart from it. */
+/** The soft edge of a reply that comes in, as [softEdge] takes it. */
+internal data class SoftEdge(val length: Int, val past: Int)
+
+/**
+ * [surface] is what the reply is drawn on: code and the table's fade are told apart from it.
+ * [coming] is there while the reply comes in, and [markdown] is then the part that shows.
+ */
 @Composable
-fun MarkdownReply(
+internal fun MarkdownReply(
     markdown: String,
     modifier: Modifier = Modifier,
     surface: Color = OrtziColors.Bg,
+    coming: SoftEdge? = null,
 ) {
-    val blocks = remember(markdown) { cachedReplyBlocks(markdown) }
+    // A part of a reply is shown for a frame: it does not go into the cache of whole replies.
+    val parsed = remember(markdown, coming == null) {
+        if (coming == null) cachedReplyBlocks(markdown) else parseMarkdownBlocks(markdown)
+    }
+    val blocks = remember(parsed, coming) {
+        if (coming == null) parsed else softEdge(parsed, coming.length, coming.past)
+    }
     SelectionContainer(modifier = modifier.fillMaxWidth()) {
         MarkdownBlocks(blocks, surface, OrtziColors.Ink, spacing = 12.dp)
     }
@@ -128,6 +141,7 @@ private fun MarkdownBlocks(blocks: List<MdBlock>, surface: Color, color: Color, 
                 is MdBlock.Quote -> Quote(block, surface)
                 is MdBlock.Code -> CodeBlockView(
                     code = block.code,
+                    drawn = block.drawn,
                     background = if (surface == OrtziColors.Sunk) OrtziColors.Sunk2 else OrtziColors.Sunk,
                 )
                 is MdBlock.Table -> TableView(block, surface, color)
@@ -233,6 +247,7 @@ internal fun CodeBlockView(
     code: String,
     background: Color = OrtziColors.Sunk,
     copy: ((String) -> Boolean)? = null,
+    drawn: AnnotatedString = AnnotatedString(code),
 ) {
     val context = LocalContext.current
     var copied by remember(code) { mutableStateOf(false) }
@@ -259,7 +274,7 @@ internal fun CodeBlockView(
                 // The end of a long line can be scrolled clear of the button.
                 .padding(start = 14.dp, end = 50.dp, top = 12.dp, bottom = 12.dp),
         ) {
-            val marked = rememberMarked(remember(code) { AnnotatedString(code) })
+            val marked = rememberMarked(drawn)
             Text(
                 text = marked.text,
                 fontFamily = FontFamily.Monospace,
