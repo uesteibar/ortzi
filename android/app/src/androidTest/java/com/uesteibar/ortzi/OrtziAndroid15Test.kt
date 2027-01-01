@@ -43,9 +43,7 @@ class OrtziAndroid15Test : Android15Screen() {
         rule.onNodeWithText("Yes. I moved it to 15:00.", useUnmergedTree = true).performTouchInput {
             longClick(center)
         }
-        rule.waitUntil(5_000) {
-            clickSystemAction("Copy")
-        }
+        rule.pressSystemAction("Copy")
         var copiedFromReply = ""
         rule.waitUntil(5_000) {
             InstrumentationRegistry.getInstrumentation().runOnMainSync {
@@ -65,9 +63,7 @@ class OrtziAndroid15Test : Android15Screen() {
         rule.onNodeWithText("How is the Ortzi research going?", useUnmergedTree = true).performTouchInput {
             longClick(center)
         }
-        rule.waitUntil(5_000) {
-            clickSystemAction("Copy")
-        }
+        rule.pressSystemAction("Copy")
         var copiedFromUser = ""
         rule.waitUntil(5_000) {
             InstrumentationRegistry.getInstrumentation().runOnMainSync {
@@ -94,9 +90,7 @@ class OrtziAndroid15Test : Android15Screen() {
         rule.onNodeWithText(peerMarkdown, substring = true, useUnmergedTree = true).performTouchInput {
             longClick(center)
         }
-        rule.waitUntil(5_000) {
-            clickSystemAction("Copy")
-        }
+        rule.pressSystemAction("Copy")
         var copiedFromPeer = ""
         rule.waitUntil(5_000) {
             InstrumentationRegistry.getInstrumentation().runOnMainSync {

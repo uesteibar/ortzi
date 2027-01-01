@@ -5,6 +5,7 @@ import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.isFocused
 import androidx.compose.ui.test.junit4.AndroidComposeTestRule
 import androidx.compose.ui.test.junit4.ComposeTestRule
+import androidx.test.espresso.Espresso
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.util.ReflectionHelpers
 
@@ -38,6 +39,15 @@ fun ComposeTestRule.pressBack() {
 fun AndroidComposeTestRule<*, MainActivity>.awaitKeyboard(fieldTag: String) {
     waitUntil(5_000) { onAllNodes(hasTestTag(fieldTag) and isFocused()).fetchSemanticsNodes().isNotEmpty() }
 }
+
+/** Robolectric draws no keyboard: the field gives up the input, and nothing moves. */
+fun AndroidComposeTestRule<*, MainActivity>.closeKeyboard() {
+    Espresso.closeSoftKeyboard()
+    waitForIdle()
+}
+
+/** Closes the sheet that shows [tag]: here no keyboard is in the way of Back. */
+fun ComposeTestRule.closeSheet(tag: String) = pressBack()
 
 /**
  * Real time for the core's threads, then the same time on the app's clocks. The test runs on the

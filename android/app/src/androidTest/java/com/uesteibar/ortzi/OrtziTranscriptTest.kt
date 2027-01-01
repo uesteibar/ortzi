@@ -50,6 +50,7 @@ class OrtziTranscriptTest : TranscriptScreen() {
         rule.waitUntil(5_000) {
             rule.onAllNodes(hasText(tallPrompt)).fetchSemanticsNodes().isNotEmpty()
         }
+        rule.awaitStill()
         val sentBounds = rule.onNodeWithText(tallPrompt).fetchSemanticsNode().boundsInRoot
         val composerBounds = rule.onNodeWithTag("composer_box").fetchSemanticsNode().boundsInRoot
         val listBounds = rule.onNodeWithTag("transcript_list").fetchSemanticsNode().boundsInRoot

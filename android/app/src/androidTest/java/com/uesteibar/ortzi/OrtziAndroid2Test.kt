@@ -20,6 +20,9 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 
+/** The fixture answers "work N" with a turn of N steps of 40 ms each: this one outlasts the test. */
+private const val LONG_TURN = "work 1000"
+
 @RunWith(AndroidJUnit4::class)
 class OrtziAndroid2Test : Android2Screen() {
     @Test
@@ -97,6 +100,7 @@ class OrtziAndroid2Test : Android2Screen() {
 
         val prompt = "Check the rollout checklist"
         rule.onNodeWithTag("composer_input").performTextInput(prompt)
+        rule.closeDraftKeyboard()
         rule.onNodeWithTag("composer_action").performClick()
 
         // Opens the new conversation with the sent message (both title and user bubble)
@@ -105,17 +109,15 @@ class OrtziAndroid2Test : Android2Screen() {
         }
         rule.onAllNodes(hasText(prompt)).assertCountEquals(2)
 
-        // The reply lasts under three seconds, and a new session is "Working" only while a turn
-        // runs. Two queued messages follow it, so a slow way to Home still finds it working.
+        // The reply ends after a few seconds, and a new session is "Working" only while a turn runs.
+        // The fixture's long turn waits behind it, and Home comes once that one runs: its steps show.
         val state = (rule.activity.application as OrtziApp).ortziState
         rule.runOnUiThread {
             val id = checkNotNull(state.conversation).id
-            for (next in listOf("Then the second list", "Then the third list")) {
-                state.updateDraft(id, next)
-                state.queueComposer(id)
-            }
+            state.updateDraft(id, LONG_TURN)
+            state.queueComposer(id)
         }
-        rule.waitUntil(5_000) { state.conversation?.queue?.messages?.size == 2 }
+        rule.waitUntil(5_000) { state.conversation?.status?.steps.orEmpty().isNotEmpty() }
 
         // System Back goes to Home, never back to the empty draft
         Espresso.closeSoftKeyboard()
