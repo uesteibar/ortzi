@@ -2344,3 +2344,10 @@ impl OrtziCore {
         })
     }
 }
+
+/// Deletes what a core kept in `folder`, for a shell that has no core at hand. A core that is
+/// still open may write it again: [`OrtziCore::forget_roster`] stops that.
+#[uniffi::export]
+pub fn forget_kept_roster(folder: String) {
+    crate::gateway::delete_kept(folder.as_ref());
+}

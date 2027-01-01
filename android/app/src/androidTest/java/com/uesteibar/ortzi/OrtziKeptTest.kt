@@ -130,6 +130,24 @@ class OrtziKeptTest {
         rule.waitUntil(5_000) { !kept.exists() }
     }
 
+    @Test
+    fun disconnectBeforeTheCoreIsThereDeletesWhatWasKept() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val kept = File(context.noBackupFilesDir, KEPT_FILE)
+        kept.writeText("{}")
+        KeystoreCredentialsStore(context).save(
+            StoredGateway("http://127.0.0.1:1", GatewayAuth.Password("owner", "test-password")),
+        )
+
+        // In one turn of the main thread, so the core of this start cannot be posted back yet.
+        onMain {
+            app.recreateStateForRestart()
+            appState().disconnect()
+        }
+
+        rule.waitUntil(5_000) { !kept.exists() }
+    }
+
     private companion object {
         /** A session of the fixture. */
         const val SESSION = "s_mer378"

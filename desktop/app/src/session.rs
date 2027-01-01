@@ -404,7 +404,6 @@ mod tests {
         assert!(Vault::new(folder, Box::new(keychain)).load().is_none());
     }
 
-    /// What the app does with a real gateway, with a fake keychain: never the machine's own.
     #[test]
     fn disconnect_deletes_what_was_kept_of_the_roster() {
         let (folder, keychain) = (folder(), Fake::working());
@@ -423,6 +422,7 @@ mod tests {
         assert!(!kept.exists());
     }
 
+    /// What the app does with a real gateway, with a fake keychain: never the machine's own.
     #[test]
     #[ignore = "needs a rig: just desktop-rig-e2e"]
     fn a_rig_gateway_connects_and_opens_again_on_the_next_run() {

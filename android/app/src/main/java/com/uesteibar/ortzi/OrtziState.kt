@@ -41,6 +41,7 @@ import uniffi.ortzi_core.SearchResults
 import uniffi.ortzi_core.SlashList
 import uniffi.ortzi_core.TextRange
 import uniffi.ortzi_core.VoiceNote
+import uniffi.ortzi_core.forgetKeptRoster
 
 sealed interface SessionMode {
     data object Disconnected : SessionMode
@@ -416,7 +417,7 @@ class OrtziState(
             }
             postMain {
                 if (gen != coreGeneration) {
-                    closeCoreQuietly(created)
+                    closeLateCore(created)
                     return@postMain
                 }
                 core = created
@@ -493,7 +494,7 @@ class OrtziState(
                     }
                     postMain {
                         if (gen != coreGeneration) {
-                            closeCoreQuietly(candidate)
+                            closeLateCore(candidate)
                             return@postMain
                         }
                         pendingCore = candidate
@@ -541,10 +542,23 @@ class OrtziState(
         // What was kept for the next start goes with the gateway, before the core is closed.
         core?.let { active -> coreWorker.enqueue { safeCore { active.forgetRoster() } } }
         closeActiveCores()
+        // With no core yet there is nothing to ask. Behind the closes, which write.
+        forgetKeptFile()
         resetSessionUi()
         discardShare()
         connectState = connectState.reset()
         sessionMode = SessionMode.Disconnected
+    }
+
+    private fun forgetKeptFile() {
+        val folder = appContext.noBackupFilesDir.absolutePath
+        coreWorker.enqueue { forgetKeptRoster(folder) }
+    }
+
+    /** A core that came too late. One that has heard the whole list writes it as it closes. */
+    private fun closeLateCore(late: CoreClient) {
+        closeCoreQuietly(late)
+        if (sessionMode == SessionMode.Disconnected) forgetKeptFile()
     }
 
     fun shutdown() {

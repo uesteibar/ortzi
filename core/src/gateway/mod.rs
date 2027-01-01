@@ -34,6 +34,7 @@ use serde_json::json;
 use tokio::sync::mpsc;
 use uuid::Uuid;
 
+pub(crate) use self::kept::delete as delete_kept;
 pub(crate) use self::map::first_message;
 
 use self::auth::SignIn;

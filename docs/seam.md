@@ -14,6 +14,7 @@ One handle, `OrtziCore`, and one listener, `CoreListener`.
 | `gateway(listener, url, token, folder?)` | the core on a Hermes gateway (`http` or `https`, session token). It returns at once. With `folder`, see "The kept roster" |
 | `gatewayWithPassword(listener, url, username, password, folder?)` | the same, on a gateway that asks for a username and a password |
 | `forgetRoster()` | deletes what was kept, and keeps nothing from now on. Call it when he disconnects |
+| `forgetKeptRoster(folder)` | not on a core: deletes what was kept in `folder`, for a shell that has no core at hand. The phone calls it when he disconnects before its core is there |
 | `wake()` | makes sure of the connection, now. Call it when he comes back to the app and when the network changes. See "On a gateway" |
 | `pause()` / `resume()` | the app is not in front of him any more, and is again. See "A pause" |
 | `refreshQuota()` | asks for a fresh reading of the quota. Call it when he opens the tally. See "The quota" |

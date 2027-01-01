@@ -146,12 +146,17 @@ impl Keeper {
     pub fn forget(&self) {
         let mut written = self.written.lock().unwrap_or_else(PoisonError::into_inner);
         written.forgotten = true;
-        for name in [FILE, PART] {
-            if let Err(error) = fs::remove_file(self.folder.join(name))
-                && error.kind() != io::ErrorKind::NotFound
-            {
-                log::warn!("the kept roster was not deleted: {:?}", error.kind());
-            }
+        delete(&self.folder);
+    }
+}
+
+/// Deletes the file of `folder` and what is on its way to it.
+pub(crate) fn delete(folder: &Path) {
+    for name in [FILE, PART] {
+        if let Err(error) = fs::remove_file(folder.join(name))
+            && error.kind() != io::ErrorKind::NotFound
+        {
+            log::warn!("the kept roster was not deleted: {:?}", error.kind());
         }
     }
 }
