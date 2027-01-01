@@ -70,6 +70,9 @@ pub(super) const SILENCE: Duration = Duration::from_secs(10);
 pub(super) const CHECK: Duration = Duration::from_secs(2);
 pub(super) const SLEEP: Duration = Duration::from_secs(2);
 pub(super) const KEEP_GAP: Duration = Duration::from_secs(2);
+/// The gateway tells of changed sessions at most every 2 s, and only when they differ from what
+/// it told last: one that is undone within that is never told. It looks every 0.5 s.
+pub(super) const NOTICE_WINDOW: Duration = Duration::from_secs(4);
 
 const STARTING: &str = "The gateway is starting";
 const UNREACHABLE: &str = "The gateway cannot be reached";
@@ -286,6 +289,8 @@ enum Note {
     /// A whole listing, by the connection of this number.
     Listed(u64, Result<Box<Listing>, LinkError>),
     Polled(Option<BTreeMap<String, Statuses>>),
+    /// The gateway has taken a write to a session of this bot.
+    Wrote(String),
     /// The read mark of a bot chat, and the number of the ask that it answers.
     Marked(String, u64, ReadState),
     /// A conversation's rows, whether they are a whole page, and when they were asked for.
@@ -593,8 +598,14 @@ impl Gateway {
                 Ok(said) => {
                     let revision = said["revision"].as_u64();
                     let generation = said["execution_generation"].as_u64();
-                    self.sessions().hear_fences(id, revision, generation);
-                    return Ok(Guard::of(&said));
+                    let guard = Guard::of(&said);
+                    let mut sessions = self.sessions();
+                    sessions.hear_fences(id, revision, generation);
+                    if guard.is_none() {
+                        sessions.wrote(id, change);
+                        self.note(Note::Wrote(profile.to_string()));
+                    }
+                    return Ok(guard);
                 }
                 Err(error) => return Err(error),
             }
@@ -1345,6 +1356,9 @@ pub(crate) struct Engine {
     stale: Bots,
     /// The ones that the listing under way reads.
     reading: Bots,
+    /// The bots that he wrote to, and when their part of the roster is read once more: a change
+    /// that undoes a write of his soon is not told.
+    settling: Option<(Instant, Bots)>,
     rows: Rows,
     refreshing: bool,
     polling: bool,
@@ -1396,6 +1410,7 @@ impl Engine {
             statuses: BTreeMap::new(),
             stale: Bots::All,
             reading: Bots::default(),
+            settling: None,
             rows: Rows::default(),
             refreshing: false,
             polling: false,
@@ -2783,6 +2798,7 @@ impl Engine {
                 self.tasks.stirred(&id);
                 let _ = reply.send(stopped);
             }
+            Note::Wrote(bot) => self.settle(&bot),
             Note::Pinned {
                 conversation_id,
                 pinned,
@@ -2980,7 +2996,20 @@ impl Engine {
         }
     }
 
+    fn settle(&mut self, bot: &str) {
+        let mut bots = self
+            .settling
+            .take()
+            .map_or_else(Bots::default, |(_, bots)| bots);
+        bots.add(Bots::one(bot));
+        self.settling = Some((Instant::now() + self.timing.notice_window, bots));
+    }
+
     fn tick(&mut self, gateway: &Gateway) {
+        let now = Instant::now();
+        if let Some((_, bots)) = self.settling.take_if(|(due, _)| *due <= now) {
+            self.stale.add(bots);
+        }
         self.list(gateway);
         if !self.polling && !self.profiles.is_empty() && self.polled.elapsed() >= self.timing.poll {
             self.polling = true;

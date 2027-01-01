@@ -321,6 +321,8 @@ struct Thread {
     seen_ms: Option<i64>,
     /// The gateway's read mark as it was heard last.
     mark: Option<Mark>,
+    /// When the gateway last took a mark of his.
+    mark_written: Option<Instant>,
     /// The next rows are the first of a bot chat that was there at start: he has read them.
     read_at_start: bool,
     /// The last activity that was read.
@@ -339,6 +341,8 @@ struct Thread {
     /// What the gateway said when the last turn switched to a fallback model.
     fell: Option<Notice>,
     heard_archived: Option<bool>,
+    /// When the gateway last took an archive or a restore of his.
+    archive_answered: Option<Instant>,
     /// The pin as the gateway last gave it, or as it was before he first asked for another.
     heard_pinned: Option<Option<bool>>,
     /// The pins of his that the gateway has not answered.
@@ -1485,6 +1489,7 @@ impl Sessions {
             renamed: held.renamed,
             seen_ms: held.seen_ms,
             mark: held.mark,
+            mark_written: held.mark_written,
             read_at_start: held.read_at_start,
             listed_ms: held.listed_ms,
             heard_model: held.heard_model,
@@ -1494,6 +1499,7 @@ impl Sessions {
             row: held.row,
             fell: held.fell,
             heard_archived: held.heard_archived,
+            archive_answered: held.archive_answered,
             heard_pinned: held.heard_pinned,
             pinning: held.pinning,
             pin_answered: held.pin_answered,
@@ -2370,6 +2376,17 @@ impl Sessions {
         }
     }
 
+    /// The gateway has taken a write of his.
+    pub fn wrote(&mut self, id: &str, change: &Change) {
+        if change.payload.get("unread").is_some()
+            && let Some(thread) = self.threads.get_mut(id)
+        {
+            // The gateway's mark is not the one that was heard: that one again is news.
+            thread.mark = None;
+            thread.mark_written = Some(Instant::now());
+        }
+    }
+
     /// He asked for another pin than `before`. It shows from now on.
     pub fn pin_asked(&mut self, id: &str, before: Option<bool>) {
         let thread = self.threads.entry(id.to_string()).or_default();
@@ -2445,11 +2462,19 @@ impl Sessions {
         thread.changing = thread.changing.saturating_sub(1);
         thread.saying_yes &= !change.is_yes();
         let done = matches!(outcome, Ok(None));
+        // Only his last choice is answered: an older one is over.
+        let last = thread.chose.get(change.operation) == Some(&change.choice());
+        // The gateway has it, so what it had before is news again: another device's undo of it.
+        if done
+            && last
+            && let Some(archived) = change.payload["archived"].as_bool()
+        {
+            thread.heard_archived = Some(archived);
+            thread.archive_answered = Some(answered);
+        }
         if !done {
             // A choice that waits for the turn to end is not given up by the refusal of another.
             thread.held.retain(|held| held != change);
-            // Only his last choice is answered: an older one is over.
-            let last = thread.chose.get(change.operation) == Some(&change.choice());
             match &outcome {
                 Err(reason) => {
                     if let Some(what) = change.called().filter(|_| last) {
@@ -2702,7 +2727,11 @@ impl Sessions {
                 conv.project_id = wanted.project_id;
             }
             // A listing can be from before his change: only news moves it.
-            if thread.heard_archived != Some(wanted.archived) {
+            if thread
+                .archive_answered
+                .is_none_or(|at| at < listing.started)
+                && thread.heard_archived != Some(wanted.archived)
+            {
                 thread.heard_archived = Some(wanted.archived);
                 conv.archived = wanted.archived;
             }
@@ -2811,7 +2840,8 @@ impl Sessions {
             }
             // While he looks, he is the judge.
             let session = wanted.kind == ConversationKind::Session;
-            if !is_open(&id) {
+            let marked_since = thread.mark_written.is_some_and(|at| at >= listing.started);
+            if !is_open(&id) && !marked_since {
                 match wanted.mark {
                     Some(mark) => thread.hear_mark(&mut conv, mark),
                     // The gateway never marked it, so it is read there.
