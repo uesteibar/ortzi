@@ -71,6 +71,10 @@ pub(crate) struct Carried {
 pub(crate) enum Command {
     /// He is back, or the network is: make sure of the connection.
     Wake,
+    /// The app is not in front of him any more: nothing is to run on its own.
+    Pause,
+    /// It is in front of him again.
+    Resume,
     /// He looks at the quota: have a fresh reading.
     RefreshQuota,
     CreateSession {

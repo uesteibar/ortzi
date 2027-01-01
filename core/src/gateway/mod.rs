@@ -188,6 +188,12 @@ impl Backend for GatewayBackend {
             Command::Wake => {
                 let _ = self.orders.send(Order::Wake);
             }
+            Command::Pause => {
+                let _ = self.orders.send(Order::Pause);
+            }
+            Command::Resume => {
+                let _ = self.orders.send(Order::Resume);
+            }
             Command::RefreshQuota => {
                 let _ = self.orders.send(Order::RefreshQuota);
             }

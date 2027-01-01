@@ -18,6 +18,7 @@ mod notes;
 mod one_shot;
 mod opening;
 mod password;
+mod pause;
 mod peer;
 mod pictures;
 mod pin;
