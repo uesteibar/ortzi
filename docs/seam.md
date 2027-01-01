@@ -678,7 +678,9 @@ of the last run at once. The fixture keeps nothing.
   answers), and of each conversation its ids, title, time, unread, pinned and archived, and the
   last line of a bot chat. No message, request, status, task, folder, quota, model or
   credential, and of the address only a hash with the user. It is written when what it holds has
-  changed, at most every 2 seconds, and when the core is dropped. A file that is broken, of another
+  changed: as soon as the first whole listing of a run is in, then at most every 2 seconds, and
+  when the core is dropped. A shell whose process ends without dropping the core calls `finish()`
+  first (the Mac app as it quits). A file that is broken, of another
   version or of another gateway or user is no file.
 
 ## The dev bridge

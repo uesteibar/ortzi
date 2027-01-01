@@ -212,6 +212,13 @@ impl Session {
         self.adopt(number, open);
     }
 
+    /// The app quits: its process ends and drops nothing.
+    pub fn quit(&self) {
+        if let Some(core) = self.core() {
+            core.finish();
+        }
+    }
+
     pub fn status(&self) -> Status {
         let open = self.open();
         Status {
@@ -445,6 +452,8 @@ mod tests {
         let first = session(folder.clone(), keychain.clone());
         first.connect(address, sign_in).unwrap();
         assert_eq!(first.status().mode, Mode::Gateway);
+        // A connect ends at the first roster. What is kept is the whole one.
+        first.core().unwrap().wait_online(PATIENCE).unwrap();
         let roster = first.take(&roster_call()).finish().unwrap();
         for bot in ["alpha", "beta", "default"] {
             assert!(
@@ -456,6 +465,7 @@ mod tests {
                 "no bot {bot}"
             );
         }
+        first.quit();
         drop(first);
 
         let next = session(folder.clone(), keychain);

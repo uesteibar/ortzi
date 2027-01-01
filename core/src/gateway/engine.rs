@@ -2661,6 +2661,7 @@ impl Engine {
                         Some((chat.id.clone(), p.name.clone(), last_ms))
                     })
                     .collect();
+                let had_whole = self.sessions().is_whole();
                 let read = core.update(|world, is_open, now_ms| {
                     let read = self
                         .sessions()
@@ -2674,6 +2675,10 @@ impl Engine {
                 });
                 if first {
                     self.go_online(core, gateway);
+                }
+                // The first of the run is kept now: a quit or a kill may not wait for the tick.
+                if !had_whole {
+                    core.keep();
                 }
                 for id in read {
                     self.read(gateway, id);

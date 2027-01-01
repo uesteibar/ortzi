@@ -1039,6 +1039,11 @@ impl OrtziCore {
         )
     }
 
+    /// For a shell whose process ends without dropping the core: writes what the next start shows.
+    pub fn finish(&self) {
+        self.keep();
+    }
+
     /// Writes what the next start shows, if there is anything new to keep.
     pub(crate) fn keep(&self) {
         let keeping = {
