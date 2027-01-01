@@ -3,6 +3,7 @@
 import type { Page } from '@playwright/test';
 import type { Attachment } from '../src/core/types';
 import { botRow, expect, test as base } from './harness';
+import { settled } from './moving';
 
 const PNG =
   'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==';
@@ -135,6 +136,7 @@ test('the paperclip picks several files, shown above the text', async ({ app }) 
   await expect(send(app)).toBeEnabled();
   // Voice and files do not go in one message.
   await expect(mic(app)).toHaveCount(0);
+  await settled(app);
   const above = (await files(app).boundingBox())!;
   expect(above.y + above.height).toBeLessThanOrEqual((await field(app).boundingBox())!.y);
 });

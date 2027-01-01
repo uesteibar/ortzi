@@ -37,3 +37,12 @@ export async function watch(page: Page, ms = 700) {
     page.evaluate(() => (window as unknown as { seen: Promise<{ moved: string[]; far: number }> }).seen);
 }
 
+
+/** Once what comes or goes has arrived: no motion that ends runs (a sign's endless one may). */
+export async function settled(page: Page) {
+  await page.waitForFunction(() =>
+    document
+      .getAnimations()
+      .every((motion) => motion.playState !== 'running' || motion.effect?.getTiming().iterations === Infinity),
+  );
+}
