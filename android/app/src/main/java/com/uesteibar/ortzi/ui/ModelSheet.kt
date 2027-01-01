@@ -9,7 +9,7 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
@@ -17,7 +17,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -37,7 +36,6 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.uesteibar.ortzi.Formatting
@@ -126,17 +124,19 @@ fun ModelSheet(
                     .testTag("model_list"),
                 contentPadding = PaddingValues(bottom = 8.dp),
             ) {
-                val row: @Composable (ModelOption, Boolean, Boolean) -> Unit = { model, showProvider, first ->
+                val searching = trimmed.isNotEmpty()
+                // The first result, which the keyboard's search key would take.
+                val first = shown.groups.firstOrNull()?.models?.firstOrNull()?.id
+                val row: @Composable (ModelOption) -> Unit = { model ->
                     if (editing) {
-                        EditRow(model, showProvider, onKeep = { kept -> onKeepModel(model.id, kept) })
+                        EditRow(model, onKeep = { kept -> onKeepModel(model.id, kept) })
                     } else {
                         ModelRow(
                             model = model,
-                            showProvider = showProvider,
                             selected = model.id == currentModelId,
-                            highlighted = first,
+                            highlighted = searching && model.id == first,
                             effort = ModelSelector.rowEffort(model, currentModelId, draftEffort),
-                            testTag = if (showProvider) "model_match_${model.id}" else "model_opt_${model.id}",
+                            testTag = if (searching) "model_match_${model.id}" else "model_opt_${model.id}",
                             onClick = { onSelectModel(model) },
                         )
                     }
@@ -145,20 +145,17 @@ fun ModelSheet(
                     every.groups.isEmpty() -> item(key = "loading") {
                         QuietLine("Loading models…", "model_loading")
                     }
-                    trimmed.isNotEmpty() && shown.matches.isEmpty() -> item(key = "no_match") {
+                    searching && shown.groups.isEmpty() -> item(key = "no_match") {
                         QuietLine("No model matches “$trimmed”", "model_no_match")
                     }
-                    trimmed.isNotEmpty() -> itemsIndexed(
-                        items = shown.matches,
-                        key = { _, model -> "match_${model.id}" },
-                    ) { index, model -> row(model, true, index == 0 && !editing) }
-                    editing -> modelGroups(every.groups) { row(it, false, false) }
+                    searching -> modelGroups(shown.groups, row)
+                    editing -> modelGroups(every.groups, row)
                     else -> {
                         // The model of a conversation is listed even when he does not keep it.
                         if (shown.groups.none { group -> group.models.any { it.kept } }) {
                             item(key = "empty") { QuietLine("No model is on your list.", "model_empty") }
                         }
-                        modelGroups(shown.groups) { row(it, false, false) }
+                        modelGroups(shown.groups, row)
                     }
                 }
             }
@@ -179,9 +176,15 @@ fun ModelSheet(
     }
 }
 
+/** Each provider's heading stays at the top while its models scroll under it. */
 private fun LazyListScope.modelGroups(groups: List<ModelGroup>, row: @Composable (ModelOption) -> Unit) {
     groups.forEach { group ->
-        item(key = "g_${group.id}") { SheetGroupLabel(group.provider) }
+        stickyHeader(key = "g_${group.id}") {
+            SheetGroupLabel(
+                group.provider,
+                Modifier.background(OrtziColors.Bg).testTag("model_group_${group.id}"),
+            )
+        }
         items(items = group.models, key = { "opt_${it.id}" }) { row(it) }
     }
 }
@@ -202,7 +205,6 @@ private fun QuietLine(text: String, testTag: String) {
 @Composable
 private fun ModelRow(
     model: ModelOption,
-    showProvider: Boolean,
     selected: Boolean,
     highlighted: Boolean,
     effort: Effort?,
@@ -212,11 +214,11 @@ private fun ModelRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .height(52.dp)
+            .heightIn(min = 52.dp)
             .clip(RoundedCornerShape(12.dp))
             .background(if (highlighted) OrtziColors.Sel else Color.Transparent)
             .clickable(role = Role.Button, onClick = onClick)
-            .padding(horizontal = 14.dp)
+            .padding(horizontal = 14.dp, vertical = 8.dp)
             .semantics { this.selected = selected }
             .testTag(testTag),
         verticalAlignment = Alignment.CenterVertically,
@@ -235,27 +237,25 @@ private fun ModelRow(
         Text(
             text = model.name,
             fontSize = 16.sp,
+            lineHeight = 21.sp,
             color = OrtziColors.Ink,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
             modifier = Modifier.weight(1f),
         )
-        val trailing = if (showProvider) model.provider else effort?.let(Formatting::effortLabel)
-        if (trailing != null) {
-            Text(text = trailing, fontSize = 14.sp, color = OrtziColors.Ink3, maxLines = 1)
+        effort?.let {
+            Text(text = Formatting.effortLabel(it), fontSize = 14.sp, color = OrtziColors.Ink3, maxLines = 1)
         }
     }
 }
 
 @Composable
-private fun EditRow(model: ModelOption, showProvider: Boolean, onKeep: (Boolean) -> Unit) {
+private fun EditRow(model: ModelOption, onKeep: (Boolean) -> Unit) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .height(52.dp)
+            .heightIn(min = 52.dp)
             .clip(RoundedCornerShape(12.dp))
             .toggleable(value = model.kept, role = Role.Checkbox, onValueChange = onKeep)
-            .padding(horizontal = 14.dp)
+            .padding(horizontal = 14.dp, vertical = 8.dp)
             .testTag("model_edit_${model.id}"),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -264,13 +264,9 @@ private fun EditRow(model: ModelOption, showProvider: Boolean, onKeep: (Boolean)
         Text(
             text = model.name,
             fontSize = 16.sp,
+            lineHeight = 21.sp,
             color = if (model.kept) OrtziColors.Ink else OrtziColors.Ink3,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
             modifier = Modifier.weight(1f),
         )
-        if (showProvider) {
-            Text(text = model.provider, fontSize = 14.sp, color = OrtziColors.Ink3, maxLines = 1)
-        }
     }
 }

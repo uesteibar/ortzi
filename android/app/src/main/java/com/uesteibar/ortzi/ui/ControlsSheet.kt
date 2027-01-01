@@ -43,7 +43,6 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.setProgress
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.uesteibar.ortzi.Formatting
@@ -176,8 +175,6 @@ private fun ModelRow(model: ModelOption, selected: Boolean, onClick: () -> Unit)
             lineHeight = 22.sp,
             fontWeight = if (selected) OrtziWeights.MediumStrong else OrtziWeights.Regular,
             color = OrtziColors.Ink,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
             modifier = Modifier.weight(1f),
         )
     }

@@ -1034,7 +1034,7 @@ class OrtziState(
     ): ModelList =
         // A draft has no conversation: the core lists its model when it is told which it holds.
         core?.models(query, botId, conversationId, all, activeDraft?.modelId)
-            ?: ModelList(emptyList(), emptyList(), emptyList())
+            ?: ModelList(emptyList(), emptyList())
 
     fun selectModel(model: ModelOption) {
         showModelSheet = false
