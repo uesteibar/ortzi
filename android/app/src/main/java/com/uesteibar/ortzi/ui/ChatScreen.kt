@@ -7,7 +7,6 @@ import androidx.annotation.DrawableRes
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -57,6 +56,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.key
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.runtime.SideEffect
@@ -185,8 +185,22 @@ fun ChatScreen(
         }
     }
 
-    val status = remember(conversation.items, conversation.status) {
+    val liveStatus = remember(conversation.items, conversation.status) {
         conversation.status?.takeUnless { staysIn(conversation.items, it) }
+    }
+    // The status line of a turn that ends leaves in place; a chat that opens has none to leave.
+    val shownStatus = rememberLeaving(liveStatus, conversation.id, OrtziMotion.CHANGE_MS)
+    val status = shownStatus?.value
+    val arrivals = remember(conversation.id) { Arrivals(conversation.items) }
+    arrivals.see(conversation.items) { item ->
+        when {
+            state.settledItemIds.remove(item.id) -> Move.Settled
+            item.id !in conversation.came -> null
+            item.body is ItemBody.User -> Move.Sent
+            item.body is ItemBody.Receipt -> Move.Receipt
+            item.body is ItemBody.Worked -> Move.Worked
+            else -> null
+        }
     }
     val pendingSends = state.pendingSendsForConversation(conversation.id)
     val loadingOlder = state.loadingOlderConversationId == conversation.id
@@ -722,11 +736,17 @@ fun ChatScreen(
 
                     if (status != null) {
                         item(key = STATUS_KEY, contentType = STATUS_KEY) {
+                            val gone = shownStatus?.gone
                             StatusSteps(
                                 status = status,
                                 open = openSteps,
                                 onHold = onHoldStep,
-                                modifier = STEPS_MODIFIER,
+                                modifier = if (gone == null) {
+                                    STEPS_MODIFIER
+                                } else {
+                                    Modifier.moving(Move.StatusOut, { gone.value }, leaving = true)
+                                        .then(STEPS_MODIFIER)
+                                },
                             )
                         }
                     }
@@ -748,7 +768,8 @@ fun ChatScreen(
                     ) { idx ->
                         val index = conversation.items.lastIndex - idx
                         val item = conversation.items[index]
-                        Column(modifier = Modifier.fillMaxWidth()) {
+                        val move = remember(item.id) { arrivals.take(item.id) }
+                        Column(modifier = Modifier.comesIn(move).fillMaxWidth()) {
                             if (index in dayStarts) {
                                 DaySeparator(
                                     Formatting.formatDay(item.timeMs, dayClock.today, dayClock.zone),
@@ -851,25 +872,48 @@ fun ChatScreen(
             val hasQueue = conversation.queue.messages.isNotEmpty() && !archived
             // Measured after what is below it, so neither a tall card nor a tall list pushes the
             // composer out. The list takes its height first, and the card has the rest.
+            val cards = remember(conversation.id) { CardArrivals(shownRequest?.id) }
+            cards.see(shownRequest?.id)
+            // An answered card leaves in place, folded or open as it was.
+            val card = rememberLeaving(
+                shownRequest?.let { it to conversation.requestFolded },
+                conversation.id,
+                OrtziMotion.CHANGE_MS,
+            )
             Column(modifier = Modifier.weight(1f, fill = false)) {
-                if (shownRequest != null) {
-                    OpensNoKeyboard(cursors.card) {
-                        RequestCard(
-                            state = state,
-                            conversationId = conversation.id,
-                            request = shownRequest,
-                            folded = conversation.requestFolded,
-                            cursor = cursors.card,
-                            modifier = Modifier.weight(1f, fill = false),
-                        )
+                val (request, folded) = card?.value ?: (null to false)
+                if (request != null) key(request.id) {
+                    val move = remember { cards.take(request.id) }
+                    val gone = card?.gone
+                    Column(
+                        modifier = Modifier
+                            .weight(1f, fill = false)
+                            .then(
+                                if (gone == null) {
+                                    Modifier.comesIn(move)
+                                } else {
+                                    Modifier.moving(Move.CardOut, { gone.value }, leaving = true).takesNoInput()
+                                },
+                            ),
+                    ) {
+                        OpensNoKeyboard(cursors.card) {
+                            RequestCard(
+                                state = state,
+                                conversationId = conversation.id,
+                                request = request,
+                                folded = folded,
+                                cursor = cursors.card,
+                                modifier = Modifier.weight(1f, fill = false),
+                            )
+                        }
+                        Spacer(modifier = Modifier.height(10.dp))
                     }
-                    Spacer(modifier = Modifier.height(10.dp))
                 }
             }
 
-            if (hasQueue) {
+            FoldOf(conversation.queue.takeIf { hasQueue }) { queue ->
                 QueueTray(
-                    queue = conversation.queue,
+                    queue = queue,
                     onResume = { state.resumeQueue(conversation.id) },
                     onEdit = { id, text -> state.beginEditQueued(conversation.id, id, text) },
                     onRemove = { id -> state.removeQueued(conversation.id, id) },
@@ -1323,6 +1367,7 @@ private fun TranscriptRow(
             fontSize = 12.5.sp,
             markdown = body.markdown,
             parts = body.parts,
+            onResize = { begins -> onResizeSubagents(item.id, begins) },
         )
 
         // A command that the gateway answered itself: what he typed and the first line of it.
@@ -1341,6 +1386,7 @@ private fun TranscriptRow(
             fontSize = 14.sp,
             markdown = body.markdown,
             parts = body.parts,
+            onResize = { begins -> onResizeSubagents(item.id, begins) },
         )
     }
 }
@@ -1356,10 +1402,16 @@ private fun QuietLine(
     fontSize: TextUnit,
     markdown: String,
     parts: List<Part>,
+    onResize: (Boolean) -> Unit,
 ) {
+    // Before the layout of the same frame: away from the end, what he reads stays.
+    DisposableEffect(open) {
+        onResize(true)
+        onDispose {}
+    }
     val chevronRotation by animateFloatAsState(
         targetValue = if (open) 90f else 0f,
-        animationSpec = tween(durationMillis = 180, easing = FastOutSlowInEasing),
+        animationSpec = tween(durationMillis = 180, easing = OrtziMotion.Out),
         label = "${tag}_chevron_${item.id}",
     )
     Column(
@@ -1399,7 +1451,7 @@ private fun QuietLine(
                 modifier = Modifier.rotate(chevronRotation),
             )
         }
-        if (open) {
+        Fold(open, onResize = { onResize(false) }, OrtziMotion.FOLD_MS) {
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -1592,7 +1644,12 @@ private fun QueueTray(
         color = OrtziColors.Tray,
     ) {
         Column(modifier = Modifier.padding(start = 16.dp, end = 4.dp, bottom = QUEUE_UNDER)) {
-            queue.messages.forEachIndexed { index, msg ->
+            // A message that is queued or taken out folds in its place.
+            rememberStaying(queue.messages, { it.id }, OrtziMotion.CHANGE_MS).forEachIndexed { index, row ->
+                val msg = row.item
+                key(row.id) {
+                Fold(!row.leaving, onResize = {}, OrtziMotion.CHANGE_MS, opens = row.came) {
+                Column(modifier = if (row.leaving) Modifier.takesNoInput() else Modifier) {
                 if (index > 0) {
                     HorizontalDivider(
                         thickness = 1.dp,
@@ -1650,6 +1707,9 @@ private fun QueueTray(
                         tint = OrtziColors.Ink3,
                         modifier = Modifier.testTag("queue_remove_${msg.id}"),
                     )
+                }
+                }
+                }
                 }
             }
         }
@@ -2092,8 +2152,14 @@ internal fun ComposerBox(
         if (row != null && "/${row.name}" != reported) complete(row) else onSubmit()
     }
 
+    // The list pops up over the field, and closes toward it.
+    val list = rows.takeIf { it.isNotEmpty() }
     ListOver(
-        list = if (rows.isEmpty()) null else ({ SlashRows(rows, complete) }),
+        list = {
+            InAndOut(list, POP_IN_MS, OrtziMotion.QUICK_MS, look = { come, gone -> popLook(come, gone) }) {
+                SlashRows(it, complete)
+            }
+        },
         modifier = modifier,
     ) {
     ComposerSurface(Modifier.testTag("composer_box")) {
@@ -2102,14 +2168,14 @@ internal fun ComposerBox(
                 .fillMaxWidth()
                 .padding(3.dp),
         ) {
-            if (hasAttachments) {
+            FoldOf(attachments.takeIf { hasAttachments }) { shown ->
                 ComposerAttachmentStrip(
-                    attachments = attachments,
+                    attachments = shown,
                     onRemove = onRemoveAttachment,
                 )
             }
 
-            if (attachmentError != null) {
+            FoldOf(attachmentError) { attachmentError ->
                 Text(
                     text = attachmentError,
                     fontSize = 13.sp,
@@ -2124,9 +2190,9 @@ internal fun ComposerBox(
                 )
             }
 
-            composer.confirm?.let { ConfirmLine(it.text, onUseModel) }
+            FoldOf(composer.confirm) { ConfirmLine(it.text, onUseModel) }
 
-            ComposerPolicy.greyLine(modelRefusal, composer)?.let { line ->
+            FoldOf(ComposerPolicy.greyLine(modelRefusal, composer)) { line ->
                 Text(
                     text = line,
                     fontSize = 13.sp,
@@ -2265,21 +2331,29 @@ internal fun ComposerBox(
                                 tint = OrtziColors.Ink2,
                                 modifier = Modifier.testTag("composer_mic"),
                             )
-                        } else if (ui.showMicButton) {
-                            InkCircleButton(
-                                onClick = onMicClick,
-                                modifier = Modifier
-                                    .semantics { contentDescription = "Record a voice note" }
-                                    .testTag("composer_mic"),
-                            ) { InkCircleIcon(R.drawable.ic_mic) }
                         }
-                        if (ui.showActionButton) {
-                            ComposerActionButton(
-                                mode = ui.mode,
-                                enabled = ui.actionEnabled,
-                                submitting = submitting,
-                                onClick = onSubmit,
-                            )
+                        // The microphone, Send and Stop share one place: one becomes the other.
+                        val place = when {
+                            ui.showActionButton -> ActionPlace(ui.mode, ui.actionEnabled, submitting)
+                            ui.showMicButton -> null
+                            else -> return@Row
+                        }
+                        IconPlace(place, key = { it?.icon }) { shown ->
+                            if (shown == null) {
+                                InkCircleButton(
+                                    onClick = onMicClick,
+                                    modifier = Modifier
+                                        .semantics { contentDescription = "Record a voice note" }
+                                        .testTag("composer_mic"),
+                                ) { InkCircleIcon(R.drawable.ic_mic) }
+                            } else {
+                                ComposerActionButton(
+                                    mode = shown.mode,
+                                    enabled = shown.enabled,
+                                    submitting = shown.submitting,
+                                    onClick = onSubmit,
+                                )
+                            }
                         }
                     }
                 },
@@ -2359,7 +2433,7 @@ private fun ComposerRows(
 ) {
     val openness by animateFloatAsState(
         targetValue = if (open) 1f else 0f,
-        animationSpec = tween(COMPOSER_OPEN_MILLIS, easing = FastOutSlowInEasing),
+        animationSpec = tween(COMPOSER_OPEN_MILLIS, easing = OrtziMotion.Out),
         label = "composer_open",
     )
     val named = open || openness > 0f
@@ -2686,6 +2760,16 @@ private fun VoiceRecordingBar(
                 }
             }
         }
+    }
+}
+
+/** What the action button of the composer shows; `icon` tells one drawing from another. */
+private data class ActionPlace(val mode: ComposerActionMode, val enabled: Boolean, val submitting: Boolean) {
+    val icon: String get() = when {
+        mode == ComposerActionMode.STOP -> "stop"
+        submitting -> "sending"
+        mode == ComposerActionMode.SAVE -> "save"
+        else -> "send"
     }
 }
 

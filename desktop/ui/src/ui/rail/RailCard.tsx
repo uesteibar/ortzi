@@ -2,6 +2,7 @@ import { useLayoutEffect, useRef } from 'react';
 import { useCore } from '../core';
 import { when } from '../format';
 import { Mark } from '../Mark';
+import { DROPS, useLeave } from '../motion';
 import { PinGlyph } from '../PinGlyph';
 import { sessionsLine, shownBot } from '../roster';
 import { useNow } from '../useNow';
@@ -15,6 +16,7 @@ export function RailCard({ card }: { card: Card }) {
   const selected = useCore((s) => shownBot(s)?.id === card.botId);
   const time = useNow((now) => (bot ? when(bot.chat.timeMs, now) : ''));
   const element = useRef<HTMLDivElement>(null);
+  const leaves = useLeave(DROPS, () => true, element);
   const { anchor } = card;
 
   useLayoutEffect(() => {
@@ -29,7 +31,7 @@ export function RailCard({ card }: { card: Card }) {
   const { mark, preview } = bot.chat;
   const elsewhere = sessionsLine(bot.sessions);
   return (
-    <div className="rcard" role="tooltip" ref={element}>
+    <div className="rcard" role="tooltip" ref={leaves}>
       <div className="rc-1">
         <b className="cut">{bot.name}</b>
         {bot.pinned && <PinGlyph />}

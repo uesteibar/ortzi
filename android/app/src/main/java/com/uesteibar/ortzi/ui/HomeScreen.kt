@@ -98,6 +98,10 @@ fun HomeScreen(
     var showQuota by remember { mutableStateOf(false) }
     val quota = roster?.quota.orEmpty()
     val nowMs = rememberNowMs()
+    // After a sign-in the bots come in one after the other; a start with the last list stands still.
+    val arrival = rememberBotsArrival(state.botsArrive && !roster?.bots.isNullOrEmpty()) {
+        state.botsArrive = false
+    }
 
     Box(
         modifier = modifier
@@ -144,11 +148,16 @@ fun HomeScreen(
                 item(key = "home_top") {
                     Spacer(modifier = Modifier.height(1.dp))
                 }
+                // The place of each row as the bots arrive.
+                var order = 0
 
                 if (roster != null && roster.needsYou.isNotEmpty()) {
+                    val heading = order++
                     item(key = "sec_needs_you") {
-                        SectionHeading("Needs you", modifier = homeRowMotion())
+                        SectionHeading("Needs you", modifier = homeRowMotion().arriving(arrival, heading))
                     }
+                    val from = order
+                    order += roster.needsYou.size
                     itemsIndexed(
                         items = roster.needsYou,
                         key = { _, row -> "need_${row.conversationId}" },
@@ -159,25 +168,29 @@ fun HomeScreen(
                             first = index == 0,
                             last = index == roster.needsYou.lastIndex,
                             onClick = { onOpenConversation(row.conversationId) },
-                            modifier = homeRowMotion(),
+                            signs = arrival.signs,
+                            modifier = homeRowMotion().arriving(arrival, from + index),
                         )
                     }
                 }
 
                 if (roster != null && roster.pinned.isNotEmpty()) {
+                    val heading = order++
                     item(key = "sec_pinned") {
-                        SectionHeading("Pinned", modifier = homeRowMotion())
+                        SectionHeading("Pinned", modifier = homeRowMotion().arriving(arrival, heading))
                     }
-                    items(
+                    val from = order
+                    order += roster.pinned.size
+                    itemsIndexed(
                         items = roster.pinned,
-                        key = { "pin_${it.session.conversationId}" },
-                    ) { row ->
+                        key = { _, row -> "pin_${row.session.conversationId}" },
+                    ) { index, row ->
                         val session = row.session
                         SwipeableSession(
                             rowKey = "pin_${session.conversationId}",
                             session = session,
                             state = state,
-                            modifier = homeRowMotion(),
+                            modifier = homeRowMotion().arriving(arrival, from + index),
                         ) {
                             PinnedRowItem(
                                 row = row,
@@ -211,12 +224,14 @@ fun HomeScreen(
                             )
                         }
                     } else {
+                        val heading = order++
                         item(key = "sec_bots") {
-                            SectionHeading("Bots", modifier = homeRowMotion())
+                            SectionHeading("Bots", modifier = homeRowMotion().arriving(arrival, heading))
                         }
                     }
 
                     roster.bots.forEachIndexed { index, bot ->
+                        val at = order++
                         val open = bot.id in state.openBots
                         // Also when closed, so that the row stays the same one when it opens.
                         // The header of the next bot releases it.
@@ -234,7 +249,9 @@ fun HomeScreen(
                                     state.toggleUnread(bot.chat.conversationId, bot.chat.unread)
                                 },
                                 // A bot that moves up passes over the others, not under them.
-                                modifier = homeRowMotion().zIndex((roster.bots.size - index).toFloat()),
+                                modifier = homeRowMotion()
+                                    .zIndex((roster.bots.size - index).toFloat())
+                                    .arriving(arrival, at),
                             ) {
                                 BotRowItem(
                                     bot = bot,
@@ -253,6 +270,7 @@ fun HomeScreen(
                                         )
                                     },
                                     onToggleOpen = { state.toggleBot(bot.id) },
+                                    signs = arrival.signs,
                                 )
                             }
                         }
@@ -551,6 +569,7 @@ private fun NeedsYouItem(
     first: Boolean,
     last: Boolean,
     onClick: () -> Unit,
+    signs: Boolean = true,
     modifier: Modifier = Modifier,
 ) {
     val corner = tween<Dp>(OrtziMotion.ROW_MS, easing = OrtziMotion.Out)
@@ -571,7 +590,7 @@ private fun NeedsYouItem(
             .testTag("need_${row.conversationId}"),
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        BotFace(face = row.face, size = 30.dp, mark = Mark.NEEDS_YOU)
+        BotFace(face = row.face, size = 30.dp, mark = if (signs) Mark.NEEDS_YOU else Mark.NONE)
         Column(modifier = Modifier.weight(1f)) {
             Text(
                 text = row.asked,
@@ -615,6 +634,8 @@ private fun BotRowItem(
     onOpenChat: () -> Unit,
     onLongPress: () -> Unit,
     onToggleOpen: () -> Unit,
+    /** False while the bots arrive: the sign waits in its corner. */
+    signs: Boolean = true,
 ) {
     val chat = bot.chat
     val strong = chat.mark == Mark.NEEDS_YOU || chat.mark == Mark.UNREAD
@@ -641,7 +662,7 @@ private fun BotRowItem(
                 .testTag("bot_hit_${bot.id}"),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            BotFace(face = bot.face, size = BotAvatarSize, mark = chat.mark)
+            BotFace(face = bot.face, size = BotAvatarSize, mark = if (signs) chat.mark else Mark.NONE)
             Spacer(modifier = Modifier.width(12.dp))
             Column(modifier = Modifier.weight(1f)) {
                 Row(

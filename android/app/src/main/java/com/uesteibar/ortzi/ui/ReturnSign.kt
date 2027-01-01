@@ -1,7 +1,6 @@
 package com.uesteibar.ortzi.ui
 
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -22,6 +21,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.uesteibar.ortzi.theme.OrtziColors
+import com.uesteibar.ortzi.theme.OrtziMotion
 import uniffi.ortzi_core.Connection
 import uniffi.ortzi_core.ConnectionState
 import uniffi.ortzi_core.Retry
@@ -52,8 +52,8 @@ fun ReturnSign(
 ) {
     AnimatedVisibility(
         visible = connection?.state == ConnectionState.RETURNING && !connection.isTrying,
-        enter = fadeIn(tween(FADE_MS, easing = FastOutSlowInEasing)),
-        exit = fadeOut(tween(FADE_MS, easing = FastOutSlowInEasing)),
+        enter = fadeIn(tween(FADE_MS, easing = OrtziMotion.Out)),
+        exit = fadeOut(tween(FADE_MS, easing = OrtziMotion.Out)),
         modifier = modifier,
     ) {
         val fromTheText = Brush.horizontalGradient(

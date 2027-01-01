@@ -47,6 +47,7 @@ object PatchApplier {
         var archive = current.archive
         var pin = current.pin
         var tasks = current.tasks
+        var came = current.came
         var appliedAny = false
 
         fun itemsList(): ArrayList<Item> {
@@ -150,6 +151,10 @@ object PatchApplier {
                 is Change.TasksChanged -> {
                     tasks = change.tasks
                 }
+
+                is Change.CameChanged -> {
+                    came = change.came
+                }
             }
 
             revision = patch.revision
@@ -172,6 +177,7 @@ object PatchApplier {
                 archive = archive,
                 pin = pin,
                 tasks = tasks,
+                came = came,
             ),
         )
     }

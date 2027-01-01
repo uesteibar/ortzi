@@ -103,8 +103,13 @@ object OrtziMotion {
     /** The signs. */
     val Soft = CubicBezierEasing(0.3f, 0.9f, 0.4f, 1f)
 
+    /** What leaves, and an icon that becomes another: the Mac's --t1. */
+    const val QUICK_MS = 120
     const val PRESS_MS = 140
     const val CHANGE_MS = 200
+
+    /** What opens in place: a fold, the request card. */
+    const val FOLD_MS = 220
     const val SIGN_MS = 300
     const val ROW_MS = 320
     const val WORK_MS = 1800

@@ -283,9 +283,15 @@ no rule of its own.
 | `olderChanged` | replace `hasOlder` |
 | `titleChanged` | replace `title` |
 | `tasksChanged` | replace `tasks` |
+| `cameChanged` | replace `came`: the rows that came live since he opened it, named before they come |
 | `statusSaid` | replace `text`, `command` and `openText` of `status` |
 | `stepsChanged` | for each of `steps`: replace the step of `status` with the same id, else append it |
 | `statusChanged`, `queueChanged`, `requestChanged`, `composerChanged`, `archiveChanged` | replace that field |
+
+`came` names the rows that came while the conversation is open: his message sent from this device
+(a steer too), the receipt of his answer here and the "Worked" line of a turn that ends. They move in as they come; every other
+row, and all of an opening snapshot, is history and stands still. A shell moves a row once, the
+first time it draws it.
 
 A patch never removes or moves an item: when that happens, a new `conversation` snapshot comes
 instead (rule 1). `itemsInserted` can add above what is shown: keep what he is reading where it is.

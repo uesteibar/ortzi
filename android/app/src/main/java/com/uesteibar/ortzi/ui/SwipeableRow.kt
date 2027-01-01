@@ -2,7 +2,6 @@ package com.uesteibar.ortzi.ui
 
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.awaitEachGesture
@@ -34,6 +33,7 @@ import androidx.compose.ui.unit.sp
 import com.uesteibar.ortzi.R
 import com.uesteibar.ortzi.SwipeMath
 import com.uesteibar.ortzi.theme.OrtziColors
+import com.uesteibar.ortzi.theme.OrtziMotion
 import com.uesteibar.ortzi.theme.OrtziWeights
 import kotlinx.coroutines.launch
 
@@ -75,12 +75,12 @@ internal fun SwipeableHomeRow(
 
     val bgColor by animateColorAsState(
         targetValue = if (armed) OrtziColors.Ink else OrtziColors.Sunk2,
-        animationSpec = tween(durationMillis = 140, easing = FastOutSlowInEasing),
+        animationSpec = tween(durationMillis = 140, easing = OrtziMotion.Out),
         label = "swipe_bg_$rowKey",
     )
     val fgColor by animateColorAsState(
         targetValue = if (armed) OrtziColors.Bg else OrtziColors.Ink2,
-        animationSpec = tween(durationMillis = 140, easing = FastOutSlowInEasing),
+        animationSpec = tween(durationMillis = 140, easing = OrtziMotion.Out),
         label = "swipe_fg_$rowKey",
     )
 
@@ -175,7 +175,7 @@ internal fun SwipeableHomeRow(
                         scope.launch {
                             offsetX.animateTo(
                                 targetValue = 0f,
-                                animationSpec = tween(200, easing = FastOutSlowInEasing),
+                                animationSpec = tween(200, easing = OrtziMotion.Out),
                             )
                             armed = false
                             activeSwipe = false
@@ -184,14 +184,14 @@ internal fun SwipeableHomeRow(
                         scope.launch {
                             offsetX.animateTo(
                                 targetValue = -rowWidth,
-                                animationSpec = tween(180, easing = FastOutSlowInEasing),
+                                animationSpec = tween(180, easing = OrtziMotion.Out),
                             )
                             latestOnArchiveCommit { committed ->
                                 scope.launch {
                                     if (!committed) {
                                         offsetX.animateTo(
                                             targetValue = 0f,
-                                            animationSpec = tween(200, easing = FastOutSlowInEasing),
+                                            animationSpec = tween(200, easing = OrtziMotion.Out),
                                         )
                                     }
                                     armed = false
@@ -203,7 +203,7 @@ internal fun SwipeableHomeRow(
                         scope.launch {
                             offsetX.animateTo(
                                 targetValue = 0f,
-                                animationSpec = tween(200, easing = FastOutSlowInEasing),
+                                animationSpec = tween(200, easing = OrtziMotion.Out),
                             )
                             armed = false
                             activeSwipe = false
@@ -213,7 +213,7 @@ internal fun SwipeableHomeRow(
                         scope.launch {
                             offsetX.animateTo(
                                 targetValue = 0f,
-                                animationSpec = tween(200, easing = FastOutSlowInEasing),
+                                animationSpec = tween(200, easing = OrtziMotion.Out),
                             )
                             armed = false
                             activeSwipe = false

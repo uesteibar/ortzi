@@ -276,17 +276,16 @@ private fun ViewerButton(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        Box(modifier = Modifier.size(20.dp), contentAlignment = Alignment.Center) {
-            if (busy) {
+        val shows = when {
+            busy -> null
+            mine && work is FileWork.Saved -> R.drawable.ic_check
+            else -> icon
+        }
+        IconPlace(shows, modifier = Modifier.size(20.dp)) { drawn ->
+            if (drawn == null) {
                 WorkingSpinner(size = 16.dp, indicatorColor = OrtziColors.Ink2, label = null)
             } else {
-                val done = mine && work is FileWork.Saved
-                OrtziIcon(
-                    resId = if (done) R.drawable.ic_check else icon,
-                    contentDescription = null,
-                    size = 20.dp,
-                    tint = OrtziColors.Ink2,
-                )
+                OrtziIcon(resId = drawn, contentDescription = null, size = 20.dp, tint = OrtziColors.Ink2)
             }
         }
         Text(

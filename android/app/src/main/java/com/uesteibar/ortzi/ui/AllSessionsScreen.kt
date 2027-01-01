@@ -1,6 +1,5 @@
 package com.uesteibar.ortzi.ui
 
-import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.ExperimentalFoundationApi
@@ -52,6 +51,7 @@ import com.uesteibar.ortzi.R
 import com.uesteibar.ortzi.SessionFilter
 import com.uesteibar.ortzi.theme.OrtziBaseTextStyle
 import com.uesteibar.ortzi.theme.OrtziColors
+import com.uesteibar.ortzi.theme.OrtziMotion
 import com.uesteibar.ortzi.theme.OrtziRadii
 import com.uesteibar.ortzi.theme.OrtziWeights
 import uniffi.ortzi_core.BotRow
@@ -300,7 +300,7 @@ private fun ProjectHeaderRow(
 ) {
     val chevronRotation by animateFloatAsState(
         targetValue = if (collapsed) 0f else 90f,
-        animationSpec = tween(durationMillis = 180, easing = FastOutSlowInEasing),
+        animationSpec = tween(durationMillis = 180, easing = OrtziMotion.Out),
         label = "project_chevron_$projectKey",
     )
 

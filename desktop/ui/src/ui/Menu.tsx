@@ -2,6 +2,7 @@
 // rows. It closes on Esc, on a press elsewhere, and when the focus leaves it.
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
+import { DROPS, useLeave } from './motion';
 import { useEscape } from './useEscape';
 
 export interface At {
@@ -37,6 +38,7 @@ interface Props {
 
 export function Menu({ at, items, onClose, anchor, heading }: Props) {
   const element = useRef<HTMLDivElement>(null);
+  const leaves = useLeave(DROPS, () => true, element);
   /** Where the focus was, and where it goes back to. */
   const [opener] = useState(() => anchor ?? document.activeElement);
 
@@ -80,7 +82,7 @@ export function Menu({ at, items, onClose, anchor, heading }: Props) {
       className={anchor ? 'menu choose' : 'menu'}
       role="menu"
       aria-label={heading}
-      ref={element}
+      ref={leaves}
       // A press on an item must not take the focus away before the click is done.
       onMouseDown={(e) => e.preventDefault()}
       onContextMenu={(e) => {

@@ -16,11 +16,13 @@ import { flushSync } from 'react-dom';
 import { useCore, useCoreStore } from '../core';
 import { usePrefs } from '../prefs';
 import { textSize } from '../textSize';
-import type { Item } from '../../core/types';
+import type { Item, StatusLine } from '../../core/types';
+import { reducedMotion } from '../motion';
 import { Day } from './Day';
 import { find } from './find';
 import { linesOf, messageLines } from './lines';
 import { createMarks } from './marks';
+import { comeIn, goOut, sized } from './moves';
 import { Grown } from './Parts';
 import { ReplyNews } from './ReplyNews';
 import { Row } from './Row';
@@ -101,7 +103,17 @@ export function Transcript() {
   const seen = useRef(tail);
   const messages = useMemo(() => messageLines(items), [items]);
   const works = status !== null && !staysIn(items, status);
-  const lines = linesOf(messages, waiting, works, Date.now());
+  /** The status line of a turn that ended at the tail, while it goes. */
+  const [left, setLeft] = useState<StatusLine | null>(null);
+  const drawn = works ? status : null;
+  const [shownStatus, setShownStatus] = useState(drawn);
+  if (shownStatus !== drawn) {
+    setShownStatus(drawn);
+    // Its steps go to the "Worked" line first, then the line goes.
+    const ends = drawn === null && shownStatus !== null;
+    setLeft(ends && atTail.current && !reducedMotion() ? shownStatus : null);
+  }
+  const lines = linesOf(messages, waiting, works, Date.now(), left !== null);
   const count = lines.length;
   /** Not yet put where he reads from: the end, or the first reply that he has not seen. */
   const opening = useRef(true);
@@ -176,7 +188,7 @@ export function Transcript() {
     estimateSize: (i) => (lines[i]!.kind === 'day' ? DAY_GUESS : ROW_GUESS),
     getItemKey: (i) => lines[i]!.key,
     // The library rounds heights to whole pixels, which moves the gaps off the mock's.
-    measureElement: (node) => node.getBoundingClientRect().height,
+    measureElement: (node) => sized(node, ROW_GAP),
     gap: ROW_GAP,
     overscan: 6,
     // The library hears of a scroll late: at the tail, the last rows are drawn whatever it thinks.
@@ -428,14 +440,54 @@ export function Transcript() {
     if (own - above.filter((i) => i.body.type === 'user').length > was.own) toEnd();
   }, [own, first, items]);
 
+  /** The rows that came while it is open, and what he sent that is no message yet: each moves
+      once, the first time it is drawn, and only at the tail. What was there at the start is not
+      news. */
+  const came = useCore((s) => s.conversation!.came);
+  const [moved] = useState(() => new Set([...came, ...waiting.map((note) => `note:${note.id}`)]));
+  /** The dimmed rows of the last paint. */
+  const notesBefore = useRef(waiting.length);
+  const slotOf = (key: string) => {
+    const at = lines.findIndex((line) => line.key === key);
+    return sizer.current!.querySelector<HTMLElement>(`[data-index="${at}"]`);
+  };
+  const moveIn = () => {
+    const landed = waiting.length < notesBefore.current;
+    notesBefore.current = waiting.length;
+    const news = [...came, ...waiting.map((note) => `note:${note.id}`)].filter((key) => !moved.has(key));
+    for (const key of news) {
+      // `came` names a row before the row comes.
+      const line = lines.find((l) => l.key === key);
+      if (!line) continue;
+      moved.add(key);
+      const slot = atTail.current ? slotOf(key) : null;
+      if (!slot) continue;
+      if (line.kind === 'note') comeIn(slot, 'sent');
+      else if (line.kind !== 'item') continue;
+      else if (line.item.body.type === 'worked') comeIn(slot, 'worked');
+      else if (line.item.body.type === 'receipt') comeIn(slot, 'receipt');
+      else if (line.item.body.type === 'user') comeIn(slot, landed ? 'landed' : 'sent');
+    }
+  };
+  // The status line of a turn that ended goes, and its slot with it.
+  useLayoutEffect(() => {
+    if (!left) return;
+    const slot = slotOf('left');
+    if (slot) goOut(slot, () => setLeft(null));
+    else setLeft(null);
+    // Once for each status line that goes.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [left]);
+
   // Every change is measured and keeps the tail in sight, before it is painted. A height kept from
   // before a row changed puts rows over each other, and the report of a new size comes late, or
   // never to a window that is hidden.
   useLayoutEffect(() => {
+    moveIn();
     for (const node of sizer.current!.children) {
       // Not `measureElement`: it reads nothing while a scroll goes on, as when a reply streams.
       const index = virtualizer.indexFromElement(node as HTMLDivElement);
-      virtualizer.resizeItem(index, node.getBoundingClientRect().height);
+      virtualizer.resizeItem(index, sized(node, ROW_GAP));
     }
     if (keep) {
       // After the measuring: a new row can stand in the view, above the one he reads.
@@ -540,6 +592,8 @@ export function Transcript() {
                     </>
                   ) : line.kind === 'note' ? (
                     <SentRow note={line.note} textKey={id} conversationId={id} />
+                  ) : line.kind === 'left' ? (
+                    left && <Status status={left} opened={opened} press={press} />
                   ) : (
                     status && <Status status={status} opened={opened} press={press} />
                   )}

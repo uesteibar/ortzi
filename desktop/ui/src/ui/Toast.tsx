@@ -2,6 +2,7 @@ import { useEffect, useLayoutEffect, useRef } from 'react';
 import { showToast, toast, undoArchive } from './archive';
 import { useCoreStore } from './core';
 import { chord } from './keys';
+import { SINKS, useLeave } from './motion';
 import { usePrefs } from './prefs';
 
 /** A column narrower than this is closed. */
@@ -16,6 +17,7 @@ export function Toast() {
   const store = useCoreStore();
   const shown = toast.use();
   const element = useRef<HTMLDivElement>(null);
+  const leaves = useLeave(SINKS, () => true, element);
 
   // What the core refuses is said here, whatever the intent was.
   useEffect(() => store.onRefused((reason) => showToast({ label: reason })), [store]);
@@ -36,7 +38,7 @@ export function Toast() {
 
   if (!shown) return null;
   return (
-    <div className="toast" role="status" ref={element}>
+    <div className="toast" role="status" ref={leaves}>
       <span className={shown.title ? 'to-l' : 'to-t'}>{shown.label}</span>
       {shown.title && (
         <>

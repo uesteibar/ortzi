@@ -1,6 +1,7 @@
 // A press on the title of a card folds it to one line, so that he reads the chat.
 import type { Page } from '@playwright/test';
 import { botRow, expect, test } from './harness';
+import { settled } from './moving';
 
 const main = (app: Page) => app.getByRole('main');
 const card = (app: Page) => main(app).getByRole('group', { name: /waiting for you$/ });
@@ -166,6 +167,8 @@ test('the chat stays at its end, and else what he reads does not move', async ({
   await ask(app, 'edit');
   await expect.poll(below).toBeLessThan(2);
 
+  // Once the card has made its room.
+  await settled(app);
   const open = await height();
   await fold(app);
   expect(await height()).toBeGreaterThan(open);

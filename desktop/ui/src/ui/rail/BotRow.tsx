@@ -20,9 +20,11 @@ interface Props {
   index: number;
   rail: boolean;
   card: CardHandlers;
+  /** Its sign waits until the row is in. */
+  hushed?: boolean;
 }
 
-export const BotRow = memo(function BotRow({ bot, index, rail, card }: Props) {
+export const BotRow = memo(function BotRow({ bot, index, rail, card, hushed }: Props) {
   const store = useCoreStore();
   const selected = useCore((s) => shownBot(s)?.id === bot.id);
   const { chat, sessions } = bot;
@@ -71,7 +73,7 @@ export const BotRow = memo(function BotRow({ bot, index, rail, card }: Props) {
       onFocus={(e) => card.focus(bot.id, e.currentTarget)}
       onBlur={card.leave}
     >
-      <Avatar face={bot.face} size={rail ? 40 : 36} mark={chat.mark} />
+      <Avatar face={bot.face} size={rail ? 40 : 36} mark={hushed ? 'none' : chat.mark} />
       {rail ? (
         <SessionNumber sessions={sessions} />
       ) : (

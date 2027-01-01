@@ -1,5 +1,6 @@
 // A picture of a message over the whole window, and its neighbours in that message.
 import { ArrowDownToLine, Check, ChevronLeft, ChevronRight, X } from 'lucide-react';
+import { Swap } from './Swap';
 import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type MouseEvent } from 'react';
 import type { FileRef } from '../core/types';
 import { Ring, Told, told } from './chat/FileChip';
@@ -68,7 +69,9 @@ function Save({ seen, file }: { seen: Viewed; file: FileRef }) {
         aria-label={busy ? 'Stop' : undefined}
         onClick={() => (busy ? stop() : void get('save'))}
       >
-        {busy ? <Ring /> : work?.is === 'saved' ? <Check size={16} /> : <ArrowDownToLine size={16} />}
+        <Swap name={busy ? 'busy' : (work?.is ?? 'save')}>
+          {busy ? <Ring /> : work?.is === 'saved' ? <Check size={16} /> : <ArrowDownToLine size={16} />}
+        </Swap>
         <span>{told(work) ?? 'Save'}</span>
       </button>
       <Told work={work} />

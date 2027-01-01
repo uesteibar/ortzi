@@ -6,6 +6,8 @@ import type { Item, StatusLine, Step } from '../../core/types';
 import { elapsed } from '../format';
 import { Mark } from '../Mark';
 import { useNow } from '../useNow';
+import { Fold } from '../Fold';
+import { whileFolds } from '../motion';
 
 /** How long the steps take to open or close: `--t3`, and a frame. */
 export const UNFOLD_MS = 340;
@@ -60,8 +62,11 @@ const StepRow = memo(function StepRow({ step, open, press }: RowProps) {
     const block = full.current;
     if (!open || !block) return;
     const list = block.closest('.steps-in')!;
-    const below = block.getBoundingClientRect().bottom - list.getBoundingClientRect().bottom;
-    if (below > 0) list.scrollTop += below;
+    // With the fold as it opens: the list has no room to scroll to before.
+    return whileFolds(block, () => {
+      const below = block.getBoundingClientRect().bottom - list.getBoundingClientRect().bottom;
+      if (below > 0) list.scrollTop += below;
+    });
   }, [open]);
   // Not the time that counts, as in the line.
   const spoken = [line, failed && 'failed', time === null ? 'running' : time];
@@ -78,14 +83,12 @@ const StepRow = memo(function StepRow({ step, open, press }: RowProps) {
         <span className={command ? 'step-w cmd' : 'step-w'}>{line}</span>
         <span className="step-t">{time ?? <Runs from={startedMs} />}</span>
       </button>
-      {open && (
-        <div ref={full}>
-          <div className="step-f" role="group" aria-label="Whole text" tabIndex={0}>
-            {text ?? line}
-          </div>
-          {textCut && <p className="step-note">Only the start is shown</p>}
+      <Fold open={open} ref={full}>
+        <div className="step-f" role="group" aria-label="Whole text" tabIndex={0}>
+          {text ?? line}
         </div>
-      )}
+        {textCut && <p className="step-note">Only the start is shown</p>}
+      </Fold>
     </div>
   );
 });

@@ -38,6 +38,9 @@ import { textSize } from '../textSize';
 import { useAnswer } from '../useAnswer';
 import { useEscape } from '../useEscape';
 import { attached, pasted, useAttached, useAttachNote } from './attached';
+import { Fold } from '../Fold';
+import { T2_MS } from '../motion';
+import { Swap } from '../Swap';
 import { ComposerFiles } from './ComposerFiles';
 import { type Controls, ControlsPicker, type Section } from './ControlsPicker';
 import { drafts } from './drafts';
@@ -359,32 +362,36 @@ export function Composer({ conversationId, editing, onEdited }: Props) {
           </div>,
           dropPane,
         )}
-      {files.length > 0 && <ComposerFiles files={files} onRemove={remove} />}
-      {addNote && !editing && (
+      <Fold open={files.length > 0} ms={T2_MS}>
+        <ComposerFiles files={files} onRemove={remove} />
+      </Fold>
+      <Fold open={!!addNote && !editing} ms={T2_MS}>
         <p className="cnote" role="status">
           {addNote}
         </p>
-      )}
-      {asked && (
-        <div className="cnote cask" role="status">
-          <p>{asked.text}</p>
-          <button
-            type="button"
-            className="qbtn"
-            onClick={() => {
-              field.current!.focus();
-              confirmModel();
-            }}
-          >
-            Use it
-          </button>
-        </div>
-      )}
-      {grey && (
+      </Fold>
+      <Fold open={!!asked} ms={T2_MS}>
+        {asked && (
+          <div className="cnote cask" role="status">
+            <p>{asked.text}</p>
+            <button
+              type="button"
+              className="qbtn"
+              onClick={() => {
+                field.current!.focus();
+                confirmModel();
+              }}
+            >
+              Use it
+            </button>
+          </div>
+        )}
+      </Fold>
+      <Fold open={!!grey} ms={T2_MS}>
         <p className="cnote" role="status">
           {grey}
         </p>
-      )}
+      </Fold>
       {slash.list}
       <textarea
         ref={field}
@@ -539,13 +546,15 @@ export function Composer({ conversationId, editing, onEdited }: Props) {
           }}
         >
           <span className="send-c">
-            {making ? (
-              <span className="loading" aria-hidden="true" />
-            ) : stops ? (
-              <Square size={12} strokeWidth={2} />
-            ) : (
-              <ArrowUp size={17} strokeWidth={2} />
-            )}
+            <Swap name={making ? 'making' : stops ? 'stop' : 'send'}>
+              {making ? (
+                <span className="loading" aria-hidden="true" />
+              ) : stops ? (
+                <Square size={12} strokeWidth={2} />
+              ) : (
+                <ArrowUp size={17} strokeWidth={2} />
+              )}
+            </Swap>
           </span>
         </button>
       </div>

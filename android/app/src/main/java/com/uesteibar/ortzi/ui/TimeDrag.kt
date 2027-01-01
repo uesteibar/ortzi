@@ -1,7 +1,6 @@
 package com.uesteibar.ortzi.ui
 
 import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
@@ -16,6 +15,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
 import com.uesteibar.ortzi.TranscriptTimeDragMath
+import com.uesteibar.ortzi.theme.OrtziMotion
 import kotlin.math.abs
 import kotlinx.coroutines.launch
 
@@ -82,7 +82,7 @@ internal fun rememberTimeDrag(itemId: String): TimeDrag {
                             targetValue = 0f,
                             animationSpec = tween(
                                 durationMillis = TranscriptTimeDragMath.RELEASE_ANIM_MS,
-                                easing = FastOutSlowInEasing,
+                                easing = OrtziMotion.Out,
                             ),
                         )
                     }

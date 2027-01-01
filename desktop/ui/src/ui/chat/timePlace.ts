@@ -4,8 +4,8 @@
 
 /** Between the time and an edge that cuts its message. */
 const GAP = 8;
-/** What floats over the transcript: it is not room for a time. */
-const FLOATS = '[data-find-bar], .down:not([hidden]) button, .slash';
+/** What floats over the transcript: it is not room for a time. A copy that leaves is not in the way. */
+const FLOATS = '[data-find-bar], .down:not([hidden]) button, .slash:not([data-leaving])';
 
 /** How far each time is from its usual spot. */
 const moved = new WeakMap<HTMLElement, number>();

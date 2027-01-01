@@ -14,6 +14,7 @@ import {
 import { createPortal } from 'react-dom';
 import type { SlashList, SlashRow } from '../../core/types';
 import { composing } from '../keys';
+import { DROPS, useLeave } from '../motion';
 import { useAnswer } from '../useAnswer';
 import { placeTimes } from './timePlace';
 
@@ -143,6 +144,7 @@ interface ListProps {
 
 function List({ id, rows, at, over, optionId, onAt, onTake }: ListProps) {
   const pop = useRef<HTMLDivElement>(null);
+  const leaves = useLeave(DROPS, () => true, pop);
   const list = useRef<HTMLDivElement>(null);
 
   // The foot of the chat clips what is over it: the list hangs on the page, in line with the
@@ -181,7 +183,7 @@ function List({ id, rows, at, over, optionId, onAt, onTake }: ListProps) {
     // A press keeps the focus in the field.
     <div
       className="slash"
-      ref={pop}
+      ref={leaves}
       onMouseDown={(e) => e.preventDefault()}
       // It grows into place: its upper edge is where it stays only now.
       onAnimationEnd={placeTimes}

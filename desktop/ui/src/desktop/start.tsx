@@ -11,7 +11,7 @@ import { followFullScreen } from '../ui/frame';
 import { LeavingContext, type Leaving } from '../ui/leaving';
 import { draftHolds } from '../ui/newSession';
 import { modelStore, pinnedBots } from '../ui/prefs';
-import { settings } from '../ui/screen';
+import { settings, signedIn } from '../ui/screen';
 import { SettingsPanel } from '../ui/Settings';
 import { Updates } from '../ui/update/Updates';
 import { startUpdates } from '../update/store';
@@ -44,8 +44,15 @@ export async function startDesktop(root: Root) {
           <Connect
             initialAddress={address ?? ''}
             keychain={keychain}
-            onConnect={async (at, signIn) => show(await session.connect(at, signIn))}
-            onDemo={async () => show(await session.demo())}
+            onConnect={async (at, signIn) => {
+              const status = await session.connect(at, signIn);
+              signedIn.set(status.mode !== 'connect');
+              show(status);
+            }}
+            onDemo={async () => {
+              signedIn.set(true);
+              show(await session.demo());
+            }}
           />
           <SettingsPanel />
         </>,

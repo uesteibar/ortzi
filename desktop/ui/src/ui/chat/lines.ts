@@ -8,7 +8,9 @@ export type Line =
   | { kind: 'day'; key: string; timeMs: number | null }
   | { kind: 'item'; key: string; item: Item; at: number }
   | { kind: 'note'; key: string; note: Sent }
-  | { kind: 'status'; key: string };
+  | { kind: 'status'; key: string }
+  /** The status line of a turn that ended, while it goes. */
+  | { kind: 'left'; key: string };
 
 /** Every message, with the day above the first of each. */
 export function messageLines(items: readonly Item[]): Line[] {
@@ -31,6 +33,7 @@ export function linesOf(
   waiting: readonly Sent[],
   status: boolean,
   now: number,
+  left = false,
 ): Line[] {
   const lines = [...messages];
   if (waiting.length) {
@@ -40,6 +43,7 @@ export function linesOf(
     }
   }
   for (const note of waiting) lines.push({ kind: 'note', key: `note:${note.id}`, note });
+  if (left) lines.push({ kind: 'left', key: 'left' });
   if (status) lines.push({ kind: 'status', key: 'status' });
   return lines;
 }
