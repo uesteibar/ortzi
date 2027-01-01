@@ -248,8 +248,19 @@ pub fn transcript(c: &Conversation) -> Vec<String> {
     c.items
         .iter()
         .map(|item| match &item.body {
-            ItemBody::User { text, steer, .. } => {
-                format!("{}: {text}", if *steer { "steer" } else { "user" })
+            ItemBody::User {
+                text,
+                steer,
+                not_sent,
+                ..
+            } => {
+                let who = if *steer { "steer" } else { "user" };
+                let why = match not_sent {
+                    Some(NotSent { reason: Some(why) }) => format!(" [not sent: {why}]"),
+                    Some(NotSent { reason: None }) => " [not sent]".to_string(),
+                    None => String::new(),
+                };
+                format!("{who}: {text}{why}")
             }
             ItemBody::Reply {
                 markdown,
@@ -265,6 +276,7 @@ pub fn transcript(c: &Conversation) -> Vec<String> {
                 format!("{verb}{whom}: {first}")
             }
             ItemBody::Receipt { text } => format!("receipt: {text}"),
+            ItemBody::Failed { reason, .. } => format!("failed: {reason}"),
             ItemBody::Peer { from, markdown, .. } => format!("peer {from}: {markdown}"),
             ItemBody::Ran { command, line, .. } => format!("ran {command}: {line}"),
             ItemBody::Subagents { subagents, .. } => {

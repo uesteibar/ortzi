@@ -98,3 +98,23 @@ fn the_receipt_of_his_answer_here_comes_live() {
     );
     assert_eq!(answered.came, [answered.items.last().unwrap().id.clone()]);
 }
+
+#[test]
+fn the_line_of_a_turn_that_fails_while_open_comes_live() {
+    let h = harness();
+    h.open("c_civic");
+
+    h.core
+        .send("c_civic".into(), "fail please".into(), None)
+        .unwrap();
+    h.settle();
+
+    let ended = h.caught_up("c_civic");
+    let failed = ended.items.last().unwrap();
+    assert!(
+        matches!(failed.body, ItemBody::Failed { .. }),
+        "{:?}",
+        transcript(&ended)
+    );
+    assert!(ended.came.contains(&failed.id), "{:?}", ended.came);
+}

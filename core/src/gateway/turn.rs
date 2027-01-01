@@ -10,13 +10,12 @@ use super::map::{self, Part, Stored};
 use super::notes;
 use super::silent;
 use super::subagents::{Delegation, Report};
+use super::unsent::Payload;
 use super::wire::TextPlace;
 use crate::slash;
 use crate::state::Bot;
 use crate::steps::{self, Work, Worked};
 use crate::view::{Item, ItemBody, STAYED_SILENT};
-
-pub(super) const NOT_SENT: &str = "Not sent";
 
 /// The gateway's segment, and an offset in it, counted in UTF-16 units as the gateway does.
 type Offset = (u32, usize);
@@ -42,8 +41,6 @@ struct Held<'s, 'a> {
 /// came later is below it.
 pub(super) struct Cut {
     pub item: Item,
-    /// A steer that did not reach the bot.
-    pub failed: bool,
     /// The submission id of the row that a steer becomes, when the gateway said it.
     pub stored_as: Option<String>,
     /// The last message that had text, and how far its text had come.
@@ -137,12 +134,15 @@ pub(super) struct Turn {
     pub read: bool,
     /// No more will come: it was not sent, or the connection or the last read was lost.
     pub over: bool,
-    pub failed: bool,
+    /// What he sent it with, for when the gateway does not take it.
+    pub sent_as: Payload,
     /// He stopped it. What still arrives is its text, and nothing works any more.
     pub stopped: bool,
     /// The answer of a command that the gateway answered by itself, with no turn of the bot. It
     /// stores neither, so no row will ever be of this turn.
     pub ran: Option<String>,
+    /// The line of its failure, which stands where its reply would be.
+    pub failed: Option<ItemBody>,
 }
 
 impl Turn {
@@ -174,9 +174,10 @@ impl Turn {
             after_row: 0,
             read: false,
             over: false,
-            failed: false,
+            sent_as: Payload::default(),
             stopped: false,
             ran: None,
+            failed: None,
         }
     }
 
@@ -592,9 +593,6 @@ impl Turn {
             }
             items.extend(map::reply_items(after, said));
             items.push(cut.item.clone());
-            if cut.failed {
-                items.push(not_sent(&cut.item));
-            }
             from = (cut.segment, cut.at);
             after = cut.item.id.as_str();
             above = Some(cut);
@@ -606,11 +604,11 @@ impl Turn {
         let stood = self.stood_for(from, end, saved, &calls, &mut through);
         let rows = &saved[shown..];
         let held = Held { rows, stood };
-        let said = self.said(from..end, above, last, held, &to, streaming);
-        items.extend(map::reply_items(after, said));
-        if self.failed && !self.unsaid {
-            items.push(not_sent(&self.bubble));
+        let mut said = self.said(from..end, above, last, held, &to, streaming);
+        if let Some(line) = &self.failed {
+            said.push(Part::Said(self.heard_ms, line.clone()));
         }
+        items.extend(map::reply_items(after, said));
         items
     }
 
@@ -623,7 +621,6 @@ impl Turn {
         let unheld = last.is_some_and(|segment| segment.text.is_empty());
         self.cuts.push(Cut {
             item,
-            failed: false,
             stored_as: None,
             segment,
             at,
@@ -798,15 +795,4 @@ impl Turn {
 
 fn is_message(part: &Part) -> bool {
     matches!(part, Part::Said(..))
-}
-
-/// The line under a bubble whose message did not reach the bot.
-pub(super) fn not_sent(bubble: &Item) -> Item {
-    Item {
-        id: format!("x:{}", bubble.id),
-        time_ms: bubble.time_ms,
-        body: ItemBody::Receipt {
-            text: NOT_SENT.to_string(),
-        },
-    }
 }

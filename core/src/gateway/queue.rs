@@ -7,7 +7,7 @@ use super::wire::PendingInput;
 use super::words::words;
 use crate::backend::{Attached, Carried};
 use crate::files;
-use crate::view::{FileRef, Queue, QueuedMessage};
+use crate::view::{Queue, QueuedMessage};
 
 const QUEUED: &str = "queued";
 
@@ -133,14 +133,21 @@ impl Waiting {
     }
 
     /// The message that was sent under this id waits no more: it runs, or it failed.
-    pub fn take(&mut self, input_id: &str) -> Option<(String, Vec<FileRef>)> {
+    /// The gateway took this one: what was attached is not needed again.
+    pub fn taken(&mut self, input_id: &str) {
+        for entry in self.entries.iter_mut().filter(|e| e.input_id == input_id) {
+            entry.attached.originals = Default::default();
+        }
+    }
+
+    pub fn take(&mut self, input_id: &str) -> Option<(String, Attached)> {
         let at = self.entries.iter().position(|e| e.is_held_as(input_id))?;
         let entry = self.entries.remove(at);
         let text = match entry.before {
             Some(before) if before.input_id == input_id => before.text,
             _ => entry.text,
         };
-        Some((text, entry.attached.files))
+        Some((text, entry.attached))
     }
 
     /// Takes a message out, and says what the gateway holds it under. The second id is the one

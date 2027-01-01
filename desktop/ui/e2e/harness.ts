@@ -99,6 +99,38 @@ export async function slowHistory(page: Page, bridge: string) {
   };
 }
 
+/**
+ * A gateway that refuses a message after it was shown: the demo refuses at once, so the word comes
+ * here as a change of its own, as a gateway's does. Reload the page after this.
+ */
+export async function refuseLate(page: Page, bridge: string) {
+  await page.routeWebSocket(bridge, (socket) => {
+    const core = socket.connectToServer();
+    /** Conversation id → the patches that were added to it. */
+    const added = new Map<string, number>();
+    core.onMessage((message) => {
+      const push = JSON.parse(String(message)) as {
+        event?: string;
+        payload?: {
+          conversationId: string;
+          revision: number;
+          change: { type: string; item?: { body: { notSent?: unknown } } };
+        };
+      };
+      if (push.event !== 'patch') return void socket.send(String(message));
+      const patch = push.payload!;
+      patch.revision += added.get(patch.conversationId) ?? 0;
+      const item = patch.change.type === 'itemAdded' ? patch.change.item : undefined;
+      if (!item?.body.notSent) return void socket.send(JSON.stringify(push));
+      added.set(patch.conversationId, (added.get(patch.conversationId) ?? 0) + 1);
+      const refusal = { ...patch, revision: patch.revision + 1, change: { type: 'itemReplaced', item } };
+      const shown = { ...item, body: { ...item.body, notSent: null } };
+      socket.send(JSON.stringify({ ...push, payload: { ...patch, change: { ...patch.change, item: shown } } }));
+      setTimeout(() => socket.send(JSON.stringify({ ...push, payload: refusal })), 60);
+    });
+  });
+}
+
 const composer = (page: Page) => page.getByRole('main').getByRole('textbox', { name: 'Message' });
 const inChat = (page: Page, name: string) =>
   page.getByRole('main').getByRole('button', { name, exact: true });

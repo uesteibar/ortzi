@@ -12,8 +12,8 @@ use ts_rs::TS;
 use crate::backend::Secret;
 use crate::handle::Rest;
 use crate::{
-    Approval, ApprovalDecision, Attachment, Effort, ModelPrefs, OrtziCore, OrtziError, PlaceRef,
-    SearchCommand, VoiceNote,
+    Approval, ApprovalDecision, Attachment, Effort, FileSize, ModelPrefs, OrtziCore, OrtziError,
+    PlaceRef, SearchCommand, VoiceNote, fit_files,
 };
 
 #[derive(Debug, Clone, Serialize, Deserialize, TS)]
@@ -130,6 +130,25 @@ pub enum Call {
     Queue {
         conversation_id: String,
         text: String,
+    },
+    Retry {
+        conversation_id: String,
+        item_id: String,
+    },
+    Discard {
+        conversation_id: String,
+        item_id: String,
+    },
+    /// Its answer is what goes back into the composer.
+    TakeBack {
+        conversation_id: String,
+        item_id: String,
+        files_in_composer: u32,
+    },
+    /// Its answer is what the composer takes of the files that he added.
+    FitFiles {
+        held: Vec<FileSize>,
+        added: Vec<FileSize>,
     },
     EditQueued {
         conversation_id: String,
@@ -439,6 +458,20 @@ impl Call {
                 conversation_id,
                 text,
             } => done(core.queue(conversation_id, text)),
+            Call::Retry {
+                conversation_id,
+                item_id,
+            } => done(core.retry(conversation_id, item_id)),
+            Call::Discard {
+                conversation_id,
+                item_id,
+            } => done(core.discard(conversation_id, item_id)),
+            Call::TakeBack {
+                conversation_id,
+                item_id,
+                files_in_composer,
+            } => value(core.take_back(conversation_id, item_id, files_in_composer)?),
+            Call::FitFiles { held, added } => value(fit_files(held, added)),
             Call::EditQueued {
                 conversation_id,
                 message_id,

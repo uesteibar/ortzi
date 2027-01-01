@@ -135,7 +135,10 @@ def plan(messages):
         calls = [part.strip().split(" ", 1) for part in rest.split("||")]
         return {"chunks": [], "delay": 0.0, "tools": [together_call(tool, what) for tool, what in calls]}
     if kind == "fail":
-        return {"chunks": [], "delay": 0.0, "refuse": True}
+        # `STATUS | MESSAGE | SECONDS`, each of them optional: the seconds are the wait it names.
+        status, said, wait = (args + ["", ""])[:3]
+        refusal = (int(status or 400), said or "rig: refused", int(wait or 0))
+        return {"chunks": [], "delay": 0.0, "refuse": refusal}
     if kind == "write":
         call = {"path": args[0], "content": args[1] if len(args) > 1 else "rig\n"}
         return {"chunks": [], "delay": 0.0, "tool": ("write_file", call)}
@@ -182,9 +185,11 @@ class Handler(BaseHTTPRequestHandler):
     log_path = None
     lock = threading.Lock()
 
-    def _json(self, payload):
+    def _json(self, payload, status=200, headers={}):
         body = json.dumps(payload).encode()
-        self.send_response(200)
+        self.send_response(status)
+        for name, value in headers.items():
+            self.send_header(name, value)
         self.send_header("Content-Type", "application/json")
         self.send_header("Content-Length", str(len(body)))
         self.end_headers()
@@ -210,9 +215,10 @@ class Handler(BaseHTTPRequestHandler):
             log.write(json.dumps({"t": time.time(), "path": self.path, "main": main, "messages": len(messages),
                                   "last_role": messages[-1].get("role") if messages else None,
                                   "tool": answer.get("tool", [None])[0]}) + "\n")
-        if answer.get("refuse"):
-            self.send_error(400, "rig: refused")
-            return None
+        if refusal := answer.get("refuse"):
+            status, said, wait = refusal
+            headers = {"Retry-After": str(wait)} if wait else {}
+            return self._json({"error": {"message": said}}, status, headers)
         wanted = answer.get("tools") or ([answer["tool"]] if "tool" in answer else [])
         calls = [{"id": f"call_rig_{time.time_ns()}_{index}", "type": "function",
                   "function": {"name": name, "arguments": json.dumps(args)}}

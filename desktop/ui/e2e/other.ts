@@ -1,8 +1,8 @@
 // Another client of a rig gateway, as its terminal app is one: it takes a whole set of questions in
 // one request. Ortzi, which looks on, shows them one after another.
 
-/** Sends `text` into a session as that client, and lets go of it. */
-export async function sendAsAnother(session: string, profile: string, text: string) {
+/** That client, with a session attached, and how it sends into it. */
+async function another(session: string, profile: string) {
   const { ORTZI_GATEWAY: url, ORTZI_TOKEN: token } = process.env;
   const socket = new WebSocket(`${url!.replace(/^http/, 'ws')}/api/ws?token=${token}`);
   await new Promise((done, fail) => {
@@ -25,12 +25,27 @@ export async function sendAsAnother(session: string, profile: string, text: stri
     });
   await call('client.hello', { capabilities: { server_requests: true } });
   const live = await call('session.resume', { profile, session_id: session, omit_messages: true });
-  await call('prompt.submit', {
-    profile,
-    session_id: live.session_id,
-    text,
-    submission_id: crypto.randomUUID().replaceAll('-', ''),
-    clarify_batch: true,
-  });
-  return () => socket.close();
+  const send = (text: string, more: object) =>
+    call('prompt.submit', {
+      profile,
+      session_id: live.session_id,
+      text,
+      submission_id: crypto.randomUUID().replaceAll('-', ''),
+      ...more,
+    });
+  return { send, leave: () => socket.close() };
+}
+
+/** Sends `text` into a session as that client. */
+export async function sendAsAnother(session: string, profile: string, text: string) {
+  const { send, leave } = await another(session, profile);
+  await send(text, { clarify_batch: true });
+  return leave;
+}
+
+/** Puts `held` messages into the queue of a session that has a turn running. */
+export async function fillQueue(session: string, profile: string, held: number) {
+  const { send, leave } = await another(session, profile);
+  for (let n = 0; n < held; n++) await send(`[[say Held ${n}.]]`, { queued: true });
+  leave();
 }

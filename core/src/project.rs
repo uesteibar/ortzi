@@ -58,6 +58,7 @@ pub(crate) fn last_said(conv: &Conv) -> String {
         // A message of another bot is not the last word: the answer to it is. So it is with what
         // subagents found. Nor is what a command answered: the gateway does not keep it.
         ItemBody::Receipt { .. }
+        | ItemBody::Failed { .. }
         | ItemBody::Peer { .. }
         | ItemBody::Subagents { .. }
         | ItemBody::Worked { .. }

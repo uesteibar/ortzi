@@ -4,7 +4,7 @@ import { T1_MS, T2_MS, grow, play, reducedMotion, shrink } from '../motion';
 
 /**
  * How a row comes: his message out of the composer, his message that was a dimmed row until now,
- * the receipt of his answer, the "Worked" line of a turn that ended.
+ * the receipt of his answer, the "Worked" or "Failed" line of a turn that ended.
  */
 export type Coming = 'sent' | 'landed' | 'receipt' | 'worked';
 
@@ -32,8 +32,26 @@ export function sized(slot: Element, gap: number) {
 /** `full`: the height of the slot with all of its row. */
 function folding(slot: HTMLElement, motion: Animation, full: number) {
   slot.dataset.full = String(full);
-  const done = () => delete slot.dataset.full;
+  // Not for a motion that another one took over from.
+  const done = () => void (motion.playState !== 'idle' && delete slot.dataset.full);
   void motion.finished.then(done, done);
+}
+
+/** Opens the room of a row of `slot` to all that it holds now. */
+function open(slot: HTMLElement, row: HTMLElement, full: number) {
+  row.dataset.holds = String(row.scrollHeight);
+  folding(slot, grow(row, T2_MS)!, full);
+}
+
+/**
+ * A row that gets more while it comes in, as a "Not sent" that the gateway says meanwhile, goes on
+ * to its new height.
+ */
+export function goOn(slot: Element) {
+  const row = slot.lastElementChild;
+  if (!(slot instanceof HTMLElement) || !(row instanceof HTMLElement) || !slot.dataset.full) return;
+  const more = row.scrollHeight - Number(row.dataset.holds);
+  if (more > 0) open(slot, row, Number(slot.dataset.full) + more);
 }
 
 export function comeIn(slot: HTMLElement, how: Coming) {
@@ -45,8 +63,7 @@ export function comeIn(slot: HTMLElement, how: Coming) {
     }
     return;
   }
-  const full = slot.getBoundingClientRect().height;
-  folding(slot, grow(row, T2_MS)!, full);
+  open(slot as HTMLElement, row, slot.getBoundingClientRect().height);
   if (how === 'sent') play(row, OUT_OF_COMPOSER, T2_MS);
   else if (how === 'receipt') play(row, FADE_UP, T2_MS, { delay: LATE_MS });
   else play(row, [{ opacity: 0 }, { opacity: 1 }], T2_MS, { delay: LATE_MS });

@@ -17,6 +17,7 @@ import uniffi.ortzi_core.Roster
 import uniffi.ortzi_core.SearchResults
 import uniffi.ortzi_core.SlashList
 import uniffi.ortzi_core.TextRange
+import uniffi.ortzi_core.TakenBack
 import uniffi.ortzi_core.VoiceNote
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
@@ -91,6 +92,11 @@ internal interface CoreClient : PictureSource {
         voice: VoiceNote? = null,
         attachments: List<Attachment> = emptyList(),
     )
+    /** A message that did not go: it goes again, goes away, or goes back into the composer. */
+    fun retry(conversationId: String, itemId: String)
+    fun discard(conversationId: String, itemId: String)
+    fun takeBack(conversationId: String, itemId: String, filesInComposer: UInt): TakenBack
+
     fun queue(conversationId: String, text: String)
     fun editQueued(conversationId: String, messageId: String, text: String)
     fun removeQueued(conversationId: String, messageId: String)
@@ -173,6 +179,11 @@ internal class RealCoreClient(
         voice: VoiceNote?,
         attachments: List<Attachment>,
     ) = raw.send(conversationId, text, voice, attachments)
+
+    override fun retry(conversationId: String, itemId: String) = raw.retry(conversationId, itemId)
+    override fun discard(conversationId: String, itemId: String) = raw.discard(conversationId, itemId)
+    override fun takeBack(conversationId: String, itemId: String, filesInComposer: UInt): TakenBack =
+        raw.takeBack(conversationId, itemId, filesInComposer)
 
     override fun queue(conversationId: String, text: String) = raw.queue(conversationId, text)
     override fun editQueued(conversationId: String, messageId: String, text: String) =

@@ -2,13 +2,16 @@
 import { ChevronRight, CornerDownRight, Mic } from 'lucide-react';
 import { Fragment, memo } from 'react';
 import type { Item } from '../../core/types';
-import { useCore } from '../core';
+import { useCore, useCoreStore } from '../core';
 import { clock, duration } from '../format';
 import { splitAddresses } from './address';
+import { Failed } from './Failed';
 import { MessageFiles } from './FileViews';
+import { NotSent } from './NotSent';
 import { PacedSaid, Said } from './Parts';
 import { type Press, Worked } from './Steps';
 import { Subagents } from './Subagents';
+import { discard, edit, sendAgain } from './unsent';
 import { Fold } from '../Fold';
 
 /** A fenced block, with the empty lines around it: the block has space of its own. */
@@ -83,7 +86,7 @@ interface Props {
   /** The messages from other bots, the answers of commands, the groups, the subagents and the
    *  steps that he has open. */
   opened: ReadonlySet<string>;
-  toggle(id: string, within?: Item): void;
+  toggle(id: string, within?: Item, keepsEnd?: boolean): void;
   press: Press;
 }
 
@@ -91,6 +94,8 @@ export const Row = memo(function Row({ item, opened, toggle, press }: Props) {
   const { body, timeMs } = item;
   const open = opened.has(item.id);
   const botName = useCore((s) => s.conversation!.botName);
+  const conversationId = useCore((s) => s.conversation!.id);
+  const store = useCoreStore();
   const at = <time className="at">{clock(timeMs)}</time>;
   switch (body.type) {
     case 'reply': {
@@ -149,6 +154,8 @@ export const Row = memo(function Row({ item, opened, toggle, press }: Props) {
       return <Subagents item={item} body={body} opened={opened} toggle={toggle} />;
     case 'worked':
       return <Worked body={body} opened={opened} press={press} />;
+    case 'failed':
+      return <Failed body={body} open={open} toggle={() => toggle(item.id, undefined, true)} />;
     case 'receipt':
       return (
         <div className="row receipt">
@@ -165,7 +172,7 @@ export const Row = memo(function Row({ item, opened, toggle, press }: Props) {
         ) : (
           (body.text || !body.files.length) && <div className="bubble">{plain(body.text)}</div>
         );
-      return (
+      const row = (
         <div className={`row me${body.steer ? ' steer' : ''}`}>
           <Speaker name={HIM} />
           {at}
@@ -183,6 +190,20 @@ export const Row = memo(function Row({ item, opened, toggle, press }: Props) {
           ) : (
             words
           )}
+        </div>
+      );
+      if (!body.notSent) return row;
+      return (
+        <div className="unsent">
+          {row}
+          <NotSent
+            reason={body.notSent.reason}
+            onSend={() => void sendAgain(store, conversationId, item.id)}
+            onEdit={
+              body.files.length ? () => void edit(store, conversationId, item.id) : undefined
+            }
+            onDiscard={() => void discard(store, conversationId, item.id)}
+          />
         </div>
       );
     }

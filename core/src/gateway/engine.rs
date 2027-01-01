@@ -27,6 +27,7 @@ use super::session::{
 };
 use super::subagents::Told;
 use super::tasks::{self, Processes, Stopped, Subagents};
+use super::unsent::{Failure, UNREACHABLE};
 use super::usage;
 use super::wire::{
     ActiveSessions, Asset, Event, Guard, Method, ModelOptions, ModelUsage, Profile, ProjectTree,
@@ -80,7 +81,6 @@ pub(super) const KEEP_GAP: Duration = Duration::from_secs(2);
 pub(super) const NOTICE_WINDOW: Duration = Duration::from_secs(6);
 
 const STARTING: &str = "The gateway is starting";
-const UNREACHABLE: &str = "The gateway cannot be reached";
 const UNAUTHORIZED: &str = "The gateway refused the token";
 const REFUSED_PASSWORD: &str = "The gateway refused the username or the password";
 const NO_PASSWORD_SIGN_IN: &str = "The gateway has no password sign-in";
@@ -372,6 +372,7 @@ enum Note {
     QueueFailed {
         conversation_id: String,
         submission_id: String,
+        failure: Failure,
     },
     EditFailed {
         conversation_id: String,
@@ -395,10 +396,17 @@ enum Note {
     SubmitFailed {
         conversation_id: String,
         submission_id: String,
+        failure: Failure,
+    },
+    /// The gateway ran this message before: it was sent again after its answer was lost.
+    RanAlready {
+        conversation_id: String,
+        submission_id: String,
     },
     SteerFailed {
         conversation_id: String,
         submission_id: String,
+        failure: Failure,
     },
     /// The turn took the steer.
     Steered {
@@ -731,9 +739,10 @@ impl Gateway {
         let mut live = None;
         for mut upload in uploads {
             let taken = self.take(profile, id, &upload, &mut live, &mut attached.carried);
-            let Ok(key) = taken.await else {
-                return Err(format!("{NOT_TAKEN} {}", upload.shown.name));
-            };
+            let key = taken.await.map_err(|error| match error {
+                LinkError::Unreachable | LinkError::Unanswered => Failure::from(error).reason,
+                _ => format!("{NOT_TAKEN} {}", upload.shown.name),
+            })?;
             upload.shown.id = chat_files::id_of(&key);
             attached.files.push(upload.shown);
             attached.shown.extend(upload.picture);
@@ -840,15 +849,23 @@ impl Gateway {
         super::lock(&self.sessions)
     }
 
-    /// Takes in the answer of a call that brings in a message.
-    fn accepted(&self, id: &str, submission_id: &str, answer: Submitted) -> Result<(), LinkError> {
-        if matches!(answer.status.as_deref(), Some("error" | "rejected")) {
-            return Err(LinkError::Failed);
+    /// Takes in the answer of a call that brings in a message. Says whether the gateway ran
+    /// the message already, which it answers when the same one is sent again.
+    fn accepted(&self, id: &str, submission_id: &str, answer: Submitted) -> Result<bool, Failure> {
+        let (status, outcome) = (answer.status.as_deref(), answer.outcome.as_deref());
+        if let Some(refusal @ ("error" | "rejected")) = status {
+            return Err(Failure::over(refusal));
         }
+        let over = matches!(status, Some("terminal" | "unknown"));
+        if over && let Some(outcome @ ("rejected" | "cancelled")) = outcome {
+            return Err(Failure::over(outcome));
+        }
+        let mut sessions = self.sessions();
+        sessions.taken(id, submission_id);
         if let Some(admission_id) = answer.admission_id {
-            self.sessions().admitted(id, submission_id, admission_id);
+            sessions.admitted(id, submission_id, admission_id);
         }
-        Ok(())
+        Ok(over)
     }
 
     async fn send(
@@ -859,7 +876,7 @@ impl Gateway {
         text: &str,
         carried: &Carried,
         queued: bool,
-    ) -> Result<(), LinkError> {
+    ) -> Result<bool, Failure> {
         let _turn = self.turnstile.lock().await;
         let live_id = self.attach(profile, id).await?.session_id;
         let mut params = json!({
@@ -881,15 +898,15 @@ impl Gateway {
         text: &str,
         carried: &Carried,
     ) {
-        if self
-            .send(profile, id, submission_id, text, carried, false)
-            .await
-            .is_err()
-        {
-            self.note(Note::SubmitFailed {
+        let sent = self.send(profile, id, submission_id, text, carried, false);
+        match sent.await {
+            Ok(false) => {}
+            Ok(true) => self.ran_already(profile, id, submission_id).await,
+            Err(failure) => self.note(Note::SubmitFailed {
                 conversation_id: id.to_string(),
                 submission_id: submission_id.to_string(),
-            });
+                failure,
+            }),
         }
     }
 
@@ -901,16 +918,25 @@ impl Gateway {
         text: &str,
         carried: &Carried,
     ) {
-        if self
-            .send(profile, id, submission_id, text, carried, true)
-            .await
-            .is_err()
-        {
-            self.note(Note::QueueFailed {
+        let sent = self.send(profile, id, submission_id, text, carried, true);
+        match sent.await {
+            Ok(false) => {}
+            Ok(true) => self.ran_already(profile, id, submission_id).await,
+            Err(failure) => self.note(Note::QueueFailed {
                 conversation_id: id.to_string(),
                 submission_id: submission_id.to_string(),
-            });
+                failure,
+            }),
         }
+    }
+
+    /// No turn comes of this message any more: the rows say what it did.
+    async fn ran_already(&self, profile: &str, id: &str, submission_id: &str) {
+        self.note(Note::RanAlready {
+            conversation_id: id.to_string(),
+            submission_id: submission_id.to_string(),
+        });
+        self.read(profile, id).await;
     }
 
     async fn replace(&self, profile: &str, id: &str, edits: Vec<Replacement>) {
@@ -928,7 +954,8 @@ impl Gateway {
                 });
                 say(&mut params, &edit.text, &edit.carried);
                 let answer = self.rpc.call(Method::ReplaceQueued, params).await?;
-                self.accepted(id, &edit.input_id, answer)
+                let taken = self.accepted(id, &edit.input_id, answer);
+                taken.map(drop).map_err(|_| LinkError::Failed)
             };
             if let Err(error) = sent.await {
                 // The gateway still has the old message, so the new id stands for it: a removal
@@ -1101,9 +1128,10 @@ impl Gateway {
                     text,
                 });
             }
-            Err(_) => self.note(Note::SteerFailed {
+            Err(error) => self.note(Note::SteerFailed {
                 conversation_id,
                 submission_id,
+                failure: error.into(),
             }),
         }
     }
@@ -1805,9 +1833,10 @@ impl Engine {
                 (ConnectionState::Offline, message)
             }
             LinkError::Refused(_) => (ConnectionState::Offline, REFUSED.to_string()),
-            LinkError::Unreachable | LinkError::Failed | LinkError::Moved { .. } => {
-                (ConnectionState::Offline, UNREACHABLE.to_string())
-            }
+            LinkError::Unreachable
+            | LinkError::Unanswered
+            | LinkError::Failed
+            | LinkError::Moved { .. } => (ConnectionState::Offline, UNREACHABLE.to_string()),
         };
         // No press helps a credential that is not taken, as nothing is tried any more, nor a
         // sign-in that the core itself holds back because the gateway asked it to.
@@ -2213,8 +2242,9 @@ impl Engine {
                     });
                 }
                 _ => core.update(|world, _, _| {
-                    self.sessions()
-                        .submit_failed(world, &conversation_id, &submission_id);
+                    let failure = LinkError::Unreachable.into();
+                    let mut sessions = self.sessions();
+                    sessions.submit_failed(world, &conversation_id, &submission_id, failure);
                 }),
             },
             Order::Stage {
@@ -2250,8 +2280,9 @@ impl Engine {
                 }
                 _ => core.update(|world, _, _| {
                     let item_id = map::bubble_id(&submission_id);
-                    self.sessions()
-                        .steer_failed(world, &conversation_id, &item_id);
+                    let failure = LinkError::Unreachable.into();
+                    let mut sessions = self.sessions();
+                    sessions.steer_failed(world, &conversation_id, &item_id, failure);
                 }),
             },
             Order::Queue {
@@ -2269,8 +2300,9 @@ impl Engine {
                     });
                 }
                 _ => core.update(|world, _, now_ms| {
-                    self.sessions()
-                        .queue_failed(world, &conversation_id, &submission_id, now_ms);
+                    let failure = LinkError::Unreachable.into();
+                    let mut sessions = self.sessions();
+                    sessions.queue_failed(world, &conversation_id, &submission_id, failure, now_ms);
                 }),
             },
             Order::Replace {
@@ -3073,9 +3105,10 @@ impl Engine {
             Note::QueueFailed {
                 conversation_id,
                 submission_id,
+                failure,
             } => core.update(|world, _, now_ms| {
-                self.sessions()
-                    .queue_failed(world, &conversation_id, &submission_id, now_ms);
+                let mut sessions = self.sessions();
+                sessions.queue_failed(world, &conversation_id, &submission_id, failure, now_ms);
             }),
             Note::EditFailed {
                 conversation_id,
@@ -3114,17 +3147,26 @@ impl Engine {
             Note::SubmitFailed {
                 conversation_id,
                 submission_id,
+                failure,
             } => core.update(|world, _, _| {
-                self.sessions()
-                    .submit_failed(world, &conversation_id, &submission_id);
+                let mut sessions = self.sessions();
+                sessions.submit_failed(world, &conversation_id, &submission_id, failure);
+            }),
+            Note::RanAlready {
+                conversation_id,
+                submission_id,
+            } => core.update(|world, _, _| {
+                let mut sessions = self.sessions();
+                sessions.ran_already(world, &conversation_id, &submission_id);
             }),
             Note::SteerFailed {
                 conversation_id,
                 submission_id,
+                failure,
             } => core.update(|world, _, _| {
                 let item_id = map::bubble_id(&submission_id);
-                self.sessions()
-                    .steer_failed(world, &conversation_id, &item_id);
+                let mut sessions = self.sessions();
+                sessions.steer_failed(world, &conversation_id, &item_id, failure);
             }),
             Note::Steered {
                 conversation_id,

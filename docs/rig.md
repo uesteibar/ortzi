@@ -143,7 +143,7 @@ markers run in order.
 | `[[write PATH \| TEXT]]` | Writes a file. `AGENTS.md` is guarded, so Hermes asks for approval of the edit. |
 | `[[delegate GOAL \| SECONDS \|\| GOAL \| fail]]` | Calls `delegate_task` with a task for each part. A subagent works for `SECONDS` (at most 60) and says `Checked. GOAL.`; with `fail` for the seconds, its model call is refused. |
 | `[[together read PATH \|\| search WORDS \|\| run COMMAND]]` | Makes several calls in one answer: `read_file`, `search_files` and `terminal`. The gateway runs reads and searches at once, and commands one after the other. One part alone is one call. |
-| `[[fail]]` | Refuses the model call with HTTP 400. |
+| `[[fail STATUS \| MESSAGE \| SECONDS]]` | Refuses the model call with that HTTP status (400 without one) and that message. With `SECONDS` it sends them as `Retry-After`. `[[fail]]` alone is a 400. |
 | `[[dm BOT \| TEXT]]` | Calls `message_agent` to send `TEXT` to the bot `BOT`. Only a bot chat has this tool. |
 
 `| TEXT` is optional on `tool` and `run`. When the markers run out the reply is

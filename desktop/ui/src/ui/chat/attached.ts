@@ -1,5 +1,6 @@
 // The files that he added and has not sent, per composer, kept as typed text is (`drafts.ts`).
 import { useSyncExternalStore } from 'react';
+import type { FileSize, Fitting } from '../../core/types';
 
 export const LIMIT_BYTES = 64 * 1024 * 1024;
 const LIMIT_TEXT = '64 MB';
@@ -16,6 +17,18 @@ export interface Picked {
 }
 
 export type Read = (file: File) => Promise<string>;
+
+/** A file that is read already. */
+export type Held = Omit<Picked, 'id'>;
+
+/** What a composer takes of the files that he adds to those it holds: the core says it. */
+export type Fit = (held: FileSize[], added: FileSize[]) => Promise<Fitting>;
+
+export const sizeOf = ({ name, mimeType, sizeBytes }: Omit<Held, 'base64'>): FileSize => ({
+  name,
+  mimeType,
+  sizeBytes,
+});
 
 const readInWorker: Read = (file) =>
   new Promise((resolve, reject) => {
@@ -58,6 +71,8 @@ export function createAttached(read: Read) {
   const notes = new Map<string, string>();
   const listeners = new Set<() => void>();
   let lastId = 0;
+  /** One choice of files is judged after the other, each against what the one before left. */
+  let judged = Promise.resolve();
 
   const tell = () => {
     for (const listener of listeners) listener();
@@ -95,6 +110,31 @@ export function createAttached(read: Read) {
     );
   }
 
+  /** Lets go of the files over the limits of a message, says why, and reads the others. */
+  async function judge(added: { id: number; file: File }[], fit: Fit, said: boolean) {
+    const ids = new Set(added.map((a) => a.id));
+    const holds = () => added.map((a) => holder(a.id)).find((key) => key !== undefined);
+    const key = holds();
+    if (key === undefined) return;
+    const theirs = list(key).filter((f) => ids.has(f.id));
+    const before = list(key).filter((f) => f.id < added[0]!.id);
+    const left = new Set<number>();
+    try {
+      const { taken, refusal } = await fit(before.map(sizeOf), theirs.map(sizeOf));
+      theirs.forEach((f, i) => void (taken[i] || left.add(f.id)));
+      const now = holds();
+      if (now === undefined) return;
+      if (refusal && !said) notes.set(now, refusal);
+      keep(
+        now,
+        list(now).filter((f) => !left.has(f.id)),
+      );
+    } catch {
+      // The core checks again when the message goes.
+    }
+    for (const { id, file } of added) if (!left.has(id)) void fill(id, file);
+  }
+
   return {
     subscribe(listener: () => void) {
       listeners.add(listener);
@@ -105,7 +145,7 @@ export function createAttached(read: Read) {
     /** Does any composer hold a file? */
     any: () => lists.size > 0,
 
-    add(key: string, files: readonly File[]) {
+    add(key: string, files: readonly File[], fit: Fit) {
       const large = files.filter((f) => f.size > LIMIT_BYTES).map((f) => f.name);
       if (large.length) {
         const are = large.length > 1 ? 'are' : 'is';
@@ -124,7 +164,15 @@ export function createAttached(read: Read) {
           return { picked, file };
         });
       keep(key, [...list(key), ...added.map((a) => a.picked)]);
-      for (const { picked, file } of added) void fill(picked.id, file);
+      if (!added.length) return;
+      const theirs = added.map((a) => ({ id: a.picked.id, file: a.file }));
+      judged = judged.then(() => judge(theirs, fit, large.length > 0));
+    },
+
+    /** Files that come back from a message that did not go. */
+    put(key: string, files: readonly Held[]) {
+      if (!files.length) return;
+      keep(key, [...list(key), ...files.map((f) => ({ ...f, id: ++lastId }))]);
     },
 
     remove(key: string, id: number) {

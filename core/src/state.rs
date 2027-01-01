@@ -309,6 +309,8 @@ pub(crate) struct World {
     pub quotas: Quotas,
     /// What the finder looks for in the messages.
     pub said: Search,
+    /// (conversation, row) that a backend saw come live, until `Conversation::came` takes it.
+    pub came: Vec<(String, String)>,
 }
 
 /// A conversation whose last turn ran on another model than the one its session holds.
