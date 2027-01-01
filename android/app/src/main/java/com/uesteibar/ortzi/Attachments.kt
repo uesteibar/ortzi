@@ -299,6 +299,11 @@ class AndroidAttachmentReader(context: Context) : AttachmentReader {
         return AttachmentReadResult.Ready(bytes)
     }
 
+    override fun read(file: PickedAttachment, maxBytes: Long): AttachmentReadResult =
+        file.takeIf { PictureRules.mayConvert(it.source, it.name, it.mimeType) }
+            ?.let { convertedPicture(resolver, it) }
+            ?: readBytes(file.uriString, maxBytes)
+
     /** ImageDecoder turns a camera photo the right way, as the row of the sent file does. */
     override fun decodeThumbnail(uriString: String, maxPx: Int): ImageBitmap? = try {
         val source = ImageDecoder.createSource(resolver, Uri.parse(uriString))
