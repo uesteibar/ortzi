@@ -257,15 +257,6 @@ fun HomeScreen(
                         }
 
                         if (open) {
-                            item(key = "new_session_${bot.id}") {
-                                NewSessionRow(
-                                    botId = bot.id,
-                                    botName = bot.name,
-                                    onClick = { onOpenDraft(PlaceRef(botId = bot.id, projectId = null)) },
-                                    modifier = homeRowMotion(),
-                                )
-                            }
-
                             bot.shortList.forEach { group ->
                                 val projectKey = Formatting.projectKey(bot.id, group.projectId)
                                 item(key = "proj_$projectKey") {
@@ -294,7 +285,8 @@ fun HomeScreen(
                                 }
                             }
 
-                            if (bot.projects.isNotEmpty()) {
+                            // Only when a session of the bot is not in the rows above.
+                            if (bot.shortList.sumOf { it.sessions.size }.toUInt() < bot.sessions.total) {
                                 item(key = "see_all_${bot.id}") {
                                     SeeAllRow(
                                         botId = bot.id,
@@ -304,6 +296,15 @@ fun HomeScreen(
                                         modifier = homeRowMotion(),
                                     )
                                 }
+                            }
+
+                            item(key = "new_session_${bot.id}") {
+                                NewSessionRow(
+                                    botId = bot.id,
+                                    botName = bot.name,
+                                    onClick = { onOpenDraft(PlaceRef(botId = bot.id, projectId = null)) },
+                                    modifier = homeRowMotion(),
+                                )
                             }
 
                             item(key = "bot_pad_${bot.id}") {
@@ -845,14 +846,12 @@ private fun SeeAllRow(
             color = OrtziColors.Ink3,
             maxLines = 1,
         )
-        if (total > 0u) {
-            Text(
-                text = total.toString(),
-                fontSize = 13.sp,
-                color = OrtziColors.Ink3,
-                maxLines = 1,
-            )
-        }
+        Text(
+            text = total.toString(),
+            fontSize = 13.sp,
+            color = OrtziColors.Ink3,
+            maxLines = 1,
+        )
         Spacer(modifier = Modifier.weight(1f))
         OrtziIcon(
             resId = R.drawable.ic_chevron_right,
