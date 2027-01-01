@@ -119,6 +119,7 @@ button:disabled.ib, button:disabled.searchbtn, button:disabled.newbtn, button:di
 .num i { width: 3px; height: 3px; border-radius: 50%; background: var(--ink4); animation: num-breathe 1.8s cubic-bezier(.25, .1, .25, 1) infinite; }
 .num i:nth-child(2) { animation-delay: .2s; }
 .num i:nth-child(3) { animation-delay: .4s; }
+@media (prefers-reduced-motion: reduce) { .num i { animation: none; } }
 @keyframes num-breathe { 0%, 62%, 100% { opacity: 1; } 30% { opacity: .42; } }
 .bots-rail .num[data-k="work"] { top: 6px; height: 9px; min-width: 0; padding: 0 3px; border-radius: 4.5px; background: #fff; box-shadow: none; }
 
