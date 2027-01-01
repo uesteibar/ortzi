@@ -394,6 +394,9 @@ button:disabled.gplus { cursor: default; }
 .sent.pending :is(.bubble, .fpic, .fchip) { opacity: .65; }
 .sent-why { margin: 0; max-width: min(78%, 560px); color: var(--ink3); font-size: 12.5px; text-align: right; }
 .sent-acts { display: flex; gap: 2px; }
+.sent-bad { color: var(--bad); font-weight: 540; }
+.unsent { display: flex; flex-direction: column; align-items: flex-end; gap: 4px; }
+.unsent > .row { align-self: stretch; }
 .waits { display: flex; flex-direction: column; gap: 18px; }
 
 /* What a turn does and did: the one status line, or the small line that stays, and the steps that

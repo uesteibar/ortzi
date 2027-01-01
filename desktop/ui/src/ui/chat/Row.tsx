@@ -2,13 +2,15 @@
 import { ChevronRight, CornerDownRight, Mic } from 'lucide-react';
 import { Fragment, memo } from 'react';
 import type { Item } from '../../core/types';
-import { useCore } from '../core';
+import { useCore, useCoreStore } from '../core';
 import { clock, duration } from '../format';
 import { splitAddresses } from './address';
 import { MessageFiles } from './FileViews';
+import { NotSent } from './NotSent';
 import { PacedSaid, Said } from './Parts';
 import { type Press, Worked } from './Steps';
 import { Subagents } from './Subagents';
+import { discard, edit, sendAgain } from './unsent';
 
 /** A fenced block, with the empty lines around it: the block has space of its own. */
 const FENCE = /\n*^```[^`\n]*\n([^]*?)\n?^```[ \t]*$\n*/gm;
@@ -90,6 +92,8 @@ export const Row = memo(function Row({ item, opened, toggle, press }: Props) {
   const { body, timeMs } = item;
   const open = opened.has(item.id);
   const botName = useCore((s) => s.conversation!.botName);
+  const conversationId = useCore((s) => s.conversation!.id);
+  const store = useCoreStore();
   const at = <time className="at">{clock(timeMs)}</time>;
   switch (body.type) {
     case 'reply': {
@@ -168,7 +172,7 @@ export const Row = memo(function Row({ item, opened, toggle, press }: Props) {
         ) : (
           (body.text || !body.files.length) && <div className="bubble">{plain(body.text)}</div>
         );
-      return (
+      const row = (
         <div className={`row me${body.steer ? ' steer' : ''}`}>
           <Speaker name={HIM} />
           {at}
@@ -186,6 +190,20 @@ export const Row = memo(function Row({ item, opened, toggle, press }: Props) {
           ) : (
             words
           )}
+        </div>
+      );
+      if (!body.notSent) return row;
+      return (
+        <div className="unsent">
+          {row}
+          <NotSent
+            reason={body.notSent.reason}
+            onSend={() => void sendAgain(store, conversationId, item.id)}
+            onEdit={
+              body.files.length ? () => void edit(store, conversationId, item.id) : undefined
+            }
+            onDiscard={() => void discard(store, conversationId, item.id)}
+          />
         </div>
       );
     }

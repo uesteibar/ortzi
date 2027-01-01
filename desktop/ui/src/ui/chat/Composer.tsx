@@ -24,6 +24,7 @@ import type {
   Approval,
   Call,
   Effort,
+  Fitting,
   ModelList,
   ModelOption,
   QueuedMessage,
@@ -37,7 +38,7 @@ import { approvalsAwaited } from '../screen';
 import { textSize } from '../textSize';
 import { useAnswer } from '../useAnswer';
 import { useEscape } from '../useEscape';
-import { attached, pasted, useAttached, useAttachNote } from './attached';
+import { attached, type Fit, pasted, useAttached, useAttachNote } from './attached';
 import { ComposerFiles } from './ComposerFiles';
 import { type Controls, ControlsPicker, type Section } from './ControlsPicker';
 import { drafts } from './drafts';
@@ -202,8 +203,13 @@ export function Composer({ conversationId, editing, onEdited }: Props) {
     void tell({ method: 'confirmModel', params: { conversationId: conversationId! } });
   };
 
+  const fit: Fit = async (held, added) => {
+    const answer = await store.attempt<Fitting>({ method: 'fitFiles', params: { held, added } });
+    if ('reason' in answer) throw new Error(answer.reason);
+    return answer.result;
+  };
   const add = (chosen: File[]) => {
-    attached.add(textKey, chosen);
+    attached.add(textKey, chosen, fit);
     field.current?.focus();
   };
   const remove = (id: number) => {

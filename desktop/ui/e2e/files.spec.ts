@@ -268,9 +268,9 @@ test('a refused message keeps its files and its reason', async ({ app, wire }) =
   await wire.refuse();
 
   const row = main(app).locator('.row.me.sent');
-  await expect(row).toContainText(REASON);
+  await expect(row.locator('.sent-why')).toHaveText(`Not sent · ${REASON}`);
   await expect(row).toContainText('notes.txt');
-  await row.getByRole('button', { name: 'Try again' }).click();
+  await row.getByRole('button', { name: 'Send again' }).click();
   await expect(row).toHaveCount(0);
   await expect(mine(app)).toContainText('notes.txt');
   expect(wire.sent[1]).toEqual(wire.sent[0]);
