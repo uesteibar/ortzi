@@ -40,7 +40,9 @@ pub enum ReadError {
 impl From<LinkError> for ReadError {
     fn from(error: LinkError) -> Self {
         match error {
-            LinkError::Unreachable | LinkError::Starting => ReadError::Unreachable,
+            LinkError::Unreachable | LinkError::Starting | LinkError::Unanswered => {
+                ReadError::Unreachable
+            }
             LinkError::Unauthorized => ReadError::Unauthorized,
             LinkError::NoPassword => ReadError::NoPassword,
             LinkError::Busy => ReadError::Busy,
