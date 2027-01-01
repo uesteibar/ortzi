@@ -282,13 +282,19 @@ fun ChatScreen(
             val held = tapped || (!pinnedToBottom && (inView || itemId in openSubagents))
             heldSubagents = itemId.takeIf { held }
         }
-        val at = latestItems.indexOfFirst { it.id == itemId }
-        if (heldSubagents == itemId && shown != null && at > 0 && !listState.isScrollInProgress) {
-            val prefix = latestPendingSends.size + if (latestHasStatus) 1 else 0
-            // The item above it, by its lower edge.
-            listState.requestScrollToItem(prefix + latestItems.lastIndex - at + 1, -top)
+        if (heldSubagents == itemId && shown != null) {
+            listState.keepTopOf(latestItems, itemId, latestPendingSends.size + if (latestHasStatus) 1 else 0, top)
         }
     }
+    // A reply that comes in grows at its end. Away from the bottom he reads over that: it stays.
+    val onHoldReply = { itemId: String ->
+        val shown = listState.layoutInfo.visibleItemsInfo.firstOrNull { it.key == itemId }
+        if (!pinnedToBottom && shown != null) {
+            val prefix = latestPendingSends.size + if (latestHasStatus) 1 else 0
+            listState.keepTopOf(latestItems, itemId, prefix, shown.offset + shown.size)
+        }
+    }
+    val latestOnHoldReply by rememberUpdatedState(onHoldReply)
     val pinOnceOpen: () -> Unit = {
         coroutineScope.launch {
             // What he opened has its new height.
@@ -346,6 +352,8 @@ fun ChatScreen(
             show = { state.viewed = it },
             load = { itemId, fileId -> state.showPicture(conversation.id, itemId, fileId) },
             grow = { place, by -> latestOnGrow(place, by) },
+            reveals = state.reveals,
+            hold = { latestOnHoldReply(it) },
         )
     }
 
@@ -946,6 +954,15 @@ private fun transcriptKeyAtLayoutIndex(
     return if (itemIdx in items.indices) items[itemIdx].id else null
 }
 
+/**
+ * The upper edge of an item stays [top] from the bottom with the next layout, and it grows downward:
+ * the list anchors on the item above it, by its lower edge. [prefix]: rows under the items.
+ */
+private fun LazyListState.keepTopOf(items: List<Item>, itemId: String, prefix: Int, top: Int) {
+    val at = items.indexOfFirst { it.id == itemId }
+    if (at > 0 && !isScrollInProgress) requestScrollToItem(prefix + items.lastIndex - at + 1, -top)
+}
+
 @Composable
 private fun ChatTopBar(
     conversation: Conversation,
@@ -1223,7 +1240,7 @@ private fun TranscriptRow(
                                 .testTag("reply_to_${item.id}"),
                         )
                     }
-                    Said(item.id, body.markdown, body.parts, margin = TRANSCRIPT_MARGIN)
+                    PacedSaid(item, body, margin = TRANSCRIPT_MARGIN)
                 }
                 if (drag.showsTime) {
                     MessageGutterTime(

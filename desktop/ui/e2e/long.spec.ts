@@ -12,6 +12,8 @@ const PATCHES = 50;
 const PAINT_MS = 600;
 const TASK_MS = 400;
 const KEY_MS = 300;
+/** The longest that a burst takes to show (docs/design.md, "Chat"). */
+const REVEAL_MS = 2000;
 
 const prose = (i: number) =>
   `The **${i}th** answer, with \`inline code\`, a [link](https://example.org/${i}) and words. ` +
@@ -234,7 +236,8 @@ for (const late of [false, true]) {
         `(longest task ${streamed.longest}), slowest key ${slowest} ms`,
     );
     expect(opened.took).toBeLessThan(PAINT_MS);
-    expect(streamed.took).toBeLessThan(PAINT_MS);
+    // The patches come in one burst, which shows at a pace.
+    expect(streamed.took).toBeLessThan(REVEAL_MS + PAINT_MS);
     expect(Math.max(opened.longest, streamed.longest)).toBeLessThan(TASK_MS);
     expect(slowest).toBeLessThan(KEY_MS);
   });

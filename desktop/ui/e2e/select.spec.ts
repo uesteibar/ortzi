@@ -36,6 +36,9 @@ test('a selection runs over several messages, and the system shortcut copies it'
   const mine = main(app).locator('.bubble', { hasText: 'Keep the old filter parameters' });
   const reply = main(app).locator('.body', { hasText: 'Understood. The old parameters stay' });
   await expect(reply).toBeInViewport();
+  // It streams, so it comes in from its start: all in, before he drags over it.
+  await expect(reply).toContainText('compares the rows of both paths.');
+  await expect(reply.locator('span[style]')).toHaveCount(0);
 
   const copied = await copy(app, mine, reply.locator('p').last());
 

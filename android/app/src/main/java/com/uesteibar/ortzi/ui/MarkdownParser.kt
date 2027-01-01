@@ -56,7 +56,8 @@ internal sealed interface MdBlock {
     /** A list. [start] is the first number of a numbered one, and null for bullets. */
     data class Items(val start: Int?, val items: List<List<MdBlock>>) : MdBlock
     data class Quote(val blocks: List<MdBlock>) : MdBlock
-    data class Code(val code: String) : MdBlock
+    /** [drawn] is [code] as it shows: lighter at its end while it comes in. */
+    data class Code(val code: String, val drawn: AnnotatedString = AnnotatedString(code)) : MdBlock
     data class Table(
         val alignments: List<MdAlign>,
         val header: List<AnnotatedString>,

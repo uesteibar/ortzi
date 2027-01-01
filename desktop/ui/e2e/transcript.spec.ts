@@ -168,7 +168,8 @@ test('what he sends is wholly in view, and a reply that grows keeps it so', asyn
 
   wire.push({ type: 'itemAdded', item: reply('new', 'It starts.', true) });
   for (let i = 0; i < 5; i++) wire.push({ type: 'textAppended', itemId: 'new', text: `\n\n${TALL}` });
-  await expect(main(page).locator('.row.bot').last()).toContainText('Paragraph 11');
+  const grown = main(page).locator('.row.bot').filter({ hasText: 'It starts.' });
+  await expect(grown).toContainText('Paragraph 11');
   await expect.poll(() => below(page)).toBeLessThan(2);
 });
 
@@ -182,6 +183,23 @@ test('after he scrolled up, nothing pulls him down', async ({ page, wire }) => {
   wire.push({ type: 'textAppended', itemId: 'new', text: `\n\n${TALL}` });
   await expect.poll(() => below(page)).toBeGreaterThan(800);
   expect(await scrollTop(page)).toBe(at);
+});
+
+test('what he reads inside a reply stays while the rest of it comes in', async ({ page, wire }) => {
+  await open(page);
+  await expect.poll(() => below(page)).toBeLessThan(2);
+  wire.push({ type: 'itemAdded', item: reply('new', 'It starts.', true) });
+  for (let i = 0; i < 5; i++) wire.push({ type: 'textAppended', itemId: 'new', text: `\n\n${TALL}` });
+  const grows = main(page).locator('.row.bot').last();
+  await expect(grows.locator('p')).toHaveCount(61);
+  await expect.poll(() => below(page)).toBeLessThan(2);
+
+  await scrollUp(page, 300);
+  const top = () => grows.locator('p').nth(50).evaluate((n) => n.getBoundingClientRect().top);
+  const at = await top();
+  wire.push({ type: 'textAppended', itemId: 'new', text: `\n\n${TALL}` });
+  await expect(grows.locator('p')).toHaveCount(73);
+  expect(Math.abs((await top()) - at)).toBeLessThanOrEqual(1);
 });
 
 test('far above the bottom, a button leads back and says that something is new', async ({
@@ -278,6 +296,38 @@ for (const up of [0, 600]) {
     expect(was.height).toBeLessThan(Math.max(...heights));
   });
 }
+
+test('the rows below a reply that comes in at a pace move down with it', async ({ page, wire }) => {
+  await open(page);
+  await expect.poll(() => below(page)).toBeLessThan(2);
+  // No new size is reported: the list has to measure what it draws itself.
+  await page.evaluate(() => void ((window as { hidden_?: boolean }).hidden_ = true));
+  wire.push({ type: 'itemAdded', item: reply('grows', 'Short.', true) });
+  wire.push({ type: 'textAppended', itemId: 'grows', text: `\n\n${TALL}` });
+  wire.push({ type: 'itemAdded', item: reply('last', 'The end.') });
+
+  const grows = main(page).locator('.slot', { hasText: 'Short.' });
+  await expect(grows).toContainText('Paragraph 0 of a long reply.');
+  // Every frame until the reply is all in.
+  const over = await grows.evaluate(
+    (slot) =>
+      new Promise<number>((done) => {
+        let most = 0;
+        const look = () => {
+          const next = slot.parentElement!.lastElementChild!;
+          most = Math.max(
+            most,
+            slot.getBoundingClientRect().bottom - next.getBoundingClientRect().top,
+          );
+          const coming = slot.querySelector('span[style]');
+          if (coming || !slot.textContent!.includes('Paragraph 11')) requestAnimationFrame(look);
+          else done(most);
+        };
+        requestAnimationFrame(look);
+      }),
+  );
+  expect(over).toBeLessThan(1);
+});
 
 test('rows that changed while the view was hidden are not drawn over each other', async ({
   page,

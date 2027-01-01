@@ -169,8 +169,18 @@ class OrtziState(
     var openConversationId: String? by mutableStateOf(null)
         private set
 
-    var conversation: Conversation? by mutableStateOf(null)
-        private set
+    /** The replies of the open chat that are coming in, and how far each one shows. */
+    internal val reveals = Reveals()
+
+    private var shownConversation: Conversation? by mutableStateOf(null)
+
+    var conversation: Conversation?
+        get() = shownConversation
+        private set(value) {
+            if (value?.id != shownConversation?.id) reveals.clear()
+            value?.items?.forEach(reveals::heard)
+            shownConversation = value
+        }
 
     var searchOpen: Boolean by mutableStateOf(false)
         private set
@@ -782,6 +792,8 @@ class OrtziState(
                 if (hadOlderUpdate && loadingOlderConversationId == result.conversation.id) {
                     loadingOlderConversationId = null
                 }
+                // One frame can bring a reply and end it: each change is heard on its own.
+                batch.filter { it.conversationId == result.conversation.id }.forEach { reveals.heard(it.change) }
                 conversation = result.conversation
                 pruneTaskStopState(result.conversation.id, result.conversation.tasks)
                 if (editingQueuedId != null &&
