@@ -38,6 +38,9 @@ const TICKET_PROTOCOL: &str = "hermes-gateway-ticket.";
 /// The JSON-RPC code with which a client says that it does not know a method.
 const METHOD_NOT_FOUND: i32 = -32601;
 pub(crate) const TIMEOUT: Duration = Duration::from_secs(30);
+/// How long a connection for REST is held for the next call: less than the 5 seconds after which
+/// a stock gateway ends it, so that no call goes out on one that a changed network left dead.
+const HELD: Duration = Duration::from_secs(4);
 const CLOSE_STARTING: u16 = 4513;
 const CLOSE_UNAUTHORIZED: u16 = 4401;
 /// The host or the origin of the request is not one that the gateway allows.
@@ -137,7 +140,7 @@ impl Address {
     }
 }
 
-/// The REST side.
+/// The REST side. The engine has one for its life, and its clones share the connections.
 #[derive(Clone)]
 pub(crate) struct Rest {
     client: reqwest::Client,
@@ -149,9 +152,14 @@ impl Rest {
         let client = reqwest::Client::builder()
             .no_proxy()
             .timeout(TIMEOUT)
+            .pool_idle_timeout(HELD)
             .build()
             .expect("an HTTP client");
         Self { client, address }
+    }
+
+    pub fn address(&self) -> &Address {
+        &self.address
     }
 
     /// A call with the bearer. A bearer that has ended is replaced, and the call made again.
@@ -427,7 +435,8 @@ async fn dial(url: &Url, request: Request, pulse: &Pulse) -> Result<Socket, Sock
     Ok(socket)
 }
 
-async fn open(address: &Address, pulse: &Pulse) -> Result<Socket, LinkError> {
+async fn open(rest: &Rest, pulse: &Pulse) -> Result<Socket, LinkError> {
+    let address = rest.address();
     let mut url = address.socket_url();
     let mut protocols = None;
     match &address.credential {
@@ -437,7 +446,7 @@ async fn open(address: &Address, pulse: &Pulse) -> Result<Socket, LinkError> {
             url.query_pairs_mut().append_pair(TOKEN_PARAMETER, token);
         }
         Credential::Password(_) => {
-            let ticket = Rest::new(address.clone()).ticket().await?;
+            let ticket = rest.ticket().await?;
             protocols = Some(format!("{PROTOCOL}, {TICKET_PROTOCOL}{ticket}"));
         }
     }
@@ -456,7 +465,7 @@ async fn open(address: &Address, pulse: &Pulse) -> Result<Socket, LinkError> {
         Err(SocketError::Http(response))
             if matches!(response.status().as_u16(), 400 | 401 | 403) =>
         {
-            return Err(Rest::new(address.clone()).why_refused().await);
+            return Err(rest.why_refused().await);
         }
         Err(_) => return Err(LinkError::Unreachable),
     };
@@ -490,11 +499,11 @@ pub(crate) enum Incoming {
 /// Connects and says hello. What the gateway says then goes to `incoming`, which answers
 /// whether to go on. `Closed` is the last of it.
 pub(crate) async fn connect(
-    address: &Address,
+    rest: &Rest,
     incoming: impl Fn(Incoming) -> bool + Send + 'static,
 ) -> Result<Rpc, LinkError> {
     let pulse = Pulse::default();
-    let socket = timeout(TIMEOUT, open(address, &pulse))
+    let socket = timeout(TIMEOUT, open(rest, &pulse))
         .await
         .map_err(|_| LinkError::Unreachable)??;
     let (mut sink, mut stream) = socket.split();

@@ -52,6 +52,11 @@ pub struct State {
     pub starting: u32,
     /// The paths that came with a WebSocket, and the headers of the REST calls.
     pub seen: Vec<String>,
+    /// While set, a connection that brought a REST call stays open for the next one, as with
+    /// the real gateway.
+    pub keeps_alive: bool,
+    /// The number of the connection that brought each REST call.
+    pub rest_over: Vec<u32>,
     /// The methods whose answers wait for `release`. `TRANSCRIBE` is one: a slow transcription.
     pub holding: Vec<String>,
     pub held: Vec<String>,
@@ -516,7 +521,8 @@ async fn serve(
     if start.starts_with(b"GET /api/ws") {
         socket(stream, state, seen, events, number).await;
     } else {
-        http(stream, state, seen).await;
+        let mut stream = stream;
+        while http(&mut stream, &state, &seen, number).await {}
     }
 }
 
@@ -597,20 +603,25 @@ fn bears(state: &State, head: &str) -> bool {
     taken.is_some_and(|taken| head.contains(&format!("authorization: bearer {taken}")))
 }
 
+/// Answers one request of the connection numbered `number`, and says whether it stays open.
 async fn http(
-    mut stream: TcpStream,
-    state: Arc<Mutex<State>>,
-    seen: mpsc::Sender<(String, Value)>,
-) {
-    let Some((head, sent)) = read_request(&mut stream).await else {
-        return;
+    stream: &mut TcpStream,
+    state: &Mutex<State>,
+    seen: &mpsc::Sender<(String, Value)>,
+    number: u32,
+) -> bool {
+    let Some((head, sent)) = read_request(stream).await else {
+        return false;
     };
     let request = head.to_ascii_lowercase();
     // Set for a transcription that is held: it answers at the next release.
     let mut slow = None;
+    let mut keeps_alive = false;
     let (status, headers, body) = {
         let mut state = state.lock().unwrap();
         state.seen.push(request.clone());
+        state.rest_over.push(number);
+        keeps_alive |= state.keeps_alive;
         let line = request.lines().next().unwrap_or_default();
         if line.contains("/auth/") {
             sign_in(&mut state, &head, &sent)
@@ -705,12 +716,13 @@ async fn http(
         }
     }
     let body = body.to_string();
+    let connection = if keeps_alive { "keep-alive" } else { "close" };
     let response = format!(
         "HTTP/1.1 {status}\r\n{headers}Content-Type: application/json\r\n\
-         Content-Length: {}\r\nConnection: close\r\n\r\n{body}",
+         Content-Length: {}\r\nConnection: {connection}\r\n\r\n{body}",
         body.len()
     );
-    let _ = stream.write_all(response.as_bytes()).await;
+    stream.write_all(response.as_bytes()).await.is_ok() && keeps_alive
 }
 
 /// As the image upload of a real gateway: it keeps the picture under a name of its own.

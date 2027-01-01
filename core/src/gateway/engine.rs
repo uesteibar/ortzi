@@ -1158,7 +1158,7 @@ struct Mark {
 /// A try that hangs is left to go on, for a slow line needs its time, and others begin beside it.
 /// The first to get in is the connection, and the others end with it.
 async fn dial(
-    address: Address,
+    rest: Rest,
     link: u64,
     notes: mpsc::UnboundedSender<Note>,
     wakes: Arc<Notify>,
@@ -1174,7 +1174,7 @@ async fn dial(
             () = sleep_until(next.into()) => {
                 let heard = notes.clone();
                 let incoming = move |incoming| heard.send(Note::Link(link, incoming)).is_ok();
-                tries.push(link::connect(&address, incoming));
+                tries.push(link::connect(&rest, incoming));
                 last = Instant::now();
                 // He waits for it now. Later the hanging ones need not pile up.
                 let hurried = began.elapsed() < timing.gap;
@@ -1222,7 +1222,7 @@ struct Gap {
 pub(crate) struct Engine {
     core: Weak<OrtziCore>,
     sessions: Arc<Mutex<Sessions>>,
-    address: Address,
+    rest: Rest,
     timing: super::GatewayTiming,
     online: bool,
     /// The gateway has given a roster, which stays over a loss.
@@ -1289,7 +1289,7 @@ impl Engine {
         Self {
             core,
             sessions,
-            address,
+            rest: Rest::new(address),
             timing,
             online: false,
             listed: false,
@@ -1365,7 +1365,7 @@ impl Engine {
                             self.dialing = None;
                             let connected = Gateway {
                                 rpc,
-                                rest: Rest::new(self.address.clone()),
+                                rest: self.rest.clone(),
                                 notes: notes.clone(),
                                 sessions: self.sessions.clone(),
                                 turnstile: Arc::default(),
@@ -1429,7 +1429,7 @@ impl Engine {
     fn dial(&mut self, notes: &mpsc::UnboundedSender<Note>) {
         self.link += 1;
         let trying = tokio::spawn(dial(
-            self.address.clone(),
+            self.rest.clone(),
             self.link,
             notes.clone(),
             self.wakes.clone(),
@@ -1551,7 +1551,7 @@ impl Engine {
         let (state, message) = match error {
             LinkError::Starting => (ConnectionState::Connecting, STARTING.to_string()),
             LinkError::Unauthorized => {
-                let message = if self.address.by_password() {
+                let message = if self.rest.address().by_password() {
                     REFUSED_PASSWORD
                 } else {
                     UNAUTHORIZED
@@ -1561,7 +1561,7 @@ impl Engine {
             LinkError::NoPassword => (ConnectionState::Offline, NO_PASSWORD_SIGN_IN.to_string()),
             LinkError::Busy => (ConnectionState::Offline, BUSY.to_string()),
             LinkError::Address => {
-                let message = format!("{NOT_ACCEPTED} {}", self.address.shown());
+                let message = format!("{NOT_ACCEPTED} {}", self.rest.address().shown());
                 (ConnectionState::Offline, message)
             }
             LinkError::Refused(_) => (ConnectionState::Offline, REFUSED.to_string()),
