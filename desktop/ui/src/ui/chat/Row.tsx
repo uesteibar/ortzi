@@ -5,6 +5,7 @@ import type { Item } from '../../core/types';
 import { useCore, useCoreStore } from '../core';
 import { clock, duration } from '../format';
 import { splitAddresses } from './address';
+import { Failed } from './Failed';
 import { MessageFiles } from './FileViews';
 import { NotSent } from './NotSent';
 import { PacedSaid, Said } from './Parts';
@@ -84,7 +85,7 @@ interface Props {
   /** The messages from other bots, the answers of commands, the groups, the subagents and the
    *  steps that he has open. */
   opened: ReadonlySet<string>;
-  toggle(id: string, within?: Item): void;
+  toggle(id: string, within?: Item, keepsEnd?: boolean): void;
   press: Press;
 }
 
@@ -156,6 +157,8 @@ export const Row = memo(function Row({ item, opened, toggle, press }: Props) {
       return <Subagents item={item} body={body} opened={opened} toggle={toggle} />;
     case 'worked':
       return <Worked body={body} opened={opened} press={press} />;
+    case 'failed':
+      return <Failed body={body} open={open} toggle={() => toggle(item.id, undefined, true)} />;
     case 'receipt':
       return (
         <div className="row receipt">

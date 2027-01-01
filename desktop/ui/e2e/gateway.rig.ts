@@ -252,6 +252,37 @@ test('a message that Hermes refuses says why, and Send again sends it', async ({
   await expect(said(page, '[[say One too many.]]')).toHaveCount(1);
 });
 
+test('a turn that fails leaves one line that says why, and a press shows what was said', async ({
+  live: page,
+  site,
+}) => {
+  await newSession(page, 'Atlas', 'Ready to fail.');
+  await type(page, '[[fail 429 | Your usage limit has been reached. | 7200]]');
+  const line = main(page).getByRole('button', { name: /^Failed · custom is rate limiting · resets / });
+  await expect(line).toBeVisible(TURN);
+  await turnOver(page);
+  // No sentence of the error stands as a reply.
+  await expect(main(page).getByText(/HTTP 429/)).toHaveCount(0);
+
+  await line.click();
+  await expect(said(page, 'HTTP 429: Your usage limit has been reached.')).toBeInViewport();
+  await picture(page, 'failed');
+  await line.click();
+  await expect(main(page).getByText(/HTTP 429/)).toHaveCount(0);
+
+  // A core that did not see the turn reads the line from the history.
+  const id = await openRow(project(page, 'Atlas')).getAttribute('data-session');
+  const fresh = await startCore(['--gateway', fromRecipe('ORTZI_GATEWAY')]);
+  try {
+    await page.goto(`${site}/?bridge=${encodeURIComponent(fresh.address)}`);
+    await botRow(page, named.alpha).click();
+    await project(page, 'Atlas').locator(`.srow[data-session="${id}"]`).click();
+    await expect(line).toBeVisible(TURN);
+  } finally {
+    await fresh.stop();
+  }
+});
+
 test('Stop holds the queue, and Resume runs it', async ({ live: page }) => {
   await newSession(page, 'Atlas', 'Ready to stop.');
   await type(page, '[[stream 40 0.25]]');

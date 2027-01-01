@@ -129,11 +129,12 @@ export function Transcript() {
   /** The item that began above the view and closes by itself: what follows it stays to the end. */
   const folds = useRef<{ key?: unknown; until: number }>({ until: 0 });
   const toggle = useCallback(
-    (id: string, within?: Item) => {
-      // He reads what he opened: the view must not run to the end past it.
-      atTail.current = false;
+    (id: string, within?: Item, keepsEnd?: boolean) => {
+      // He reads what he opened: the view must not run to the end past it. A few words that open
+      // under the last line are the exception, as they would stay out of sight.
+      if (!keepsEnd) atTail.current = false;
       pressed.current = within?.id ?? id;
-      if (!opened.has(id)) unfolds.current = performance.now() + UNFOLD_MS;
+      if (!opened.has(id) && !keepsEnd) unfolds.current = performance.now() + UNFOLD_MS;
       setOpened(toggled(opened, id, within));
     },
     [opened],
