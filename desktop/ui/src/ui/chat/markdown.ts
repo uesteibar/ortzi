@@ -4,6 +4,10 @@ import { marked, Renderer, type Tokens } from 'marked';
 
 /** A reply links to web pages only. Any other address is dropped, and its words stay. */
 const WEB_PAGE = /^https?:\/\//i;
+const LINKS = new Set(['A', 'AREA']);
+/** What a reply draws is in the reply: for a picture of the web the core has a part. */
+const DRAWN_FROM = ['src', 'srcset', 'poster', 'background', 'href'];
+const INSIDE = /^data:/i;
 
 let purify: typeof DOMPurify | undefined;
 
@@ -11,6 +15,13 @@ function cleaner() {
   if (!purify) {
     purify = DOMPurify(window);
     purify.addHook('afterSanitizeAttributes', (node) => {
+      if (!LINKS.has(node.nodeName.toUpperCase())) {
+        for (const name of DRAWN_FROM) {
+          const address = node.getAttribute(name);
+          if (address !== null && !INSIDE.test(address)) node.removeAttribute(name);
+        }
+        return;
+      }
       const address = node.getAttribute('href');
       if (address === null) return;
       if (!WEB_PAGE.test(address)) {
@@ -49,6 +60,12 @@ marked.use({
     code(token: Tokens.Code) {
       return `<div class="code">${Renderer.prototype.code.call(this, token)}${COPY_BUTTON}</div>\n`;
     },
+    // Without its address it says what it is of.
+    image(token: Tokens.Image) {
+      const drawn = Renderer.prototype.image.call(this, token);
+      if (INSIDE.test(token.href)) return drawn;
+      return this.parser.parseInline(token.tokens, this.parser.textRenderer);
+    },
     // A table that does not fit scrolls inside its own box, not the message.
     table(token: Tokens.Table) {
       return `<div class="tablex">${Renderer.prototype.table.call(this, token)}</div>`;
@@ -65,12 +82,18 @@ marked.use({
   },
 });
 
-const parsed = new WeakMap<{ markdown: string }, string>();
+/** A reply, or the words between two files of one. */
+export type Words = { markdown: string } | { text: string };
+
+const parsed = new WeakMap<Words, string>();
 
 /** A reply is parsed once for as long as it stands: another text comes as another body. */
-export function replyHtml(body: { markdown: string }): string {
+export function replyHtml(body: Words): string {
   let html = parsed.get(body);
-  if (html === undefined) parsed.set(body, (html = renderMarkdown(body.markdown)));
+  if (html === undefined) {
+    html = renderMarkdown('markdown' in body ? body.markdown : body.text);
+    parsed.set(body, html);
+  }
   return html;
 }
 

@@ -12,6 +12,18 @@ export interface CoreTransport {
   start(handlers: CoreHandlers): void;
   /** Rejects with a `CoreError` when the core refuses or cannot be reached. */
   call(call: Call): Promise<unknown>;
+  /** What the app itself does with a file, whole when this ends. Rejects as `call` does. */
+  file(act: FileAct, of: FileOf): Promise<void>;
+}
+
+/** Shows it in the system's app, or puts it in Downloads. */
+export type FileAct = 'open' | 'save';
+
+/** A file of a message. The page knows no path of it. */
+export interface FileOf {
+  conversationId: string;
+  itemId: string;
+  fileId: string;
 }
 
 export class CoreError extends Error {}

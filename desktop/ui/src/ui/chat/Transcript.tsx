@@ -2,7 +2,16 @@
 // is at the tail, and rows that come above the ones he reads do not move them.
 import { defaultRangeExtractor, useVirtualizer } from '@tanstack/react-virtual';
 import { ChevronDown } from 'lucide-react';
-import { useCallback, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState } from 'react';
+import {
+  type Key,
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useReducer,
+  useRef,
+  useState,
+} from 'react';
 import { flushSync } from 'react-dom';
 import { useCore, useCoreStore } from '../core';
 import { usePrefs } from '../prefs';
@@ -49,6 +58,18 @@ function showAcross(words: Range, within: Element) {
   }
 }
 
+/** The part of a reply that stands at `top`, when the reply itself begins above it. */
+function partAt(slot: Element, top: number): Element | undefined {
+  for (const parts of slot.querySelectorAll('.parts')) {
+    const { top: from, bottom } = parts.getBoundingClientRect();
+    if (from >= top || bottom <= top) continue;
+    return [...parts.children].find((part) => part.getBoundingClientRect().bottom > top);
+  }
+}
+
+const placeIn = (slot: Element, part: Element) =>
+  part.getBoundingClientRect().top - slot.getBoundingClientRect().top;
+
 /** Changes when something arrives at the end: a row, or more of a reply. */
 const tailMark = (last: Item | undefined) =>
   last ? `${last.id}:${last.body.type === 'reply' ? last.body.markdown.length : ''}` : '';
@@ -87,6 +108,8 @@ export function Transcript() {
   /** Where the view stood then. */
   const stoodTop = useRef(0);
   const size = usePrefs(textSize);
+  /** What he read then, when its row began above the view: a part of it, and its place in it. */
+  const reading = useRef<{ key: unknown; part: Element; at: number }>(undefined);
   /** The size of the text in the last paint. */
   const painted = useRef(size);
   /** The first row when older ones were last asked for. Until it changes, they are on their way. */
@@ -200,6 +223,10 @@ export function Transcript() {
       .getVirtualItems()
       // A day moves up to older rows, so it says nothing about where he reads.
       .filter((row) => row.end > from && lines[row.index]?.kind === 'item');
+    const key = stood.current[0]?.key;
+    const slot = virtualizer.elementsCache.get(key as Key);
+    const part = slot && partAt(slot, scroller.current!.getBoundingClientRect().top);
+    reading.current = part && { key, part, at: placeIn(slot, part) };
   };
   // At the tail only `follow` moves the view: the library would move it from where it last saw it.
   virtualizer.shouldAdjustScrollPositionOnItemSizeChange = (row, delta, list) => {
@@ -208,6 +235,8 @@ export function Transcript() {
     // `hold` moves the view for the steps that he pressed.
     const holds = held.current && list.elementsCache.get(row.key)?.contains(held.current.block);
     if (atTail.current || holds) return false;
+    // `stay` moves the view, by what came above the part that he reads.
+    if (reading.current?.key === row.key && reading.current?.part.isConnected) return false;
     // In what he has open, or has just pressed, he reads the part in the view, not what follows.
     const reads = opened.has(String(row.key)) || pressed.current === row.key;
     if (row.start < top && (row.end <= top || !reads)) {
@@ -248,6 +277,17 @@ export function Transcript() {
     const by = Math.max(at.getBoundingClientRect().top - y, steps.bottom - view.bottom);
     node.scrollTop += Math.min(by, steps.top - view.top);
     virtualizer.scrollOffset = lastTop.current = node.scrollTop;
+  };
+  /** A picture that got its size in the reply that he reads moves none of what he sees. */
+  const stay = () => {
+    const was = reading.current;
+    const slot = was?.part.closest('.slot');
+    if (!was || !slot || atTail.current) return;
+    const by = placeIn(slot, was.part) - was.at;
+    if (Math.abs(by) < 1) return;
+    sizer.current!.style.height = `${virtualizer.getTotalSize()}px`;
+    scroller.current!.scrollTop += by;
+    virtualizer.scrollOffset = lastTop.current = scroller.current!.scrollTop;
   };
   const toEnd = () => {
     atTail.current = true;
@@ -398,7 +438,7 @@ export function Transcript() {
       const share = keep.grown && keep.inView < 0 ? row.size / keep.grown : 1;
       scroller.current!.scrollTop = (keep.over ?? 0) + row.start - keep.inView * share;
       virtualizer.scrollOffset = lastTop.current = scroller.current!.scrollTop;
-    }
+    } else stay();
     painted.current = size;
     pressed.current = undefined;
     hold();

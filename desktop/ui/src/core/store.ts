@@ -4,7 +4,7 @@ import { createHistory, draftKey } from './history';
 import { applyPatch } from './patch';
 import { createPictureCache } from './pictureCache';
 import { share } from './share';
-import type { CoreTransport } from './transport';
+import type { CoreTransport, FileAct, FileOf } from './transport';
 import type {
   Approval,
   Call,
@@ -50,6 +50,8 @@ type Choice = Partial<Pick<Composer, 'modelId' | 'modelName' | 'effort'>>;
 type Picks = Choice & { approval?: 'off' };
 
 export { draftKey };
+
+const inWords = (error: unknown) => (error instanceof Error ? error.message : String(error));
 
 /**
  * `pinned`: the bots that this screen keeps pinned, in his order. The core is told them, and what
@@ -135,7 +137,7 @@ export function createCoreStore(
     try {
       return { result: (await transport.call(call)) as T };
     } catch (error) {
-      return { reason: error instanceof Error ? error.message : String(error) };
+      return { reason: inWords(error) };
     }
   }
 
@@ -303,6 +305,11 @@ export function createCoreStore(
     attempt,
     send,
     pictures,
+
+    /** Opens or saves a file of a message. `null` when it is done, else why not. */
+    file: (act: FileAct, of: FileOf): Promise<string | null> =>
+      transport.file(act, of).then(() => null, inWords),
+
     open,
     tellPins,
 

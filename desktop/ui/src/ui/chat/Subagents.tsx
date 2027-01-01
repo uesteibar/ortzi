@@ -6,7 +6,7 @@ import type { Item, Subagent } from '../../core/types';
 import { elapsed } from '../format';
 import { Mark } from '../Mark';
 import { useNow } from '../useNow';
-import { Reply } from './Reply';
+import { Said } from './Parts';
 
 type Group = Extract<Item['body'], { type: 'subagents' }>;
 
@@ -51,13 +51,14 @@ function StateSign({ state }: Pick<Subagent, 'state'>) {
 }
 
 interface RowProps {
+  itemId: string;
   subagent: Subagent;
   open: boolean;
   onPress(): void;
 }
 
-function SubagentRow({ subagent, open, onPress }: RowProps) {
-  const { goal, task, state, startedMs, endedMs, found } = subagent;
+function SubagentRow({ itemId, subagent, open, onPress }: RowProps) {
+  const { goal, task, state, startedMs, endedMs, found, parts } = subagent;
   const running = state === 'running';
   const time = useNow((now) => {
     const end = endedMs ?? (running ? now : null);
@@ -80,7 +81,11 @@ function SubagentRow({ subagent, open, onPress }: RowProps) {
       </button>
       {open && (
         <div className="peer-body ag-b">
-          {found === null ? <p className="ag-d">{task}</p> : <Reply body={{ markdown: found }} />}
+          {found === null ? (
+            <p className="ag-d">{task}</p>
+          ) : (
+            <Said itemId={itemId} body={{ markdown: found, parts }} />
+          )}
         </div>
       )}
     </div>
@@ -127,6 +132,7 @@ export function Subagents({ item, body, opened, toggle }: Props) {
           {subagents.map((one) => (
             <SubagentRow
               key={one.id}
+              itemId={item.id}
               subagent={one}
               open={opened.has(one.id)}
               onPress={() => toggle(one.id, item)}

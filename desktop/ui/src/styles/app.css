@@ -343,6 +343,39 @@ button:disabled.gplus { cursor: default; }
 .fchip svg, .cfile svg { flex: none; color: var(--ink3); }
 .fsize { flex: none; color: var(--ink3); font-size: 12px; }
 .fchip :is(svg, .fsize) { color: rgba(255, 255, 255, .8); }
+.fopen { display: block; max-width: min(320px, 100%); border-radius: 19px; cursor: zoom-in; }
+.fopen > .fpic { max-width: 100%; }
+/* The parts of what a bot says: words, pictures and files. */
+.parts { flex: 0 1 680px; min-width: 0; display: flex; flex-direction: column; align-items: flex-start; gap: 10px; }
+.parts > .body { flex: none; width: 100%; }
+.pics { max-width: 100%; display: flex; flex-wrap: wrap; gap: 6px; }
+.pic { position: relative; display: block; min-width: 40px; width: min(var(--w), 480px, calc(360px * var(--r)), 100%); border-radius: var(--r3); background: var(--sunk); overflow: hidden; cursor: zoom-in; }
+.pic:disabled { cursor: default; }
+.pic:has(> img) { background: none; }
+.pic::after { content: ""; position: absolute; inset: 0; border-radius: inherit; box-shadow: inset 0 0 0 1px rgba(15, 15, 15, .09); transition: background-color var(--t1); }
+.pic > img { display: block; width: 100%; height: 100%; object-fit: cover; }
+.pics.many > .pic { width: auto; max-width: 100%; height: 150px; }
+@media (hover: hover) { .pic:enabled:hover::after { background: var(--hov); } }
+/* A file as a chip: a press opens it, and the icon at its end saves it. */
+.bf { position: relative; max-width: min(100%, 440px); display: flex; align-items: stretch; min-height: 38px; border-radius: 19px; background: var(--sunk); font-size: 13.5px; }
+.bf + .bf { margin-top: -4px; }
+.bf-m { min-width: 0; display: flex; align-items: center; gap: 8px; padding: 0 14px 0 13px; border-radius: 19px; transition: background-color var(--t1); }
+.bf-m:has(+ .bf-s) { padding-right: 8px; }
+.bf-m:disabled { cursor: default; }
+.bf-m > svg { flex: none; color: var(--ink3); }
+.bf-m > small { flex: 0 1 auto; color: var(--ink3); font-size: 12px; }
+.bf-s { flex: none; width: 38px; display: grid; place-items: center; border-radius: 19px; color: var(--ink3); transition: background-color var(--t1), color var(--t1); }
+.bf-s:disabled { cursor: default; opacity: .5; }
+@media (hover: hover) { button.bf-m:enabled:hover, .bf-s:enabled:hover { background: var(--sel); } .bf-s:enabled:hover { color: var(--ink); } }
+.bf.gone { background: none; box-shadow: inset 0 0 0 1px var(--line); color: var(--ink3); }
+.peer-body .bf:not(.gone), .peer-body .pic:not(:has(> img)) { background: var(--sunk2); }
+.bf.his { background: var(--ink); color: #fff; }
+.bf.his :is(small, svg, .bf-s) { color: rgba(255, 255, 255, .8); }
+.bf.his :focus-visible { outline-color: #fff; outline-offset: -4px; border-radius: 19px; }
+@media (hover: hover) { .bf.his button:enabled:hover { background: rgba(255, 255, 255, .14); } .bf.his .bf-s:enabled:hover { color: #fff; } }
+.ring { animation: turn 1.8s linear infinite; }
+.ring circle { fill: none; stroke: currentColor; stroke-width: 1.8; opacity: .35; }
+.ring circle + circle { opacity: 1; stroke-dasharray: .28 1; }
 /* What he sent that is not a message yet. */
 .row.me.sent { flex-direction: column; align-items: flex-end; gap: 4px; }
 /* No lighter: white must be readable on what is left of the ink. */
@@ -812,6 +845,30 @@ button.updateline:not(.ib) { height: 26px; padding: 0 8px; border-radius: var(--
 ::highlight(find-now) { background-color: var(--ink); color: #fff; }
 .bubble::highlight(find), .bubble ::highlight(find) { background-color: rgba(255, 255, 255, .28); color: #fff; }
 .bubble::highlight(find-now), .bubble ::highlight(find-now) { background-color: #fff; color: var(--ink); }
+
+/* ------------------------------------------------------------ a picture over the whole window */
+.vw { position: fixed; inset: 0; width: 100%; height: 100%; max-width: none; max-height: none; border: 0; background: var(--tray); color: var(--ink); outline: 0; }
+.vw[open] { display: flex; flex-direction: column; animation: vw-in var(--t2) var(--out); }
+@keyframes vw-in { from { opacity: 0; } }
+.vw > header { flex: none; display: flex; align-items: center; gap: 4px; height: 54px; padding: 0 12px 0 20px; }
+/* The window buttons of the Mac stand over it. */
+:root:not([data-fullscreen]) .vw > header[data-tauri-drag-region] { padding-left: 90px; }
+.vw-n { flex: 1; min-width: 0; display: flex; align-items: baseline; gap: 9px; }
+.vw-n b { font-size: 14px; font-weight: 560; }
+.vw-n small { flex: none; color: var(--ink3); font-size: 12.5px; }
+.vw-b { flex: none; height: 32px; min-width: 32px; padding: 0 10px; display: inline-flex; align-items: center; justify-content: center; gap: 7px; border-radius: 16px; color: var(--ink2); font-size: 13.5px; }
+.vw-b:has(> svg:only-child) { padding: 0; }
+.vw-s { position: relative; flex: 1; min-height: 0; display: grid; place-items: center; padding: 6px 64px 32px; container-type: size; overflow: hidden; }
+.vw-p { --fit: min(100cqw, calc(100cqh * var(--r)), var(--w)); display: block; width: var(--fit); border-radius: var(--r2); background: var(--sunk2); box-shadow: 0 0 0 1px rgba(15, 15, 15, .07); overflow: hidden; cursor: zoom-in; animation: vw-p var(--t2) var(--out); }
+.vw-p:has(> img[src]) { background: none; }
+@keyframes vw-p { from { opacity: 0; transform: scale(.985); } }
+.vw-p > img { display: block; width: 100%; height: 100%; }
+.vw-s.big { overflow: auto; place-items: safe center; }
+.vw-s.big > .vw-p { width: max(var(--w), calc(var(--fit) * 1.5)); cursor: zoom-out; }
+.vw-a { position: absolute; top: calc(50% + 6px); width: 40px; height: 40px; display: grid; place-items: center; border-radius: 50%; color: var(--ink2); }
+.vw-a.l { left: 12px; }
+.vw-a.r { right: 12px; }
+@media (hover: hover) { .vw-b:hover, .vw-a:hover { background: var(--sel); color: var(--ink); } }
 
 /* ------------------------------------------------------------ the list of "/" */
 .slash { position: fixed; z-index: 55; overflow: hidden; border-radius: var(--r3); background: var(--bg); box-shadow: var(--sh-pop); animation: pop-in 140ms var(--out); transform-origin: 0 100%; }

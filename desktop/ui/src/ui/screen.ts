@@ -1,5 +1,6 @@
 // What is open over the screen. It is gone after a reload.
 import { useEffect, useSyncExternalStore } from 'react';
+import type { FileRef } from '../core/types';
 import type { GroupId } from './keymap';
 
 export function value<T>(initial: T) {
@@ -46,6 +47,19 @@ export const settings = value(false);
 
 /** The help sheet: the group that it shows first. */
 export const help = value<GroupId | null>(null);
+
+/** The pictures of one message, over the whole window. */
+export interface Viewed {
+  conversationId: string;
+  itemId: string;
+  pictures: readonly FileRef[];
+  /** The one that it opened with. */
+  at: number;
+  /** What he pressed. It gets the focus back. */
+  from: HTMLElement;
+}
+
+export const viewer = value<Viewed | null>(null);
 
 /** The session row whose title is being written. */
 export const renamingRow = value<string | null>(null);
