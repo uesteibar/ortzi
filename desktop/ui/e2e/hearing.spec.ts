@@ -201,6 +201,8 @@ test('the list is a silent log in which each message names who says it', async (
   await open(app, 'Civic');
   await send(app, 'hello');
   await expect(log(app)).toContainText(REPLY);
+  // Its newest words are lighter until its reveal ends, each a text of its own in the tree.
+  await expect(log(app).locator('.body span[style]')).toHaveCount(0);
   const { texts, live } = await tree(app);
   expect(live).toBe('off');
   // His own message: who, when, what.

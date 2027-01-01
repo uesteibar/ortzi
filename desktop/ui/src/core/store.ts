@@ -3,6 +3,7 @@
 import { createHistory, draftKey } from './history';
 import { applyPatch } from './patch';
 import { createPictureCache } from './pictureCache';
+import { changedBy, createReveals } from './reveals';
 import { share } from './share';
 import type { CoreTransport, FileAct, FileOf } from './transport';
 import type {
@@ -128,6 +129,9 @@ export function createCoreStore(
     waiting = true;
     requestAnimationFrame(tell);
   }
+
+  /** The replies of the open conversation that show at a pace. */
+  const reveals = createReveals();
 
   /** Read from the core as they are drawn. A read that fails is silent, and is asked again. */
   const pictures = createPictureCache(
@@ -256,6 +260,8 @@ export function createCoreStore(
       case 'conversation': {
         if (push.payload.id !== state.openId) return;
         const held = state.conversation;
+        if (held?.id !== push.payload.id) reveals.clear();
+        push.payload.items.forEach(reveals.heard);
         set({ conversation: share(held?.id === push.payload.id ? held : null, push.payload) });
         pictures.again();
         return;
@@ -263,7 +269,11 @@ export function createCoreStore(
       case 'patch': {
         const next = applyPatch(state.conversation, push.payload);
         if (next === 'gap') openCall(push.payload.conversationId);
-        else if (next !== 'ignore') setSoon({ conversation: next });
+        else if (next !== 'ignore') {
+          // Now: the screen hears of the patches of one frame as one.
+          changedBy(push.payload.change, next.items).forEach(reveals.heard);
+          setSoon({ conversation: next });
+        }
         return;
       }
       case 'modelPrefsChanged':
@@ -328,6 +338,7 @@ export function createCoreStore(
     attempt,
     send,
     pictures,
+    reveals,
 
     /** Opens or saves a file of a message. `null` when it is done, else why not. */
     file: (act: FileAct, of: FileOf): Promise<string | null> =>

@@ -53,6 +53,8 @@ import com.uesteibar.ortzi.FileAct
 import com.uesteibar.ortzi.FileOf
 import com.uesteibar.ortzi.FileWork
 import com.uesteibar.ortzi.R
+import com.uesteibar.ortzi.Reveal
+import com.uesteibar.ortzi.Reveals
 import com.uesteibar.ortzi.theme.OrtziColors
 import com.uesteibar.ortzi.theme.OrtziRadii
 import com.uesteibar.ortzi.theme.OrtziWeights
@@ -70,6 +72,10 @@ internal class MessageActs(
     val load: (itemId: String, fileId: String) -> Unit,
     /** Something gets higher by so many pixels with the next layout. It says where it stands now. */
     val grow: (place: LayoutCoordinates?, by: Int) -> Unit,
+    /** The replies that are coming in. */
+    val reveals: Reveals = Reveals(),
+    /** The item gets higher at its end with the next layout: what he reads over that stays. */
+    val hold: (itemId: String) -> Unit = {},
 )
 
 internal val LocalMessageActs = staticCompositionLocalOf<MessageActs> { error("Not in a chat") }
@@ -124,9 +130,9 @@ internal class Places {
 
     fun at(index: Int) = Modifier.onGloballyPositioned { places[index] = it }
 
-    /** Before the layout of the same frame. */
+    /** Before the layout of the same frame. [coming]: the reply's own hold sees to its growth. */
     @Composable
-    fun Hold(heightsIn: (room: Dp) -> List<Dp>) {
+    fun Hold(coming: Boolean = false, heightsIn: (room: Dp) -> List<Dp>) {
         val acts = LocalMessageActs.current
         val density = LocalDensity.current
         SideEffect {
@@ -134,7 +140,7 @@ internal class Places {
             heights = heightsIn
             val now = heightsIn(room)
             // Without a width he has not seen it yet.
-            if (before == null || before == now || room == 0.dp) return@SideEffect
+            if (coming || before == null || before == now || room == 0.dp) return@SideEffect
             val at = now.indices.firstOrNull { now[it] != before.getOrNull(it) } ?: now.size
             val grown = now.sumOf { it.value.toDouble() } - before.sumOf { it.value.toDouble() }
             acts.grow(places[at], with(density) { grown.toFloat().dp.roundToPx() })
@@ -142,9 +148,40 @@ internal class Places {
     }
 }
 
+/** Where a part stands in the words of a reply, which run over its markdown alone. */
+private class Span(val from: Int, val end: Int)
+
+private fun spansOf(parts: List<Part>): List<Span> {
+    var next = 0
+    var end = 0
+    return parts.map { part ->
+        val from = next
+        if (part is Part.Markdown) {
+            end = from + part.text.length
+            next = end + 2
+        }
+        Span(from, end)
+    }
+}
+
+/** The words of a text that begins at [from], as far as [reveal] has come. */
+@Composable
+private fun Words(text: String, from: Int, reveal: Reveal?, surface: Color) {
+    if (reveal == null) {
+        MarkdownReply(markdown = text, surface = surface)
+    } else {
+        MarkdownReply(
+            markdown = text.take(reveal.shown - from),
+            surface = surface,
+            coming = SoftEdge(reveal.shown - reveal.solid, (reveal.shown - from - text.length).coerceAtLeast(0)),
+        )
+    }
+}
+
 /**
  * What a bot says: its words, with its pictures and files where it put them. Without [parts] it is
- * all [markdown]. [margin] is the room at both sides, which a row of pictures takes too.
+ * all [markdown]. [margin] is the room at both sides, which a row of pictures takes too. While it
+ * comes in, [reveal] says how far it shows.
  */
 @Composable
 internal fun Said(
@@ -153,14 +190,16 @@ internal fun Said(
     parts: List<Part>,
     margin: Dp,
     surface: Color = OrtziColors.Bg,
+    reveal: Reveal? = null,
 ) {
     if (parts.isEmpty()) {
-        MarkdownReply(markdown = markdown, surface = surface)
+        Words(markdown, 0, reveal, surface)
         return
     }
     val acts = LocalMessageActs.current
     val places = remember { Places() }
-    places.Hold { room -> parts.indices.map { heightOf(parts, it, room) } }
+    places.Hold(coming = reveal != null) { room -> parts.indices.map { heightOf(parts, it, room) } }
+    val spans = spansOf(parts)
     val pictures = parts.filterIsInstance<Part.Pictures>().flatMap { it.pictures }
     val show = { file: FileRef ->
         val seen = pictures.filter { it.image != null }
@@ -171,10 +210,17 @@ internal fun Said(
         places.room = room
         Column {
             parts.forEachIndexed { at, part ->
-                key(at) {
+                // A picture or a file shows when the reveal reaches it, and the words after it then.
+                val span = spans[at]
+                val reached = reveal == null || if (part is Part.Markdown) {
+                    span.from == 0 || reveal.shown > span.from
+                } else {
+                    reveal.shown >= span.end
+                }
+                if (reached) key(at) {
                     Box(modifier = places.at(at).padding(top = gapOver(parts, at))) {
                         when (part) {
-                            is Part.Markdown -> MarkdownReply(markdown = part.text, surface = surface)
+                            is Part.Markdown -> Words(part.text, span.from, reveal, surface)
                             is Part.Pictures -> if (part.pictures.size > 1) {
                                 PictureRow(itemId, part.pictures, room, margin, show)
                             } else {

@@ -6,7 +6,7 @@ import { useCore } from '../core';
 import { clock, duration } from '../format';
 import { splitAddresses } from './address';
 import { MessageFiles } from './FileViews';
-import { Said } from './Parts';
+import { PacedSaid, Said } from './Parts';
 import { type Press, Worked } from './Steps';
 import { Subagents } from './Subagents';
 
@@ -96,7 +96,7 @@ export const Row = memo(function Row({ item, opened, toggle, press }: Props) {
       const reply = (
         <div className="row bot">
           <Speaker name={botName} />
-          <Said itemId={item.id} body={body} />
+          <PacedSaid item={item} body={body} />
           {at}
         </div>
       );

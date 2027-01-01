@@ -1,12 +1,25 @@
 // What a bot says: its words, with its pictures and files where it put them. The core cuts a text
 // into these parts. docs/design.md, "Files and pictures in a message".
 import { Image as ImageIcon } from 'lucide-react';
-import { useState, type CSSProperties } from 'react';
-import type { FileRef, Part } from '../../core/types';
+import {
+  createContext,
+  useContext,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useReducer,
+  useRef,
+  useState,
+  type CSSProperties,
+} from 'react';
+import type { Reveal } from '../../core/reveals';
+import type { FileRef, Item, Part } from '../../core/types';
 import { useContent } from '../content';
 import { useCore, useCoreStore } from '../core';
+import { useReducedMotion } from '../motion';
 import { viewer } from '../screen';
 import { FileChip, Ring } from './FileChip';
+import type { Words as Text } from './markdown';
 import { Reply } from './Reply';
 
 /** The place of a picture whose size is not known yet: that of most screens. */
@@ -76,15 +89,58 @@ function Unloaded({ itemId, part }: { itemId: string; part: Extract<Part, { type
   );
 }
 
-function Parts({ itemId, parts }: { itemId: string; parts: readonly Part[] }) {
+/** Words of a reply as far as its reveal has come. `from`: where they begin in all its words. */
+function Words({ body, reveal, from = 0 }: { body: Text; reveal: Reveal | null; from?: number }) {
+  const text = 'markdown' in body ? body.markdown : body.text;
+  const shown = reveal ? Math.max(0, Math.min(text.length, reveal.shown - from)) : text.length;
+  const slice = text.slice(0, shown);
+  // One object for one cut, so that it is parsed once.
+  const cut = useMemo(() => ({ text: slice }), [slice]);
+  return (
+    <Reply
+      body={shown < text.length ? cut : body}
+      edge={reveal ? reveal.shown - reveal.solid : 0}
+      past={reveal ? Math.max(0, reveal.shown - from - shown) : 0}
+    />
+  );
+}
+
+/** Where each part stands in all the words: where its own begin, and where those up to it end.
+ *  The words of two parts are a paragraph apart. */
+function placesOf(parts: readonly Part[]) {
+  let next = 0;
+  let end = 0;
+  return parts.map((part) => {
+    const from = next;
+    if (part.type === 'markdown') {
+      end = from + part.text.length;
+      next = end + 2;
+    }
+    return { from, end };
+  });
+}
+
+interface PartsProps {
+  itemId: string;
+  parts: readonly Part[];
+  reveal: Reveal | null;
+}
+
+function Parts({ itemId, parts, reveal }: PartsProps) {
   const pictures = parts.flatMap((part) => (part.type === 'pictures' ? part.pictures : []));
   const show = useViewer(itemId, seen(pictures));
+  const places = placesOf(parts);
   return (
     <div className="parts">
       {parts.map((part, i) => {
+        const { from, end } = places[i]!;
+        if (part.type === 'markdown') {
+          if (reveal && from > 0 && reveal.shown <= from) return null;
+          return <Words key={i} body={part} reveal={reveal} from={from} />;
+        }
+        // A picture or a file shows when the reveal reaches it.
+        if (reveal && reveal.shown < end) return null;
         switch (part.type) {
-          case 'markdown':
-            return <Reply key={i} body={part} />;
           case 'pictures':
             return (
               <div key={i} className={part.pictures.length > 1 ? 'pics many' : 'pics'}>
@@ -107,7 +163,40 @@ interface Props {
   itemId: string;
   /** Without parts it is all `markdown`. */
   body: { markdown: string; parts: readonly Part[] };
+  /** How far it shows, while it comes in. */
+  reveal?: Reveal | null;
 }
 
-export const Said = ({ itemId, body }: Props) =>
-  body.parts.length ? <Parts itemId={itemId} parts={body.parts} /> : <Reply body={body} />;
+export const Said = ({ itemId, body, reveal = null }: Props) =>
+  body.parts.length ? (
+    <Parts itemId={itemId} parts={body.parts} reveal={reveal} />
+  ) : (
+    <Words body={body} reveal={reveal} />
+  );
+
+/** The list measures its rows again. A reply that comes in grows without the list drawing, and the
+ *  rows below would stand over it until the browser reported its new height. */
+export const Grown = createContext(() => {});
+
+/** A reply, at its pace if it came faster than that. */
+export function PacedSaid({ item, body }: { item: Item; body: Props['body'] }) {
+  const { reveals } = useCoreStore();
+  const reveal = reveals.at(item, useReducedMotion());
+  const [, draw] = useReducer((frames: number) => frames + 1, 0);
+  // Each frame of a reveal asks for the next one.
+  useEffect(() => {
+    if (!reveal) return;
+    const frame = requestAnimationFrame(() => draw());
+    return () => cancelAnimationFrame(frame);
+  });
+  const grown = useContext(Grown);
+  /** The characters that show. None when no reveal goes on. */
+  const step = reveal?.shown;
+  const last = useRef(step);
+  // Before this frame is painted: after each step of the reveal, and after its last one.
+  useLayoutEffect(() => {
+    if (step !== undefined || last.current !== undefined) grown();
+    last.current = step;
+  }, [grown, step]);
+  return <Said itemId={item.id} body={body} reveal={reveal} />;
+}
