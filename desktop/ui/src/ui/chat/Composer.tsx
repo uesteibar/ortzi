@@ -31,9 +31,10 @@ import type {
 } from '../../core/types';
 import { showToast } from '../archive';
 import { useCore, useCoreStore } from '../core';
-import { press } from '../keymap';
+import { openControls, press } from '../keymap';
 import { chord, composing } from '../keys';
 import { usePrefs } from '../prefs';
+import { approvalsAwaited } from '../screen';
 import { textSize } from '../textSize';
 import { useAnswer } from '../useAnswer';
 import { useEscape } from '../useEscape';
@@ -88,6 +89,13 @@ export function Composer({ conversationId, editing, onEdited }: Props) {
   // A draft makes one session: while its first message or note is on its way, what comes after it
   // waits.
   const held = making || (!conversationId && sent.some((note) => note.reason === null));
+  const awaited = approvalsAwaited.useIs(conversationId ?? '');
+  // The page that he asked for before it could be read.
+  useEffect(() => {
+    if (!awaited || !approvals) return;
+    approvalsAwaited.set(null);
+    openControls('approvals');
+  }, [awaited, approvals]);
   /** The open drop-down: the chip that it grows from and the part that it opened on. */
   const [picker, setPicker] = useState<{ anchor: HTMLElement; section: Section } | null>(null);
   const controls = useRef<Controls>(null);

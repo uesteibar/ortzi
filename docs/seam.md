@@ -247,6 +247,8 @@ detail, disabled }`. A shell draws the rows and sends the choice of one with `se
 no rule of its own.
 
 - It is null until the gateway said how the bot and the chat are set. A shell then shows no value.
+  In a session or a bot chat that is opened it is null again from the first snapshot until the
+  switch is read again, so what was read before is not shown as read now.
 - In a bot chat the rows are `manual`, `smart` and `off`, and set the mode of the bot, which every
   chat of the bot follows. In a session and its draft they are `ask` and `off`, and set the switch
   of that chat. A bot set to `off` disables `ask`, with the reason in `detail`; `off` is in use then,

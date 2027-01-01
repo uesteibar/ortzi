@@ -5,3 +5,10 @@
 - **The first whole listing of a run is written at once.** Before, it waited for the 2 s gap of `kept-roster.md`: a quit or a kill in that time left no file, or the file of the run before.
 - **A quit of the Mac app calls `finish`.** A quit ends the process and drops nothing, so "when the core is dropped" never happens there.
 - **A partial first roster is still not written.** Until a first whole listing was ever in, a quit leaves no kept list.
+
+## ⇧⌘A on a chat that was just opened
+
+- **The core forgets the chat's switch as the chat opens**, before the first snapshot, not when the engine gets to the load. So an old value is not on screen for the first 40 ms, and no page opens on it and falls back to the card.
+- **One waiting key, in the shell.** The chat that it was pressed for is held (`approvalsAwaited`), and its composer opens the page when the approvals are there, also when the chat itself was still on its way. No queue of keys, and only for this key: the other two of the drop-down have nothing to wait for.
+- **What ends the wait:** another chat or a draft, any other key, a press of the mouse, a scroll of the wheel, or the window losing the focus. The same key again does not end it: he presses it again when nothing came. There is no time limit.
+- **Drafts are as before.** The brief is about a chat that opens again.

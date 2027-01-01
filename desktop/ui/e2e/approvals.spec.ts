@@ -1,6 +1,6 @@
 // The approvals in the composer's drop-down. On the fixture Orbit is set to Smart and Ledger to Off.
 import type { Page } from '@playwright/test';
-import { botRow, expect, test } from './harness';
+import { botRow, expect, slowHistory, test } from './harness';
 
 const CONTROLS = 'Model, effort and approvals';
 const chip = (app: Page) => app.getByTitle(CONTROLS, { exact: true });
@@ -199,3 +199,91 @@ test('⇧⌘A opens on the choice in use and closes, and the sheet and the finde
   await app.keyboard.press('Enter');
   await expect(inUse(app)).toBeFocused();
 });
+
+/** As while a chat that opens again has its approvals read: it comes without them until `read`. */
+async function approvalsLate(app: Page, bridge: string) {
+  const held: string[] = [];
+  let holding = true;
+  let send = (_message: string) => {};
+  await app.routeWebSocket(bridge, (socket) => {
+    const core = socket.connectToServer();
+    send = (message) => socket.send(message);
+    core.onMessage((received) => {
+      const message = JSON.parse(String(received));
+      if (!holding || message.event !== 'conversation') return send(String(received));
+      held.push(String(received));
+      message.payload.composer.approvals = null;
+      send(JSON.stringify(message));
+    });
+  });
+  await app.reload();
+  return () => {
+    holding = false;
+    for (const message of held.splice(0)) send(message);
+  };
+}
+
+const KEY = 'Control+Shift+A';
+
+test('⇧⌘A before the approvals are read opens their page when they are', async ({ app, core }) => {
+  const read = await approvalsLate(app, core);
+  await session(app, 'Orbit', 'MER-366');
+  await app.keyboard.press(KEY);
+  // Once more, for want of an answer: it still waits.
+  await app.keyboard.press(KEY);
+  await expect(picker(app)).toBeHidden();
+
+  read();
+  await expect(inUse(app)).toBeFocused();
+  await expect(inUse(app)).toHaveAccessibleName('Ask');
+});
+
+test('⇧⌘A before the chat is here opens its page, and not that of the one before', async ({
+  app,
+  core,
+}) => {
+  const history = await slowHistory(app, core);
+  await app.reload();
+  await session(app, 'Orbit', 'MER-366');
+  history.hold();
+  await botRow(app, 'Ledger').click();
+  await app.keyboard.press(KEY);
+  await expect(picker(app)).toBeHidden();
+
+  history.arrive();
+  await expect(title(app)).toHaveText('Ledger');
+  await expect(inUse(app)).toHaveAccessibleName('Off');
+});
+
+/** What he does next, after which the waiting key opens nothing. */
+const ELSE: [string, (app: Page) => Promise<unknown>][] = [
+  ['goes to another chat and back', async (app) => {
+    await botRow(app, 'Ledger').click();
+    await session(app, 'Orbit', 'MER-366');
+  }],
+  ['types', (app) => app.keyboard.type('a')],
+  ['clicks in the chat', (app) => title(app).click()],
+  ['scrolls', async (app) => {
+    await app.getByRole('main').hover();
+    await app.evaluate(() => {
+      addEventListener('wheel', () => (document.body.dataset.wheeled = ''), { once: true });
+    });
+    await app.mouse.wheel(0, -100);
+    // The wheel is not waited for by itself.
+    await expect(app.locator('body[data-wheeled]')).toBeAttached();
+  }],
+  ['leaves the window', (app) => app.evaluate(() => window.dispatchEvent(new Event('blur')))],
+];
+
+for (const [does, act] of ELSE) {
+  test(`a waiting ⇧⌘A is dropped when he ${does}`, async ({ app, core }) => {
+    const read = await approvalsLate(app, core);
+    await session(app, 'Orbit', 'MER-366');
+    await app.keyboard.press(KEY);
+    await act(app);
+
+    read();
+    await expect(chip(app)).toHaveAccessibleName(/approvals Ask$/);
+    await expect(picker(app)).toBeHidden();
+  });
+}

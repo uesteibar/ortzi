@@ -1535,7 +1535,7 @@ impl OrtziCore {
     pub fn open_conversation(&self, conversation_id: String) -> Result<(), OrtziError> {
         self.run(|inner, now_ms| {
             inner.open(&conversation_id)?;
-            inner.publish(now_ms);
+            // Before the snapshot goes out, which `run` does: a load forgets what it reads again.
             inner.command(Command::Load { conversation_id }, now_ms);
             Ok(())
         })

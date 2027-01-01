@@ -12,7 +12,15 @@ import { toggleBots } from './rail/BotColumn';
 import { togglePinnedSession } from './pins';
 import { botOf, hasColumn, placeOf, sessionRow, shownBot } from './roster';
 import {
-  finder, help, QUOTA, railPanel, renamingChat, renamingPinned, renamingRow, settings,
+  approvalsAwaited,
+  finder,
+  help,
+  QUOTA,
+  railPanel,
+  renamingChat,
+  renamingPinned,
+  renamingRow,
+  settings,
 } from './screen';
 import { stepText } from './textSize';
 
@@ -91,7 +99,7 @@ export function press(act: string): boolean {
 const hasPart = (part: 'effort' | 'approvals') => () => control('model')?.dataset[part] !== undefined;
 
 /** Its keys press it with the part that they are for. `false`: there is no such part. */
-function openControls(section: 'model' | 'effort' | 'approvals'): boolean {
+export function openControls(section: 'model' | 'effort' | 'approvals'): boolean {
   if (section !== 'model' && !hasPart(section)()) return false;
   const chip = control('model');
   if (!chip) return false;
@@ -99,6 +107,18 @@ function openControls(section: 'model' | 'effort' | 'approvals'): boolean {
   const pressed = press('model');
   delete chip.dataset.section;
   return pressed;
+}
+
+/**
+ * A chat that opens has its approvals read again, and its page is not there until then. The key
+ * waits for it.
+ */
+function openApprovals(store: CoreStore) {
+  const { openId, draft } = store.getState();
+  const ready = chatOnScreen(store) && hasPart('approvals')();
+  if (draft || !openId || ready) return openControls('approvals');
+  approvalsAwaited.set(openId);
+  return true;
 }
 
 export const focusedRow = () =>
@@ -430,7 +450,7 @@ export const COMMANDS: readonly Command[] = [
     combos: [{ key: 'a', mod: true, shift: true }],
     // There is no approvals part until the settings are read.
     offered: hasPart('approvals'),
-    run: () => openControls('approvals'),
+    run: openApprovals,
   },
   {
     id: 'attach',

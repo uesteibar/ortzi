@@ -2034,11 +2034,13 @@ impl Engine {
             Order::ReadCatalog { scope } => self.read_catalog(gateway, scope),
             Order::Load { conversation_id } => {
                 self.followed.insert(conversation_id.clone());
-                // It is read again, unless a catch up that reads it is on its way.
-                if !self.joining.contains_key(&conversation_id) {
-                    self.forget_switch(core, &conversation_id);
-                }
+                let joining = self.joining.contains_key(&conversation_id);
                 match gateway {
+                    Some(gateway) if joining => {
+                        if let Some(profile) = self.sessions().profile(&conversation_id) {
+                            gateway.read_switch_again(profile, &conversation_id);
+                        }
+                    }
                     Some(gateway) => self.catch_up(gateway, conversation_id),
                     // It is taken up when the gateway is back.
                     None => core.update(|world, _, _| {

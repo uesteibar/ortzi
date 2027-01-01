@@ -235,6 +235,8 @@ impl Backend for GatewayBackend {
                 let _ = self.orders.send(Order::RefreshQuota);
             }
             Command::Load { conversation_id } => {
+                // Here and not in the engine: what he is shown next must not hold the old value.
+                lock(&self.sessions).forget_switch(world, &conversation_id);
                 let _ = self.orders.send(Order::Load { conversation_id });
             }
             Command::LoadOlder { conversation_id } => {
