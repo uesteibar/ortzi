@@ -39,6 +39,8 @@ import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
+import com.uesteibar.ortzi.ui.sentKey
+import com.uesteibar.ortzi.ui.sentPictures
 import uniffi.ortzi_core.Attachment
 import uniffi.ortzi_core.Effort
 import uniffi.ortzi_core.ItemBody
@@ -228,6 +230,43 @@ class OrtziAttachmentTest {
         assertEquals(1, fakeReader.readCalls.get())
         rule.onAllNodes(hasText("Sending…")).assertCountEquals(0)
         rule.onNodeWithText("notes.txt").assertIsDisplayed()
+    }
+
+    @Test
+    fun aSentPictureStandsInItsRowUntilTheCoresCopyIsRead() {
+        val imgUri = "content://ortzi.test/standin.png"
+        val imgBytes = makeSamplePngBytes()
+        InstrumentationRegistry.getInstrumentation().runOnMainSync {
+            val st = appState()
+            st.setAttachmentReaderForTest(
+                FakeAttachmentReader(
+                    mapOf(
+                        imgUri to FakeFileEntry(
+                            "standin.png",
+                            "image/png",
+                            imgBytes.size.toLong(),
+                            imgBytes,
+                            makeSampleThumbnail(),
+                        ),
+                    ),
+                ),
+            )
+            st.filePickerOverrideForTest = { listOf(imgUri) }
+        }
+        openCivicChat()
+        rule.onNodeWithTag("composer_attach").performClick()
+        rule.waitUntil(5_000) { appState().attachedFilesFor("c_civic").size == 1 }
+
+        rule.onNodeWithTag("composer_action").performClick()
+
+        fun stored() = appState().conversation?.items.orEmpty()
+            .mapNotNull { (it.body as? ItemBody.User)?.files?.firstOrNull { file -> file.name == "standin.png" } }
+            .firstOrNull()
+        rule.waitUntil(5_000) { stored() != null }
+        val file = stored()!!
+        assertTrue(file.image != null)
+        // The row finds the thumbnail of the composer by what the core says of the file.
+        assertTrue(sentPictures[sentKey(file.name, file.sizeBytes?.toLong())] != null)
     }
 
     @Test

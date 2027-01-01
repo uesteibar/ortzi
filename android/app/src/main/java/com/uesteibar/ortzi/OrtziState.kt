@@ -13,6 +13,9 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import kotlin.concurrent.thread
+import com.uesteibar.ortzi.ui.PictureSource
+import com.uesteibar.ortzi.ui.sentKey
+import com.uesteibar.ortzi.ui.sentPictures
 import uniffi.ortzi_core.Approval
 import uniffi.ortzi_core.ApprovalDecision
 import uniffi.ortzi_core.Approvals
@@ -345,7 +348,11 @@ class OrtziState(
     private var creatingSession = false
     @Volatile
     private var coreGeneration = 0L
-    private var core: CoreClient? = null
+    private var core: CoreClient? by mutableStateOf(null)
+
+    /** Where pictures are read from: what is drawn asks again when another core is there. */
+    internal val pictureSource: PictureSource?
+        get() = core
     private var activeListener: CoreListener? = null
     private var pendingCore: CoreClient? = null
     private var pendingListener: CoreListener? = null
@@ -1994,6 +2001,9 @@ class OrtziState(
     }
 
     private fun dispatchPendingSend(active: CoreClient, item: PendingSend) {
+        (item.payload as? PendingSendPayload.Files)?.files?.forEach { file ->
+            file.thumbnail?.let { sentPictures.put(sentKey(file.name, file.sizeBytes), it) }
+        }
         val gen = coreGeneration
         val gate = voiceSendGateForTest
         val reader = attachmentReader

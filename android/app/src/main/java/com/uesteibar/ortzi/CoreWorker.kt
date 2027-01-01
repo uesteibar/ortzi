@@ -1,5 +1,6 @@
 package com.uesteibar.ortzi
 
+import com.uesteibar.ortzi.ui.PictureSource
 import uniffi.ortzi_core.Approval
 import uniffi.ortzi_core.ApprovalDecision
 import uniffi.ortzi_core.Attachment
@@ -9,6 +10,7 @@ import uniffi.ortzi_core.Effort
 import uniffi.ortzi_core.ModelList
 import uniffi.ortzi_core.ModelPrefs
 import uniffi.ortzi_core.OrtziCore
+import uniffi.ortzi_core.PictureContent
 import uniffi.ortzi_core.PlaceRef
 import uniffi.ortzi_core.Places
 import uniffi.ortzi_core.Roster
@@ -50,7 +52,10 @@ internal class CoreCommandWorker(
  * Thin seam over [OrtziCore] so tests can wrap or substitute a slow core double without touching
  * production core logic.
  */
-internal interface CoreClient {
+internal interface CoreClient : PictureSource {
+    /** From any thread: pictures are not read on the worker, behind what it has to do. */
+    override fun picture(id: String): PictureContent
+
     fun wake()
     fun refreshQuota()
     fun roster(): Roster
@@ -119,6 +124,7 @@ internal interface CoreClient {
 internal class RealCoreClient(
     private val raw: OrtziCore,
 ) : CoreClient {
+    override fun picture(id: String): PictureContent = raw.picture(id)
     override fun wake() = raw.wake()
     override fun refreshQuota() = raw.refreshQuota()
     override fun roster(): Roster = raw.roster()
