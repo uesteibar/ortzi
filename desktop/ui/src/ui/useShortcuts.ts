@@ -2,12 +2,12 @@
 import { useEffect } from 'react';
 import type { CoreStore } from '../core/store';
 import { useCoreStore } from './core';
-import { commandFor, control, isTravel, stopTurn, turnRuns } from './keymap';
+import { commandFor, control, isOurs, stopTurn, turnRuns } from './keymap';
 import { composing } from './keys';
 import { listKey } from './listKeys';
 import { composerField, leaveEmptyDraft } from './newSession';
 import { finder, help } from './screen';
-import { escapeTop } from './useEscape';
+import { escapeFirst, escapeTop } from './useEscape';
 
 /**
  * Where no letter is a command, as in a new session with nothing focused, what he types goes to the
@@ -47,6 +47,7 @@ function escapeTurn(store: CoreStore, event: KeyboardEvent) {
 /** With no turn: Esc leaves a field first, and closes a layer second. */
 function escape(store: CoreStore, event: KeyboardEvent) {
   if (escapeTurn(store, event)) return event.preventDefault();
+  if (!composing(event) && escapeFirst()) return event.preventDefault();
   const at = document.activeElement instanceof HTMLElement ? document.activeElement : null;
   // A filter with text in it clears first: that is the layer of this field.
   const field =
@@ -75,7 +76,7 @@ export function useShortcuts() {
   const store = useCoreStore();
   useEffect(() => {
     const before = (event: KeyboardEvent) => {
-      if (isTravel(event)) event.preventDefault();
+      if (isOurs(event)) event.preventDefault();
       if (command(store, event, true)) event.stopPropagation();
     };
     const onKey = (event: KeyboardEvent) => {

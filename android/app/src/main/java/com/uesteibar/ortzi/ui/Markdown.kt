@@ -141,13 +141,15 @@ private fun MarkdownBlocks(blocks: List<MdBlock>, surface: Color, color: Color, 
 
 @Composable
 private fun BodyText(text: AnnotatedString, color: Color, modifier: Modifier = Modifier) {
+    val marked = rememberMarked(text)
     Text(
-        text = text,
+        text = marked.text,
         fontFamily = AlloChatFontFamily,
         fontSize = bodySize,
         lineHeight = bodyLineHeight,
         color = color,
-        modifier = modifier,
+        onTextLayout = marked.onLayout,
+        modifier = modifier.then(marked.modifier),
     )
 }
 
@@ -158,14 +160,16 @@ private fun HeadingText(heading: MdBlock.Heading, color: Color) {
         2 -> 18.sp
         else -> bodySize
     }
+    val marked = rememberMarked(heading.text)
     Text(
-        text = heading.text,
+        text = marked.text,
         fontFamily = AlloChatFontFamily,
         fontWeight = OrtziWeights.SemiBold,
         fontSize = size,
         lineHeight = size * 1.4f,
         color = color,
-        modifier = Modifier.semantics { heading() },
+        onTextLayout = marked.onLayout,
+        modifier = Modifier.semantics { heading() }.then(marked.modifier),
     )
 }
 
@@ -255,13 +259,16 @@ internal fun CodeBlockView(
                 // The end of a long line can be scrolled clear of the button.
                 .padding(start = 14.dp, end = 50.dp, top = 12.dp, bottom = 12.dp),
         ) {
+            val marked = rememberMarked(remember(code) { AnnotatedString(code) })
             Text(
-                text = code,
+                text = marked.text,
                 fontFamily = FontFamily.Monospace,
                 fontSize = 12.5.sp,
                 lineHeight = 20.5.sp,
                 color = OrtziColors.Ink,
                 softWrap = false,
+                onTextLayout = marked.onLayout,
+                modifier = marked.modifier,
             )
         }
         DisableSelection {
@@ -420,8 +427,9 @@ private fun TableCellView(
             }
             .padding(end = if (lastColumn) 0.dp else cellGap, top = if (header) 2.dp else 8.dp, bottom = 8.dp),
     ) {
+        val marked = rememberMarked(text)
         Text(
-            text = text,
+            text = marked.text,
             fontFamily = AlloChatFontFamily,
             fontWeight = if (header) OrtziWeights.SemiBold else null,
             fontSize = tableSize,
@@ -433,7 +441,8 @@ private fun TableCellView(
                 MdAlign.Center -> TextAlign.Center
                 MdAlign.End -> TextAlign.End
             },
-            modifier = Modifier.fillMaxWidth(),
+            onTextLayout = marked.onLayout,
+            modifier = Modifier.fillMaxWidth().then(marked.modifier),
         )
     }
 }

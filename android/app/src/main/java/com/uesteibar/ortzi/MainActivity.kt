@@ -283,6 +283,7 @@ fun OrtziRoot(state: OrtziState) {
                         state = state,
                         onBack = { state.closeSearch() },
                         onOpenConversation = { id -> state.openConversation(id) },
+                        onOpenFound = { row -> state.openFound(row) },
                         onOpenPlace = { place ->
                             state.openDraft(
                                 PlaceRef(botId = place.botId, projectId = place.projectId),

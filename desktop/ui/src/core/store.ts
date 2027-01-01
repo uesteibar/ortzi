@@ -10,6 +10,7 @@ import type {
   Composer,
   Conversation,
   Draft,
+  FoundMessages,
   ModelPrefs,
   PlaceRef,
   Push,
@@ -30,6 +31,8 @@ export interface CoreState {
   making: ReadonlySet<string>;
   /** What the core last said of his models: lists that hang on it are asked for again. */
   modelPrefs: ModelPrefs | null;
+  /** The chats in which the words of the finder were said, for the query that it names. */
+  said: FoundMessages | null;
 }
 
 /** What this device stores of his models, whole and as the core said it. It is never edited here. */
@@ -65,6 +68,7 @@ export function createCoreStore(
     draft: null,
     making: new Set(),
     modelPrefs: null,
+    said: null,
   };
   let online = false;
   let rosterRevision = -1;
@@ -232,6 +236,9 @@ export function createCoreStore(
       case 'modelPrefsChanged':
         models?.store(push.payload);
         set({ modelPrefs: push.payload });
+        return;
+      case 'messagesFound':
+        set({ said: push.payload });
     }
   }
 

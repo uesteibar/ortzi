@@ -18,6 +18,7 @@ fn generate(dir: &Path) {
     bridge::Call::export_all(&config).unwrap();
     Push::export_all(&config).unwrap();
     SearchResults::export_all(&config).unwrap();
+    TextRange::export_all(&config).unwrap();
     Places::export_all(&config).unwrap();
     PlaceRef::export_all(&config).unwrap();
     Draft::export_all(&config).unwrap();
