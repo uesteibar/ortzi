@@ -412,7 +412,7 @@ class OrtziState(
         // The key store is slow, so the sign-in is read on the worker. The core starts from there at
         // once: the main thread is busy with the first screen, and the kept roster does not wait for it.
         coreWorker.enqueue {
-            // The splash waits for this read: however it ends, it has to answer.
+            // The screen waits for this read: however it ends, it has to answer.
             val stored = runCatching { credentialsStore.load() }.getOrNull()
             postMain {
                 // The demo, a disconnect or a shutdown came first.

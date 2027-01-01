@@ -33,14 +33,6 @@ class OrtziApp : Application() {
             _ortziState ?: OrtziState(this).also { _ortziState = it }
         }
 
-    /** A test's state in place of the app's own, so that the activity starts on it. */
-    internal fun useStateForTest(state: OrtziState) {
-        synchronized(this) {
-            _ortziState?.shutdown()
-            _ortziState = state
-        }
-    }
-
     /**
      * Replaces the in-memory state and core with a fresh instance reading stored credentials and
      * SharedPreferences, simulating a full app restart.

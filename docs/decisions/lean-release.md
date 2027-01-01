@@ -15,8 +15,9 @@
 
 - **The baseline profile is made by hand** (`just android-profile`) on the fixture backend, and committed. A release build needs no device. It goes stale slowly: make it again after a large change of the start, Home or a chat. `androidx.profileinstaller` installs it, as no store does.
 - **No startup profile.** It only orders the one DEX file, for 1.5 MB of text in the repository.
-- **The sign-in is read on the core's worker, and the system's splash stays up meanwhile.** Whether one is stored is read at once, without the key store. Until the read answers (`SessionMode.Restoring`), `MainActivity` lets no frame out, so no blank or sign-in screen comes between the splash and Home. A read that fails, even by throwing, gives the sign-in screen. Android 9 to 11 have no system splash: their plain starting window stays instead.
-- **The hold ends when the first real screen is composed, not when the state changes.** The state changes a frame before the screen is redrawn, and that frame is empty.
+- **The sign-in is read on the core's worker.** Whether one is stored is read at once, without the key store. Until the read answers (`SessionMode.Restoring`) the screen is plain background: `docs/design.md` names no screen for this. It is outside the crossfade, so the first real screen comes whole. A read that fails, even by throwing, gives the sign-in screen.
+- **The worker that reads the sign-in starts the core too.** Going back to the main thread first made the core wait for the first screen, and the kept roster came later than before.
+- **The system's splash is not held during the read.** A pre-draw gate for that looped without end when a test recreated the activity, so it was taken out.
 - **The read opens the session.** A share, a picked file or a camera photo that reaches the app during the read is part of that session, and stays when the core starts.
 
 ## The shrunk test build

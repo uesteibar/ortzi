@@ -6,8 +6,6 @@ import android.graphics.Color
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
-import android.view.View
-import android.view.ViewTreeObserver
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.BackHandler
@@ -37,7 +35,6 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.SideEffect
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -88,33 +85,13 @@ class MainActivity : ComponentActivity() {
         if (savedInstanceState == null) {
             handleShareIntent(intent)
         }
-        // Set by the pass that composes the first real screen. The state says it a frame too early.
-        var screenComposed = false
         setContent {
             OrtziTheme {
                 CompositionLocalProvider(LocalPictureSource provides ortziState.pictureSource) {
                     AttachHost(ortziState) { OrtziRoot(state = ortziState) }
                 }
             }
-            if (ortziState.sessionMode != SessionMode.Restoring) {
-                SideEffect { screenComposed = true }
-            }
         }
-        holdSplashUntil { screenComposed }
-    }
-
-    /** No frame goes out until [ready], so the system's splash stays up: no blank screen comes after it. */
-    private fun holdSplashUntil(ready: () -> Boolean) {
-        val content = findViewById<View>(android.R.id.content)
-        content.viewTreeObserver.addOnPreDrawListener(
-            object : ViewTreeObserver.OnPreDrawListener {
-                override fun onPreDraw(): Boolean {
-                    if (!ready()) return false
-                    content.viewTreeObserver.removeOnPreDrawListener(this)
-                    return true
-                }
-            },
-        )
     }
 
     override fun onNewIntent(intent: Intent) {
