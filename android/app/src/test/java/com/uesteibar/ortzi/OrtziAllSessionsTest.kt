@@ -63,7 +63,19 @@ class OrtziAllSessionsTest {
     private fun openBot(botId: String) {
         rule.onNodeWithTag("home_list").performScrollToNode(hasTestTag("bot_toggle_$botId"))
         rule.onNodeWithTag("bot_toggle_$botId").performClick()
-        await("new_session_$botId")
+        // "New session" is the last row, which need not be on the screen.
+        rule.waitForIdle()
+    }
+
+    /** Holds the row of a bot and takes "See all sessions" from its menu. */
+    private fun seeAllFromMenu(botId: String) {
+        rule.onNodeWithTag("home_list").performScrollToNode(hasTestTag("bot_hit_$botId"))
+        rule.onNodeWithTag("bot_hit_$botId").performTouchInput { longClick() }
+        await("menu_see_all")
+        assertTrue("\"See all sessions\" comes after \"New session\"", top("menu_new_session") < top("menu_see_all"))
+        rule.onNodeWithText("See all sessions").performClick()
+        await("all_list")
+        awaitGone("home_list")
     }
 
     private fun seeAll(botId: String) {
@@ -107,7 +119,6 @@ class OrtziAllSessionsTest {
         openBot("juno")
 
         val rows = listOf(
-            "new_session_juno",
             "project_row_juno:p_home",
             "session_s_gift",
             "project_row_juno:none",
@@ -115,6 +126,7 @@ class OrtziAllSessionsTest {
             "project_row_juno:p_paperwork",
             "session_s_insurance",
             "see_all_juno",
+            "new_session_juno",
         )
         val tops = rows.map { top(it) }
         assertEquals(tops.sorted(), tops)
@@ -130,12 +142,15 @@ class OrtziAllSessionsTest {
     }
 
     @Test
-    fun botWithNothingRecent_showsSeeAll_withoutANumberWhenItHasOnlyEmptyProjects() {
+    fun seeAll_showsOnlyWhenASessionOfTheBotIsNotInItsRows() {
+        // The one session of Ledger is old, so its rows do not have it.
         openBot("ledger")
-        rule.onNodeWithTag("home_list").performScrollToNode(hasTestTag("see_all_ledger"))
+        rule.onNodeWithTag("home_list").performScrollToNode(hasTestTag("new_session_ledger"))
         rule.onNodeWithTag("see_all_ledger").assert(hasText("1"))
+        assertTrue(top("see_all_ledger") < top("new_session_ledger"))
         assertTrue(!exists("project_row_ledger:p_2026"))
 
+        // Empty projects hold no session, so there is nothing more to see.
         deliver { bot ->
             if (bot.id != "ledger") return@deliver bot
             bot.copy(
@@ -143,20 +158,37 @@ class OrtziAllSessionsTest {
                 sessions = bot.sessions.copy(total = 0u),
             )
         }
-        rule.waitUntil(5_000) {
-            rule.onAllNodes(hasTestTag("see_all_ledger") and hasText("1")).fetchSemanticsNodes().isEmpty()
+        awaitGone("see_all_ledger")
+        rule.onNodeWithTag("new_session_ledger").assertIsDisplayed()
+
+        // Nor is there when the rows have every session.
+        openBot("juno")
+        rule.onNodeWithTag("home_list").performScrollToNode(hasTestTag("see_all_juno"))
+        deliver { bot ->
+            if (bot.id != "juno") return@deliver bot
+            bot.copy(sessions = bot.sessions.copy(total = bot.shortList.sumOf { it.sessions.size }.toUInt()))
         }
-        rule.onNodeWithTag("see_all_ledger").assertIsDisplayed()
-        rule.onAllNodes(hasTestTag("see_all_ledger") and hasText("0")).assertCountEquals(0)
+        awaitGone("see_all_juno")
+    }
+
+    @Test
+    fun theMenuOfABot_alwaysOpensSeeAll_alsoForABotWithNothing() {
+        openBot("civic")
+        rule.onNodeWithTag("home_list").performScrollToNode(hasTestTag("new_session_civic"))
+        assertTrue(!exists("see_all_civic"))
+
+        seeAllFromMenu("civic")
+        rule.onNodeWithText("No sessions yet.").assertIsDisplayed()
+        rule.onNodeWithTag("all_plus").assertIsDisplayed()
 
         // A bot that goes away closes its See all.
-        seeAll("ledger")
-        deliver { bot -> bot.takeIf { it.id != "ledger" } }
+        deliver { bot -> bot.takeIf { it.id != "civic" } }
         await("home_list")
         awaitGone("all_sessions")
 
-        openBot("civic")
-        assertTrue(!exists("see_all_civic"))
+        seeAllFromMenu("ledger")
+        rule.onNodeWithTag("project_row_ledger:p_2026").assertIsDisplayed()
+        assertTrue(!exists("all_empty"))
     }
 
     @Test

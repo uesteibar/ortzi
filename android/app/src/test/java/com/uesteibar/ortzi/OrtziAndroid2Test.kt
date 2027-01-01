@@ -22,21 +22,22 @@ class OrtziAndroid2Test : Android2Screen() {
     fun draft_everyEntryPointShowsRightPlaceOnChip() {
         // 1. "New session" row inside an open bot -> Orbit (no project)
         rule.onNodeWithTag("bot_toggle_orbit").performClick()
-        rule.waitUntil(5_000) {
-            rule.onAllNodes(hasTestTag("new_session_orbit")).fetchSemanticsNodes().isNotEmpty()
-        }
+        rule.waitForIdle()
+        rule.onNodeWithTag("home_list").performScrollToNode(hasTestTag("new_session_orbit"))
         rule.onNodeWithTag("new_session_orbit").performClick()
         assertDraftPlace("Orbit", null)
         rule.onNodeWithTag("draft_up").performClick()
         waitForHome()
 
         // 2. "+" on a project header -> Orbit › Meridian
+        rule.onNodeWithTag("home_list").performScrollToNode(hasTestTag("project_plus_orbit:p_meridian"))
         rule.onNodeWithTag("project_plus_orbit:p_meridian").performClick()
         assertDraftPlace("Orbit", "Meridian")
         rule.onNodeWithTag("draft_up").performClick()
         waitForHome()
 
         // 3. A conversation has no "+" of its own
+        rule.onNodeWithTag("home_list").performScrollToNode(hasTestTag("session_s_mer378"))
         rule.onNodeWithTag("session_s_mer378").performClick()
         rule.waitUntil(5_000) {
             rule.onAllNodes(hasTestTag("chat_screen")).fetchSemanticsNodes().isNotEmpty()

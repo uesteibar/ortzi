@@ -99,7 +99,8 @@ Three signs say the state of a conversation. They are one capsule that changes i
 
 **The number of sessions** is the second, quieter mark of product rule 1. It is a number, so it cannot be confused with a sign, and it never stands in the corner of the sign.
 
-- It says the strongest thing only: how many sessions need him (magenta, with a magenta ring), else how many are unread (grey), else three small grey dots when they only work. Nothing when they are quiet.
+- It says the strongest thing only: how many sessions need him (magenta, with a magenta ring), else three dots when any of them works, also when others are unread, else how many are unread (grey). The number is back when the work ends. Nothing when they are quiet.
+- The dots of work have no pill: bare light dots (`--ink4`) that breathe with the rhythm of the working sign (1.8 s, 0.2 s between dots), still when the system's animations are off or with reduced motion. Phone: 3.5 dp, 2.5 dp apart. Mac: 3 px, 2 px apart; on the rail, where the mark sits on the picture, a small white ground (19 by 9 px) stays under them.
 - Desktop list: right after the name. Rail: at the top right of the avatar. Phone: in place of the chevron that opens the bot; it gives its place back to the chevron while the bot is open.
 - Read aloud it says all of it: "Sessions of Orbit, 1 needs you, 2 working, 1 unread".
 
@@ -119,7 +120,7 @@ Three signs say the state of a conversation. They are one capsule that changes i
 | --- | --- |
 | Avatar | See "Avatars" and "The signs". One component takes the picture, the size and the state |
 | Sign | The same three forms without an avatar |
-| Session number | 16 px high, a pill (20 px on the phone) |
+| Session number | 16 px high, a pill (20 px on the phone); work is bare dots |
 | Bot row, rail tile, session row | Rounded fill for hover and selection: 12, 14 and 9 px. A session row is 32 px high on the desktop |
 | Button | 32 px high (44 on the phone), radius 10 (13 on the phone): primary (ink), secondary (grey), quiet (no fill). A press makes it 2 % smaller |
 | Icon button | A circle of 30 px, 48 px on the phone |
@@ -152,11 +153,11 @@ Three signs say the state of a conversation. They are one capsule that changes i
 
 - Home is one list: Needs you, Pinned, then the bots. Its top bar has the quota meter, Search and "+".
 - A tap on a bot row opens its bot chat. A 48 px target at the right opens the bot in place.
-- **Inside an open bot** stands only what matters now: a grey "New session" row, then its recent sessions by project, then "See all". Their text starts under the bot's name (76 dp).
+- **Inside an open bot** stands only what matters now: its recent sessions by project, then "See all", then a grey "New session" row, always last. A bot with nothing else shows only that row. Their text starts under the bot's name (76 dp).
   - The sessions: every one that needs him, works or is unread, and of the others the latest five of the last 24 hours, for the whole bot. A pinned session gets no place for its pin.
   - The groups: the project of the strongest session first (started here, needs you, working, unread, then the latest activity), and the same order inside a group. Sessions with no project are the group "No project". A project with nothing to show has no group.
   - A group header is the project's name and a 48 dp "+" ("No project" has none). It does not collapse, and has no count and no chevron.
-  - "See all" shows the number of sessions in grey and a chevron at the right. With only empty projects it has no number. A bot with no project and no session has no "See all".
+  - "See all" shows only when a session of the bot is not in the rows above, with the number of all its sessions in grey and a chevron at the right. So a bot with only empty projects has none, and an idle pinned session that stands only under "Pinned" keeps it.
 - The row of the open bot sticks to the top while its sessions scroll.
 - A session row on the home shows the title and its sign. It shows no time.
 - **"See all"** is a screen with every project of the bot and all its sessions:
@@ -164,13 +165,14 @@ Three signs say the state of a conversation. They are one capsule that changes i
   - The projects with sessions come first, in the core's order, then the empty ones. A header has the chevron, the name, the count, the sign when it is collapsed, and the 48 dp "+". It sticks while its sessions scroll, and the phone remembers what is collapsed.
   - A row is that of the home, with the time at the right when it has no sign.
   - The filter matches titles and project names, as on the Mac, also in a collapsed project. With no match: "No session matches “x”."
-- A closed bot whose sessions have something to say shows the number of sessions in place of the chevron. The target stays the same.
+  - A bot with no project and no session says "No sessions yet." in the place and style of that line.
+- A closed bot whose sessions have something to say shows the number of sessions, or the dots of work, in place of the chevron. The target stays the same.
 - Every row and target is at least 48 px high.
 - A conversation takes the whole screen: a top bar with the Up arrow, the avatar and the title. It has no "+": a new session starts from the home or "See all". The Up arrow and system Back return to the chat he came from, else to the list he opened it from: "See all" as he left it, with its place and its filter, or home at its place.
 - It must read as Android: no bottom tab bar, no "‹ Back" text button.
 - **Rename a session:** a long press on a session row offers "Rename" alongside "Archive" in the row sheet, opening a plain monochrome dialog with the title selected, "Cancel" and "Rename" (never offered on a bot chat; a refused rename shows the reason in the snackbar and keeps the old title).
 - **Empty projects** show in "See all" and in the new-session place picker, not under an open bot.
-- **Pinned bots:** bots draw in the order given by the core (pinned first, then latest activity); a long press on a bot row offers "Pin to top" / "Unpin" in the row sheet (kept on the device in pinned order and sent via `setPinnedBots`), and pinned bots show a small grey pin glyph next to their name.
+- **Pinned bots:** bots draw in the order given by the core (pinned first, then latest activity); a long press on a bot row offers "Pin to top" / "Unpin" in the row sheet (kept on the device in pinned order and sent via `setPinnedBots`). That sheet also has "New session" and, after it, "See all sessions", which is always there and opens "See all". Pinned bots show a small grey pin glyph next to their name.
 
 ## Desktop: the rail, then the sessions
 
