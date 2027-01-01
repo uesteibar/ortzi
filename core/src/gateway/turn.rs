@@ -49,8 +49,10 @@ pub(super) struct Cut {
     /// The last message that had text, and how far its text had come.
     segment: Offset,
     at: usize,
-    /// So much of what the rows hold of the reply was said before it, see [`Turn::cut`].
-    saved_above: usize,
+    /// The newest row that was held then: what it and the ones before it say was said before.
+    above_row: i64,
+    /// A message that was being written, of which nothing is held here, was said before too.
+    unheld: bool,
     /// When the first text below it arrived.
     below_ms: Option<i64>,
 }
@@ -98,6 +100,8 @@ pub(super) struct Turn {
     one_shot: bool,
     /// Something of the turn did not reach this device.
     missed: bool,
+    /// How many steps were heard when events were last lost.
+    steps_before_loss: usize,
     pub cuts: Vec<Cut>,
     /// The calls that started subagents, in their order.
     places: Vec<Place>,
@@ -116,6 +120,12 @@ pub(super) struct Turn {
     pub ended: Option<Instant>,
     /// The last row that the gateway saved for it.
     pub final_row: Option<i64>,
+    /// The row of its message, and that one with the ones of its steers, when the gateway said
+    /// them.
+    pub row: Option<i64>,
+    pub user_rows: Vec<i64>,
+    /// The rows up to this one were there before it began.
+    pub after_row: i64,
     /// He read it after it ended: the row that stores its reply is no news.
     pub read: bool,
     /// No more will come: it was not sent, or the connection or the last read was lost.
@@ -146,11 +156,15 @@ impl Turn {
             ends: BTreeSet::new(),
             one_shot: false,
             missed: false,
+            steps_before_loss: 0,
             cuts: Vec::new(),
             places: Vec::new(),
             reports: Vec::new(),
             ended: None,
             final_row: None,
+            row: None,
+            user_rows: Vec::new(),
+            after_row: 0,
             read: false,
             over: false,
             failed: false,
@@ -267,9 +281,18 @@ impl Turn {
         }
     }
 
-    /// Its steps. `stored`: the ones that the rows hold.
+    /// Its steps. `stored`: the ones that the rows hold, which in a long turn begin in its middle.
     pub fn did(&self, stored: Vec<Work>) -> Vec<Work> {
-        let mut steps = steps::as_seen(stored, &self.steps);
+        let in_rows = |seen: &Work| stored.iter().any(|held| held.id() == seen.id());
+        // Seen before the first one that the rows have, so it ran before them. With none in
+        // both, so did what was heard before events were lost: the rows were read after that.
+        let without = match self.heard_from_start() {
+            true => self.steps_before_loss,
+            false => 0,
+        };
+        let older = self.steps.iter().position(in_rows).unwrap_or(without);
+        let mut steps = self.steps[..older].to_vec();
+        steps::join(&mut steps, steps::as_seen(stored, &self.steps));
         steps::join(&mut steps, self.steps.iter().cloned());
         steps
     }
@@ -311,8 +334,16 @@ impl Turn {
         let mut missed = Vec::new();
         for row in stored {
             match row {
-                Stored::Said(..) => {
-                    let next = messages.next();
+                Stored::Said(.., text) => {
+                    // The rows of a long turn may begin after its first messages.
+                    let mut ahead = messages.clone();
+                    let next = match ahead.find(|(_, s)| s.text.trim() == text.trim()) {
+                        Some(found) => {
+                            messages = ahead;
+                            Some(found)
+                        }
+                        None => messages.next(),
+                    };
                     above = next.map(|(number, s)| (*number, s.text.len())).or(above);
                 }
                 Stored::Called(call) => {
@@ -385,7 +416,7 @@ impl Turn {
             let complete = segment.whole || self.complete(number);
             let is_last = Some(number) == last;
             let found = saved.iter().skip(next).position(|row| {
-                matches!(row, Stored::Said(_, saved)
+                matches!(row, Stored::Said(.., saved)
                     if saved.trim() == part && (complete || is_last)
                         || complete && saved.trim().starts_with(part))
             });
@@ -437,7 +468,7 @@ impl Turn {
         };
         for row in held.rows {
             match row {
-                Stored::Said(time_ms, text) => {
+                Stored::Said(_, time_ms, text) => {
                     if !silent::is_silent(text) {
                         parts.extend(message(*time_ms, text, false));
                     }
@@ -523,7 +554,10 @@ impl Turn {
             let to_here = (cut.segment, cut.at);
             let calls = self.calls_above(number);
             let stood = self.stood_for(from, to_here, saved, &calls, &mut through);
-            let end = cut.saved_above.max(through).clamp(shown, saved.len());
+            let later = |row: &Stored| matches!(row, Stored::Said(id, ..) if *id > cut.above_row);
+            let past = saved.iter().position(later).unwrap_or(saved.len());
+            let told = past + usize::from(cut.unheld);
+            let end = told.max(through).clamp(shown, saved.len());
             let rows = &saved[shown..end];
             shown = end;
             let held = Held { rows, stood };
@@ -557,10 +591,10 @@ impl Turn {
         items
     }
 
-    /// Splits the reply where it is now. `saved`: how much the rows hold of it, all of which was
+    /// Splits the reply where it is now. `above_row`: the newest row that is held, all of which was
     /// said before. So was a message that is being written and of which nothing is held here,
     /// though its row is still to come.
-    pub fn cut(&mut self, item: Item, saved: usize) {
+    pub fn cut(&mut self, item: Item, above_row: i64) {
         let (segment, at) = self.end();
         let last = self.segments.values().next_back();
         let unheld = last.is_some_and(|segment| segment.text.is_empty());
@@ -570,7 +604,8 @@ impl Turn {
             stored_as: None,
             segment,
             at,
-            saved_above: saved + usize::from(unheld),
+            above_row,
+            unheld,
             below_ms: None,
         });
     }
@@ -678,6 +713,7 @@ impl Turn {
     /// none before it, so so much happened in between that the message was complete.
     pub fn lose(&mut self) {
         self.missed = true;
+        self.steps_before_loss = self.steps.len();
         self.ends.insert(self.heard_to);
     }
 

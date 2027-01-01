@@ -329,6 +329,10 @@ pub(crate) struct Complete {
 pub(crate) struct PersistedTurn {
     pub submission_id: Option<String>,
     pub final_assistant_row_id: Option<i64>,
+    /// The row of the message that started the turn.
+    pub user_row_id: Option<i64>,
+    /// That row and the ones of the steers.
+    pub user_row_ids: Vec<i64>,
 }
 
 #[derive(Default, Deserialize)]
@@ -905,6 +909,13 @@ impl Transcript {
     /// The id of its first row that has one.
     pub fn first_row_id(&self) -> Option<i64> {
         self.rows.iter().find_map(|row| row.row_id)
+    }
+
+    /// Puts the page of the rows before its own in front of them.
+    pub fn prepend(&mut self, older: Transcript) {
+        let newer = std::mem::replace(&mut self.rows, older.rows);
+        self.rows.extend(newer);
+        self.next_cursor = older.next_cursor;
     }
 
     /// The terminal calls of its tool rows.
