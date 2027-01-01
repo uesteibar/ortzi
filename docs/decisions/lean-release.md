@@ -9,7 +9,7 @@
 
 - **R8 shrinks the code and the resources of a release.** JNA and the UniFFI bindings are kept whole: both are reached by name.
 - **Nothing is renamed** (`-dontobfuscate`). A stack trace of a release names its classes and methods. Renaming would save about 360 KB more. Line numbers need that build's `mapping.txt`, which the release workflow does not keep.
-- **A release holds `arm64-v8a` only.** A device that needs another ABI of the core cannot run it. The builds that run on the emulator add `x86_64`.
+- **A release holds `arm64-v8a` only.** A device that cannot run that code cannot install it; an x86 device with ARM translation runs it translated. The builds that run on the emulator add `x86_64`.
 
 ## The phone, start
 

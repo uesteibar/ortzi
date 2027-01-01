@@ -70,6 +70,7 @@ android {
             isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
             // What phones run. An emulator takes the debug build.
+            //noinspection ChromeOsAbiSupport
             ndk.abiFilters += "arm64-v8a"
             buildConfigField("Boolean", "SELF_UPDATE_ENABLED", "true")
             signingConfig = signingConfigs.findByName("release")
