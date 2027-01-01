@@ -13,6 +13,10 @@ import uniffi.ortzi_core.OrtziCore
 import uniffi.ortzi_core.PictureContent
 import uniffi.ortzi_core.PlaceRef
 import uniffi.ortzi_core.Places
+import uniffi.ortzi_core.PushApp
+import uniffi.ortzi_core.PushSettingsView
+import uniffi.ortzi_core.PushStatus
+import uniffi.ortzi_core.PushSwitch
 import uniffi.ortzi_core.Roster
 import uniffi.ortzi_core.SearchResults
 import uniffi.ortzi_core.SlashList
@@ -133,6 +137,24 @@ internal interface CoreClient : PictureSource {
     ): String
 
     fun forgetRoster()
+    fun configurePush(daemonUrl: String?, deviceId: String, app: PushApp)
+    fun pushStatus(daemonUrl: String): PushStatus
+    fun registerPushDevice(
+        daemonUrl: String,
+        deviceId: String,
+        endpoint: String,
+        p256dh: String,
+        auth: String,
+        name: String,
+    )
+    fun unregisterPushDevice(daemonUrl: String, deviceId: String)
+    fun reportFront(inFront: Boolean)
+    fun reportInput()
+    fun reportOpen(conversationId: String?)
+    fun othersActive(): Boolean
+    fun pushSettings(): PushSettingsView
+    fun refreshPushSettings(): PushSettingsView
+    fun setBotPushSetting(botId: String, switch: PushSwitch, enabled: Boolean): PushSettingsView
     fun close()
 }
 
@@ -248,5 +270,29 @@ internal class RealCoreClient(
     ): String = raw.createSession(place, text, modelId, effort, voice, attachments, approval)
 
     override fun forgetRoster() = raw.forgetRoster()
+    override fun configurePush(daemonUrl: String?, deviceId: String, app: PushApp) =
+        raw.configurePush(daemonUrl, deviceId, app)
+    override fun pushStatus(daemonUrl: String): PushStatus = raw.pushStatus(daemonUrl)
+    override fun registerPushDevice(
+        daemonUrl: String,
+        deviceId: String,
+        endpoint: String,
+        p256dh: String,
+        auth: String,
+        name: String,
+    ) = raw.registerPushDevice(daemonUrl, deviceId, endpoint, p256dh, auth, name)
+    override fun unregisterPushDevice(daemonUrl: String, deviceId: String) =
+        raw.unregisterPushDevice(daemonUrl, deviceId)
+    override fun reportFront(inFront: Boolean) = raw.reportFront(inFront)
+    override fun reportInput() = raw.reportInput()
+    override fun reportOpen(conversationId: String?) = raw.reportOpen(conversationId)
+    override fun othersActive(): Boolean = raw.othersActive()
+    override fun pushSettings(): PushSettingsView = raw.pushSettings()
+    override fun refreshPushSettings(): PushSettingsView = raw.refreshPushSettings()
+    override fun setBotPushSetting(
+        botId: String,
+        switch: PushSwitch,
+        enabled: Boolean,
+    ): PushSettingsView = raw.setBotPushSetting(botId, switch, enabled)
     override fun close() = raw.close()
 }

@@ -10,8 +10,12 @@ class OrtziApp : Application() {
     @Volatile
     private var _ortziState: OrtziState? = null
 
+    @Volatile
+    internal var pushKeyStore: PushKeyStore? = null
+
     override fun onCreate() {
         super.onCreate()
+        PushNotifications.ensureChannels(this)
         thread(name = "ortzi-captures") {
             Captures.removeOld(File(cacheDir, Captures.DIRECTORY), System.currentTimeMillis())
         }
@@ -32,6 +36,10 @@ class OrtziApp : Application() {
         get() = _ortziState ?: synchronized(this) {
             _ortziState ?: OrtziState(this).also { _ortziState = it }
         }
+
+    fun onNewFcmToken(token: String) {
+        _ortziState?.onNewFcmToken(token)
+    }
 
     /**
      * Replaces the in-memory state and core with a fresh instance reading stored credentials and

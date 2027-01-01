@@ -20,3 +20,6 @@ worktrees/
 # push relay (relay/): wrangler state and local secrets
 .wrangler/
 /relay/.dev.vars
+
+# Firebase config (kept outside git; CI writes it from secret)
+/android/app/google-services.json

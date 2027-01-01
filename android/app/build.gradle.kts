@@ -1,5 +1,7 @@
 import com.android.build.api.artifact.ScopedArtifact
+import com.android.build.api.variant.BuildConfigField
 import com.android.build.api.variant.ScopedArtifacts
+import groovy.json.JsonSlurper
 
 plugins {
     alias(libs.plugins.android.application)
@@ -27,6 +29,21 @@ val releasesUrl = providers.gradleProperty("ortziReleasesUrl")
     .orElse("https://api.github.com/repos/uesteibar/ortzi/releases?per_page=30")
     .get()
 val keystorePath = providers.environmentVariable("ANDROID_KEYSTORE_PATH").orNull
+val pushRelayUrl = providers.gradleProperty("ORTZI_PUSH_RELAY_URL")
+    .orElse(providers.environmentVariable("ORTZI_PUSH_RELAY_URL"))
+    .orElse("")
+    .get()
+    .trim()
+val withoutPush = providers.gradleProperty("ortziWithoutPush").isPresent
+val googleServicesFile: File? = if (withoutPush) {
+    null
+} else {
+    listOfNotNull(
+        file("google-services.json"),
+        providers.environmentVariable("ORTZI_GOOGLE_SERVICES_JSON").orNull?.takeIf { it.isNotBlank() }?.let(::file),
+        file("${System.getProperty("user.home")}/.config/ortzi/google-services.json"),
+    ).firstOrNull { it.isFile }
+}
 
 // `-PortziShrunkTest` builds the release for the phone tests on an emulator (`just android-shrunk-test`).
 val shrunkTest = providers.gradleProperty("ortziShrunkTest").isPresent
@@ -163,11 +180,104 @@ abstract class CopyChangelog : DefaultTask() {
     }
 }
 
+// Generates Firebase string resources from google-services.json when present at build time.
+// Without the file the task writes an empty <resources/> so builds without Firebase still pass.
+abstract class GenerateGoogleServicesRes : DefaultTask() {
+    @get:InputFile
+    @get:Optional
+    abstract val googleServices: RegularFileProperty
+
+    @get:Input
+    abstract val appId: Property<String>
+
+    @get:OutputDirectory
+    abstract val resDir: DirectoryProperty
+
+    @TaskAction
+    fun generate() {
+        val valuesDir = resDir.dir("values").get().asFile
+        valuesDir.mkdirs()
+        val out = valuesDir.resolve("google_services.xml")
+        val file = googleServices.orNull?.asFile
+        if (file == null || !file.isFile) {
+            out.writeText("<?xml version=\"1.0\" encoding=\"utf-8\"?>\n<resources />\n")
+            return
+        }
+        val entries = parseFirebaseStrings(file, appId.get())
+        val xml = buildString {
+            appendLine("<?xml version=\"1.0\" encoding=\"utf-8\"?>")
+            appendLine("<resources>")
+            for ((k, v) in entries) {
+                val escaped = v.replace("&", "&amp;")
+                    .replace("<", "&lt;")
+                    .replace(">", "&gt;")
+                    .replace("\"", "\\\"")
+                    .replace("'", "\\'")
+                appendLine("    <string name=\"$k\" translatable=\"false\">$escaped</string>")
+            }
+            appendLine("</resources>")
+        }
+        out.writeText(xml)
+    }
+
+    companion object {
+        @Suppress("UNCHECKED_CAST")
+        fun parseFirebaseStrings(file: File, applicationId: String): Map<String, String> {
+            val root = JsonSlurper().parse(file) as? Map<String, Any?> ?: return emptyMap()
+            val projectInfo = root["project_info"] as? Map<String, Any?> ?: return emptyMap()
+            val clients = root["client"] as? List<Map<String, Any?>> ?: return emptyMap()
+            val client = clients.firstOrNull { entry ->
+                val info = entry["client_info"] as? Map<String, Any?>
+                val androidInfo = info?.get("android_client_info") as? Map<String, Any?>
+                androidInfo?.get("package_name") == applicationId
+            } ?: return emptyMap()
+            val clientInfo = client["client_info"] as? Map<String, Any?> ?: return emptyMap()
+            val apiKeys = client["api_key"] as? List<Map<String, Any?>> ?: emptyList()
+            val apiKey = apiKeys.firstOrNull()?.get("current_key") as? String
+            val appId = clientInfo["mobilesdk_app_id"] as? String
+            val projectId = projectInfo["project_id"] as? String
+            val projectNumber = projectInfo["project_number"] as? String
+            val storageBucket = projectInfo["storage_bucket"] as? String
+            if (appId.isNullOrBlank() || apiKey.isNullOrBlank() || projectId.isNullOrBlank()) {
+                return emptyMap()
+            }
+            return buildMap {
+                put("google_app_id", appId)
+                put("google_api_key", apiKey)
+                put("google_crash_reporting_api_key", apiKey)
+                put("project_id", projectId)
+                if (!projectNumber.isNullOrBlank()) put("gcm_defaultSenderId", projectNumber)
+                if (!storageBucket.isNullOrBlank()) put("google_storage_bucket", storageBucket)
+            }
+        }
+    }
+}
+
 androidComponents.onVariants { variant ->
     val task = tasks.register<CopyChangelog>("${variant.name}Changelog") {
         changelog.set(rootProject.file("../changelog.json"))
     }
     variant.sources.assets?.addGeneratedSourceDirectory(task, CopyChangelog::assets)
+
+    val variantAppId = variant.applicationId.get()
+    val hasFirebase = googleServicesFile != null &&
+        GenerateGoogleServicesRes.parseFirebaseStrings(googleServicesFile, variantAppId).isNotEmpty()
+    val escapedRelay = pushRelayUrl.replace("\\", "\\\\").replace("\"", "\\\"")
+    variant.buildConfigFields?.put(
+        "PUSH_RELAY_URL",
+        BuildConfigField("String", "\"$escapedRelay\"", "Build-time push relay origin"),
+    )
+    variant.buildConfigFields?.put(
+        "PUSH_FIREBASE_CONFIGURED",
+        BuildConfigField("Boolean", hasFirebase.toString(), "Whether google-services.json matched this variant"),
+    )
+    val gsTask = tasks.register<GenerateGoogleServicesRes>("${variant.name}GoogleServicesRes") {
+        appId.set(variantAppId)
+        if (googleServicesFile != null) {
+            googleServices.set(googleServicesFile)
+        }
+    }
+    variant.sources.res?.addGeneratedSourceDirectory(gsTask, GenerateGoogleServicesRes::resDir)
 }
 
 baselineProfile {
@@ -262,6 +372,9 @@ dependencies {
     implementation(libs.activity.compose)
     implementation(libs.lifecycle.runtime.compose)
     implementation(libs.coroutines.android)
+    implementation(platform(libs.firebase.bom))
+    implementation(libs.firebase.messaging)
+    implementation(libs.play.services.base)
     implementation(libs.commonmark)
     implementation(libs.commonmark.ext.gfm.tables)
     implementation(libs.commonmark.ext.gfm.strikethrough)
