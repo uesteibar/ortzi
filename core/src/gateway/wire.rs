@@ -911,6 +911,13 @@ impl Transcript {
         self.rows.iter().find_map(|row| row.row_id)
     }
 
+    /// Puts the page of the rows before its own in front of them.
+    pub fn prepend(&mut self, older: Transcript) {
+        let newer = std::mem::replace(&mut self.rows, older.rows);
+        self.rows.extend(newer);
+        self.next_cursor = older.next_cursor;
+    }
+
     /// The terminal calls of its tool rows.
     pub fn calls(&self) -> impl Iterator<Item = Call> {
         let tools = self.rows.iter().filter(|row| row.role == TOOL);

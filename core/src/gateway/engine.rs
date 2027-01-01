@@ -50,7 +50,8 @@ const USAGE_PATH: &str = "api/analytics/models";
 const USAGE_DAYS: &str = "90";
 /// The rows that an opened conversation starts with, and that each older page adds.
 const NEWEST_ROWS: u32 = 200;
-/// The most pages of older rows that one ask reads, while they show nothing above the chat.
+/// The most pages of older rows that one ask reads: while they show nothing above the chat, or
+/// while an ended turn is not all in the newest rows.
 const OLDER_PAGES: u32 = 25;
 /// The rows that show first: some screens of them, a fraction of the whole page to send.
 const FIRST_ROWS: u32 = 40;
@@ -315,6 +316,8 @@ enum Note {
     Marked(String, u64, ReadState),
     /// A conversation's rows, whether they are a whole page, and when they were asked for.
     Read(String, bool, Instant, Result<Transcript, LinkError>),
+    /// The rows before a newest page that waits for them, and how many more pages may follow.
+    ReadBack(Box<Newest>, u32, Result<Transcript, LinkError>),
     /// The rows before the held ones: the conversation, the cursor that they were read from, how
     /// many more pages may be read on, and the page.
     Older(String, String, u32, Result<Transcript, LinkError>),
@@ -1201,6 +1204,14 @@ impl Gateway {
     }
 }
 
+/// The newest rows of a conversation, as they were asked for at `asked`.
+struct Newest {
+    id: String,
+    whole: bool,
+    asked: Instant,
+    page: Transcript,
+}
+
 /// Reads the rows before `cursor`. `left`: how many more pages may follow it.
 fn read_older(gateway: Gateway, profile: String, id: String, cursor: String, left: u32) {
     tokio::spawn(async move {
@@ -1348,6 +1359,9 @@ pub(crate) struct Engine {
     catalogs: catalogs::Catalogs,
     /// The conversations that were opened or acted on: a new connection takes them up again.
     followed: HashSet<String>,
+    /// The conversations whose newest rows wait for the rows before them, and whether newer rows
+    /// were asked for meanwhile.
+    reading_back: HashMap<String, bool>,
     /// The conversations that are being taken up, with the events that arrived meanwhile and
     /// when each did.
     joining: HashMap<String, Vec<(Instant, Event)>>,
@@ -1417,6 +1431,7 @@ impl Engine {
             ticked_ms: None,
             attached: HashMap::new(),
             followed: HashSet::new(),
+            reading_back: HashMap::new(),
             joining: HashMap::new(),
             unnamed: Vec::new(),
             in_line: HashMap::new(),
@@ -2482,6 +2497,44 @@ impl Engine {
         (gateway.cloned(), profile)
     }
 
+    /// Takes the newest rows of a conversation. Where they are not enough by themselves, the rows
+    /// before them are read first, `left` pages at most, and all are taken at once.
+    fn take_newest(&mut self, core: &OrtziCore, gateway: &Gateway, newest: Box<Newest>, left: u32) {
+        let (short, profile) = {
+            let sessions = self.sessions();
+            let short = sessions.short_of(&newest.id, &newest.page, newest.asked);
+            (short, sessions.profile(&newest.id).map(str::to_string))
+        };
+        if let (Some(cursor), Some(profile)) = (short.filter(|_| left > 0), profile) {
+            self.reading_back.entry(newest.id.clone()).or_default();
+            let gateway = gateway.clone();
+            tokio::spawn(async move {
+                let older = gateway.older(&profile, &newest.id, &cursor).await;
+                gateway.note(Note::ReadBack(newest, left - 1, older));
+            });
+            return;
+        }
+        let Newest {
+            id,
+            whole,
+            asked,
+            page,
+        } = *newest;
+        core.update(|world, is_open, _| {
+            let mut sessions = self.sessions();
+            sessions.apply_page(world, &id, page, whole, asked, is_open);
+            sessions.settle(world, &id, asked);
+        });
+        if self.reading_back.remove(&id) == Some(true) {
+            self.read(gateway, id);
+        }
+    }
+
+    /// The rows asked for at `asked` could not be read.
+    fn give_up_rows(&self, core: &OrtziCore, id: &str, asked: Instant) {
+        core.update(|world, _, _| self.sessions().settle(world, id, asked));
+    }
+
     fn read(&self, gateway: &Gateway, conversation_id: String) {
         let profile = self
             .sessions()
@@ -2729,15 +2782,36 @@ impl Engine {
                     }
                 }
             }
-            Note::Read(id, whole, asked, page) => {
-                core.update(|world, is_open, _| {
-                    let mut sessions = self.sessions();
-                    if let Ok(page) = page {
-                        sessions.apply_page(world, &id, page, whole, asked, is_open);
+            Note::Read(id, whole, asked, Ok(page)) => {
+                let waits = self.sessions().short_of(&id, &page, asked).is_some();
+                match self.reading_back.get_mut(&id) {
+                    // One read back at a time: the rows are read again when it is done.
+                    Some(again) if waits => *again = true,
+                    _ => {
+                        let newest = Newest {
+                            id,
+                            whole,
+                            asked,
+                            page,
+                        };
+                        self.take_newest(core, gateway, Box::new(newest), OLDER_PAGES);
                     }
-                    sessions.settle(world, &id, asked);
-                });
+                }
             }
+            Note::Read(id, _, asked, Err(_)) => self.give_up_rows(core, &id, asked),
+            Note::ReadBack(mut newest, left, older) => match older {
+                Ok(older) => {
+                    newest.page.prepend(older);
+                    self.take_newest(core, gateway, newest, left);
+                }
+                // The page by itself is not taken: what is on the screen stays.
+                Err(_) => {
+                    self.give_up_rows(core, &newest.id, newest.asked);
+                    if self.reading_back.remove(&newest.id) == Some(true) {
+                        self.read(gateway, newest.id);
+                    }
+                }
+            },
             Note::Said(found) => self.found_messages(core, gateway, found),
             Note::SaidRead(number, hits) => {
                 core.update(|world, _, _| world.said.add(number, hits, true));

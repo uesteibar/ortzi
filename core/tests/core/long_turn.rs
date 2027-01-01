@@ -180,28 +180,21 @@ fn scroll_to_the_top(harness: &Harness, steers: &[&str], after_one: u32) {
 #[test]
 fn a_turn_sent_from_here_reads_in_order_once_while_it_runs_and_after_it_ends() {
     let gateway = FakeGateway::start(state(ID));
-    let (harness, submission) = sent(&gateway);
-    say(&gateway, &[tool()]);
-    say(&gateway, &message(1, "Halfway."));
-    say(&gateway, &[tool(), streams(2, "Nearly there.")]);
-    let running = [
-        "user: Earlier.",
-        "reply: Done earlier.",
-        "user: Go.",
-        "reply: Starting.",
-        "reply: Halfway.",
-        "replying: Nearly there.",
-    ];
-    reads(&harness, &running);
+    let (harness, submission) = nearly_over(&gateway);
 
     store(&gateway, ended_rows(&submission, &[]));
+    gateway.arrived();
     say(&gateway, &message(3, "All done."));
     complete(&gateway, &submission, &[PROMPT]);
 
-    reads(&harness, &NEWEST);
-    // What opens the chat now reads the same.
-    reads(&opened(&gateway, ID), &NEWEST);
-    scroll_to_the_top(&harness, &[], 397);
+    shows(&harness, &over(&[]));
+    assert!(!harness.conversation(ID).has_older);
+    // The newest page, and the two before it.
+    assert_eq!(gateway.calls("session.transcript"), 3);
+    // What opens the chat from now on reads the newest page alone.
+    let later = opened(&gateway, ID);
+    reads(&later, &NEWEST);
+    scroll_to_the_top(&later, &[], 397);
 }
 
 #[test]
@@ -236,6 +229,9 @@ fn steers_of_a_long_turn_show_once_after_it_ends() {
     say(&gateway, &message(2, "All done."));
     complete(&gateway, &submission, &[PROMPT, 800, 801]);
 
+    // The steers stand where the gateway stored them.
+    shows(&harness, &over(&["steer: Early.", "steer: Late."]));
+    let later = opened(&gateway, ID);
     let newest = [
         "reply: Nearly there.",
         "steer: Early.",
@@ -243,8 +239,8 @@ fn steers_of_a_long_turn_show_once_after_it_ends() {
         "worked: 196",
         "reply: All done.",
     ];
-    reads(&harness, &newest);
-    scroll_to_the_top(&harness, &["Early.", "Late."], 395);
+    reads(&later, &newest);
+    scroll_to_the_top(&later, &["Early.", "Late."], 395);
 }
 
 /// A redirect that ends a reply is stored where it was sent, as any other message.
@@ -260,7 +256,9 @@ fn an_early_steer_that_is_stored_before_the_held_rows_is_not_called_unsent() {
     store(&gateway, rows);
     complete(&gateway, &submission, &[PROMPT, 12]);
 
-    reads(&harness, &NEWEST);
+    let mut lines = over(&[]);
+    lines.insert(4, "steer: Early.".into());
+    shows(&harness, &lines);
 }
 
 #[test]
@@ -283,10 +281,11 @@ fn the_receipt_of_an_answer_stays_in_its_place_after_a_long_turn_ends() {
 
     wait_for("the receipt after the last message before it", || {
         let lines = transcript(&harness.conversation(ID));
-        lines.len() == 4
-            && lines[0] == "reply: Nearly there."
-            && lines[1].starts_with("receipt: ")
-            && lines[3] == "reply: All done."
+        let at = lines.iter().position(|line| line.starts_with("receipt: "));
+        lines.len() == 9
+            && at.is_some_and(|at| {
+                lines[at - 1] == "reply: Nearly there." && lines[at + 2] == "reply: All done."
+            })
     });
 }
 
@@ -317,12 +316,7 @@ fn a_chat_opened_while_a_long_turn_runs_reads_the_same_once_it_ends() {
     store(&gateway, ended_rows(&submission, &[]));
     complete(&gateway, &submission, &[PROMPT]);
 
-    // One step more than the newest page: the page moved on by one row, and that step is held.
-    reads(
-        &harness,
-        &["reply: Nearly there.", "worked: 199", "reply: All done."],
-    );
-    scroll_to_the_top(&harness, &[], 398);
+    shows(&harness, &over(&[]));
 }
 
 #[test]
@@ -372,8 +366,7 @@ fn a_long_turn_of_another_client_reads_in_order_also_when_its_rows_are_read() {
     store(&gateway, ended_rows(&submission, &[]));
     complete(&gateway, &submission, &[PROMPT]);
 
-    reads(&harness, &NEWEST);
-    scroll_to_the_top(&harness, &[], 397);
+    shows(&harness, &over(&[]));
 }
 
 #[test]
@@ -536,4 +529,201 @@ fn a_shorter_read_of_a_long_turn_keeps_the_steps_and_the_place_that_are_held() {
     ];
     up.extend(["user: Next.", "reply: Sure."]);
     reads(&harness, &up);
+}
+
+/// The whole chat once the long turn is over: what showed while it ran still shows.
+fn over(between: &[&str]) -> Vec<String> {
+    let mut lines: Vec<String> = ALL.iter().map(|line| line.to_string()).collect();
+    lines.extend(between.iter().map(|line| line.to_string()));
+    lines.extend(["worked: 503".into(), "reply: All done.".into()]);
+    lines
+}
+
+fn shows(harness: &Harness, lines: &[String]) {
+    let lines: Vec<&str> = lines.iter().map(String::as_str).collect();
+    wait_for_lines(harness, ID, &lines);
+}
+
+/// The sender of a long turn that has said all but its last message.
+fn nearly_over(gateway: &FakeGateway) -> (Harness, Value) {
+    let (harness, submission) = sent(gateway);
+    say(gateway, &[tool()]);
+    say(gateway, &message(1, "Halfway."));
+    say(gateway, &[tool(), streams(2, "Nearly there.")]);
+    reads(
+        &harness,
+        &[
+            "user: Earlier.",
+            "reply: Done earlier.",
+            "user: Go.",
+            "reply: Starting.",
+            "reply: Halfway.",
+            "replying: Nearly there.",
+        ],
+    );
+    (harness, submission)
+}
+
+/// The turn ends, and the gateway keeps its answers to the reads of rows.
+fn ends_with_reads_held(gateway: &FakeGateway, submission: &Value) {
+    store(gateway, ended_rows(submission, &[]));
+    gateway.state.lock().unwrap().holding = vec!["session.transcript".into()];
+    gateway.arrived();
+    say(gateway, &message(3, "All done."));
+    complete(gateway, submission, &[PROMPT]);
+}
+
+/// The read of the newest page has arrived, and its answer is held.
+fn newest_page_is_asked(gateway: &FakeGateway) {
+    assert_eq!(gateway.called("session.transcript")["cursor"], Value::Null);
+    let held = || !gateway.state.lock().unwrap().held.is_empty();
+    wait_for("its held answer", held);
+}
+
+/// The newest page is answered, and the read of the rows before it is on its way.
+fn newest_page_is_here(gateway: &FakeGateway) {
+    newest_page_is_asked(gateway);
+    gateway.let_go(false);
+    assert!(gateway.called("session.transcript")["cursor"].is_string());
+}
+
+/// What the sender shows from the end of the turn until its rows are here. The last message of an
+/// ended turn counts as one that still streams until then.
+const ENDED_LIVE: [&str; 7] = [
+    "user: Earlier.",
+    "reply: Done earlier.",
+    "user: Go.",
+    "reply: Starting.",
+    "reply: Halfway.",
+    "reply: Nearly there.",
+    "replying: All done.",
+];
+
+#[test]
+fn nothing_leaves_the_screen_while_the_rows_of_an_ended_long_turn_are_read() {
+    let gateway = FakeGateway::start(state(ID));
+    let (harness, submission) = nearly_over(&gateway);
+    ends_with_reads_held(&gateway, &submission);
+    reads(&harness, &ENDED_LIVE);
+    newest_page_is_here(&gateway);
+    // The newest page is here and is not shown without the rows before it.
+    wait_for_listing(&gateway);
+    assert_eq!(transcript(&harness.conversation(ID)), ENDED_LIVE);
+
+    gateway.release();
+    shows(&harness, &over(&[]));
+}
+
+#[test]
+fn a_failed_read_of_the_rows_of_an_ended_long_turn_takes_nothing_away() {
+    let gateway = FakeGateway::start(state(ID));
+    let (harness, submission) = nearly_over(&gateway);
+    ends_with_reads_held(&gateway, &submission);
+    newest_page_is_asked(&gateway);
+    let refused = [("session.transcript".to_string(), "no".to_string())];
+    gateway.state.lock().unwrap().refusals = refused.into();
+    gateway.release();
+    assert!(gateway.called("session.transcript")["cursor"].is_string());
+
+    // The turn is not known to grow any more, and shows what it showed.
+    let mut kept = ENDED_LIVE.to_vec();
+    kept[6] = "reply: All done.";
+    reads(&harness, &kept);
+    // Nor does the next message take it away.
+    harness.core.send(ID.into(), "Next.".into(), None).unwrap();
+    gateway.called("prompt.submit");
+    kept.push("user: Next.");
+    reads(&harness, &kept);
+
+    // The next read of the rows gets there.
+    gateway.state.lock().unwrap().refusals.clear();
+    reconnect(&gateway, json!({"events": []}));
+    let mut lines = over(&[]);
+    lines.push("user: Next.".into());
+    shows(&harness, &lines);
+}
+
+#[test]
+fn a_connection_that_drops_while_the_rows_of_a_long_turn_are_read_takes_nothing_away() {
+    let gateway = FakeGateway::start(state(ID));
+    let (harness, submission) = nearly_over(&gateway);
+    ends_with_reads_held(&gateway, &submission);
+    newest_page_is_here(&gateway);
+
+    gateway.state.lock().unwrap().holding.clear();
+    let lines = || transcript(&harness.conversation(ID));
+    let mut seen = vec![lines()];
+    gateway.drop_clients();
+    wait_for("the rows of the turn", || {
+        let now = lines();
+        if seen.last() != Some(&now) {
+            seen.push(now);
+        }
+        seen.last() == Some(&over(&[]))
+    });
+    // At no time did a message that had shown go away.
+    for now in seen {
+        let there = |line: &str| now.iter().any(|l| l.replace("replying", "reply") == line);
+        let stayed = ENDED_LIVE
+            .iter()
+            .all(|line| there(&line.replace("replying", "reply")));
+        assert!(stayed, "something left the screen: {now:#?}");
+    }
+}
+
+#[test]
+fn a_turn_whose_end_was_lost_is_read_back_to_its_message() {
+    let gateway = FakeGateway::start(state(ID));
+    let (harness, submission) = taken_up(&gateway);
+    reads(&harness, &["user: Go.", "reply: Nearly there."]);
+    store(&gateway, ended_rows(&submission, &[]));
+    {
+        let mut state = gateway.state.lock().unwrap();
+        let resumed = json!({"session_id": ID, "running": false, "pending": [],
+            "replay_epoch": EPOCH});
+        let lost = json!({"events": [], "truncated": true, "snapshot_required": true});
+        state.answers.insert("session.resume".into(), resumed);
+        state.answers.insert("session.events.since".into(), lost);
+    }
+    gateway.drop_clients();
+
+    shows(&harness, &over(&[]));
+}
+
+#[test]
+fn a_turn_that_fits_in_a_page_is_read_once_when_it_ends() {
+    let gateway = FakeGateway::start(state(ID));
+    let (harness, submission) = sent(&gateway);
+    let mut rows = running_rows(&submission, 3);
+    rows.push(row(FINAL, "assistant", "All done."));
+    store(&gateway, rows);
+    gateway.arrived();
+    say(&gateway, &message(3, "All done."));
+    complete(&gateway, &submission, &[PROMPT]);
+
+    wait_for("the stored rows", || {
+        let lines = transcript(&harness.conversation(ID));
+        lines.contains(&"worked: 9".to_string())
+    });
+    wait_for_listing(&gateway);
+    assert_eq!(gateway.calls("session.transcript"), 1);
+}
+
+/// A turn can have more rows than it is worth reading at once.
+#[test]
+fn the_rows_of_a_very_long_turn_are_read_back_25_pages_at_most() {
+    let gateway = FakeGateway::start(state(ID));
+    let (harness, submission) = sent(&gateway);
+    let mut rows = earlier();
+    rows.push(asked(PROMPT, "Go.", submission.as_str().unwrap()));
+    rows.extend(tools(0, 5_400));
+    rows.push(row(FINAL, "assistant", "All done."));
+    store(&gateway, rows);
+    gateway.arrived();
+    say(&gateway, &message(3, "All done."));
+    complete(&gateway, &submission, &[PROMPT]);
+
+    wait_for("the stored rows", || harness.conversation(ID).has_older);
+    wait_for_listing(&gateway);
+    assert_eq!(gateway.calls("session.transcript"), 26);
 }

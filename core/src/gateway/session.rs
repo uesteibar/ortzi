@@ -664,6 +664,42 @@ impl Thread {
         self.rows.keys().next_back().copied().unwrap_or(0)
     }
 
+    /// Whether taking this newest page by itself would take off the screen something of a turn
+    /// that is over: its own message and replies, or held rows that the page does not reach.
+    fn would_lose(&self, page: &Transcript) -> bool {
+        let over = |t: &&Turn| {
+            let seen = t.started || t.final_row.is_some();
+            seen && (t.ended.is_some() || t.over) && t.ran.is_none()
+        };
+        let mut over = self.turns.iter().filter(over).peekable();
+        if over.peek().is_none() {
+            return false;
+        }
+        let first = page.first_row_id().unwrap_or(i64::MAX);
+        let reaches = self.rows.range(first..).next().is_some();
+        if !reaches && !self.rows.is_empty() {
+            return true;
+        }
+        let rows = page.rows.iter();
+        let rows: BTreeMap<i64, Row> = rows
+            .filter_map(|row| Some((row.row_id?, row.clone())))
+            .collect();
+        let begins = |(id, row): (&i64, &Row)| map::begins_turn(*id, row, true, &self.kept);
+        over.any(|turn| {
+            let found = map::message_row(&rows, &turn.sent(), &self.kept).is_some();
+            // Whether these rows reach the end of the turn, which then takes its place.
+            let takes = match turn.final_row {
+                Some(row) => row >= first,
+                None => found || turn.row.is_some() || !rows.iter().any(begins),
+            };
+            let has_message = match turn.row {
+                Some(row) => row >= first || (reaches && self.rows.contains_key(&row)),
+                None => found || (reaches && self.message_row(turn).is_some()),
+            };
+            takes && !has_message
+        })
+    }
+
     /// What the rows hold of the reply of a turn.
     fn saved(&self, turn: &Turn) -> Vec<map::Stored<'_>> {
         let own = self.begins_at(turn);
@@ -816,9 +852,12 @@ impl Thread {
         self.kept.keep_ran(after, &turn);
     }
 
-    /// The turns that will get no more make room for a new one.
+    /// The turns that will get no more make room for a new one. One that the gateway has stored
+    /// rows of, which are still to be read, stays: only they can take its place.
     fn retire_the_over(&mut self) {
-        while let Some(index) = self.turns.iter().position(|t| !t.live()) {
+        let newest = self.newest_held();
+        let owed = |t: &Turn| t.final_row.is_some_and(|row| row > newest);
+        while let Some(index) = self.turns.iter().position(|t| !t.live() && !owed(t)) {
             self.retire(index);
         }
     }
@@ -1799,6 +1838,17 @@ impl Sessions {
         thread.find_his_files();
         self.compose(world, id);
         more && top(world) == was
+    }
+
+    /// The cursor of the rows before a newest page, where the page is to be taken only with them:
+    /// by itself it would take something of an ended turn off the screen.
+    pub fn short_of(&self, id: &str, page: &Transcript, asked: Instant) -> Option<String> {
+        let thread = self.threads.get(id)?;
+        let cursor = page.next_cursor.as_ref().filter(|_| page.reset)?;
+        // Such a page is not taken at all.
+        let stale = thread.paged.is_some_and(|newest| newest > asked)
+            || thread.released.is_some_and(|(at, _)| asked < at);
+        (!stale && thread.would_lose(page)).then(|| cursor.clone())
     }
 
     /// The newest rows of a conversation, as they were asked for at `asked`. A `whole` page is as
