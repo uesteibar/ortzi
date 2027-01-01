@@ -159,6 +159,10 @@ internal class Shown<T : Any>(val value: T, val gone: Animatable<Float, *>?)
 
 private class Keep<T : Any>(var last: T?) {
     var gone: Animatable<Float, *>? = null
+
+    fun beginGoing() {
+        gone = Animatable(0f)
+    }
 }
 
 /**
@@ -176,7 +180,7 @@ internal fun <T : Any> rememberLeaving(now: T?, key: Any?, ms: Int): Shown<T>? {
     } else if (still) {
         keep.last = null
     } else if (keep.last != null && keep.gone == null) {
-        keep.gone = Animatable(0f)
+        keep.beginGoing()
     }
     val gone = keep.gone
     LaunchedEffect(gone) {
@@ -194,9 +198,15 @@ internal fun <T : Any> rememberLeaving(now: T?, key: Any?, ms: Int): Shown<T>? {
 internal class Arrivals(items: List<Item>) {
     private val known = items.mapTo(mutableSetOf()) { it.id }
     private val toPlay = mutableMapOf<String, Move>()
+    private var seen = items
 
-    /** Takes the rows that are new since the last look: [moveOf] says how each moves, if at all. */
+    /**
+     * Takes the rows that are new since the last look, at each draw: [moveOf] says how each moves, if
+     * at all. The same list is looked at only once.
+     */
     fun see(items: List<Item>, moveOf: (Item) -> Move?) {
+        if (items === seen) return
+        seen = items
         for (item in items) {
             if (!known.add(item.id)) continue
             moveOf(item)?.let { toPlay[item.id] = it }

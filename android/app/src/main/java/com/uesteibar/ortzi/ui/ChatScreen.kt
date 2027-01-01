@@ -192,16 +192,14 @@ fun ChatScreen(
     val shownStatus = rememberLeaving(liveStatus, conversation.id, OrtziMotion.CHANGE_MS)
     val status = shownStatus?.value
     val arrivals = remember(conversation.id) { Arrivals(conversation.items) }
-    remember(conversation.items) {
-        arrivals.see(conversation.items) { item ->
-            when {
-                state.settledItemIds.remove(item.id) -> Move.Settled
-                item.id !in conversation.came -> null
-                item.body is ItemBody.User -> Move.Sent
-                item.body is ItemBody.Receipt -> Move.Receipt
-                item.body is ItemBody.Worked -> Move.Worked
-                else -> null
-            }
+    arrivals.see(conversation.items) { item ->
+        when {
+            state.settledItemIds.remove(item.id) -> Move.Settled
+            item.id !in conversation.came -> null
+            item.body is ItemBody.User -> Move.Sent
+            item.body is ItemBody.Receipt -> Move.Receipt
+            item.body is ItemBody.Worked -> Move.Worked
+            else -> null
         }
     }
     val pendingSends = state.pendingSendsForConversation(conversation.id)
