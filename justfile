@@ -162,7 +162,7 @@ android-lib kind="dev":
     cargo ndk -t arm64-v8a -t x86_64 -o android/app/src/main/jniLibs build -p ortzi-core --locked --release
     cargo build --workspace --lib --locked
     cargo run -q --locked --features ortzi-core/bindgen --bin uniffi-bindgen -- \
-        generate --library "${CARGO_TARGET_DIR:-target}/debug/libortzi_core.so" \
+        generate --library "${CARGO_TARGET_DIR:-target}/debug/libortzi_core.{{ if os() == "macos" { "dylib" } else { "so" } }}" \
         --language kotlin --no-format --out-dir android/app/src/generated/kotlin
 
 # Android debug APK (android/app/build/outputs/apk/debug/app-debug.apk). Not part of verify.
