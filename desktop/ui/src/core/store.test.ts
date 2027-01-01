@@ -117,6 +117,45 @@ function opened(items: Item[]) {
 const markdownOf = (item: Item | undefined) =>
   item?.body.type === 'reply' ? item.body.markdown : undefined;
 
+describe('replies that come in', () => {
+  const words = 'reply '.repeat(500);
+  const done = (id: string): Item => {
+    const held = reply(id, words);
+    return { ...held, body: { ...held.body, streaming: false } as Item['body'] };
+  };
+  /** How many characters of an item of the open conversation show, or `null` for all. */
+  const shown = (core: ReturnType<typeof fakeCore>, at = 0) =>
+    core.store.reveals.at(core.store.getState().conversation!.items[at]!, false)?.shown ?? null;
+
+  it('reveals one that came whole and ended before a frame was drawn', () => {
+    const core = opened([]);
+
+    core.push(patch(2, { type: 'itemAdded', item: reply('i1', 'reply ') }));
+    core.push(patch(3, { type: 'textAppended', itemId: 'i1', text: words }));
+    core.push(patch(4, { type: 'itemReplaced', item: done('i1') }));
+
+    expect(shown(core)).toBeLessThan(100);
+  });
+
+  it('reveals from the start one that streams when its chat opens, and no history', () => {
+    const core = opened([done('i1'), reply('i2', words)]);
+
+    expect(shown(core, 0)).toBeNull();
+    expect(shown(core, 1)).toBeLessThan(100);
+  });
+
+  it('shows whole what ended in a chat that he left', () => {
+    const core = opened([reply('i1', words)]);
+
+    core.store.open('b');
+    core.push({ event: 'conversation', payload: conversation('b', []) });
+    core.store.open('a');
+    core.push({ event: 'conversation', payload: conversation('a', [done('i1')], 2) });
+
+    expect(shown(core)).toBeNull();
+  });
+});
+
 describe('patches', () => {
   it('tells the screen once, with the next frame, of patches that come in a row', () => {
     const frames: (() => void)[] = [];
