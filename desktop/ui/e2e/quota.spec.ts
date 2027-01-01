@@ -217,17 +217,23 @@ test('bots are shown by their faces, and a press on them names them', async ({ a
   await expect(faces('Codex, Work')).toHaveCount(0);
   await expect(block(app, 'Codex, Work').getByRole('heading')).toHaveText('CodexWork');
 
-  // 18 px, each 5 px over the one before.
-  const [first, second] = [await box(pictures(SHARED).nth(0)), await box(pictures(SHARED).nth(1))];
-  expect([first.width, first.height, second.x - first.x]).toEqual([18, 18, 13]);
+  // 18 px, each 5 px over the one before. The panel may still be sliding in, so boxes that are
+  // compared are read at one moment: between two reads it moves.
+  const [first, second] = await pictures(SHARED).evaluateAll((all) =>
+    all.map((face) => face.getBoundingClientRect().toJSON() as DOMRect),
+  );
+  expect([first!.width, first!.height, second!.x - first!.x]).toEqual([18, 18, 13]);
 
   const names = block(app, SHARED).getByText(SHARERS, { exact: true });
   await expect(names).toHaveCount(0);
   await faces(SHARED).click();
   await expect(names).toBeVisible();
   await expect(faces(SHARED)).toHaveAttribute('aria-expanded', 'true');
-  const heading = await box(block(app, SHARED).getByRole('heading'));
-  expect((await box(names)).y).toBeGreaterThanOrEqual(heading.y + heading.height);
+  const under = await block(app, SHARED).evaluate((section) => {
+    const edge = (at: string) => section.querySelector(at)!.getBoundingClientRect();
+    return edge('.q-names').top - edge('h3').bottom;
+  });
+  expect(under).toBeGreaterThanOrEqual(0);
   await expectOnTop(app);
   await faces(SHARED).click();
   await expect(names).toHaveCount(0);
