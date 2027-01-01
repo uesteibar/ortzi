@@ -1,5 +1,5 @@
 // A card of every kind that the gateway can put to him. The fixture brings each on a message.
-import type { Page } from '@playwright/test';
+import type { Locator, Page } from '@playwright/test';
 import { botRow, expect, expectCalm, test } from './harness';
 
 const VALUE = 'made-up-7f3a';
@@ -16,6 +16,9 @@ async function ask(app: Page, what: string) {
   await expect(card(app)).toBeVisible();
   return card(app);
 }
+
+/** What answers the card: the button of its title is apart. */
+const answers = (asked: Locator) => asked.locator('.req-body').getByRole('button');
 
 /** The words of an element that its box cuts. */
 const cut = (app: Page) =>
@@ -90,8 +93,7 @@ test('a login is saved when it has a name and a password', async ({ app }) => {
 /** The choices of the card are rows: one under another, as wide as each other. */
 async function expectRows(app: Page) {
   // Read at one moment: the sessions column may still slide.
-  const [above, below] = await card(app)
-    .getByRole('button')
+  const [above, below] = await answers(card(app))
     .evaluateAll((all) => all.map((node) => node.getBoundingClientRect().toJSON() as DOMRect));
   expect(below!.top).toBeGreaterThanOrEqual(above!.bottom);
   expect([below!.left, below!.width]).toEqual([above!.left, above!.width]);
@@ -99,7 +101,7 @@ async function expectRows(app: Page) {
 
 test('each choice is a row, and a long one wraps', async ({ app }) => {
   const asked = await ask(app, 'long');
-  const choices = asked.getByRole('button');
+  const choices = answers(asked);
   await expect(choices).toHaveCount(2);
   expect(await cut(app)).toEqual([]);
   await expectRows(app);
@@ -201,12 +203,12 @@ test('an approval offers only what the gateway takes', async ({ app }) => {
   const asked = await ask(app, 'edit');
   await expect(asked.getByRole('heading')).toHaveText('Civic wants to edit a file');
   await expect(asked).toContainText('+ Ask before a release and before a tag.');
-  await expect(asked.getByRole('button')).toHaveText([/^Allow once/, 'Deny']);
+  await expect(answers(asked)).toHaveText([/^Allow once/, 'Deny']);
 });
 
 test('what cannot be shown says where to answer it, and offers nothing', async ({ app }) => {
   const asked = await ask(app, 'other');
   await expect(asked.getByRole('heading')).toHaveText('Civic is waiting for you');
   await expect(asked).toContainText('Ortzi cannot show this request. Answer it in the official app.');
-  await expect(asked.getByRole('button')).toHaveCount(0);
+  await expect(answers(asked)).toHaveCount(0);
 });

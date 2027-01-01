@@ -427,20 +427,35 @@ button:disabled.gplus { cursor: default; }
 .coreerr { padding: 0 6px; color: var(--bad); font-size: 12.5px; }
 
 /* A request: a grey tray, the title and the sign on top, a white sheet, then what answers it. The
-   sheet scrolls when the card is tall, and so does a very long title. */
-.req { max-height: 60vh; padding: 12px; display: flex; flex-direction: column; gap: 10px; border-radius: var(--r4); background: var(--tray); }
+   sheet scrolls when the card is tall, and so does a very long title. A press on the top row folds
+   the card to that row. */
+.req { max-height: 60vh; padding: 12px; display: flex; flex-direction: column; border-radius: var(--r4); background: var(--tray); transition: min-height .22s var(--out); }
 .req > * { flex: none; }
 /* How far it gives way: one line of title, a line of the sheet and the buttons. */
 .req:has(.req-sheet) { min-height: 95px; }
 .req:has(.req-sheet):has(.req-act) { min-height: 137px; }
 .req:has(.req-sheet):has(form) { min-height: 177px; }
 .req > .req-h { flex: 0 1 auto; min-height: 21px; max-height: 30vh; display: flex; gap: 10px; padding: 1px 4px 0; }
+.req > .req-h:has(button:focus-visible) { outline: 2px solid var(--focus); border-radius: var(--r1); }
+.req-h h2 > button { display: block; width: 100%; text-align: left; color: inherit; font: inherit; outline: 0; }
+.req-h > .lucide { flex: none; margin: 2px -2px 0; color: var(--ink3); transition: rotate .2s var(--out); }
 .req-t { flex: 1 1 auto; min-width: 0; min-height: 0; display: flex; flex-direction: column; }
 .req-h h2 { flex: 1 1 auto; min-width: 0; overflow-y: auto; scrollbar-width: thin; font-size: 14px; font-weight: 600; line-height: 20px; overflow-wrap: anywhere; }
 .req-h .mk { margin-top: 3px; }
 .req-w { flex: none; color: var(--ink3); font-size: 12px; line-height: 20px; }
-.req > .req-sheet { flex: 0 1 auto; min-height: 40px; overflow-y: auto; padding: 11px 14px; border-radius: 11px; background: var(--bg); scrollbar-width: thin; }
-.req > .req-list { padding: 0; }
+/* What the fold hides. It clips 4 px outside the content, so that a focus ring is whole. */
+.req > .req-fold { flex: 0 1 auto; min-height: 0; display: grid; grid-template-rows: minmax(0, 1fr); margin: 0 -4px -4px; overflow: hidden; transition: grid-template-rows .22s var(--out), margin .22s var(--out), opacity .18s var(--out); }
+.req-body { min-height: 0; display: flex; flex-direction: column; gap: 10px; padding: 10px 4px 4px; }
+.req-body > * { flex: none; }
+.req-body > .req-sheet { flex: 0 1 auto; min-height: 40px; overflow-y: auto; padding: 11px 14px; border-radius: 11px; background: var(--bg); scrollbar-width: thin; }
+.req-body > .req-list { padding: 0; }
+.foot .req[data-folded] { min-height: 0; }
+.req[data-folded] > .req-h { padding-bottom: 1px; }
+.req[data-folded] .req-h h2 { overflow: hidden; }
+.req[data-folded] .req-h h2 > button { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.req[data-folded] > .req-h > .lucide { rotate: 180deg; }
+/* Only on the way in: what opens is there at once, and its field can take the cursor. */
+.req[data-folded] > .req-fold { grid-template-rows: minmax(0, 0fr); margin-bottom: 0; opacity: 0; visibility: hidden; transition: grid-template-rows .22s var(--out), margin .22s var(--out), opacity .18s var(--out), visibility .22s; }
 .req-cmd { font-family: var(--mono); font-size: 12.5px; line-height: 1.6; white-space: pre-wrap; overflow-wrap: anywhere; }
 .req-why { color: var(--ink2); font-size: 13px; }
 .req-cmd + .req-why { margin-top: 5px; }
