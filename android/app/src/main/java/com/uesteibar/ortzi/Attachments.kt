@@ -100,7 +100,9 @@ data class AttachmentMetadata(
 )
 
 sealed interface AttachmentReadResult {
-    data class Ready(val bytes: ByteArray) : AttachmentReadResult
+    /** [name] and [mimeType] are given where the bytes are not the file as it was picked. */
+    data class Ready(val bytes: ByteArray, val name: String? = null, val mimeType: String? = null) :
+        AttachmentReadResult
     data class TooLarge(val name: String) : AttachmentReadResult
     data class Failed(val reason: String) : AttachmentReadResult
 }
@@ -118,6 +120,7 @@ data class PickedAttachment(
     val sizeBytes: Long?,
     val isImage: Boolean,
     val thumbnail: ImageBitmap? = null,
+    val source: PickSource = PickSource.FILES,
 )
 
 /**
@@ -127,6 +130,11 @@ data class PickedAttachment(
 interface AttachmentReader {
     fun inspect(uriString: String): AttachmentMetadata
     fun readBytes(uriString: String, maxBytes: Long = AttachmentPolicy.MAX_BYTES): AttachmentReadResult
+
+    /** What goes up for [file]: its bytes, or the picture written anew. */
+    fun read(file: PickedAttachment, maxBytes: Long = AttachmentPolicy.MAX_BYTES): AttachmentReadResult =
+        readBytes(file.uriString, maxBytes)
+
     fun decodeThumbnail(uriString: String, maxPx: Int = AttachmentPolicy.THUMBNAIL_MAX_PX): ImageBitmap? = null
 }
 
@@ -185,12 +193,12 @@ object AttachmentValidator {
             if (knownSize != null && knownSize > maxBytes) {
                 return Result.failure(IllegalArgumentException(AttachmentPolicy.tooLargeMessage(file.name)))
             }
-            when (val res = reader.readBytes(file.uriString, maxBytes)) {
+            when (val res = reader.read(file, maxBytes)) {
                 is AttachmentReadResult.Ready -> {
                     encoded.add(
                         AttachmentPolicy.encodeAttachment(
-                            name = file.name,
-                            mimeType = file.mimeType,
+                            name = res.name ?: file.name,
+                            mimeType = res.mimeType ?: file.mimeType,
                             bytes = res.bytes,
                         ),
                     )

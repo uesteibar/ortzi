@@ -68,6 +68,10 @@ data class PendingSend(
  * Pure list transitions for shell-owned pending and failed voice note and attached-file rows.
  */
 object PendingSendList {
+    /** The bytes that a base64 text stands for, without decoding it. */
+    private fun Attachment.byteCount(): Long =
+        dataBase64.length / 4L * 3L - dataBase64.takeLast(2).count { it == '=' }
+
     fun markFailed(
         items: List<PendingSend>,
         id: String,
@@ -90,7 +94,11 @@ object PendingSendList {
     ): List<PendingSend> = items.map { item ->
         val payload = item.payload
         if (item.id == id && payload is PendingSendPayload.Files) {
-            item.copy(payload = payload.copy(encoded = encoded))
+            // A picture that was written anew has another name and size than the one picked.
+            val files = payload.files.zip(encoded) { file, sent ->
+                file.copy(name = sent.name, mimeType = sent.mimeType, sizeBytes = sent.byteCount())
+            }
+            item.copy(payload = payload.copy(files = files, encoded = encoded))
         } else {
             item
         }
