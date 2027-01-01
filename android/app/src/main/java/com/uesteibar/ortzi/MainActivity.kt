@@ -190,6 +190,11 @@ private sealed interface RootScreen {
 
 @Composable
 fun OrtziRoot(state: OrtziState) {
+    // Outside the crossfade: the first real screen comes at once, not faded in from nothing.
+    if (state.sessionMode == SessionMode.Restoring) {
+        Box(Modifier.fillMaxSize().background(OrtziColors.Bg))
+        return
+    }
     val openId = state.openConversationId
     val draft = state.activeDraft
     val allSessions = state.allSessions
