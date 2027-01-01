@@ -108,6 +108,20 @@ class OrtziStartTest {
         assertNotEquals(Looper.getMainLooper().thread, store.readOn)
     }
 
+    /** The main thread is busy with the first screen then: the kept roster does not wait for it. */
+    @Test
+    fun theCoreStartsWhileTheMainThreadIsBusy() {
+        val store = SlowStore(StoredGateway("http://127.0.0.1:1", GatewayAuth.Token("test-token")), patience = 30)
+        val started = start(store)
+        val coreStarted = CountDownLatch(1)
+        started.storedCoreGateForTest = { coreStarted.countDown() }
+
+        rule.runOnUiThread {
+            store.answer.countDown()
+            assertTrue(coreStarted.await(PATIENCE_S, TimeUnit.SECONDS))
+        }
+    }
+
     /** The system's splash stays up until the activity draws its first frame. */
     @Test
     fun theActivityDrawsNothingUntilTheSignInIsReadAndThenHome() {

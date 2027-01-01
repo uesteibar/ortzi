@@ -309,6 +309,7 @@ class OrtziState(
     internal var loadOlderGateForTest: (() -> Unit)? = null
     @Volatile
     internal var stopTaskGateForTest: (() -> Unit)? = null
+    internal var storedCoreGateForTest: (() -> Unit)? = null
     internal var loadOlderCallCountForTest: Int = 0
     internal var observedPatchBatchesForTest: Int = 0
     internal var observedItemsInsertedPatchesForTest: Int = 0
@@ -374,24 +375,7 @@ class OrtziState(
             AndroidVoiceRecorderFactory.cleanupOrphanedFiles(appContext)
         }
         initializeUpdatesOnStartup()
-        restoreStoredGateway()
-    }
-
-    /** The key store is slow, so the sign-in is read on the worker, not in the first frame. */
-    private fun restoreStoredGateway() {
-        if (!credentialsStore.hasStored()) return
-        sessionMode = SessionMode.Restoring
-        // The session begins here: what comes in during the read, a picked file say, is part of it.
-        val gen = ++coreGeneration
-        coreWorker.enqueue {
-            // The splash waits for this read: however it ends, it has to answer.
-            val stored = runCatching { credentialsStore.load() }.getOrNull()
-            postMain {
-                // The demo, a disconnect or a shutdown came first.
-                if (gen != coreGeneration) return@postMain
-                if (stored != null) startStoredGateway(stored, gen) else sessionMode = SessionMode.Disconnected
-            }
-        }
+        startStoredGateway()
     }
 
     /** The core keeps the last roster in the app's private folder, which no backup takes. */
@@ -417,13 +401,26 @@ class OrtziState(
         )
     }
 
-    private fun startStoredGateway(stored: StoredGateway, gen: Long) {
+    private fun startStoredGateway() {
+        if (!credentialsStore.hasStored()) return
+        // The session begins here: what comes in during the read, a picked file say, is part of it.
+        val gen = ++coreGeneration
         val listener = listenerFor(gen)
         val initialPins = pinnedBots
         val initialModelPrefs = loadModelPrefs()
-        sessionMode = SessionMode.Gateway(stored.address)
+        sessionMode = SessionMode.Restoring
+        // The key store is slow, so the sign-in is read on the worker. The core starts from there at
+        // once: the main thread is busy with the first screen, and the kept roster does not wait for it.
         coreWorker.enqueue {
-            if (gen != coreGeneration) return@enqueue
+            // The splash waits for this read: however it ends, it has to answer.
+            val stored = runCatching { credentialsStore.load() }.getOrNull()
+            postMain {
+                // The demo, a disconnect or a shutdown came first.
+                if (gen != coreGeneration) return@postMain
+                sessionMode = if (stored != null) SessionMode.Gateway(stored.address) else SessionMode.Disconnected
+            }
+            if (stored == null || gen != coreGeneration) return@enqueue
+            storedCoreGateForTest?.invoke()
             val created = try {
                 createGatewayCore(listener, stored)
             } catch (_: OrtziException) {
