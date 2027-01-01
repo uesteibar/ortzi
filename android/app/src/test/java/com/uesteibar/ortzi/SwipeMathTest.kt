@@ -41,6 +41,23 @@ class SwipeMathTest {
     }
 
     @Test
+    fun thePointIsPassedAgainOnlyAfterAClearWayBack() {
+        val width = 400f
+        val back = 12f
+        fun passed(before: Boolean, dx: Float) = SwipeMath.isPastArchivePoint(before, dx, width, back)
+
+        assertFalse(passed(false, -159f))
+        assertTrue(passed(false, -160f))
+        // Trembling on the point stays past it.
+        assertTrue(passed(true, -155f))
+        assertTrue(passed(true, -148f))
+        assertFalse(passed(true, -147f))
+        // A swipe to the right archives nothing.
+        assertFalse(passed(false, 300f))
+        assertFalse(passed(true, 300f))
+    }
+
+    @Test
     fun idleSwipeArmsAt40PercentAndFastFlickCommits() {
         val width = 400f
         assertFalse(SwipeMath.isArmed(-159f, width, canSwipeLeft = true))

@@ -152,6 +152,7 @@ fun DraftScreen(
                     .weight(1f)
                     .fillMaxWidth()
                     .verticalScroll(rememberScrollState())
+                    .inColumn(TRANSCRIPT_MARGIN)
                     .padding(horizontal = 24.dp, vertical = 20.dp),
                 verticalArrangement = Arrangement.Center,
             ) {
@@ -225,19 +226,21 @@ fun DraftScreen(
                     key = { idx -> "pending_send_${pendingSends[pendingSends.lastIndex - idx].id}" },
                 ) { idx ->
                     val item = pendingSends[pendingSends.lastIndex - idx]
-                    PendingSendRow(
-                        item = item,
-                        onRetry = { state.retryPendingSend(item.id) },
-                        onDiscard = { state.discardPendingSend(item.id) },
-                    )
+                    Box(modifier = Modifier.inColumn()) {
+                        PendingSendRow(
+                            item = item,
+                            onRetry = { state.retryPendingSend(item.id) },
+                            onDiscard = { state.discardPendingSend(item.id) },
+                        )
+                    }
                 }
             }
         }
 
         Box(
             modifier = Modifier
-                .fillMaxWidth()
-                .padding(start = 12.dp, end = 12.dp, bottom = 6.dp),
+                .inColumn(FOOT_MARGIN)
+                .padding(start = FOOT_MARGIN, end = FOOT_MARGIN, bottom = 6.dp),
         ) {
             val draftVoiceRecording = state.voiceRecording?.takeIf {
                 it.target == VoiceTarget.Draft(placeKey)

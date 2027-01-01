@@ -46,6 +46,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
@@ -278,6 +279,7 @@ private fun Question(state: OrtziState, conversationId: String, request: Request
         onValueChange = { words = it },
         label = "Another answer",
         tag = "question_input",
+        sentences = true,
         onSend = {
             if (words.isNotBlank() && state.answerQuestion(conversationId, request.id, words)) words = ""
         },
@@ -424,7 +426,7 @@ private fun Skip(state: OrtziState, conversationId: String, requestId: String) =
 /**
  * One line of input, in a white box of its own. With [onSend] the box has a round send button. A [masked]
  * field shows dots, and its keyboard learns and suggests nothing. A [plain] one takes a name as he
- * types it.
+ * types it. A field of [sentences] takes his words, and asks for a capital at the start of each.
  */
 @Composable
 private fun CardField(
@@ -434,6 +436,7 @@ private fun CardField(
     tag: String,
     masked: Boolean = false,
     plain: Boolean = false,
+    sentences: Boolean = false,
     onSend: (() -> Unit)? = null,
     onDone: (() -> Unit)? = onSend,
     cursor: Cursor? = null,
@@ -459,6 +462,7 @@ private fun CardField(
                     plain -> KeyboardType.Email
                     else -> KeyboardType.Text
                 },
+                capitalization = if (sentences) KeyboardCapitalization.Sentences else KeyboardCapitalization.Unspecified,
                 autoCorrectEnabled = if (masked || plain) false else null,
                 imeAction = if (onDone == null) ImeAction.Next else ImeAction.Send,
             ),
