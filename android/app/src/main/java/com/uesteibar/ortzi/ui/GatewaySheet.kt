@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Text
@@ -23,6 +24,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.uesteibar.ortzi.ManualUpdateCheckState
+import com.uesteibar.ortzi.R
 import com.uesteibar.ortzi.SessionMode
 import com.uesteibar.ortzi.theme.OrtziColors
 import com.uesteibar.ortzi.theme.OrtziWeights
@@ -32,8 +34,10 @@ fun GatewaySheet(
     mode: SessionMode,
     versionName: String = "",
     selfUpdateEnabled: Boolean = false,
+    notificationsOn: Boolean = false,
     lastRecordingLine: String? = null,
     manualCheckState: ManualUpdateCheckState = ManualUpdateCheckState.Idle,
+    onOpenNotifications: () -> Unit = {},
     onCheckForUpdates: () -> Unit = {},
     onOpenWhatsNew: () -> Unit = {},
     onDismiss: () -> Unit,
@@ -115,6 +119,40 @@ fun GatewaySheet(
                 color = OrtziColors.Line2,
             )
             Spacer(modifier = Modifier.height(6.dp))
+
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(52.dp)
+                    .clip(RoundedCornerShape(12.dp))
+                    .clickable(role = Role.Button, onClick = onOpenNotifications)
+                    .padding(horizontal = 14.dp)
+                    .testTag("settings_notifications"),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = "Notifications",
+                    fontSize = 16.sp,
+                    fontWeight = OrtziWeights.Medium,
+                    color = OrtziColors.Ink,
+                    maxLines = 1,
+                    modifier = Modifier.weight(1f),
+                )
+                Text(
+                    text = if (notificationsOn) "On" else "Off",
+                    fontSize = 14.sp,
+                    color = OrtziColors.Ink3,
+                    maxLines = 1,
+                    modifier = Modifier.testTag("settings_notifications_value"),
+                )
+                Spacer(modifier = Modifier.width(2.dp))
+                OrtziIcon(
+                    resId = R.drawable.ic_chevron_right,
+                    contentDescription = null,
+                    size = 18.dp,
+                    tint = OrtziColors.Ink4,
+                )
+            }
 
             Row(
                 modifier = Modifier
