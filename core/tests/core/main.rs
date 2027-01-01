@@ -34,6 +34,7 @@ mod said;
 mod short_list;
 mod silent;
 mod slash;
+mod split;
 mod steps;
 mod subagents;
 mod support;

@@ -7,19 +7,19 @@ use crate::support::scene::*;
 use crate::support::{Harness, transcript};
 use serde_json::{Value, json};
 
-const ID: &str = "slow";
-const EPOCH: &str = "epoch-1";
+pub(crate) const ID: &str = "slow";
+pub(crate) const EPOCH: &str = "epoch-1";
 
 /// The messages of the turn, as they stream. Each after the first starts with a blank line.
 const FIRST: &str = "First.";
 const SECOND: &str = "\n\nSecond.";
 const THIRD: &str = "\n\nThird.";
 
-fn event(kind: &str, payload: Value) -> Value {
+pub(crate) fn event(kind: &str, payload: Value) -> Value {
     json!({"type": kind, "session_id": ID, "payload": payload})
 }
 
-fn started() -> Value {
+pub(crate) fn started() -> Value {
     let mut start = event("message.start", json!({"turn_id": "t1"}));
     start["admission_id"] = json!("a1");
     start
@@ -39,7 +39,7 @@ fn tool() -> Value {
     event("tool.start", json!({"tool_id": "1", "name": "terminal"}))
 }
 
-fn say(gateway: &FakeGateway, events: &[Value]) {
+pub(crate) fn say(gateway: &FakeGateway, events: &[Value]) {
     for event in events {
         gateway.emit(&json!({"jsonrpc": "2.0", "method": "event", "params": event}));
     }
@@ -50,7 +50,7 @@ fn reads(harness: &Harness, lines: &[&str]) {
 }
 
 /// The stored rows of the turn: his message, and the messages that are saved by now.
-fn save(gateway: &FakeGateway, submission: &Value, messages: &[&str]) {
+pub(crate) fn save(gateway: &FakeGateway, submission: &Value, messages: &[&str]) {
     let mut asked = row(1, "user", "Go.");
     asked["display_metadata"] = json!({"submission_id": submission});
     let said = (2..)
@@ -71,7 +71,7 @@ fn sent(gateway: &FakeGateway) -> (Harness, Value) {
 
 /// The connection is lost and made again. The turn still runs, and this is what the gateway has
 /// to say about what was missed.
-fn reconnect(gateway: &FakeGateway, replay: Value) {
+pub(crate) fn reconnect(gateway: &FakeGateway, replay: Value) {
     {
         let mut state = gateway.state.lock().unwrap();
         let resumed = json!({"session_id": ID, "running": true, "replay_epoch": EPOCH});
@@ -84,7 +84,7 @@ fn reconnect(gateway: &FakeGateway, replay: Value) {
     gateway.state.lock().unwrap().answers.clear();
 }
 
-fn complete(gateway: &FakeGateway, submission: &Value, text: &str, final_row: u32) {
+pub(crate) fn complete(gateway: &FakeGateway, submission: &Value, text: &str, final_row: u32) {
     let persisted = json!({"submission_id": submission, "final_assistant_row_id": final_row});
     let payload = json!({"text": text, "turn_id": "t1", "persisted_turn": persisted});
     say(gateway, &[event("message.complete", payload)]);

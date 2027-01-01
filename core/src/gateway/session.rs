@@ -629,6 +629,22 @@ impl Thread {
         map::message_row(&self.rows, &turn.sent(), &self.kept)
     }
 
+    /// What the rows hold of the reply of a turn.
+    fn saved(&self, turn: &Turn) -> Vec<map::Stored<'_>> {
+        let own = self.message_row(turn);
+        own.map_or_else(Vec::new, |own| map::stored_after(&self.rows, own))
+    }
+
+    /// Splits the reply of the turn that the events are about, if there is one.
+    fn split_reply(&mut self, item: Item) -> bool {
+        let Some(at) = self.receiving_at() else {
+            return false;
+        };
+        let saved = self.saved(&self.turns[at]).len();
+        self.turns[at].cut(item, saved);
+        true
+    }
+
     /// The turn that the status line is about: the one that runs, or waits to, else the last one
     /// that waits for its rows.
     fn at_work(&self) -> Option<&Turn> {
@@ -678,8 +694,10 @@ impl Thread {
         let (mut items, asked) =
             map::items(&self.rows, &before, self.live_from(), &self.kept, bots);
         for turn in &self.turns {
-            let own = self.message_row(turn).filter(|_| turn.missed());
-            let stored = own.map_or_else(Vec::new, |own| map::stored_after(&self.rows, own));
+            let stored = match turn.missed() {
+                true => self.saved(turn),
+                false => Vec::new(),
+            };
             let from = items.len();
             items.extend(turn.items(&asked, bots, &stored));
             let waits = at_work.is_some_and(|at_work| std::ptr::eq(at_work, turn));
@@ -718,9 +736,13 @@ impl Thread {
 
     /// The turn that the events are about: the one that started, else the one that waits to.
     fn receiving(&mut self) -> Option<&mut Turn> {
-        let started = self.turns.iter().position(|t| t.receives() && t.started);
-        let at = started.or_else(|| self.turns.iter().position(Turn::receives))?;
+        let at = self.receiving_at()?;
         self.turns.get_mut(at)
+    }
+
+    fn receiving_at(&self) -> Option<usize> {
+        let started = self.turns.iter().position(|t| t.receives() && t.started);
+        started.or_else(|| self.turns.iter().position(Turn::receives))
     }
 
     /// Whether the rows reach the end of a turn.
@@ -1116,7 +1138,7 @@ impl Sessions {
         let generation = thread.generation;
         if let Some(turn) = thread.receiving() {
             turn.mine = true;
-            turn.cut(bubble);
+            thread.split_reply(bubble);
             self.compose(world, id);
         }
         generation
@@ -2176,7 +2198,7 @@ impl Sessions {
         if next.is_some() {
             thread.open = open;
         }
-        let receives = thread.receiving().map(|turn| turn.cut(receipt)).is_some();
+        let receives = thread.split_reply(receipt);
         if let Some(conv) = world.conv_mut(id) {
             if next.is_some() {
                 conv.status = None;
