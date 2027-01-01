@@ -56,11 +56,13 @@ import androidx.compose.ui.semantics.contentDataType
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
@@ -546,6 +548,8 @@ private fun CardField(
     onDone: (() -> Unit)? = onSend,
     cursor: Cursor? = null,
 ) {
+    // A fold takes the field away. Built again, the cursor stands after what he typed.
+    var field by remember { mutableStateOf(TextFieldValue(value, TextRange(value.length))) }
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -555,8 +559,11 @@ private fun CardField(
         verticalAlignment = Alignment.CenterVertically,
     ) {
         BasicTextField(
-            value = value,
-            onValueChange = onValueChange,
+            value = field.copy(text = value),
+            onValueChange = {
+                field = it
+                if (it.text != value) onValueChange(it.text)
+            },
             singleLine = true,
             visualTransformation = if (masked) PasswordVisualTransformation() else VisualTransformation.None,
             textStyle = OrtziBaseTextStyle.copy(fontSize = 16.sp, color = OrtziColors.Ink),

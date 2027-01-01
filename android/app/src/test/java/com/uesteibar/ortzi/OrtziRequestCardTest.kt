@@ -4,6 +4,7 @@ import android.os.Bundle
 import android.text.InputType
 import android.view.accessibility.AccessibilityNodeInfo
 import android.view.inputmethod.EditorInfo
+import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.autofill.ContentDataType
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
@@ -427,6 +428,7 @@ class OrtziRequestCardTest {
         rule.onNodeWithText("Linux").assertIsOn()
         rule.onNodeWithText("Android").assertIsOff()
         rule.onNodeWithText("Also the web").assertExists()
+        assertEquals(TextRange("Also the web".length), cursorIn("question_input"))
     }
 
     @Test
@@ -463,6 +465,7 @@ class OrtziRequestCardTest {
         rule.waitUntil(5_000) { focused("secret_input") }
         val kept = rule.onNodeWithTag("secret_input").fetchSemanticsNode().config[SemanticsProperties.EditableText]
         assertEquals(VALUE.length, kept.length)
+        assertEquals("what he types next goes after it", TextRange(VALUE.length), cursorIn("secret_input"))
 
         // He goes to the composer himself. What he sends leaves the cursor there: the field of the
         // folded card cannot have it.
@@ -490,6 +493,9 @@ class OrtziRequestCardTest {
         press()
         assertTrue(focused("composer_input"))
     }
+
+    private fun cursorIn(tag: String) =
+        rule.onNodeWithTag(tag).fetchSemanticsNode().config[SemanticsProperties.TextSelectionRange]
 
     /** The row of the transcript that is nearest to the middle of it, and where it is. */
     private fun read(): Pair<Int, Float> {
