@@ -632,7 +632,7 @@ fun ChatScreen(
                 )
             },
         )
-        ConnectionBanner(connection = state.roster?.connection)
+        ConnectionBanner(connection = state.roster?.connection, onRetry = state::retryConnection)
 
         Box(
             modifier = Modifier

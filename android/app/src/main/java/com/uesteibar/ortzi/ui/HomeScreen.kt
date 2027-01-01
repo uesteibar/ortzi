@@ -67,6 +67,7 @@ import com.uesteibar.ortzi.theme.OrtziWeights
 import uniffi.ortzi_core.BotRow
 import uniffi.ortzi_core.Connection
 import uniffi.ortzi_core.ConnectionState
+import uniffi.ortzi_core.Retry
 import uniffi.ortzi_core.Mark
 import uniffi.ortzi_core.NeedsYouRow
 import uniffi.ortzi_core.PinnedRow
@@ -112,7 +113,7 @@ fun HomeScreen(
                 onOpenNewDraft = onOpenNewDraft,
                 onTitleLongPress = { showGatewaySheet = true },
             )
-            ConnectionBanner(connection = roster?.connection)
+            ConnectionBanner(connection = roster?.connection, onRetry = state::retryConnection)
             val sharedCount = state.sharedIncomingFiles.size
             val sharedText = state.sharedIncomingText
             if (sharedCount > 0 || sharedText != null || state.sharedIncomingError != null) {
@@ -189,7 +190,10 @@ fun HomeScreen(
                 if (roster != null) {
                     if (roster.bots.isEmpty()) {
                         item(key = "home_empty_bots") {
-                            val emptyText = if (roster.connection?.state == ConnectionState.CONNECTING) {
+                            // A press of "Retry" on a first start, before any list, is connecting too.
+                            val connecting = roster.connection?.state == ConnectionState.CONNECTING ||
+                                roster.connection?.retry == Retry.TRYING
+                            val emptyText = if (connecting) {
                                 "Loading bots…"
                             } else {
                                 "No bots on this gateway"

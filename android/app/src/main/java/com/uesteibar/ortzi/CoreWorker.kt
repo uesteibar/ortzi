@@ -61,6 +61,7 @@ internal interface CoreClient : PictureSource {
     fun stopFile(fileId: String)
     fun showPicture(conversationId: String, itemId: String, fileId: String)
     fun wake()
+    fun retryConnection()
     fun pause()
     fun resume()
     fun refreshQuota()
@@ -138,6 +139,7 @@ internal class RealCoreClient(
     override fun showPicture(conversationId: String, itemId: String, fileId: String) =
         raw.showPicture(conversationId, itemId, fileId)
     override fun wake() = raw.wake()
+    override fun retryConnection() = raw.retryConnection()
     override fun pause() = raw.pause()
     override fun resume() = raw.resume()
     override fun refreshQuota() = raw.refreshQuota()

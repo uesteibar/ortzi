@@ -24,6 +24,7 @@ import androidx.compose.ui.unit.sp
 import com.uesteibar.ortzi.theme.OrtziColors
 import uniffi.ortzi_core.Connection
 import uniffi.ortzi_core.ConnectionState
+import uniffi.ortzi_core.Retry
 
 private const val FADE_MS = 180
 private const val TURN_MS = 900
@@ -33,7 +34,11 @@ private const val TURN_MS = 900
  * then waits in the core and goes out when the gateway is back.
  */
 val Connection?.isAway: Boolean
-    get() = this?.state == ConnectionState.CONNECTING || this?.state == ConnectionState.OFFLINE
+    get() = this?.state == ConnectionState.CONNECTING || this?.state == ConnectionState.OFFLINE || this.isTrying
+
+/** He pressed "Retry": the strip stays and says it, so the sign would say it twice. */
+private val Connection?.isTrying: Boolean
+    get() = this?.retry == Retry.TRYING
 
 /**
  * The small sign of a connection that was lost moments ago. It must not read as a bot at work: it
@@ -46,7 +51,7 @@ fun ReturnSign(
     word: Boolean = true,
 ) {
     AnimatedVisibility(
-        visible = connection?.state == ConnectionState.RETURNING,
+        visible = connection?.state == ConnectionState.RETURNING && !connection.isTrying,
         enter = fadeIn(tween(FADE_MS, easing = FastOutSlowInEasing)),
         exit = fadeOut(tween(FADE_MS, easing = FastOutSlowInEasing)),
         modifier = modifier,
