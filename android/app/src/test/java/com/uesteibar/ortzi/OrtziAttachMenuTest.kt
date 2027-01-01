@@ -68,7 +68,8 @@ class OrtziAttachMenuTest : AttachMenuScreen() {
 
         openMenu()
 
-        // The keyboard stays: OrtziSlashTest.inASmallWindowTheFieldStaysInSight, on the emulator.
+        // The keyboard stays: OrtziSlashTest.inASmallWindowTheFieldStaysInSight, on the emulator, with the
+        // list of skills over the field.
         rule.onNodeWithTag(INPUT).assertIsFocused()
         assertEquals("look at this", written())
 
@@ -107,8 +108,8 @@ class OrtziAttachMenuTest : AttachMenuScreen() {
         rule.onNodeWithTag(CLIP).performClick()
         rule.waitUntil(5_000) { !rule.shows(MENU) }
 
-        // Back closes the menu first. That the keyboard stays through all of this, and that the next Back
-        // closes it: OrtziSlashTest.backClosesTheListFirstAndThenTheKeyboard, on the emulator.
+        // Back closes the menu first. The keyboard under Back:
+        // OrtziSlashTest.backClosesTheListFirstAndThenTheKeyboard, on the emulator, with the list of skills.
         openMenu()
         back()
         rule.waitUntil(5_000) { !rule.shows(MENU) }

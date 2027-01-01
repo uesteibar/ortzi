@@ -84,7 +84,8 @@ class OrtziSlashTest : SlashScreen() {
         assertEquals("/meeting-notes ", written())
         assertFalse(rule.shows(LIST))
         rule.onNodeWithTag(INPUT).assertIsFocused()
-        // The keyboard stays with the list: OrtziSlashTest.inASmallWindowTheFieldStaysInSight, on the emulator.
+        // That the keyboard is up with the list: OrtziSlashTest.inASmallWindowTheFieldStaysInSight, on the
+        // emulator. No test proves that it is still up after the tap.
         // He goes on writing, after the space.
         rule.onNodeWithTag(INPUT).performTextInput("of today")
         assertEquals("/meeting-notes of today", written())

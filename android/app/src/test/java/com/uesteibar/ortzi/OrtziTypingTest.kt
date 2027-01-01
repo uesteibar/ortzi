@@ -32,7 +32,9 @@ class OrtziTypingTest : TypingScreen() {
         ask(kind)
         type(VALUE)
         theComposerHasNothing()
-        // The keyboard itself is for OrtziTypingTest.closedKeyboard_staysClosedAndOpensWithATap.
+        // That a card leaves a closed keyboard closed:
+        // OrtziTypingTest.closedKeyboard_staysClosedAndOpensWithATap, on the emulator. No test proves that
+        // an open keyboard stays up when the card takes the cursor, and when the card goes.
         enter()
         receipt(receipt)
         theComposerHasNothing()
