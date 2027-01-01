@@ -1,0 +1,10 @@
+/* What moves, besides what app.css already moves. docs/design.md, "Motion". */
+
+/* An icon that changes stands where the one before it stands, while that one goes. */
+.swap { display: inline-grid; place-items: center; flex: none; }
+.swap > * { grid-area: 1 / 1; display: grid; place-items: center; }
+
+/* The copy of a code block: the check grows as the copy goes, and back. */
+.codecopy > svg { grid-area: 1 / 1; transition: opacity var(--t1) var(--out), transform var(--t1) var(--out); }
+.codecopy .done-icon, .codecopy.done .copy-icon { display: block; opacity: 0; transform: scale(.7); }
+.codecopy.done .done-icon { opacity: 1; transform: none; transition-duration: 160ms; }

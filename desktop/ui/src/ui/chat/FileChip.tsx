@@ -1,6 +1,7 @@
 // A file of a message, his or a bot's: a press opens it in the system's app, or saves one that may
 // not open. docs/design.md, "Files and pictures in a message".
 import { ArrowDownToLine, Check, File as FileIcon, FileX } from 'lucide-react';
+import { Swap } from '../Swap';
 import type { FileRef } from '../../core/types';
 import { useCore } from '../core';
 import { useFileWork, type Work } from './fileWork';
@@ -79,7 +80,9 @@ export function FileChip({ itemId, file, his }: Props) {
           disabled={busy}
           onClick={() => void get('save')}
         >
-          <SaveIcon size={15} aria-hidden="true" />
+          <Swap name={work?.is === 'saved' ? 'saved' : 'save'}>
+            <SaveIcon size={15} />
+          </Swap>
         </button>
       )}
       <Told work={work} />

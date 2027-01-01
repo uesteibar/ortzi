@@ -2,12 +2,13 @@
 // title and the sign, a white sheet and the buttons. The sheet of a tall card scrolls, and what
 // answers it stays in sight. A press on the title row folds the card to that row.
 import { Check, ChevronDown, ChevronRight } from 'lucide-react';
-import { useState, type ReactNode } from 'react';
+import { useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import type { ApprovalDecision, Request } from '../../core/types';
 import { useCore, useCoreStore } from '../core';
 import { since } from '../format';
 import { chord } from '../keys';
 import { Mark } from '../Mark';
+import { FOLD_MS, T2_MS, grow, play, useLeave, type Leave } from '../motion';
 import { useNow } from '../useNow';
 import { LoginFields, SecretFields } from './RequestFields';
 
@@ -113,10 +114,35 @@ interface CardProps {
   folded: boolean;
   /** It came while the chat was open: it is said as it comes. */
   news: boolean;
+  /** It takes the place of the card before it. */
+  next: boolean;
 }
 
-function Card({ conversationId, request, folded, news }: CardProps) {
+/** An answered card sinks as its room closes. */
+const ANSWERED: Leave = {
+  frames: [
+    { opacity: 1, transform: 'none' },
+    { opacity: 0, transform: 'translateY(8px)' },
+  ],
+  ms: T2_MS,
+  fold: true,
+};
+
+function Card({ conversationId, request, folded, news, next }: CardProps) {
   const store = useCoreStore();
+  const card = useRef<HTMLDivElement>(null);
+  // Another card in its place does not make room first: the two only cross.
+  const leaving = useLeave(ANSWERED, () => !store.getState().conversation?.request, card);
+  useLayoutEffect(() => {
+    const node = card.current!;
+    if (next) play(node, [{ opacity: 0 }, { opacity: 1 }], T2_MS);
+    else if (news) {
+      grow(node, FOLD_MS);
+      play(node, [{ opacity: 0, transform: 'translateY(10px)' }, { opacity: 1, transform: 'none' }], FOLD_MS);
+    }
+    // How it came is known when it comes.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
   const waited = useNow((now) => since(request.sinceMs, now));
   const [picked, setPicked] = useState<readonly string[]>([]);
   const toggle = (choice: string) =>
@@ -197,6 +223,7 @@ function Card({ conversationId, request, folded, news }: CardProps) {
   return (
     <div
       className="req"
+      ref={leaving}
       data-folded={folded || undefined}
       role="group"
       aria-label={`${NAME[request.type]} waiting for you`}
@@ -240,6 +267,13 @@ export function RequestCard({ conversationId }: { conversationId: string }) {
   const folded = useCore((s) => s.conversation!.requestFolded);
   /** What waited when the chat opened is not news. */
   const [opened] = useState(request?.id);
+  /** The card drawn last, and whether this one took its place. */
+  const [drawn, setDrawn] = useState(request?.id);
+  const [next, setNext] = useState(false);
+  if (drawn !== request?.id) {
+    setDrawn(request?.id);
+    setNext(drawn !== undefined && !!request);
+  }
   if (!request) return null;
   return (
     <Card
@@ -248,6 +282,7 @@ export function RequestCard({ conversationId }: { conversationId: string }) {
       request={request}
       folded={folded}
       news={request.id !== opened}
+      next={next}
     />
   );
 }

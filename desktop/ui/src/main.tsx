@@ -6,6 +6,7 @@ import { webSocketTransport } from './core/webSocketTransport';
 import { startDesktop } from './desktop/start';
 import './styles/tokens.css';
 import './styles/app.css';
+import './styles/motion.css';
 import { App } from './ui/App';
 import { CoreContext } from './ui/core';
 import { draftHolds } from './ui/newSession';
