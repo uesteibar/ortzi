@@ -13,7 +13,7 @@ use crate::backend::Secret;
 use crate::handle::Rest;
 use crate::{
     Approval, ApprovalDecision, Attachment, Effort, FileSize, ModelPrefs, OrtziCore, OrtziError,
-    PlaceRef, SearchCommand, VoiceNote, fit_files,
+    PlaceRef, PushApp, PushSwitch, SearchCommand, VoiceNote, fit_files,
 };
 
 #[derive(Debug, Clone, Serialize, Deserialize, TS)]
@@ -256,6 +256,31 @@ pub enum Call {
         #[ts(optional = nullable)]
         approval: Option<Approval>,
     },
+    ConfigurePush {
+        #[ts(optional = nullable)]
+        daemon_url: Option<String>,
+        device_id: String,
+        app: PushApp,
+    },
+    PushStatus {
+        daemon_url: String,
+    },
+    ReportFront {
+        in_front: bool,
+    },
+    ReportInput {},
+    ReportOpen {
+        #[ts(optional = nullable)]
+        conversation_id: Option<String>,
+    },
+    OthersActive {},
+    PushSettings {},
+    RefreshPushSettings {},
+    SetBotPushSetting {
+        bot_id: String,
+        switch: PushSwitch,
+        enabled: bool,
+    },
 }
 
 /// A picture as JSON carries it.
@@ -356,6 +381,39 @@ impl Call {
             Call::Picture { id } => {
                 let core = core.clone();
                 Begun::Waits(Box::new(move || data_url(&core, id)))
+            }
+            Call::PushStatus { daemon_url } => {
+                let core = core.clone();
+                Begun::Waits(Box::new(move || {
+                    serde_json::to_value(core.push_status(daemon_url)?).map_err(|error| {
+                        OrtziError::Invalid {
+                            reason: error.to_string(),
+                        }
+                    })
+                }))
+            }
+            Call::RefreshPushSettings {} => {
+                let core = core.clone();
+                Begun::Waits(Box::new(move || {
+                    serde_json::to_value(core.refresh_push_settings()).map_err(|error| {
+                        OrtziError::Invalid {
+                            reason: error.to_string(),
+                        }
+                    })
+                }))
+            }
+            Call::SetBotPushSetting {
+                bot_id,
+                switch,
+                enabled,
+            } => {
+                let core = core.clone();
+                Begun::Waits(Box::new(move || {
+                    serde_json::to_value(core.set_bot_push_setting(bot_id, switch, enabled))
+                        .map_err(|error| OrtziError::Invalid {
+                            reason: error.to_string(),
+                        })
+                }))
             }
             // No other call waits.
             call => Begun::Done(call.run(core)),
@@ -570,6 +628,35 @@ impl Call {
                 attachments.unwrap_or_default(),
                 approval,
             )?),
+            Call::ConfigurePush {
+                daemon_url,
+                device_id,
+                app,
+            } => {
+                core.configure_push(daemon_url, device_id, app);
+                Ok(Value::Null)
+            }
+            Call::PushStatus { daemon_url } => value(core.push_status(daemon_url)?),
+            Call::ReportFront { in_front } => {
+                core.report_front(in_front);
+                Ok(Value::Null)
+            }
+            Call::ReportInput {} => {
+                core.report_input();
+                Ok(Value::Null)
+            }
+            Call::ReportOpen { conversation_id } => {
+                core.report_open(conversation_id);
+                Ok(Value::Null)
+            }
+            Call::OthersActive {} => value(core.others_active()),
+            Call::PushSettings {} => value(core.push_settings()),
+            Call::RefreshPushSettings {} => value(core.refresh_push_settings()),
+            Call::SetBotPushSetting {
+                bot_id,
+                switch,
+                enabled,
+            } => value(core.set_bot_push_setting(bot_id, switch, enabled)),
         }
     }
 }

@@ -476,4 +476,14 @@ pub(crate) trait Backend: Send {
     fn accepts(&self, _world: &World, _conv: &Conv) -> Result<(), OrtziError> {
         Ok(())
     }
+
+    /// How the push daemon client authenticates using this gateway's bearer.
+    fn push_auth(&self) -> Option<crate::push::PushAuth> {
+        None
+    }
+
+    /// Whether this backend is the in-memory demo fixture.
+    fn is_fixture(&self) -> bool {
+        false
+    }
 }

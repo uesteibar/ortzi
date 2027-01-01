@@ -29,6 +29,8 @@ fn generate(dir: &Path) {
     OrtziError::export_all(&config).unwrap();
     TakenBack::export_all(&config).unwrap();
     Fitting::export_all(&config).unwrap();
+    PushStatus::export_all(&config).unwrap();
+    PushSettingsView::export_all(&config).unwrap();
 }
 
 fn read(dir: &Path) -> BTreeMap<String, String> {

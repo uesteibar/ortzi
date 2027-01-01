@@ -132,6 +132,16 @@ impl Address {
         &self.base
     }
 
+    pub(crate) fn push_auth(&self) -> crate::push::PushAuth {
+        match &self.credential {
+            Credential::Token(token) => crate::push::PushAuth::Token(token.clone()),
+            Credential::Password(sign_in) => crate::push::PushAuth::Password {
+                base: self.base.clone(),
+                sign_in: sign_in.clone(),
+            },
+        }
+    }
+
     /// Scheme, host and port: what may be shown.
     pub fn shown(&self) -> String {
         self.base.origin().ascii_serialization()

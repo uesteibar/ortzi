@@ -630,4 +630,8 @@ impl Backend for FixtureBackend {
         let count = self.schedule.partition_point(|s| s.due_ms <= due_ms);
         self.schedule.drain(..count).map(|s| s.event).collect()
     }
+
+    fn is_fixture(&self) -> bool {
+        true
+    }
 }
