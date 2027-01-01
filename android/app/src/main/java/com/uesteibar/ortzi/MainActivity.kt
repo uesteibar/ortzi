@@ -49,6 +49,8 @@ import com.uesteibar.ortzi.theme.OrtziColors
 import com.uesteibar.ortzi.theme.OrtziMotion
 import com.uesteibar.ortzi.theme.OrtziTheme
 import com.uesteibar.ortzi.theme.OrtziWeights
+import com.uesteibar.ortzi.ui.snackLook
+import com.uesteibar.ortzi.ui.InAndOut
 import com.uesteibar.ortzi.ui.AllSessionsScreen
 import com.uesteibar.ortzi.ui.AttachHost
 import com.uesteibar.ortzi.ui.ChatScreen
@@ -350,20 +352,23 @@ fun OrtziRoot(state: OrtziState) {
             }
         }
 
-        if (snackbar != null) {
-            val bottomOffset = when (currentScreen) {
-                is RootScreen.Chat, RootScreen.Draft -> 124.dp
-                else -> 10.dp
-            }
-            OrtziSnackbar(
-                notice = snackbar,
-                onUndo = { state.undoArchive() },
-                modifier = Modifier
-                    .align(Alignment.BottomCenter)
-                    .navigationBarsPadding()
-                    .imePadding()
-                    .padding(start = 12.dp, end = 12.dp, bottom = bottomOffset),
-            )
+        val bottomOffset = when (currentScreen) {
+            is RootScreen.Chat, RootScreen.Draft -> 124.dp
+            else -> 10.dp
+        }
+        // It rises as it comes, and sinks as it goes.
+        InAndOut(
+            snackbar,
+            OrtziMotion.CHANGE_MS,
+            SNACK_OUT_MS,
+            look = { come, gone -> snackLook(come, gone) },
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .navigationBarsPadding()
+                .imePadding()
+                .padding(start = 12.dp, end = 12.dp, bottom = bottomOffset),
+        ) { notice ->
+            OrtziSnackbar(notice = notice, onUndo = { state.undoArchive() })
         }
     }
 
@@ -478,6 +483,9 @@ private fun ChatLoadingScaffold(
         }
     }
 }
+
+/** A snackbar goes in this long: a little slower than a menu. */
+private const val SNACK_OUT_MS = 160
 
 @Composable
 private fun OrtziSnackbar(

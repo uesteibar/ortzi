@@ -181,9 +181,11 @@ private fun TaskRow(task: Task, nowMs: Long, stopping: Boolean, error: String?, 
     val inView = remember { BringIntoViewRequester() }
     // Opened text comes into view. A row taller than the list starts at its line.
     // With animations off on the device, the scroll does not glide.
+    val still = motionIsOff()
     LaunchedEffect(open) {
         if (!open) return@LaunchedEffect
-        withFrameNanos {} // The text has its size after this frame.
+        withFrameNanos {} // The text has its size after this frame, or once it has opened.
+        if (!still) delay(OrtziMotion.FOLD_MS.toLong())
         inView.bringIntoView()
     }
     val full = when (task.kind) {
@@ -317,7 +319,7 @@ private fun TaskRow(task: Task, nowMs: Long, stopping: Boolean, error: String?, 
                     .testTag("task_error_${task.id}"),
             )
         }
-        if (open) {
+        Fold(open, onResize = {}, OrtziMotion.FOLD_MS) {
             TaskDetail(task)
         }
     }

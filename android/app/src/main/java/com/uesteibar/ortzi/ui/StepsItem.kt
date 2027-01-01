@@ -261,7 +261,7 @@ private fun Steps(
                         .coerceAtLeast(STEP_HEIGHT.toPx())
                         .toDp()
                 }
-                StepList(steps, nowMs, height, open, block) { step ->
+                StepList(steps, nowMs, height, open, block, onResize = { open.holdTop(key) }) { step ->
                     holds = true
                     onHold()
                     open.toggle(listOf(textOf(step)))
@@ -293,6 +293,7 @@ private fun StepList(
     height: Dp,
     open: OpenSteps,
     block: BringIntoViewRequester,
+    onResize: () -> Unit,
     onPress: (Step) -> Unit,
 ) {
     val first = steps.first().id
@@ -324,6 +325,7 @@ private fun StepList(
                 nowMs = if (step.endedMs == null) nowMs else 0L,
                 open = textOf(step) in open.ids,
                 block = block,
+                onResize = onResize,
                 onPress = { onPress(step) },
             )
         }
@@ -337,15 +339,25 @@ private fun took(step: Step, nowMs: Long): String? {
 }
 
 @Composable
-private fun StepRow(step: Step, nowMs: Long, open: Boolean, block: BringIntoViewRequester, onPress: () -> Unit) {
+private fun StepRow(
+    step: Step,
+    nowMs: Long,
+    open: Boolean,
+    block: BringIntoViewRequester,
+    onResize: () -> Unit,
+    onPress: () -> Unit,
+) {
     val time = took(step, nowMs)
     val large = LocalDensity.current.fontScale >= LARGE_FONT
     val full = remember { BringIntoViewRequester() }
     var pressed by remember { mutableStateOf(false) }
     // Opened text comes into the view, and the line under the steps does not leave it.
+    val still = motionIsOff()
     LaunchedEffect(open) {
         if (open && pressed) {
             withFrameNanos {}
+            // Once it has opened.
+            if (!still) delay(OrtziMotion.FOLD_MS.toLong())
             full.bringIntoView()
             block.bringIntoView()
         }
@@ -397,7 +409,8 @@ private fun StepRow(step: Step, nowMs: Long, open: Boolean, block: BringIntoView
                 ran()
             }
         }
-        if (open) {
+        // Each frame of the fold keeps the line under the finger.
+        Fold(open, onResize, OrtziMotion.FOLD_MS) {
             Column(
                 modifier = Modifier
                     .bringIntoViewRequester(full)

@@ -56,6 +56,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.key
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.runtime.SideEffect
@@ -912,9 +913,9 @@ fun ChatScreen(
                 }
             }
 
-            if (hasQueue) {
+            FoldOf(conversation.queue.takeIf { hasQueue }) { queue ->
                 QueueTray(
-                    queue = conversation.queue,
+                    queue = queue,
                     onResume = { state.resumeQueue(conversation.id) },
                     onEdit = { id, text -> state.beginEditQueued(conversation.id, id, text) },
                     onRemove = { id -> state.removeQueued(conversation.id, id) },
@@ -1368,6 +1369,7 @@ private fun TranscriptRow(
             fontSize = 12.5.sp,
             markdown = body.markdown,
             parts = body.parts,
+            onResize = { begins -> onResizeSubagents(item.id, begins) },
         )
 
         // A command that the gateway answered itself: what he typed and the first line of it.
@@ -1386,6 +1388,7 @@ private fun TranscriptRow(
             fontSize = 14.sp,
             markdown = body.markdown,
             parts = body.parts,
+            onResize = { begins -> onResizeSubagents(item.id, begins) },
         )
     }
 }
@@ -1401,7 +1404,13 @@ private fun QuietLine(
     fontSize: TextUnit,
     markdown: String,
     parts: List<Part>,
+    onResize: (Boolean) -> Unit,
 ) {
+    // Before the layout of the same frame: away from the end, what he reads stays.
+    DisposableEffect(open) {
+        onResize(true)
+        onDispose {}
+    }
     val chevronRotation by animateFloatAsState(
         targetValue = if (open) 90f else 0f,
         animationSpec = tween(durationMillis = 180, easing = OrtziMotion.Out),
@@ -1444,7 +1453,7 @@ private fun QuietLine(
                 modifier = Modifier.rotate(chevronRotation),
             )
         }
-        if (open) {
+        Fold(open, onResize = { onResize(false) }, OrtziMotion.FOLD_MS) {
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -1637,7 +1646,12 @@ private fun QueueTray(
         color = OrtziColors.Tray,
     ) {
         Column(modifier = Modifier.padding(start = 16.dp, end = 4.dp, bottom = QUEUE_UNDER)) {
-            queue.messages.forEachIndexed { index, msg ->
+            // A message that is queued or taken out folds in its place.
+            rememberStaying(queue.messages, { it.id }, OrtziMotion.CHANGE_MS).forEachIndexed { index, row ->
+                val msg = row.item
+                key(row.id) {
+                Fold(!row.leaving, onResize = {}, OrtziMotion.CHANGE_MS, opens = row.came) {
+                Column(modifier = if (row.leaving) Modifier.takesNoInput() else Modifier) {
                 if (index > 0) {
                     HorizontalDivider(
                         thickness = 1.dp,
@@ -1695,6 +1709,9 @@ private fun QueueTray(
                         tint = OrtziColors.Ink3,
                         modifier = Modifier.testTag("queue_remove_${msg.id}"),
                     )
+                }
+                }
+                }
                 }
             }
         }
@@ -2137,8 +2154,14 @@ internal fun ComposerBox(
         if (row != null && "/${row.name}" != reported) complete(row) else onSubmit()
     }
 
+    // The list pops up over the field, and closes toward it.
+    val list = rows.takeIf { it.isNotEmpty() }
     ListOver(
-        list = if (rows.isEmpty()) null else ({ SlashRows(rows, complete) }),
+        list = {
+            InAndOut(list, POP_IN_MS, OrtziMotion.QUICK_MS, look = { come, gone -> popLook(come, gone) }) {
+                SlashRows(it, complete)
+            }
+        },
         modifier = modifier,
     ) {
     ComposerSurface(Modifier.testTag("composer_box")) {
@@ -2147,14 +2170,14 @@ internal fun ComposerBox(
                 .fillMaxWidth()
                 .padding(3.dp),
         ) {
-            if (hasAttachments) {
+            FoldOf(attachments.takeIf { hasAttachments }) { shown ->
                 ComposerAttachmentStrip(
-                    attachments = attachments,
+                    attachments = shown,
                     onRemove = onRemoveAttachment,
                 )
             }
 
-            if (attachmentError != null) {
+            FoldOf(attachmentError) { attachmentError ->
                 Text(
                     text = attachmentError,
                     fontSize = 13.sp,
@@ -2169,9 +2192,9 @@ internal fun ComposerBox(
                 )
             }
 
-            composer.confirm?.let { ConfirmLine(it.text, onUseModel) }
+            FoldOf(composer.confirm) { ConfirmLine(it.text, onUseModel) }
 
-            ComposerPolicy.greyLine(modelRefusal, composer)?.let { line ->
+            FoldOf(ComposerPolicy.greyLine(modelRefusal, composer)) { line ->
                 Text(
                     text = line,
                     fontSize = 13.sp,

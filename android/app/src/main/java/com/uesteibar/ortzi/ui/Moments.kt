@@ -15,6 +15,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
@@ -22,7 +23,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.MotionDurationScale
 import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.graphics.GraphicsLayerScope
 import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
@@ -30,6 +33,7 @@ import androidx.compose.ui.layout.layout
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.uesteibar.ortzi.theme.OrtziMotion
+import kotlinx.coroutines.delay
 import uniffi.ortzi_core.Item
 import kotlin.math.roundToInt
 
@@ -253,4 +257,127 @@ internal fun <T> IconPlace(
         val leaving = transition.targetState != EnterExitState.Visible
         Box(modifier = if (leaving) Modifier.takesNoInput() else Modifier) { content(shown) }
     }
+}
+
+private class Visits {
+    var count = 0
+    var shown = false
+}
+
+/**
+ * [now] while it is there, coming in over [inMs] and going over [outMs]: [look] draws it at how far
+ * it has come (eased) and how far it has gone (eased). What goes takes no press.
+ */
+@Composable
+internal fun <T : Any> InAndOut(
+    now: T?,
+    inMs: Int,
+    outMs: Int,
+    look: GraphicsLayerScope.(come: Float, gone: Float) -> Unit,
+    modifier: Modifier = Modifier,
+    content: @Composable (T) -> Unit,
+) {
+    val visits = remember { Visits() }
+    val shown = rememberLeaving(now, Unit, outMs)
+    if (shown == null) {
+        visits.shown = false
+        return
+    }
+    if (!visits.shown) visits.count++
+    visits.shown = true
+    val still = motionIsOff()
+    key(visits.count) {
+        val come = remember { Animatable(if (still) 1f else 0f) }
+        LaunchedEffect(Unit) { come.animateTo(1f, tween(inMs, easing = OrtziMotion.Out)) }
+        val gone = shown.gone
+        Box(
+            modifier = modifier
+                .then(if (gone == null) Modifier else Modifier.takesNoInput())
+                .graphicsLayer { look(come.value, OrtziMotion.Out.transform(gone?.value ?: 0f)) },
+        ) { content(shown.value) }
+    }
+}
+
+/** A list or menu that pops up comes from this size, as on the Mac. */
+private const val POP_FROM = 0.97f
+
+/** It goes toward what opened it, to this size. */
+private const val GO_TO = 0.98f
+
+/** How long a list that pops up takes to come, as the Mac's slash list. */
+internal const val POP_IN_MS = 140
+
+/** A list over the composer, at how far it has come and gone: it grows from and shrinks to its lower left. */
+internal fun GraphicsLayerScope.popLook(come: Float, gone: Float) {
+    val scale = (POP_FROM + (1f - POP_FROM) * come) * (1f - (1f - GO_TO) * gone)
+    scaleX = scale
+    scaleY = scale
+    alpha = come * (1f - gone)
+    transformOrigin = TransformOrigin(0f, 1f)
+}
+
+/** How far a snackbar rises as it comes, and sinks as it goes. */
+private val SNACK_RISE = 6.dp
+
+/** A snackbar rises as it comes and sinks as it goes. */
+internal fun GraphicsLayerScope.snackLook(come: Float, gone: Float) {
+    alpha = come * (1f - gone)
+    translationY = SNACK_RISE.toPx() * ((1f - come) + gone)
+}
+
+private class Last<T>(var value: T?)
+
+/** [content] of [now], folding open when it comes and shut when it goes, in [ms]. */
+@Composable
+internal fun <T : Any> FoldOf(now: T?, ms: Int = OrtziMotion.CHANGE_MS, content: @Composable (T) -> Unit) {
+    val last = remember { Last<T>(now) }
+    if (now != null) last.value = now
+    Fold(now != null, onResize = {}, ms = ms) { last.value?.let { content(it) } }
+}
+
+private class Staying<T>(var items: List<T>) {
+    /** Id → where it stood and what it was, while it leaves. */
+    val gone = mutableMapOf<Any, Pair<Int, T>>()
+    val known = mutableSetOf<Any>()
+}
+
+/** A row of [Staying]: whether it is on its way out, and whether it came after the first draw. */
+internal class StayingRow<T>(val item: T, val id: Any, val leaving: Boolean, val came: Boolean)
+
+/**
+ * [items], and for [ms] after it left each one that left, where it stood. A row that is added after
+ * the first draw says so, so that it can open.
+ */
+@Composable
+internal fun <T> rememberStaying(items: List<T>, id: (T) -> Any, ms: Int): List<StayingRow<T>> {
+    val still = motionIsOff()
+    val staying = remember { Staying(items).also { s -> items.forEach { s.known += id(it) } } }
+    var left by remember { mutableIntStateOf(0) }
+    val now = items.map(id)
+    if (staying.items !== items) {
+        val ids = now.toSet()
+        if (!still) {
+            staying.items.forEachIndexed { at, item ->
+                if (id(item) !in ids) staying.gone[id(item)] = at to item
+            }
+        }
+        ids.forEach { staying.gone.remove(it) }
+        staying.items = items
+    }
+    for (key in staying.gone.keys.toList()) {
+        key(key) {
+            LaunchedEffect(Unit) {
+                delay(ms.toLong())
+                staying.gone.remove(key)
+                left++
+            }
+        }
+    }
+    if (left < 0) return emptyList()
+    val rows = items.map { StayingRow(it, id(it), leaving = false, came = staying.known.add(id(it))) }
+        .toMutableList()
+    staying.gone.entries.sortedBy { it.value.first }.forEach { (key, value) ->
+        rows.add(value.first.coerceAtMost(rows.size), StayingRow(value.second, key, leaving = true, came = false))
+    }
+    return rows
 }

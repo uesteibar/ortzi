@@ -88,6 +88,17 @@ private fun Demo.cardComes() {
     waitForIdle()
 }
 
+private fun Demo.height(tag: String): Dp = onNodeWithTag(tag).getUnclippedBoundsInRoot().let { it.bottom - it.top }
+
+/** Opens Orbit's chat and gives the tag of its message from another bot, closed. */
+private fun Demo.peerOfOrbit(): String {
+    onNodeWithTag("home_list").performScrollToNode(hasTestTag("bot_hit_orbit"))
+    onNodeWithTag("bot_hit_orbit").performClick()
+    waitUntil(5_000) { state.conversation?.id == "c_orbit" }
+    frames(1_000)
+    return state.conversation!!.items.first { it.body is ItemBody.Peer }.id
+}
+
 @RunWith(AndroidJUnit4::class)
 class OrtziMomentsTest {
     @get:Rule
@@ -164,6 +175,92 @@ class OrtziMomentsTest {
     }
 
     @Test
+    fun theAttachMenu_closesInPlace() {
+        rule.openCivic()
+        rule.onNodeWithTag("composer_attach").performClick()
+        rule.waitUntil(5_000) { rule.shows("attach_menu") }
+        rule.mainClock.autoAdvance = false
+        rule.pressBack()
+        rule.frames(48)
+        assertTrue("on its way out", rule.shows("attach_menu"))
+        rule.frames(300)
+        assertFalse(rule.shows("attach_menu"))
+    }
+
+    @Test
+    fun theSlashList_closesInPlace() {
+        rule.openCivic()
+        rule.onNodeWithTag("composer_input").performTextInput("/")
+        rule.waitUntil(5_000) { rule.shows("slash_list") }
+        rule.mainClock.autoAdvance = false
+        rule.runOnUiThread { rule.state.updateDraft("c_civic", "") }
+        rule.frames(48)
+        assertTrue("on its way out", rule.shows("slash_list"))
+        rule.frames(300)
+        assertFalse(rule.shows("slash_list"))
+    }
+
+    @Test
+    fun aMessageFromAnotherBot_foldsOpenAndShut() {
+        val peer = rule.peerOfOrbit()
+        val closed = rule.height("peer_$peer")
+        rule.mainClock.autoAdvance = false
+        rule.onNodeWithTag("peer_toggle_$peer").performClick()
+        rule.frames(64)
+        val opening = rule.height("peer_$peer")
+        rule.frames(400)
+        val open = rule.height("peer_$peer")
+        assertTrue("it folds open: $closed, $opening, $open", closed < opening && opening + 10.dp < open)
+
+        rule.onNodeWithTag("peer_toggle_$peer").performClick()
+        rule.frames(64)
+        assertTrue("it folds shut", rule.height("peer_$peer") in (closed + 1.dp)..(open - 1.dp))
+        rule.frames(400)
+        assertFalse(rule.shows("peer_body_$peer"))
+    }
+
+    @Test
+    fun aQueuedMessage_opensTheTray() {
+        rule.openCivic()
+        rule.sendHeld("work 8")
+        rule.frames(100)
+        rule.runOnUiThread {
+            rule.state.updateDraft("c_civic", "Made-up next step")
+            rule.state.queueComposer("c_civic")
+        }
+        rule.waitUntil(5_000) { rule.state.conversation?.queue?.messages?.isNotEmpty() == true }
+        // Its room: from its upper edge to the composer under it.
+        val room = {
+            rule.onNodeWithTag("composer_box").getUnclippedBoundsInRoot().top -
+                rule.onNodeWithTag("queue_tray").getUnclippedBoundsInRoot().top
+        }
+        rule.frames(64)
+        val opening = room()
+        rule.frames(400)
+        val open = room()
+        assertTrue("the tray folds open: $opening, $open", opening + 10.dp < open)
+    }
+
+    @Test
+    fun aNotice_risesAndSinks() {
+        rule.waitUntil(5_000) { rule.state.roster != null }
+        rule.mainClock.autoAdvance = false
+        rule.runOnUiThread { rule.state.archiveConversation("s_mer366", "MER-366") }
+        rule.waitUntil(5_000) { rule.state.snackbar != null }
+        rule.frames(32)
+        val coming = rule.onNodeWithTag("home_snackbar").getUnclippedBoundsInRoot().top
+        rule.frames(300)
+        val there = rule.onNodeWithTag("home_snackbar").getUnclippedBoundsInRoot().top
+        assertTrue("it rises: $coming, then $there", coming > there + 1.dp)
+
+        rule.runOnUiThread { rule.state.dismissSnackbar() }
+        rule.frames(64)
+        assertTrue("it sinks as it goes", rule.onNodeWithTag("home_snackbar").getUnclippedBoundsInRoot().top > there + 1.dp)
+        rule.frames(300)
+        assertFalse(rule.shows("home_snackbar"))
+    }
+
+    @Test
     fun aTurnThatEnds_letsItsStatusLineGo_andOpensItsWorkedLine() {
         rule.openCivic()
         rule.sendHeld("work 2")
@@ -205,6 +302,27 @@ class OrtziMomentsWithoutMotionTest {
         rule.frames(48)
         assertFalse(rule.shows("composer_mic"))
         assertTrue(rule.shows("composer_action"))
+    }
+
+    @Test
+    fun theAttachMenuAndAFold_areThereAndGoneAtOnce() {
+        rule.openCivic()
+        rule.onNodeWithTag("composer_attach").performClick()
+        rule.waitUntil(5_000) { rule.shows("attach_menu") }
+        rule.mainClock.autoAdvance = false
+        rule.pressBack()
+        rule.frames(48)
+        assertFalse(rule.shows("attach_menu"))
+        rule.mainClock.autoAdvance = true
+        rule.pressBack()
+
+        val peer = rule.peerOfOrbit()
+        rule.mainClock.autoAdvance = false
+        rule.onNodeWithTag("peer_toggle_$peer").performClick()
+        rule.frames(48)
+        val first = rule.height("peer_$peer")
+        rule.frames(400)
+        assertEquals(rule.height("peer_$peer").value, first.value, 0.5f)
     }
 
     @Test
