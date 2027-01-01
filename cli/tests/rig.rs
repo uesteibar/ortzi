@@ -154,7 +154,9 @@ impl Turn {
                 let state = self.state.as_mut().expect("a snapshot comes first");
                 assert!(state.apply(&patch), "a patch is missing or does not fit");
             }
-            Push::Roster(_) | Push::ModelPrefsChanged(_) => panic!("send prints one conversation"),
+            Push::Roster(_) | Push::ModelPrefsChanged(_) | Push::MessagesFound(_) => {
+                panic!("send prints one conversation")
+            }
         }
         if let Some(status) = self.state.as_ref().and_then(|s| s.status.as_ref())
             && self.statuses.last() != Some(&status.text)
@@ -1223,4 +1225,147 @@ async fn a_session_of_a_rig_gateway_is_pinned_archived_opened_and_restored() {
     shell
         .until("the slow turn to end", |s| over(s.conversation(id)))
         .await;
+}
+
+/// Something follows his message. The message alone can show before the status of its turn does,
+/// and what is sent then steers that turn.
+fn answered(shell: &Shell, id: &str, text: &str) -> bool {
+    let (lines, his) = (shell.lines(id), format!("user: {text}"));
+    let at = lines.iter().rposition(|line| *line == his);
+    at.is_some_and(|at| lines.len() > at + 1)
+}
+
+/// The conversations in which the gateway finds the words, each with whose the message is and the
+/// line that shows, once it has answered.
+async fn said(shell: &mut Shell, query: &str) -> Vec<(String, bool, String)> {
+    let answer = shell.ask("searchMessages", json!({"query": query})).await;
+    answer.expect("searchMessages");
+    let all = |s: &Shell| s.found.as_ref().is_some_and(|f| f.query == query && f.done);
+    shell.until("the answer to a search", all).await;
+    let found = shell.found.clone().expect("just seen");
+    let rows = found.rows.into_iter().map(|row| {
+        let line = format!("{}[{}]{}", row.before, row.hit, row.after);
+        (row.conversation_id, row.his, line)
+    });
+    let rows: Vec<_> = rows.collect();
+    println!("{query}: {rows:#?}");
+    rows
+}
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "needs a rig: just core-rig-test"]
+async fn what_was_said_is_found_on_a_rig_gateway_and_opens_at_its_message() {
+    let rig = Rig::up();
+    let mut shell = Shell::start(&rig.url, &rig.token).await;
+    shell.bot_chats_work = true;
+    let chat = |s: &Shell, bot: &str| s.bot(bot).chat.conversation_id.clone();
+    let (alpha, beta) = (chat(&shell, "alpha"), chat(&shell, "beta"));
+    let mut ids = Vec::new();
+    for bot in ["beta", "alpha", "alpha", "alpha"] {
+        let place = json!({"botId": bot, "projectId": null});
+        ids.push(shell.new_session(&place, "Count the birds.").await);
+    }
+    let [written, streamed, printed, asked] = &ids[..] else {
+        unreachable!()
+    };
+    shell.open(&alpha).await;
+    shell.open(&beta).await;
+    let many = "Go on with the count at the pond, and write each one down. ".repeat(40);
+    let many = format!("{many}Is 000009 in it? [[print 1 | Looking.]] [[say Good.]]");
+    let told = [
+        (&alpha, "Did the cormorant land?"),
+        (&beta, "[[stream 3 0.05]]"),
+        (written, "Write **down**: `cormorant`, 12."),
+        (streamed, "[[stream 3 0.05]]"),
+        (printed, "[[print 1 | Looking.]] [[say Good.]]"),
+        (asked, many.as_str()),
+    ];
+    for (id, text) in told {
+        // What the list shows of a chat, its title and its newest message, has none of the words:
+        // it would be a result of that list.
+        for text in [text, "[[say So be it.]]"] {
+            shell
+                .until("the turn before", |s| over(s.conversation(id)))
+                .await;
+            shell.intent("send", id, json!({"text": text})).await;
+            shell
+                .until("the turn", |s| {
+                    answered(s, id, text) && over(s.conversation(id))
+                })
+                .await;
+        }
+    }
+
+    let mut his = said(&mut shell, "cormorant").await;
+    his.sort_by_key(|(id, ..)| *id != alpha);
+    let line = "Did the [cormorant] land?".to_string();
+    assert_eq!(his[0], (alpha.clone(), true, line));
+    let line = "Write **down**: [cormorant], 12.".to_string();
+    assert_eq!(his[1..], [(written.clone(), true, line)]);
+
+    // Only the bots say this word.
+    let theirs = said(&mut shell, "part2").await;
+    let line = "part1 [part2] part3";
+    for id in [&beta, streamed] {
+        let found = theirs.iter().find(|(of, ..)| of == id);
+        assert_eq!(found, Some(&(id.clone(), false, line.to_string())));
+    }
+
+    // A tool printed it in both, and he said it in one: there too, the row of the gateway is of
+    // what the tool printed.
+    let mixed = said(&mut shell, "000009").await;
+    let found = mixed.iter().find(|(id, ..)| id == asked);
+    let (_, his, line) = found.expect("the chat in which he said it");
+    assert!(*his && line.ends_with("Is [000009] in it? [[print 1 | Looking.]] [[say Good.]]"));
+    assert!(mixed.iter().all(|(id, ..)| id != printed), "{mixed:?}");
+
+    // One above the first page.
+    let name = std::env::var("ORTZI_RIG").expect("the name of the rig");
+    let long = Command::new("just")
+        .args(["rig-long", &name, "120", "Export check"])
+        .current_dir(concat!(env!("CARGO_MANIFEST_DIR"), "/.."))
+        .stderr(Stdio::inherit())
+        .output()
+        .expect("just runs");
+    assert!(long.status.success(), "rig-long failed");
+    let long: Value = serde_json::from_slice(&long.stdout).expect("rig-long printed no JSON");
+    let long = long["id"].as_str().expect("an id");
+    let words = "step-2.md";
+    for id in [&alpha, &beta] {
+        shell.intent("closeConversation", id, json!({})).await;
+    }
+    drop(shell);
+    // This one heard nothing of the turns: it has what it reads.
+    let mut shell = Shell::start(&rig.url, &rig.token).await;
+    shell.bot_chats_work = true;
+    let far = said(&mut shell, words).await;
+    let (_, his, line) = far.iter().find(|(id, ..)| id == long).expect("its row");
+    assert!(!his && line.contains("[step-2.md]"), "{line}");
+
+    shell.open(long).await;
+    shell
+        .until("its newest messages", |s| {
+            s.lines(long)
+                .iter()
+                .any(|line| line.contains("step-120.md"))
+        })
+        .await;
+    let holds = |line: &String| line.starts_with("reply:") && line.contains(words);
+    let page = shell.lines(long);
+    println!("opened with {} items, from {:?}", page.len(), page[0]);
+    assert!(!page.iter().any(holds), "it is on the first page");
+    let find = json!({"conversationId": long, "text": words});
+    let id = shell.ask("findOlder", find).await.expect("findOlder");
+    // The answer can come before the rows do.
+    let place = |s: &Shell| {
+        let mut items = s.conversation(long).items.iter();
+        items.position(|item| Some(item.id.as_str()) == id.as_str())
+    };
+    shell
+        .until("the message", |s| id.is_string() && place(s).is_some())
+        .await;
+    let at = place(&shell).expect("just seen");
+    let lines = shell.lines(long);
+    println!("found at {at} of {} items", lines.len());
+    assert!(holds(&lines[at]));
 }

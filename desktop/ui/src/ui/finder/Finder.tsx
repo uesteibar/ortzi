@@ -4,14 +4,16 @@ import { Fragment, useEffect, useRef, useState, type ReactNode } from 'react';
 import { draftKey, type CoreStore } from '../../core/store';
 import type {
   FoundConversation,
+  FoundMessage,
   FoundMore,
   Place,
   Places,
   SearchCommand,
   SearchResults,
 } from '../../core/types';
-import { useCoreStore } from '../core';
 import { Avatar } from '../Avatar';
+import { openFind } from '../chat/find';
+import { useCore, useCoreStore } from '../core';
 import { when } from '../format';
 import { Caps } from '../HelpSheet';
 import { type Command, COMMANDS } from '../keymap';
@@ -27,6 +29,8 @@ import { useEscape } from '../useEscape';
 interface Choice {
   key: string;
   mark?: string;
+  /** The classes of a row that looks different. */
+  look?: string;
   content: ReactNode;
   pick(): void;
 }
@@ -59,16 +63,54 @@ function found(store: CoreStore, row: FoundConversation, now: number): Choice {
   };
 }
 
+/** A chat in which the words were said. It opens at the message. */
+function said(store: CoreStore, row: FoundMessage, now: number): Choice {
+  return {
+    key: `said|${row.conversationId}`,
+    look: row.reason === null ? ' f-lines' : ' f-lines f-more f-open',
+    content: (
+      <>
+        <Mark mark="none" />
+        <Avatar face={row.face} size={20} />
+        <span className="f-two">
+          <span className="f-top">
+            <span className="f-t cut">{row.title}</span>
+            <span className="f-p cut">{row.path}</span>
+          </span>
+          <span className="f-said cut">
+            {row.his && <span className="f-who">You: </span>}
+            {row.before}
+            <b>{row.hit}</b>
+            {row.after}
+          </span>
+        </span>
+        {row.reason !== null && <span className="f-why">{row.reason}</span>}
+        <span className="f-at">{when(row.timeMs, now)}</span>
+      </>
+    ),
+    pick: () => {
+      openSession(store, row.conversationId);
+      openFind(row.conversationId, row.words);
+    },
+  };
+}
+
 const noProject = (place: Place) => (place.projectId === null ? 'No project' : '');
 
 const toPlace = (store: CoreStore, { botId, projectId }: Place) =>
   void store.startDraft({ botId, projectId });
 
-function searchGroups(store: CoreStore, results: SearchResults, now: number): Group[] {
+function searchGroups(
+  store: CoreStore,
+  results: SearchResults,
+  messages: FoundMessage[],
+  now: number,
+): Group[] {
   return [
     { label: 'Recent', rows: results.recent.map((row) => found(store, row, now)) },
     { label: 'Bot chats', rows: results.botChats.map((row) => found(store, row, now)) },
     { label: 'Sessions', rows: results.sessions.map((row) => found(store, row, now)) },
+    { label: 'In messages', rows: messages.map((row) => said(store, row, now)) },
     {
       label: 'New session',
       rows: results.newSession.map((place) => ({
@@ -138,7 +180,12 @@ const moreChoices = (store: CoreStore, rows: FoundMore[], now: number): Choice[]
   rows.flatMap((row) => {
     const id = row.conversationId;
     if (id === null) return [];
-    return { key: moreKey(row), content: moreContent(row, now), pick: () => openSession(store, id) };
+    return {
+      key: moreKey(row),
+      look: ' f-more f-open',
+      content: moreContent(row, now),
+      pick: () => openSession(store, id),
+    };
   });
 
 const moreOf = (result: SearchResults | Places | undefined) =>
@@ -148,7 +195,10 @@ function Panel({ opened }: { opened: Opened }) {
   const store = useCoreStore();
   const places = opened.mode === 'places';
   const [typed, setTyped] = useState('');
-  const [selected, setSelected] = useState(0);
+  /** The row that he went to, by its key. None: the first one. */
+  const [chosen, setChosen] = useState<string | null>(null);
+  /** The first row of an answer, once he has seen it: what comes later goes around it. */
+  const [lit, setLit] = useState<{ query?: string; key?: string }>({});
   const list = useRef<HTMLDivElement>(null);
   const input = useRef<HTMLInputElement>(null);
   const before = useRef<Element | null>(null);
@@ -158,6 +208,18 @@ function Panel({ opened }: { opened: Opened }) {
   const [search] = useState(() => (places ? undefined : { commands: offered.map(asked) }));
   const answer = useAnswer<SearchResults | Places>(places ? 'places' : 'search', query, search);
   const [now] = useState(() => Date.now()); // as of when he opened it
+  // The chats in which it was said come later, by a push that names its query.
+  const told = useCore((s) => s.said);
+  const messages = told?.query === answer.query ? told : null;
+  /** Nothing more comes for the rows on screen. */
+  const whole = places || !answer.query || !!messages?.done;
+  useEffect(() => {
+    if (!places) void store.attempt({ method: 'searchMessages', params: { query } });
+  }, [store, places, query]);
+  useEffect(
+    () => () => void store.attempt({ method: 'searchMessages', params: { query: '' } }),
+    [store],
+  );
 
   const close = () => finder.set(null);
   const giveBack = () => {
@@ -198,7 +260,8 @@ function Panel({ opened }: { opened: Opened }) {
   const groupsOf = (result: SearchResults | Places | undefined, asked: string): Group[] => {
     if (!result) return [];
     if ('all' in result) return placeGroups(store, result, asked);
-    const found = searchGroups(store, result, now);
+    const rows = asked && told?.query === asked ? told.rows : [];
+    const found = searchGroups(store, result, rows, now);
     return asked
       ? [commandGroup(result.commands), ...found]
       : [...found, commandGroup(AT_REST)];
@@ -207,11 +270,16 @@ function Panel({ opened }: { opened: Opened }) {
   const more = moreOf(answer.result);
   const openable = moreChoices(store, more, now);
   const rows = [...groups.flatMap((group) => group.rows), ...openable];
-  const at = Math.min(selected, Math.max(0, rows.length - 1));
+  const first = lit.query === answer.query ? lit.key : undefined;
+  const at = Math.max(0, rows.findIndex((row) => row.key === (chosen ?? first)));
+  const selected = rows[at]?.key;
+  if (lit.query !== answer.query || lit.key !== selected) {
+    setLit({ query: answer.query, key: selected });
+  }
 
   useEffect(() => {
     list.current?.querySelector('.f-row.sel')?.scrollIntoView({ block: 'nearest' });
-  }, [at, answer.result]);
+  }, [selected, answer.query, answer.result]);
 
   const pick = (row: Choice | undefined) => {
     if (!row) return;
@@ -228,32 +296,33 @@ function Panel({ opened }: { opened: Opened }) {
     if (down || tab || event.key === 'ArrowUp' || (ctrl && event.key === 'p')) {
       event.preventDefault();
       const step = down ? 1 : -1;
-      setSelected(Math.max(0, Math.min(rows.length - 1, at + step)));
+      setChosen(rows[Math.max(0, Math.min(rows.length - 1, at + step))]?.key ?? null);
     } else if (event.key === 'Enter' && !composing(event.nativeEvent)) {
       event.preventDefault();
+      // What he sees, or of an answer that is still on its way the row that he will see.
+      if (answer.query === query) return pick(rows[at]);
       const result = await answer.current();
-      pick(
-        [
-          ...groupsOf(result, query).flatMap((group) => group.rows),
-          ...moreChoices(store, moreOf(result), now),
-        ][at],
-      );
+      const next = [
+        ...groupsOf(result, query).flatMap((group) => group.rows),
+        ...moreChoices(store, moreOf(result), now),
+      ];
+      pick(next.find((row) => row.key === chosen) ?? next[0]);
     }
   };
 
-  const option = (row: Choice, quiet = false) => {
+  const option = (row: Choice) => {
     const mine = rows.findIndex((other) => other.key === row.key);
     return (
       <button
         type="button"
         tabIndex={-1}
-        className={`f-row${quiet ? ' f-more f-open' : ''}${mine === at ? ' sel' : ''}`}
+        className={`f-row${row.look ?? ''}${mine === at ? ' sel' : ''}`}
         role="option"
         aria-selected={mine === at}
         data-mark={row.mark}
         key={row.key}
         onMouseDown={(e) => e.preventDefault()}
-        onMouseMove={() => setSelected(mine)}
+        onMouseMove={() => setChosen(row.key)}
         onClick={() => pick(row)}
       >
         {row.content}
@@ -289,7 +358,8 @@ function Panel({ opened }: { opened: Opened }) {
             value={typed}
             onChange={(e) => {
               setTyped(e.target.value);
-              setSelected(0);
+              setChosen(null);
+              setLit({});
             }}
           />
           <kbd>Esc</kbd>
@@ -304,7 +374,7 @@ function Panel({ opened }: { opened: Opened }) {
           {more.length > 0 && <div className="f-h">More</div>}
           {more.map((row) => {
             const choice = openable.find((other) => other.key === moreKey(row));
-            if (choice) return option(choice, true);
+            if (choice) return option(choice);
             return (
               <div
                 className="f-row f-more"
@@ -317,7 +387,7 @@ function Panel({ opened }: { opened: Opened }) {
               </div>
             );
           })}
-          {answer.result && !rows.length && !more.length && (
+          {answer.result && whole && !rows.length && !more.length && (
             <p className="empty">
               {places ? 'No place matches' : 'Nothing matches'} “{answer.query}”.
             </p>

@@ -10,6 +10,7 @@ use std::collections::HashMap;
 
 use self::work::Played;
 use crate::backend::{Attached, Backend, Command, Event, Stager, Stopper, Transcriber};
+use crate::said::{Hit, Words};
 use crate::slash::Scope;
 use crate::state::{Conv, World};
 use crate::steps::{STAYS_MS, WRITING};
@@ -26,6 +27,8 @@ const END_MS: i64 = 300;
 const TASK_MS: i64 = 4_000;
 /// How long a task that he stops takes to end.
 const STOP_MS: i64 = 500;
+/// How long after he typed the messages are searched: the pause, and what a gateway takes.
+const SAID_MS: i64 = 350;
 
 const PROMPT_REPLY: &str = "Got it. This is a sample reply from the fixture backend, streamed in \
     small chunks so that the screens can be built against it.";
@@ -67,6 +70,18 @@ impl FixtureBackend {
                 event,
             },
         );
+    }
+
+    /// The chats that hold the words, each with its newest message that does.
+    fn said(&self, world: &World, words: &Words) -> Vec<Hit> {
+        let hits = world.convs.iter().filter_map(|conv| {
+            let older = (conv.id == data::LONG_ID).then_some(&self.older);
+            let item = words
+                .newest(&conv.items, None)
+                .or_else(|| words.newest(older?, None))?;
+            Hit::of(&conv.id, words, item)
+        });
+        hits.collect()
     }
 
     /// Drops what is left of a turn. A background task goes on.
@@ -437,6 +452,11 @@ impl Backend for FixtureBackend {
             | Command::ReadApprovalMode { .. } => Vec::new(),
             Command::ReadCatalog { scope } => {
                 world.catalogs.entry(scope).or_insert_with(catalog::catalog);
+                Vec::new()
+            }
+            Command::SearchMessages { number, query } => {
+                let hits = self.said(world, &Words::new(&query));
+                self.at(now_ms + SAID_MS, "", Event::Said { number, hits });
                 Vec::new()
             }
             // Nothing refuses a level here, so it is taken, and remembered, as it is chosen.

@@ -39,6 +39,7 @@ pub const FAST: GatewayTiming = GatewayTiming {
     quota_gap: Duration::from_secs(600),
     // Long: a busy machine can hold the next event back. The test of it has its own.
     step_stays: Duration::from_secs(600),
+    typed: Duration::from_millis(50),
 };
 
 pub fn wait_for(what: &str, mut done: impl FnMut() -> bool) {

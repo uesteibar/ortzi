@@ -4,6 +4,7 @@ use std::collections::{HashMap, HashSet};
 
 use crate::project;
 use crate::quota::Quotas;
+use crate::said::Search;
 use crate::slash::{Catalog, Scope};
 use crate::steps::{Doing, Worked};
 use crate::view::*;
@@ -280,6 +281,8 @@ pub(crate) struct World {
     /// Conversation id → whether its own switch is on, so that it runs without asking, once read.
     pub unasked: HashMap<String, bool>,
     pub quotas: Quotas,
+    /// What the finder looks for in the messages.
+    pub said: Search,
 }
 
 /// A conversation whose last turn ran on another model than the one its session holds.

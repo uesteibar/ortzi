@@ -9,7 +9,9 @@ import { usePrefs } from '../prefs';
 import { textSize } from '../textSize';
 import type { Item } from '../../core/types';
 import { Day } from './Day';
+import { find } from './find';
 import { linesOf, messageLines } from './lines';
+import { createMarks } from './marks';
 import { ReplyNews } from './ReplyNews';
 import { Row } from './Row';
 import { shownNotes } from './sentNotes';
@@ -30,6 +32,22 @@ const HOLD_MS = 1000;
 const SCROLL_KEY = /^(Page|Arrow|Home|End)/;
 /** Older rows are asked for when this many views, or fewer, are above the one on screen. */
 const OLDER_SCREENS = 2;
+
+/** A match that he goes to stands at least this far from the edges of the view and from the bar. */
+const SIGHT_PX = 8;
+/** How often the view is moved for one match: a few times, as the heights on the way are guesses. */
+const MOST_TRIES = 12;
+
+/** Scrolls what the words are in sideways, such as a block of code, until they are in sight. */
+function showAcross(words: Range, within: Element) {
+  let node = words.startContainer.parentElement;
+  for (; node && node !== within; node = node.parentElement) {
+    if (node.scrollWidth <= node.clientWidth) continue;
+    const [box, view] = [words.getBoundingClientRect(), node.getBoundingClientRect()];
+    if (box.left >= view.left && box.right <= view.right) continue;
+    node.scrollLeft += box.left - view.left - (view.width - box.width) / 2;
+  }
+}
 
 /** Changes when something arrives at the end: a row, or more of a reply. */
 const tailMark = (last: Item | undefined) =>
@@ -280,6 +298,77 @@ export function Transcript() {
     if (link !== 'online') asked.current = undefined;
   }, [link]);
 
+  const found = find.use();
+  const finding = found?.conversationId === id ? found : null;
+  const finds = finding !== null;
+  /** The last go of the find that the view has done. */
+  const gone = useRef(0);
+  /** The one that it is at, and how often it has moved for it. */
+  const going = useRef({ goes: 0, tries: 0 });
+  /** There is room for the bar above the first message: a match there would be under it. */
+  const [room, setRoom] = useState(false);
+  if (room && !finding) setRoom(false);
+  /**
+   * Puts the match that he goes to in sight: the marked words, as a message can be taller than the
+   * view. A row far away is not drawn yet and its place is a guess, so this goes on with each
+   * paint until the words stand where they are seen.
+   */
+  const goTo = (goes: number, at: number, slot: Element | null, words: Range | null | undefined) => {
+    const node = scroller.current!;
+    const line = lines[at];
+    // The row is on its way from the core.
+    if (line?.kind !== 'item') return;
+    if (line.item.body.type === 'peer' && !opened.has(line.item.id)) return toggle(line.item.id);
+    // The core says where the words are, and then this goes on.
+    if (slot && words === undefined) return;
+    const view = node.getBoundingClientRect();
+    const guess = virtualizer.measurementsCache[at]!;
+    const list = sizer.current!.getBoundingClientRect().top;
+    const box = slot
+      ? (words ?? slot).getBoundingClientRect()
+      : new DOMRect(view.left, list + guess.start, view.width, guess.size);
+    const bar = document.querySelector('[data-find-bar]')?.getBoundingClientRect();
+    const under = !!bar && box.top < bar.bottom + SIGHT_PX && box.right > bar.left && box.left < bar.right;
+    const seen =
+      !under &&
+      box.top >= view.top + SIGHT_PX &&
+      box.bottom <= view.top + node.clientHeight - SIGHT_PX;
+    const from = node.scrollTop;
+    if (going.current.goes !== goes) going.current = { goes, tries: 0 };
+    if ((!slot || !seen) && going.current.tries++ < MOST_TRIES) {
+      held.current = undefined;
+      atTail.current = false;
+      opening.current = false;
+      node.scrollTop += box.top - view.top - (node.clientHeight - box.height) / 2;
+      virtualizer.scrollOffset = lastTop.current = node.scrollTop;
+      look();
+      remember();
+      if (!slot || Math.abs(node.scrollTop - from) >= 1) return redraw();
+      // The top of the chat is reached, and the words are still under the bar.
+      if (under && !room) return setRoom(true);
+    }
+    gone.current = goes;
+    if (words && slot) showAcross(words, slot);
+  };
+  const [marks] = useState(() => createMarks(store, () => markNow.current()));
+  /** Marks what is found in the rows that are drawn, and goes to the match if he asked for it. */
+  const mark = () => {
+    if (!finding) return;
+    if (finding.at === null) gone.current = finding.goes;
+    if (!finding.text.trim()) return marks.clear();
+    const at = lines.findIndex((l) => l.kind === 'item' && l.item.id === finding.at);
+    const slot = sizer.current!.querySelector(`.slot[data-index="${at}"]`);
+    const words = marks.paint(sizer.current!.querySelectorAll('.slot'), finding.text, slot);
+    if (gone.current !== finding.goes) goTo(finding.goes, at, slot, words);
+  };
+  const markNow = useRef(mark);
+  useLayoutEffect(() => {
+    markNow.current = mark;
+  });
+  useEffect(() => {
+    if (finds) return () => marks.clear();
+  }, [finds, marks]);
+
   // What he just sent comes into sight, wherever he was reading.
   const own = items.filter((i) => i.body.type === 'user').length + waiting.length;
   const before = useRef({ first, own });
@@ -316,6 +405,7 @@ export function Transcript() {
     follow();
     if (opening.current && items.length > 0) settle();
     remember();
+    mark();
     wantOlder();
   });
 
@@ -354,7 +444,7 @@ export function Transcript() {
         wantOlder();
       }}
     >
-      <div className="tr">
+      <div className={room ? 'tr roomy' : 'tr'}>
         {loading && (
           <p className="older" role="status">
             Loading earlier messages…

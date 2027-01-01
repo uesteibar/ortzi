@@ -221,6 +221,19 @@ named. Everything here was seen on 1.0.5 and again on 1.1.2 unless it says other
 - **Ticket sign-in selects `hermes-gateway-v1`.** The client offers it with
   `hermes-gateway-ticket.<ticket>`. A ticket is good once; a second socket with it gets HTTP 403.
   Seen on 1.0.5 on a password rig.
+- **The search of messages, `GET /api/sessions/search`.** Seen with probes, the same on 1.0.5 and
+  1.1.2; not in a fixture.
+  - It answers for one profile: without `profile` the default bot, and `profile=all` is a 404. 10 to
+    30 ms a request on a small rig.
+  - One row per chat: `role`, `session_id`, `lineage_root` and a `snippet` of about 40 tokens with
+    `>>>` and `<<<` around each match and `...` where it is cut. There is no id and no time of the
+    message.
+  - It matches the start of a word, without case or accents. Quotes make a phrase. When no message
+    holds all the words, chats with only some of them come back.
+  - It also searches titles (a row with `role: null` and no marks), the output of tools
+    (`role: "tool"`) and the arguments of their calls (`role: "assistant"` with JSON in the snippet).
+  - Tool output can take the chat's only row although the words were said there too: seen when the
+    message of his was long, and not when it was short.
 - **Hermes puts `AGENTS.md` into the prompt** from the session's `cwd` up to the nearest folder that
   holds `.git`. A rig puts an empty `.git` in its home so that this repository's rules stay out.
 

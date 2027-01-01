@@ -8,7 +8,8 @@ use std::time::Duration;
 
 use futures_util::{SinkExt, StreamExt};
 use ortzi_core::{
-    BotRow, ConnectionState, Conversation, Item, ItemBody, Mark, Push, Roster, Subagent,
+    BotRow, ConnectionState, Conversation, FoundMessages, Item, ItemBody, Mark, Push, Roster,
+    Subagent,
 };
 use serde_json::{Value, json};
 use tokio::net::TcpStream;
@@ -27,6 +28,8 @@ pub struct Shell {
     conversations: HashMap<String, Conversation>,
     /// Every text of the status line of a conversation, in order, without repeats.
     said: HashMap<String, Vec<String>>,
+    /// The last answer to a search of the messages.
+    pub found: Option<FoundMessages>,
     asked: u64,
     answers: HashMap<u64, Value>,
     /// Set by a test that works in bot chats, where product rule 1 does not hold the roster still.
@@ -54,6 +57,7 @@ impl Shell {
             roster: None,
             conversations: HashMap::new(),
             said: HashMap::new(),
+            found: None,
             asked: 0,
             answers: HashMap::new(),
             bot_chats_work: false,
@@ -120,6 +124,7 @@ impl Shell {
                 self.hear(&patch.conversation_id);
             }
             Push::ModelPrefsChanged(_) => {}
+            Push::MessagesFound(found) => self.found = Some(found),
         }
     }
 

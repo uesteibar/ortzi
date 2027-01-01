@@ -32,6 +32,26 @@ pub enum Call {
         #[ts(optional)]
         commands: Option<Vec<SearchCommand>>,
     },
+    /// Its answer is `null`. `messagesFound` brings what it finds.
+    SearchMessages {
+        query: String,
+    },
+    FindInChat {
+        conversation_id: String,
+        text: String,
+    },
+    /// It waits: see `Begun::Waits`.
+    FindOlder {
+        conversation_id: String,
+        text: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[ts(optional)]
+        beyond: Option<String>,
+    },
+    FindMarks {
+        texts: Vec<String>,
+        text: String,
+    },
     Places {
         query: String,
     },
@@ -262,6 +282,11 @@ impl Call {
                 conversation_id,
                 task_id,
             } => waits(core, core.begin_stop_task(conversation_id, task_id)),
+            Call::FindOlder {
+                conversation_id,
+                text,
+                beyond,
+            } => waits(core, core.begin_find_older(conversation_id, text, beyond)),
             Call::CreateSession {
                 place,
                 text,
@@ -298,6 +323,20 @@ impl Call {
             Call::Search { query, commands } => {
                 value(core.search_with_commands(query, commands.unwrap_or_default()))
             }
+            Call::SearchMessages { query } => {
+                core.search_messages(query);
+                Ok(Value::Null)
+            }
+            Call::FindInChat {
+                conversation_id,
+                text,
+            } => value(core.find_in_chat(conversation_id, text)?),
+            Call::FindOlder {
+                conversation_id,
+                text,
+                beyond,
+            } => value(core.find_older(conversation_id, text, beyond)?),
+            Call::FindMarks { texts, text } => value(core.find_marks(texts, text)),
             Call::Places { query } => value(core.places(query)),
             Call::Slash {
                 text,

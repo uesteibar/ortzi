@@ -173,6 +173,7 @@ fn world(connection: Connection) -> World {
         approval_modes: Default::default(),
         unasked: Default::default(),
         quotas: Default::default(),
+        said: Default::default(),
     }
 }
 
@@ -325,6 +326,9 @@ impl Backend for GatewayBackend {
             }
             Command::ReadCatalog { scope } => {
                 let _ = self.orders.send(Order::ReadCatalog { scope });
+            }
+            Command::SearchMessages { number, query } => {
+                let _ = self.orders.send(Order::SearchMessages { number, query });
             }
             Command::SetUnread {
                 conversation_id,
@@ -639,6 +643,8 @@ pub struct GatewayTiming {
     pub quota_gap: Duration,
     /// How long the status line goes on saying a step that is over, when no other one begins.
     pub step_stays: Duration,
+    /// How long he has not typed when the messages are searched.
+    pub typed: Duration,
 }
 
 impl Default for GatewayTiming {
@@ -660,6 +666,7 @@ impl Default for GatewayTiming {
             quota_last: engine::quota::LAST,
             quota_gap: engine::quota::GAP,
             step_stays: Duration::from_millis(STAYS_MS as u64),
+            typed: engine::said::TYPED,
         }
     }
 }

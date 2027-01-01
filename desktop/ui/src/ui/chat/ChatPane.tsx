@@ -1,10 +1,12 @@
 import { Fragment, useEffect, useState } from 'react';
-import { useCore } from '../core';
+import { useCore, useCoreStore } from '../core';
 import { dragStrip } from '../frame';
 import { HeadSign } from '../ReturnSign';
 import { ChatHead } from './ChatHead';
 import { ConnectionLine } from './ConnectionLine';
 import { DraftPane } from './DraftPane';
+import { closeFind, find } from './find';
+import { FindBar } from './FindBar';
 import { Foot } from './Foot';
 import { Transcript } from './Transcript';
 
@@ -31,6 +33,13 @@ export function ChatPane() {
   // Asked for and not here. The core sends a conversation once it has its history.
   const loading = useLate(useCore((s) => (s.openId === s.conversation?.id ? null : s.openId)));
   const drafting = useCore((s) => s.draft !== null);
+  const store = useCoreStore();
+  const openId = useCore((s) => s.openId);
+  // The find is of one chat: it closes when he goes to another one, or to a draft.
+  useEffect(() => {
+    const now = find.get();
+    if (now && now.conversationId !== openId) closeFind(store);
+  }, [store, openId]);
   if (drafting) return <DraftPane />;
   if (loading) {
     return (
@@ -55,6 +64,7 @@ export function ChatPane() {
     <main className="main">
       <ConnectionLine />
       <ChatHead />
+      <FindBar />
       {id !== undefined && (
         <Fragment key={id}>
           <Transcript />

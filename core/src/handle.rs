@@ -20,6 +20,8 @@ use crate::steps::WORKING;
 use crate::view::*;
 use crate::{CoreListener, OrtziError, Push, files, patch, project, slash};
 
+mod find;
+
 const TICK: Duration = Duration::from_millis(20);
 const TITLE_CHARS: usize = 44;
 pub(crate) const NOT_BUILT: &str = "Not built yet";
@@ -113,6 +115,9 @@ struct Inner {
     lines: HashMap<Line, VecDeque<Waiting>>,
     /// How many calls have taken a place in a line.
     calls: u64,
+    /// What was found in the messages, as the listener has it.
+    said: Option<FoundMessages>,
+    seek: Option<find::Seek>,
     pushes: Vec<Push>,
 }
 
@@ -403,6 +408,7 @@ impl Inner {
             Event::QueueResumed { conversation_id } => {
                 self.start_queued(&conversation_id, now_ms);
             }
+            Event::Said { number, hits } => self.world.said.add(number, hits, true),
             Event::TaskEnded {
                 conversation_id,
                 task_id,
@@ -912,6 +918,7 @@ impl Inner {
                 );
             }
         }
+        self.publish_said();
         let mut roster = project::roster(&self.world, now_ms);
         roster.revision = self.roster.revision;
         // A draft is not pushed: a roster tells a shell to ask for it again.
@@ -960,6 +967,8 @@ impl OrtziCore {
                 queued_extras: HashMap::new(),
                 lines: HashMap::new(),
                 calls: 0,
+                said: find::nothing_said(),
+                seek: None,
                 pushes: Vec::new(),
             }),
             turn: Condvar::new(),
@@ -1082,6 +1091,7 @@ impl OrtziCore {
             let now_ms = self.clock.now_ms();
             inner.run_due(now_ms);
             let result = intent(&mut inner, now_ms);
+            inner.go_on_seeking(now_ms);
             inner.publish(now_ms);
             // Queued under the state lock, so pushes keep the order of the changes.
             lock(&self.outbox).queue.extend(inner.pushes.drain(..));
@@ -1131,6 +1141,7 @@ impl OrtziCore {
                 Push::Conversation(c) => self.listener.conversation_opened(c),
                 Push::Patch(patch) => self.listener.conversation_changed(patch),
                 Push::ModelPrefsChanged(prefs) => self.listener.model_prefs_changed(prefs),
+                Push::MessagesFound(found) => self.listener.messages_found(found),
             }
         }
     }

@@ -460,6 +460,16 @@ Only a release build checks for updates (at start, every six hours while open, a
 - Empty query: "Recent", the five sessions that were active last over all bots, then "Bot chats". With a query: matches, then "New session" for a matching place (at most three rows), then a dimmed "More" group with archived sessions and the reason on each row.
 - Matches: title matches at the start of a word, then mid-word ones, then those in the place or preview; within each, the latest active first.
 - Each row: sign, title, path, time. ↑ ↓ and ⌃N ⌃P move, ↵ opens, Esc closes.
+- **"In messages"** (approved by the owner on a prototype, 2026-12-31): the chats in which the words were said, from three letters on. It stands after "Sessions" and comes a moment later than the rest: the highlight stays on the row that he is on, and ↵ before it comes takes what he sees. "Nothing matches" waits for it.
+  - One row per chat, the latest active first, and no chat that a group above already has. An avatar, the title and the place, and on one line below them the words around the match, the match in bold ink. "You: " stands before them when they are his own. On the Mac the place is beside the title, on the phone under it. An archived chat stands among them, quiet, with "Archived".
+  - On the phone the words take a second line, or more, where the match would else be out of sight: a narrow screen, a large system font. No row is cut in height.
+  - A result opens its chat at the newest message that holds the words, however far above it is. On the Mac the find bar is open on it. On the phone there is no bar: the words are marked in that message until he leaves the chat.
+- **Find in a chat** (Mac; approved on the same prototype): ⌘F opens a white pill of 340 px that floats at the top right of the chat and moves nothing: the field, "1 of 5", "Earlier match", "Later match" and "Close find".
+  - It counts messages, not places, and 1 is the newest. ↵ goes to the older one and ⇧↵ to the newer one. Case and accents do not count, and a message holds every word, in any order.
+  - All matches in sight are marked in light grey, those of the message that he is on in ink. In a bubble of his: a light veil, and white.
+  - At the oldest loaded match ↵ loads older messages and goes on. When none of the loaded ones has a match the bar says "↵ looks further back", and "Looking…" while it does. "No match" only when nothing older is left or can be asked for.
+  - A message from another bot opens for its match. What a command, a skill or a subagent printed does not count, and its row stays closed.
+  - The view moves only when the marked words are not in sight, and then they stand in the middle, also in a message taller than the view. It closes when he goes to another chat. A new session draft has none.
 - **Commands** (desktop): what the app can do now is a group "Commands" above the other groups, each with its keys at the right; ↵ runs it where he was when he opened the finder. The core decides what matches and in what order. With an empty query the group stands at the end and holds only "Keyboard shortcuts" and "What's new". "Settings", "Quota" and "Move the sidebar to the right" (or "to the left") are among the commands. "Quota" opens the tally, also with no meter: then it says "No reading yet."
 
 ## Push on the phone
@@ -473,7 +483,7 @@ Only a release build checks for updates (at start, every six hours while open, a
 Desktop. Everything can be done without the mouse. The owner approved the map; it lives in one list in the code (`desktop/ui/src/ui/keymap.ts`), and the help sheet, the key caps and the finder's commands come from that list.
 
 - **Two kinds of keys.** A single letter acts on what has the focus, and never fires in a text field, a menu search, anything else that is written in, or the composer's drop-down. A key with ⌘ (or Ctrl) works everywhere.
-- **Esc** does one thing per press. An open layer takes it first (the finder, the help sheet, a menu, a popover, a dialog, the running tasks, a title being renamed, a filter with text in it, the edit of a queued message). Then, if a turn of the open chat runs, Esc stops it, also from the composer, which keeps its focus and text. With no turn it leaves a field first, or leaves an empty draft. A held Esc stops nothing. During a voice recording or an input method composition it stops nothing.
+- **Esc** does one thing per press. An open layer takes it first (the finder, the find bar also when the focus is elsewhere, the help sheet, a menu, a popover, a dialog, the running tasks, a title being renamed, a filter with text in it, the edit of a queued message). Then, if a turn of the open chat runs, Esc stops it, also from the composer, which keeps its focus and text. With no turn it leaves a field first, or leaves an empty draft. A held Esc stops nothing. During a voice recording or an input method composition it stops nothing.
 - **One thing has the focus at a time, and it always shows:** a dark 2 px ink ring. The composer shows it with an ink border.
 - **A focused row shows at most three key caps**, at its right end, in place of its time where it has one. They are the most used for that kind of row: a session ↵ E R (no E where it cannot be archived), a project header ↵ C, a bot ↵ P, the bot chat ↵ U. Every other key of the row still works and is in the help sheet. The rail has no room for caps.
 - **The help sheet** opens with `?` or ⌘/. It shows the group of where he is first. There is no hint bar.
@@ -483,6 +493,8 @@ The browser owns ⌘N, so Alt+N and Alt+Shift+N also start a new session, in pla
 **Back and forward.** ⌘[ goes back and ⌘] goes forward through the places of this visit: an open conversation or a new session draft. The finder, the help sheet, menus and popovers are not places. A new move after going back drops what was forward. A place that is gone (an archived session, a removed bot) is skipped, and so is a draft that was left empty. A draft that became a session is that session. At either end the keys do nothing. The finder offers Back and Forward when there is somewhere to go. The keys work by the character, so a layout that needs Option to type a bracket works, and by the physical bracket keys where they type nothing that another shortcut uses.
 
 **Tab in the finder** is ↓ and Shift+Tab is ↑, in every mode. Tab never takes the focus out of the finder.
+
+**Find.** ⌘F opens the find bar of the open chat, also from a field. Pressed again it goes back to the bar with its text selected. Where there is no chat it does nothing, and it never opens the browser's own find. ↵ is the older match and ⇧↵ the newer one. When the bar closes, the focus goes back to where it was.
 
 **Settings.** ⌘, opens Settings from anywhere.
 
