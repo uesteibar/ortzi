@@ -148,8 +148,7 @@ class OrtziStartTest {
         waitFor("bot_row_orbit")
         rule.waitUntil(5_000) { store.answered }
         // Nothing shows that an answer was dropped, so it gets the time it would take to act.
-        Thread.sleep(300)
-        rule.waitForIdle()
+        rule.giveTime(300)
 
         rule.runOnUiThread { check(started.sessionMode == SessionMode.Demo) { "${started.sessionMode}" } }
     }

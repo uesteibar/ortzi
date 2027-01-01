@@ -83,11 +83,16 @@ Speed and frame timing are not in the suite. Measure them on demand.
 ## Write a Robolectric screen test
 
 - Start the app with `createDemoComposeRule()`, as on the emulator. The core is the real fixture
-  core, from the host build of `libortzi_core.so`.
+  core, from the host build that `just android-lib` makes.
+- The defaults are in `android/app/src/test/resources/robolectric.properties`; a class adds none.
 - The screen is the emulator's phone, 411 × 914 dp. Robolectric's own default is 320 × 470 dp, and
   a lazy list then leaves rows out of the tree, so a wait for them times out.
 - Native graphics mode, so that text is measured and bounds are real.
 - SDK 35: Robolectric runs SDK 36 and later only on Java 21, and the build uses JDK 17.
+- Back is `rule.pressBack()`, not Espresso's. No keyboard is drawn: `awaitKeyboard` waits for the
+  focus, and what the keyboard does is proven on the emulator.
+- The app runs while the test waits. Wait for what you assert. To let time pass, use `giveTime`,
+  not `Thread.sleep`. `docs/decisions/phone-tests-jvm.md` says where else the JVM is not a phone.
 - A test that restarts the app, or depends on the timing of a gesture, can act differently on the
   JVM. Find out why. If the JVM cannot show it, the test stays on the emulator.
 

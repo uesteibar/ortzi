@@ -129,6 +129,8 @@ android {
                 .withPropertyName("hostCore")
                 .withPathSensitivity(PathSensitivity.NONE)
             test.maxHeapSize = "3g"
+            // Several JVMs halve the time on a large machine. Each one starts an Android of its own.
+            test.maxParallelForks = (Runtime.getRuntime().availableProcessors() / 4).coerceIn(1, 4)
         }
     }
 

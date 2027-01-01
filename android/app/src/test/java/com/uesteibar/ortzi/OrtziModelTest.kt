@@ -289,6 +289,8 @@ class OrtziModelTest : ModelScreen() {
             rule.waitUntil(5_000) { rule.sliderLevel() == Formatting.effortLabel(level) }
         }
 
+        // The slider says a level as soon as it is taken, and the core is told from its own thread.
+        rule.waitUntil(5_000) { sent.size >= others.size }
         assertEquals(others, sent.toList())
     }
 
