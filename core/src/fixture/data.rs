@@ -947,6 +947,7 @@ pub(super) fn world(now_ms: i64) -> World {
             state: ConnectionState::Online,
             message: None,
         },
+        partial_roster: false,
         bots,
         pinned: Vec::new(),
         projects,

@@ -155,6 +155,16 @@ impl Harness {
             .count()
     }
 
+    /// Every roster that was pushed, in order.
+    pub fn rosters(&self) -> Vec<Roster> {
+        let pushes = self.recorder.pushes.lock().unwrap();
+        let rosters = pushes.iter().filter_map(|p| match p {
+            Push::Roster(roster) => Some(roster.clone()),
+            _ => None,
+        });
+        rosters.collect()
+    }
+
     /// The last roster that was pushed. Unlike `roster`, it asks nothing of the core.
     pub fn pushed_roster(&self) -> Option<Roster> {
         let pushes = self.recorder.pushes.lock().unwrap();
