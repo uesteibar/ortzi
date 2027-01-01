@@ -74,9 +74,10 @@ pub(super) const SILENCE: Duration = Duration::from_secs(10);
 pub(super) const CHECK: Duration = Duration::from_secs(2);
 pub(super) const SLEEP: Duration = Duration::from_secs(2);
 pub(super) const KEEP_GAP: Duration = Duration::from_secs(2);
-/// The gateway tells of changed sessions at most every 2 s, and only when they differ from what
-/// it told last: one that is undone within that is never told. It looks every 0.5 s.
-pub(super) const NOTICE_WINDOW: Duration = Duration::from_secs(4);
+/// The gateway keeps its list of sessions for 5 s, and can keep one that was read while a write
+/// landed. It also tells of changed sessions at most every 2 s, and only when they differ from
+/// what it told last: one that is undone within that is never told.
+pub(super) const NOTICE_WINDOW: Duration = Duration::from_secs(6);
 
 const STARTING: &str = "The gateway is starting";
 const UNREACHABLE: &str = "The gateway cannot be reached";
@@ -1412,9 +1413,12 @@ pub(crate) struct Engine {
     stale: Bots,
     /// The ones that the listing under way reads.
     reading: Bots,
-    /// The bots that he wrote to, and when their part of the roster is read once more: a change
-    /// that undoes a write of his soon is not told.
+    /// The bots that changed, by a write of his or as the gateway told, and when their part of the
+    /// roster is read once more: the reading that follows at once may not show what holds.
     settling: Option<(Instant, Bots)>,
+    /// Those that changed while that reading waited. They are read once more after it, so that a
+    /// bot that goes on changing does not put it off.
+    changed_since: Bots,
     refreshing: bool,
     polling: bool,
     /// The models of the bots are asked for.
@@ -1468,6 +1472,7 @@ impl Engine {
             stale: Bots::All,
             reading: Bots::default(),
             settling: None,
+            changed_since: Bots::default(),
             refreshing: false,
             polling: false,
             models_read: false,
@@ -2707,6 +2712,7 @@ impl Engine {
                 }
                 let signal = event.signal();
                 if let Signal::RosterChanged(bots) = signal {
+                    self.settle(bots.clone());
                     self.stale.add(bots);
                     return;
                 }
@@ -2957,7 +2963,7 @@ impl Engine {
                 self.tasks.stirred(&id);
                 let _ = reply.send(stopped);
             }
-            Note::Wrote(bot) => self.settle(&bot),
+            Note::Wrote(bot) => self.settle(Bots::one(&bot)),
             Note::Pinned {
                 conversation_id,
                 pinned,
@@ -3155,19 +3161,20 @@ impl Engine {
         }
     }
 
-    fn settle(&mut self, bot: &str) {
-        let mut bots = self
-            .settling
-            .take()
-            .map_or_else(Bots::default, |(_, bots)| bots);
-        bots.add(Bots::one(bot));
-        self.settling = Some((Instant::now() + self.timing.notice_window, bots));
+    fn settle(&mut self, changed: Bots) {
+        if self.settling.is_some() {
+            self.changed_since.add(changed);
+        } else if !changed.is_none() {
+            self.settling = Some((Instant::now() + self.timing.notice_window, changed));
+        }
     }
 
     fn tick(&mut self, gateway: &Gateway) {
         let now = Instant::now();
         if let Some((_, bots)) = self.settling.take_if(|(due, _)| *due <= now) {
             self.stale.add(bots);
+            let since = std::mem::take(&mut self.changed_since);
+            self.settle(since);
         }
         self.list(gateway);
         if !self.polling && !self.profiles.is_empty() && self.polled.elapsed() >= self.timing.poll {

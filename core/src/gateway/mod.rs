@@ -752,7 +752,7 @@ pub struct GatewayTiming {
     pub typed: Duration,
     /// The least time between two writes of the kept roster.
     pub keep_gap: Duration,
-    /// How long after a write of this app a change that undoes it may go untold.
+    /// How long after a change the list that is read may still not show what holds.
     pub notice_window: Duration,
 }
 

@@ -163,6 +163,52 @@ fn a_read_mark_that_another_device_undoes_at_once_shows() -> Result<(), OrtziErr
     Ok(())
 }
 
+/// Pins `atlas-1` as another device does, and has the gateway answer the next list that is asked
+/// for as it was before. A Hermes gateway keeps its list of sessions for 5 s, and can keep one
+/// that was read while a write landed. It tells of the write once.
+fn pinned_elsewhere_and_listed_old_once(gateway: &FakeGateway) {
+    let mut state = gateway.state.lock().unwrap();
+    let mut after = state.sessions.clone();
+    let session = after.iter_mut().find(|s| s["id"] == "atlas-1");
+    session.expect("a session")["pinned"] = true.into();
+    state.becomes = Some((1, after));
+}
+
+fn changed(gateway: &FakeGateway, bot: &str) {
+    gateway.event(None, "sessions.changed", json!({ "profiles": [bot] }));
+}
+
+#[test]
+fn a_pin_of_another_device_shows_when_the_list_after_its_notice_is_an_old_one() {
+    let gateway = FakeGateway::start(state("slow"));
+    let harness = untold(&gateway);
+
+    pinned_elsewhere_and_listed_old_once(&gateway);
+    changed(&gateway, "alpha");
+
+    wait_for("the pin of the other device", || {
+        !harness.roster().pinned.is_empty()
+    });
+}
+
+#[test]
+fn a_bot_that_goes_on_changing_does_not_put_off_the_second_reading_of_another() {
+    let gateway = FakeGateway::start(state("slow"));
+    let harness = untold(&gateway);
+    let read_before = listings(&gateway);
+
+    pinned_elsewhere_and_listed_old_once(&gateway);
+    changed(&gateway, "alpha");
+    wait_for("the reading after the notice", || {
+        listings(&gateway) > read_before
+    });
+
+    wait_for("the pin of the other device", || {
+        changed(&gateway, "beta");
+        !harness.roster().pinned.is_empty()
+    });
+}
+
 #[test]
 fn writes_made_at_once_on_numbers_that_have_passed_all_arrive() -> Result<(), OrtziError> {
     let mut state = numbered(1, 1);
