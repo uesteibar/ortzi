@@ -62,6 +62,13 @@ impl Cut {
         matches!(self.item.body, ItemBody::User { .. })
     }
 
+    /// How many of `saved`, the entries of the rows of its turn, were stored when it was made.
+    fn held_of(&self, saved: &[Stored]) -> usize {
+        let later = |row: &Stored| matches!(row, Stored::Said(id, ..) if *id > self.above_row);
+        let past = saved.iter().position(later).unwrap_or(saved.len());
+        past + usize::from(self.unheld)
+    }
+
     /// The text of a steer.
     pub fn text(&self) -> &str {
         match &self.item.body {
@@ -385,10 +392,29 @@ impl Turn {
             })
     }
 
-    /// The reply text that was above a cut, from the start of the turn.
-    pub fn text_above(&self, cut: &Cut) -> String {
-        let parts = self.parts_between((Offset::default(), 0), (cut.segment, cut.at));
-        map::paragraphs(parts.map(|(_, _, text)| text))
+    /// How many of `saved`, the entries of all the rows of the turn, stand above the cut of this
+    /// number: what was stored when it was made, and what had streamed by then.
+    pub fn saved_above(&self, number: usize, saved: &[Stored]) -> usize {
+        let Some(cut) = self.cuts.get(number) else {
+            return 0;
+        };
+        let (from, to) = ((Offset::default(), 0), (cut.segment, cut.at));
+        let mut through = 0;
+        self.stood_for(from, to, saved, &self.calls_above(number), &mut through);
+        self.rows_above(number, cut, saved, through)
+    }
+
+    /// How many of `saved` stand above this cut, the one of this number. `through`: how many
+    /// of them stand for something that streamed above it. A call that was heard below it stays
+    /// below, also when its row is read along with what was said before.
+    fn rows_above(&self, number: usize, cut: &Cut, saved: &[Stored], through: usize) -> usize {
+        let heard_below = |row: &Stored| {
+            let mut below = self.places.iter().filter(|place| place.cuts > number);
+            matches!(row, Stored::Called(call)
+                if below.any(|place| place.call.call_id == call.call_id))
+        };
+        let end = saved.iter().position(heard_below).unwrap_or(saved.len());
+        cut.held_of(saved).max(through).min(end)
     }
 
     /// The streamed messages between two places that the rows hold too: each saved message
@@ -554,10 +580,7 @@ impl Turn {
             let to_here = (cut.segment, cut.at);
             let calls = self.calls_above(number);
             let stood = self.stood_for(from, to_here, saved, &calls, &mut through);
-            let later = |row: &Stored| matches!(row, Stored::Said(id, ..) if *id > cut.above_row);
-            let past = saved.iter().position(later).unwrap_or(saved.len());
-            let told = past + usize::from(cut.unheld);
-            let end = told.max(through).clamp(shown, saved.len());
+            let end = self.rows_above(number, cut, saved, through).max(shown);
             let rows = &saved[shown..end];
             shown = end;
             let held = Held { rows, stood };

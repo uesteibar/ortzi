@@ -53,14 +53,17 @@ pub(crate) fn stored_after(rows: &BTreeMap<i64, Row>, own: i64) -> Vec<Stored<'_
     let after = rows
         .range(own + 1..)
         .take_while(|(_, row)| row.role != USER || row.display_kind.as_deref() == Some(STEER));
-    let after = after.flat_map(|(id, row)| {
-        let time_ms = row.timestamp.map(millis).unwrap_or_default();
-        let text = row.text.as_deref().unwrap_or_default();
-        let said = is_said(row).then_some(Stored::Said(*id, time_ms, text));
-        said.into_iter()
-            .chain(row.called.iter().map(Stored::Called))
-    });
+    let after = after.flat_map(|(id, row)| stored(*id, row));
     its_calls.map(Stored::Called).chain(after).collect()
+}
+
+/// What one row holds of a turn.
+fn stored(id: i64, row: &Row) -> impl Iterator<Item = Stored<'_>> {
+    let time_ms = row.timestamp.map(millis).unwrap_or_default();
+    let text = row.text.as_deref().unwrap_or_default();
+    let said = is_said(row).then_some(Stored::Said(id, time_ms, text));
+    said.into_iter()
+        .chain(row.called.iter().map(Stored::Called))
 }
 
 /// What came before the held rows.
@@ -323,12 +326,6 @@ pub(crate) fn first_message(id: &str) -> &str {
     }
 }
 
-/// The text of a reply: what the bot said before and after its tools, as paragraphs.
-pub(crate) fn paragraphs<'a>(parts: impl Iterator<Item = &'a str>) -> String {
-    let parts: Vec<&str> = parts.map(str::trim).filter(|p| !p.is_empty()).collect();
-    parts.join("\n\n")
-}
-
 /// His own bubble, from the text of a message as it is sent or stored.
 pub(crate) fn user_item(id: String, time_ms: i64, text: &str, steer: bool) -> Item {
     named_item(id, time_ms, text, steer, &HashMap::new())
@@ -583,29 +580,31 @@ impl Kept {
                     None => {}
                 }
             } else {
-                // It stays after the text and the calls that were above it.
-                let above = turn.text_above(cut);
-                let calls = turn.calls_above(number);
+                // It stays after all that was above it while the turn ran: what was stored when
+                // it was made, and what had streamed by then. The streamed text alone does not
+                // say it: a turn may have been taken up midway, or have a gap.
+                let saved: Vec<Stored> = of_turn
+                    .iter()
+                    .flat_map(|(id, row)| stored(*id, row))
+                    .collect();
+                let above = &saved[..turn.saved_above(number, &saved)];
+                // A call that was not heard is above it only where the running view read the
+                // rows. Elsewhere that view placed it by the messages, below one that ends there.
+                let read = if turn.needs_rows() { above } else { &[] };
+                let mut calls = turn.calls_above(number);
+                calls.extend(read.iter().filter_map(|entry| match entry {
+                    Stored::Called(call) => Some(call.call_id.as_str()),
+                    Stored::Said(..) => None,
+                }));
                 let stood_above = |call: &&Delegation| calls.contains(&call.call_id.as_str());
-                let mut said = Vec::new();
-                let mut after = floor;
-                for (id, row) in &of_turn {
-                    if is_said(row) {
-                        said.push(row.text.as_deref().unwrap_or_default());
-                        let told = paragraphs(said.iter().copied());
-                        // Rows that are not held can be above the first that is.
-                        let stood = match held {
-                            true => above.starts_with(&told),
-                            false => above.contains(&told),
-                        };
-                        if !stood {
-                            break;
-                        }
-                    } else if !row.called.iter().any(|call| stood_above(&call)) {
-                        continue;
-                    }
-                    after = after.max(*id);
-                }
+                let last_said = above.iter().rev().find_map(|entry| match entry {
+                    Stored::Said(id, ..) => Some(*id),
+                    Stored::Called(_) => None,
+                });
+                let last_above = of_turn.iter().rev().find(|(id, row)| {
+                    Some(*id) == last_said || row.called.iter().any(|call| stood_above(&call))
+                });
+                let after = last_above.map_or(floor, |(id, _)| floor.max(*id));
                 floor = after;
                 let called = rows.get(&after).map_or(&[][..], |row| &row.called);
                 let called = called.iter().take_while(stood_above).count();
