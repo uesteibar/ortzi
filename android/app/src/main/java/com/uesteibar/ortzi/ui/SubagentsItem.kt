@@ -2,7 +2,6 @@ package com.uesteibar.ortzi.ui
 
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.ExitTransition
-import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
@@ -191,7 +190,7 @@ private fun GroupLine(
 internal fun Chevron(open: Boolean, opens: Float = 90f) {
     val rotation by animateFloatAsState(
         targetValue = if (open) opens else 0f,
-        animationSpec = tween(durationMillis = 180, easing = FastOutSlowInEasing),
+        animationSpec = tween(durationMillis = 180, easing = OrtziMotion.Out),
         label = "subagent_chevron",
     )
     OrtziIcon(

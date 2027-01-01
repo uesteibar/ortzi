@@ -264,6 +264,9 @@ class OrtziState(
     var pendingSends: List<PendingSend> by mutableStateOf(emptyList())
         private set
 
+    /** Messages that took the place of a dimmed row of [pendingSends]: they only lose the dimness. */
+    val settledItemIds: MutableSet<String> = mutableSetOf()
+
     var attachedFiles: Map<String, List<PickedAttachment>> by mutableStateOf(emptyMap())
         private set
 
@@ -856,6 +859,7 @@ class OrtziState(
             )
             if (matched != null) {
                 pendingSends = nextPending
+                settledItemIds += item.id
                 val payload = matched.payload
                 if (payload is PendingSendPayload.Voice) {
                     settledPendingVoiceFiles[matched.id] = payload.recordedFile
@@ -871,6 +875,7 @@ class OrtziState(
             )
             if (matched != null) {
                 pendingSends = nextPending
+                settledItemIds += item.id
             }
         }
     }

@@ -1,7 +1,6 @@
 package com.uesteibar.ortzi.ui
 
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
@@ -36,6 +35,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.uesteibar.ortzi.theme.OrtziColors
+import com.uesteibar.ortzi.theme.OrtziMotion
 import com.uesteibar.ortzi.theme.OrtziWeights
 import uniffi.ortzi_core.Connection
 import uniffi.ortzi_core.ConnectionState
@@ -49,15 +49,19 @@ fun ConnectionBanner(
     onRetry: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    // The strip that leaves keeps what it said while it closes.
+    val shown = remember { StripShown() }
+    if (connection != null && connection.isAway) shown.connection = connection
     AnimatedVisibility(
         visible = connection.isAway,
-        enter = fadeIn(tween(180, easing = FastOutSlowInEasing)) +
-            expandVertically(tween(180, easing = FastOutSlowInEasing)),
-        exit = fadeOut(tween(180, easing = FastOutSlowInEasing)) +
-            shrinkVertically(tween(180, easing = FastOutSlowInEasing)),
+        enter = fadeIn(tween(180, easing = OrtziMotion.Out)) +
+            expandVertically(tween(180, easing = OrtziMotion.Out)),
+        exit = fadeOut(tween(180, easing = OrtziMotion.Out)) +
+            shrinkVertically(tween(180, easing = OrtziMotion.Out)),
         modifier = modifier,
     ) {
-        if (connection != null && connection.isAway) {
+        val connection = shown.connection
+        if (connection != null) {
             // After a press of "Retry" the strip stays, and says so until the core says how it went.
             val isTrying = connection.retry == Retry.TRYING
             val isConnecting = isTrying || connection.state == ConnectionState.CONNECTING
@@ -119,6 +123,11 @@ fun ConnectionBanner(
             }
         }
     }
+}
+
+/** Not state: a change of `connection` draws the strip again anyway. */
+private class StripShown {
+    var connection: Connection? = null
 }
 
 @Composable

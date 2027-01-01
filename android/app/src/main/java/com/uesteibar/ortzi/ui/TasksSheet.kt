@@ -1,6 +1,5 @@
 package com.uesteibar.ortzi.ui
 
-import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.ExperimentalFoundationApi
@@ -50,6 +49,7 @@ import androidx.compose.ui.unit.sp
 import com.uesteibar.ortzi.Formatting
 import com.uesteibar.ortzi.R
 import com.uesteibar.ortzi.theme.OrtziColors
+import com.uesteibar.ortzi.theme.OrtziMotion
 import com.uesteibar.ortzi.theme.OrtziWeights
 import kotlinx.coroutines.delay
 import uniffi.ortzi_core.Mark
@@ -192,7 +192,7 @@ private fun TaskRow(task: Task, nowMs: Long, stopping: Boolean, error: String?, 
     }
     val openRotation by animateFloatAsState(
         targetValue = if (open) 90f else 0f,
-        animationSpec = tween(durationMillis = 180, easing = FastOutSlowInEasing),
+        animationSpec = tween(durationMillis = 180, easing = OrtziMotion.Out),
         label = "task_chevron_${task.id}",
     )
     Column(

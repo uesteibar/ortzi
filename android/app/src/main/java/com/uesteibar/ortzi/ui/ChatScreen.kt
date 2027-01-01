@@ -7,7 +7,6 @@ import androidx.annotation.DrawableRes
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -185,8 +184,24 @@ fun ChatScreen(
         }
     }
 
-    val status = remember(conversation.items, conversation.status) {
+    val liveStatus = remember(conversation.items, conversation.status) {
         conversation.status?.takeUnless { staysIn(conversation.items, it) }
+    }
+    // The status line of a turn that ends leaves in place; a chat that opens has none to leave.
+    val shownStatus = rememberLeaving(liveStatus, conversation.id, OrtziMotion.CHANGE_MS)
+    val status = shownStatus?.value
+    val arrivals = remember(conversation.id) { Arrivals(conversation.items) }
+    remember(conversation.items) {
+        arrivals.see(conversation.items) { item ->
+            when {
+                state.settledItemIds.remove(item.id) -> Move.Settled
+                item.id !in conversation.came -> null
+                item.body is ItemBody.User -> Move.Sent
+                item.body is ItemBody.Receipt -> Move.Receipt
+                item.body is ItemBody.Worked -> Move.Worked
+                else -> null
+            }
+        }
     }
     val pendingSends = state.pendingSendsForConversation(conversation.id)
     val loadingOlder = state.loadingOlderConversationId == conversation.id
@@ -722,11 +737,17 @@ fun ChatScreen(
 
                     if (status != null) {
                         item(key = STATUS_KEY, contentType = STATUS_KEY) {
+                            val gone = shownStatus?.gone
                             StatusSteps(
                                 status = status,
                                 open = openSteps,
                                 onHold = onHoldStep,
-                                modifier = STEPS_MODIFIER,
+                                modifier = if (gone == null) {
+                                    STEPS_MODIFIER
+                                } else {
+                                    Modifier.moving(Move.StatusOut, { gone.value }, leaving = true)
+                                        .then(STEPS_MODIFIER)
+                                },
                             )
                         }
                     }
@@ -748,7 +769,8 @@ fun ChatScreen(
                     ) { idx ->
                         val index = conversation.items.lastIndex - idx
                         val item = conversation.items[index]
-                        Column(modifier = Modifier.fillMaxWidth()) {
+                        val move = remember(item.id) { arrivals.take(item.id) }
+                        Column(modifier = Modifier.comesIn(move).fillMaxWidth()) {
                             if (index in dayStarts) {
                                 DaySeparator(
                                     Formatting.formatDay(item.timeMs, dayClock.today, dayClock.zone),
@@ -1359,7 +1381,7 @@ private fun QuietLine(
 ) {
     val chevronRotation by animateFloatAsState(
         targetValue = if (open) 90f else 0f,
-        animationSpec = tween(durationMillis = 180, easing = FastOutSlowInEasing),
+        animationSpec = tween(durationMillis = 180, easing = OrtziMotion.Out),
         label = "${tag}_chevron_${item.id}",
     )
     Column(
@@ -2359,7 +2381,7 @@ private fun ComposerRows(
 ) {
     val openness by animateFloatAsState(
         targetValue = if (open) 1f else 0f,
-        animationSpec = tween(COMPOSER_OPEN_MILLIS, easing = FastOutSlowInEasing),
+        animationSpec = tween(COMPOSER_OPEN_MILLIS, easing = OrtziMotion.Out),
         label = "composer_open",
     )
     val named = open || openness > 0f

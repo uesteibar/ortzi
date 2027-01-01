@@ -1,0 +1,142 @@
+package com.uesteibar.ortzi
+
+import androidx.compose.ui.MotionDurationScale
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
+import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.junit4.AndroidComposeTestRule
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import uniffi.ortzi_core.ItemBody
+
+private typealias Demo = AndroidComposeTestRule<*, MainActivity>
+
+private val Demo.state: OrtziState get() = (activity.application as OrtziApp).ortziState
+
+private fun Demo.shows(tag: String) = onAllNodes(hasTestTag(tag)).fetchSemanticsNodes().isNotEmpty()
+
+private fun Demo.openCivic() {
+    onNodeWithTag("home_list").performScrollToNode(hasTestTag("bot_hit_civic"))
+    onNodeWithTag("bot_hit_civic").performClick()
+    waitUntil(5_000) { shows("composer_input") }
+    // The chat is put where he reads from.
+    mainClock.advanceTimeBy(1_000)
+    waitForIdle()
+}
+
+/** He types [text] and sends it, with the clock held: the test moves it. */
+private fun Demo.sendHeld(text: String) {
+    onNodeWithTag("composer_input").performTextInput(text)
+    waitForIdle()
+    mainClock.autoAdvance = false
+    onNodeWithContentDescription("Send").performClick()
+    waitUntil(5_000) { state.conversation?.items.orEmpty().any { (it.body as? ItemBody.User)?.text == text } }
+    mainClock.advanceTimeByFrame()
+    waitForIdle()
+}
+
+/** How far the lower edge of the text [words] stands over the lower edge of the transcript. */
+private fun Demo.bottomOf(words: String): Dp {
+    val said = hasText(words) and hasAnyAncestor(hasTestTag("transcript_list"))
+    val list = onNodeWithTag("transcript_list").getUnclippedBoundsInRoot().bottom
+    return list - onAllNodes(said, useUnmergedTree = true)[0].getUnclippedBoundsInRoot().bottom
+}
+
+private fun Demo.frames(ms: Long) {
+    mainClock.advanceTimeBy(ms)
+    waitForIdle()
+}
+
+private fun Demo.turnEnds() {
+    waitUntil(20_000) {
+        state.conversation?.status == null &&
+            state.conversation?.items.orEmpty().any { it.body is ItemBody.Worked && it.id in state.conversation!!.came }
+    }
+    mainClock.advanceTimeByFrame()
+    waitForIdle()
+}
+
+/** The room that the Worked line takes: from its top to the top of the reply under it. */
+private fun Demo.workedRoom(): Dp {
+    val items = state.conversation!!.items
+    val at = items.indexOfLast { it.body is ItemBody.Worked }
+    val worked = onNodeWithTag("worked_${items[at].id}").getUnclippedBoundsInRoot()
+    val reply = onNodeWithTag("msg_${items[at + 1].id}").getUnclippedBoundsInRoot()
+    return reply.top - worked.top
+}
+
+@RunWith(AndroidJUnit4::class)
+class OrtziMomentsTest {
+    @get:Rule
+    val rule = createDemoComposeRule()
+
+    @Test
+    fun hisMessage_comesUpOutOfTheComposer_andTheEndStaysInSight() {
+        rule.openCivic()
+        rule.sendHeld("Made-up words to send")
+        val first = rule.bottomOf("Made-up words to send")
+        rule.frames(60)
+        val between = rule.bottomOf("Made-up words to send")
+        rule.frames(190)
+        val end = rule.bottomOf("Made-up words to send")
+        assertTrue("it comes up from below: $first, $between, $end", first < between && between + 1.dp < end)
+        // At the end of the chat it stands in sight, over the lower edge.
+        assertTrue("$end", end >= 0.dp)
+    }
+
+    @Test
+    fun aTurnThatEnds_letsItsStatusLineGo_andOpensItsWorkedLine() {
+        rule.openCivic()
+        rule.sendHeld("work 2")
+        rule.turnEnds()
+        val opening = rule.workedRoom()
+        rule.frames(50)
+        assertTrue("the status line is still leaving", rule.shows("status_line"))
+        rule.frames(400)
+        assertFalse(rule.shows("status_line"))
+        val open = rule.workedRoom()
+        assertTrue("the Worked line opens: $opening, then $open", opening + 10.dp < open)
+    }
+}
+
+/** The system's animations are off: each moment is where it ends at once. */
+@RunWith(AndroidJUnit4::class)
+class OrtziMomentsWithoutMotionTest {
+    private object NoMotion : MotionDurationScale {
+        override val scaleFactor = 0f
+    }
+
+    @get:Rule
+    val rule = createDemoComposeRule(NoMotion)
+
+    @Test
+    fun hisMessage_standsAtOnce() {
+        rule.openCivic()
+        rule.sendHeld("Made-up words to send")
+        val first = rule.bottomOf("Made-up words to send")
+        rule.frames(250)
+        assertEquals(rule.bottomOf("Made-up words to send").value, first.value, 0.5f)
+    }
+
+    @Test
+    fun theStatusLine_isGoneAtOnce() {
+        rule.openCivic()
+        rule.sendHeld("work 2")
+        rule.turnEnds()
+        rule.frames(50)
+        assertFalse(rule.shows("status_line"))
+    }
+}
