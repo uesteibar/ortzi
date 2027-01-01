@@ -2,6 +2,7 @@ package com.uesteibar.ortzi.ui
 
 import android.Manifest
 import android.graphics.BitmapFactory
+import android.view.KeyEvent
 import androidx.annotation.DrawableRes
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -40,11 +41,13 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.selection.LocalTextSelectionColors
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.text.selection.TextSelectionColors
@@ -55,6 +58,7 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -86,10 +90,12 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.shadow.Shadow
+import androidx.compose.ui.input.key.onPreInterceptKeyBeforeSoftKeyboard
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -100,10 +106,10 @@ import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.TextUnit
-import androidx.compose.runtime.SideEffect
 import uniffi.ortzi_core.SlashList
 import uniffi.ortzi_core.SlashRow
 import androidx.compose.ui.text.style.TextAlign
@@ -630,7 +636,7 @@ fun ChatScreen(
                         },
                     ) { idx ->
                         val item = pendingSends[pendingSends.lastIndex - idx]
-                        Column(modifier = Modifier.fillMaxWidth()) {
+                        Column(modifier = Modifier.inColumn(TRANSCRIPT_MARGIN)) {
                             // What is being sent has no time of its own: it is today's.
                             if (idx == pendingSends.lastIndex && pendingStartsDay) {
                                 DaySeparator("Today", Modifier.testTag("day_${item.id}"))
@@ -653,7 +659,7 @@ fun ChatScreen(
                         item(key = "status_line", contentType = "status_line") {
                             Box(
                                 modifier = Modifier
-                                    .fillMaxWidth()
+                                    .inColumn(TRANSCRIPT_MARGIN)
                                     .padding(horizontal = TRANSCRIPT_MARGIN),
                             ) {
                                 StatusLineRow(status = status)
@@ -721,35 +727,42 @@ fun ChatScreen(
 
             key(conversation.id) { SubagentNews(conversation.items) }
 
-            GoToBottomButton(
-                visible = initialPositioned && showGoToBottom,
-                hasNewBelow = hasNewBelow,
-                onClick = {
-                    pinnedToBottom = true
-                    hasNewBelow = false
-                    coroutineScope.launch {
-                        if (contentItemCount > 0) {
-                            programmaticScroll = true
-                            try {
-                                listState.animateScrollToItem(0, 0)
-                            } finally {
-                                programmaticScroll = false
-                                pinnedToBottom = true
-                                hasNewBelow = false
+            // At the column's edge. The box takes no touches: the list under it does.
+            Box(
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .inColumn(TRANSCRIPT_MARGIN),
+            ) {
+                GoToBottomButton(
+                    visible = initialPositioned && showGoToBottom,
+                    hasNewBelow = hasNewBelow,
+                    onClick = {
+                        pinnedToBottom = true
+                        hasNewBelow = false
+                        coroutineScope.launch {
+                            if (contentItemCount > 0) {
+                                programmaticScroll = true
+                                try {
+                                    listState.animateScrollToItem(0, 0)
+                                } finally {
+                                    programmaticScroll = false
+                                    pinnedToBottom = true
+                                    hasNewBelow = false
+                                }
                             }
                         }
-                    }
-                },
-                modifier = Modifier
-                    .align(Alignment.BottomEnd)
-                    .padding(end = 8.dp, bottom = 4.dp),
-            )
+                    },
+                    modifier = Modifier
+                        .align(Alignment.BottomEnd)
+                        .padding(end = 8.dp, bottom = 4.dp),
+                )
+            }
         }
 
         Column(
             modifier = Modifier
-                .fillMaxWidth()
-                .padding(start = 12.dp, end = 12.dp, bottom = 6.dp),
+                .inColumn(FOOT_MARGIN)
+                .padding(start = FOOT_MARGIN, end = FOOT_MARGIN, bottom = 6.dp),
         ) {
             // An archived session takes no input until it is restored.
             val archived = conversation.archive.archived
@@ -985,18 +998,16 @@ private fun TranscriptRow(
             open = (body.subagents.map { it.id } + item.id).filterTo(mutableSetOf()) { it in openSubagents },
             onToggle = { id -> onToggleSubagents(item, id) },
             onResize = { begins -> onResizeSubagents(item.id, begins) },
-            modifier = Modifier.padding(
-                start = TRANSCRIPT_MARGIN - SUBAGENT_PADDING,
-                end = TRANSCRIPT_MARGIN,
-                top = 20.dp,
-            ),
+            modifier = Modifier
+                .inColumn(TRANSCRIPT_MARGIN)
+                .padding(start = TRANSCRIPT_MARGIN - SUBAGENT_PADDING, end = TRANSCRIPT_MARGIN, top = 20.dp),
         )
 
         is ItemBody.Receipt -> {
             val isNotSent = body.text.equals("Not sent", ignoreCase = true)
             Box(
                 modifier = Modifier
-                    .fillMaxWidth()
+                    .inColumn(TRANSCRIPT_MARGIN)
                     .padding(horizontal = TRANSCRIPT_MARGIN),
             ) {
                 if (isNotSent) {
@@ -1040,6 +1051,8 @@ private fun TranscriptRow(
                     .fillMaxWidth()
                     .padding(top = 20.dp)
                     .then(drag.modifier)
+                    // Inside the drag, so that it starts beside the column too.
+                    .inColumn(TRANSCRIPT_MARGIN)
                     .heightIn(min = 48.dp)
                     .semantics { stateDescription = clockText }
                     .testTag("msg_${item.id}"),
@@ -1142,6 +1155,7 @@ private fun TranscriptRow(
                     // No minimum height: under a one-line message it would widen the gap.
                     // The drag takes the gap above, so a short message is still easy to catch.
                     .then(drag.modifier)
+                    .inColumn(TRANSCRIPT_MARGIN)
                     .padding(top = 20.dp)
                     .semantics { stateDescription = clockText }
                     .testTag("msg_${item.id}"),
@@ -1227,7 +1241,7 @@ private fun QuietLine(
     )
     Column(
         modifier = Modifier
-            .fillMaxWidth()
+            .inColumn(TRANSCRIPT_MARGIN)
             .padding(start = TRANSCRIPT_MARGIN, end = TRANSCRIPT_MARGIN, top = 18.dp)
             .testTag("${tag}_${item.id}"),
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -1279,6 +1293,21 @@ private fun QuietLine(
 
 /** At both sides of the messages. */
 internal val TRANSCRIPT_MARGIN = 18.dp
+
+/** At both sides of the composer and of what stands with it. */
+internal val FOOT_MARGIN = 12.dp
+
+/** What is read and typed in a chat keeps to this on a wide screen, as on the Mac. */
+private val COLUMN_WIDTH = 760.dp
+
+/**
+ * In the middle of the room it gets, and no wider than the column with [margin] at each side.
+ * In a narrower room it changes nothing. What comes before it in the chain keeps the whole width.
+ */
+internal fun Modifier.inColumn(margin: Dp = 0.dp): Modifier = fillMaxWidth()
+    .wrapContentWidth(Alignment.CenterHorizontally)
+    .widthIn(max = COLUMN_WIDTH + margin * 2)
+    .fillMaxWidth()
 
 /** How much of the width a message of his takes at most. */
 private const val BUBBLE_SHARE = 0.8f
@@ -1691,20 +1720,23 @@ private fun TranscriptFileChip(
 @Composable
 internal fun rememberVoiceMicStarter(
     state: OrtziState,
-    onReady: () -> Unit,
+    onReady: () -> Boolean,
 ): () -> Unit {
+    val view = LocalView.current
+    // A tick tells that the microphone records.
+    val start = { if (onReady()) view.tick() }
     val permissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission(),
     ) { granted ->
         if (granted) {
-            onReady()
+            start()
         } else {
             state.onVoicePermissionDenied()
         }
     }
     return {
         if (state.hasRecordAudioPermission()) {
-            onReady()
+            start()
         } else {
             permissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
         }
@@ -2040,9 +2072,11 @@ internal fun ComposerBox(
     // At rest it is one row. It opens for anything that he is doing with it.
     val open = focused || draft.isNotEmpty() || hasAttachments || isEditingQueued || controlsOpen
 
-    // The field's caret is kept here, so that a completion can put it after what it wrote.
+    // The field's caret is kept here, so that a completion can put it after what it wrote, and
+    // with it what a keyboard is composing: a String knows neither.
     var held by remember { mutableStateOf(TextFieldValue(draft)) }
     val value = held.copy(text = draft)
+    // The text that the owner of the draft heard last. It is ahead of [draft] until the screen follows.
     var reported by remember(draft) { mutableStateOf(draft) }
     SideEffect {
         if (value.selection != held.selection || value.composition != held.composition) held = value
@@ -2057,6 +2091,27 @@ internal fun ComposerBox(
         val completed = "/${row.name} "
         held = TextFieldValue(completed, TextRange(completed.length))
         onDraftChange(completed)
+    }
+
+    // An Enter that sent spends this frame. A second one in it would still see the words, and
+    // would find nothing left to send, which stops a turn.
+    var spent by remember { mutableStateOf(false) }
+    LaunchedEffect(spent) {
+        if (spent) {
+            withFrameNanos {}
+            spent = false
+        }
+    }
+
+    /**
+     * Enter does what the send button does. With nothing to send it does nothing: it is never Stop.
+     * Under the list it first completes the first row, unless that name is typed whole.
+     */
+    fun onEnter() {
+        if (spent || submitting || (reported.isBlank() && !hasAttachments)) return
+        spent = true
+        val row = rows.firstOrNull()
+        if (row != null && "/${row.name}" != reported) complete(row) else onSubmit()
     }
 
     ListOver(
@@ -2138,6 +2193,7 @@ internal fun ComposerBox(
                             color = OrtziColors.Ink,
                         ),
                         cursorBrush = SolidColor(OrtziColors.Ink),
+                        keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
                         decorationBox = { innerTextField ->
                             Box(
                                 modifier = Modifier
@@ -2165,6 +2221,17 @@ internal fun ComposerBox(
                             .then(if (focusRequester != null) Modifier.focusRequester(focusRequester) else Modifier)
                             .then(if (cursor != null) Modifier.takes(cursor).holds(cursor) else Modifier)
                             .onFocusChanged { focused = it.isFocused }
+                            // Before the soft keyboard: it takes a hardware Enter for itself, as a line.
+                            .onPreInterceptKeyBeforeSoftKeyboard {
+                                val event = it.nativeKeyEvent
+                                // While the keyboard composes, the press is its own: it takes a candidate.
+                                if (!isSendKey(event) || held.composition != null) {
+                                    return@onPreInterceptKeyBeforeSoftKeyboard false
+                                }
+                                // A held key sends once. Its repeats add no line either.
+                                if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) onEnter()
+                                true
+                            }
                             .testTag("composer_input"),
                     )
                 },
@@ -2237,6 +2304,12 @@ internal fun ComposerBox(
     }
     }
 }
+
+/** Enter or the keypad's, without Shift, on a real keyboard. A soft keyboard's Enter is a line. */
+private fun isSendKey(event: KeyEvent): Boolean =
+    (event.keyCode == KeyEvent.KEYCODE_ENTER || event.keyCode == KeyEvent.KEYCODE_NUMPAD_ENTER) &&
+        !event.isShiftPressed &&
+        event.flags and KeyEvent.FLAG_SOFT_KEYBOARD == 0
 
 /** White, with one faint line and the softest shadow: the composer and the bar of a recording. */
 @Composable
