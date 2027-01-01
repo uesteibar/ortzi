@@ -1,13 +1,16 @@
 //! The files that he attaches: the limits, and what his message shows of them.
 
+use std::sync::Arc;
+
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD;
 
 use crate::OrtziError;
 use crate::handle::refused;
+use crate::picture::{self, Picture};
 use crate::view::{Attachment, FileKind, FileRef};
 
-/// A picture of at most this many bytes comes with its content, as a `data:` URL.
+/// A picture of at most this many bytes is shown: its content can be asked for.
 pub(crate) const SHOWN_IMAGE_BYTES: u64 = 8 * MEGABYTE as u64;
 /// The limits of a stock gateway: the files of one message, the bytes of one picture, and the
 /// bytes of one message.
@@ -55,23 +58,7 @@ pub(crate) fn decoded_length(data: &str) -> usize {
 
 fn starts_as_a_picture(data: &str) -> bool {
     let head = data.get(..HEAD).and_then(|head| STANDARD.decode(head).ok());
-    head.is_some_and(|head| picture_type(&head).is_some())
-}
-
-/// The type of a picture that the gateway shows a model, as its content says it.
-fn picture_type(content: &[u8]) -> Option<&'static str> {
-    let starts = |mark: &[u8]| content.starts_with(mark);
-    if starts(b"\x89PNG\r\n\x1a\n") {
-        Some("image/png")
-    } else if starts(b"\xff\xd8\xff") {
-        Some("image/jpeg")
-    } else if starts(b"GIF87a") || starts(b"GIF89a") {
-        Some("image/gif")
-    } else if starts(b"RIFF") && content.get(8..12) == Some(b"WEBP") {
-        Some("image/webp")
-    } else {
-        None
-    }
+    head.is_some_and(|head| picture::kind(&head).is_some())
 }
 
 /// The content of an attached file.
@@ -94,21 +81,27 @@ pub(crate) fn shown_name(name: &str) -> String {
     }
 }
 
-/// What his item shows of a file whose content is at hand. It is a picture when its content is
-/// one, whatever it was said to be.
-pub(crate) fn file_ref(name: &str, mime_type: &str, content: &[u8]) -> FileRef {
-    let picture = picture_type(content);
-    let kind = picture.map_or(FileKind::File, |_| FileKind::Image);
-    let mime_type = picture.unwrap_or(mime_type).to_string();
+/// What his item shows of a file whose content is at hand, and the picture to hold for it. It
+/// is a picture when its content is one, whatever it was said to be.
+pub(crate) fn file_ref(
+    name: &str,
+    mime_type: &str,
+    content: Vec<u8>,
+) -> (FileRef, Option<Arc<Picture>>) {
+    let found = picture::kind(&content);
+    let kind = found.map_or(FileKind::File, |_| FileKind::Image);
+    let mime_type = found.unwrap_or(mime_type).to_string();
     let size = content.len() as u64;
-    let shown = picture.is_some() && size <= SHOWN_IMAGE_BYTES;
-    FileRef {
+    let shown = found.is_some() && size <= SHOWN_IMAGE_BYTES;
+    let picture = shown.then(|| Picture::read(content)).flatten();
+    let file = FileRef {
         name: shown_name(name),
         kind,
         size_bytes: Some(size),
-        image: shown.then(|| format!("data:{mime_type};base64,{}", STANDARD.encode(content))),
+        image: picture.as_deref().map(Picture::image_ref),
         mime_type,
-    }
+    };
+    (file, picture)
 }
 
 /// The names of the files, for a place that has room for text only.

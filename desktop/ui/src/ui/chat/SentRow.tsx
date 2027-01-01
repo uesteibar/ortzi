@@ -1,7 +1,7 @@
 // The row of what he sent and the core does not have yet: a voice note or a message with files.
 // docs/design.md, "Voice note" and "Attached files".
 import { useCoreStore } from '../core';
-import { MessageFiles, sentFile } from './FileViews';
+import { SentFiles } from './FileViews';
 import { HIM, Speaker, VoiceBubble } from './Row';
 import { sentList, type Sent } from './sent';
 import { retrySent } from './sentNotes';
@@ -25,7 +25,7 @@ export function SentRow({ note, textKey, conversationId, held }: Props) {
       <Speaker name={HIM} />
       {'files' in note ? (
         <div className="said">
-          <MessageFiles files={note.files.map(sentFile)} />
+          <SentFiles files={note.files} />
           {note.text && <div className="bubble">{note.text}</div>}
         </div>
       ) : (

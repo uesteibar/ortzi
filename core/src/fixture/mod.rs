@@ -264,14 +264,14 @@ impl Backend for FixtureBackend {
         attachments: Vec<Attachment>,
     ) -> Result<Stager, OrtziError> {
         Ok(Box::new(move |_| {
-            let shown = attachments.iter().map(|a| {
-                files::content(a).map(|content| files::file_ref(&a.name, &a.mime_type, &content))
-            });
-            let files = shown.collect::<Result<_, _>>()?;
-            Ok(Attached {
-                files,
-                ..Attached::default()
-            })
+            let mut attached = Attached::default();
+            for a in &attachments {
+                let content = files::content(a)?;
+                let (file, picture) = files::file_ref(&a.name, &a.mime_type, content);
+                attached.files.push(file);
+                attached.shown.extend(picture);
+            }
+            Ok(attached)
         }))
     }
 

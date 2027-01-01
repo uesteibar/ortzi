@@ -2,12 +2,15 @@
 //! either with the events it hands back or, later, through `OrtziCore::update`.
 //! The core owns every rule: what a send means, where a steer splits, what the queue does.
 
+use std::sync::Arc;
+
 use serde::de::Error;
 use serde::{Deserialize, Deserializer, Serialize};
 use ts_rs::TS;
 
 use crate::OrtziError;
 use crate::handle::{NOT_BUILT, refused};
+use crate::picture::Picture;
 use crate::said::Hit;
 use crate::slash::Scope;
 use crate::state::{Conv, World};
@@ -56,6 +59,8 @@ impl std::fmt::Debug for Secret {
 pub(crate) struct Attached {
     /// As his item shows them: the pictures that `carried` names, then its other files.
     pub files: Vec<FileRef>,
+    /// The content of those that are shown as pictures.
+    pub shown: Vec<Arc<Picture>>,
     pub carried: Carried,
 }
 

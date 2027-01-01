@@ -5,6 +5,8 @@
 //! message. Any other file is staged for the session and goes as a `@file:` reference, on lines of
 //! their own before his words. The stored message names each by its path.
 
+use std::sync::Arc;
+
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD;
 
@@ -12,6 +14,7 @@ use super::words::{whole_reference, whole_value, without_added};
 use crate::OrtziError;
 use crate::backend::{Attached, Carried};
 use crate::files::{self, SHOWN_IMAGE_BYTES};
+use crate::picture::Picture;
 use crate::view::{Attachment, FileKind, FileRef};
 
 pub(super) const IMAGE_UPLOAD_PATH: &str = "api/chat/image-upload";
@@ -52,6 +55,8 @@ pub(super) struct Upload {
     pub data_url: String,
     /// As his item shows it.
     pub shown: FileRef,
+    /// The content, when it is shown as a picture.
+    pub picture: Option<Arc<Picture>>,
 }
 
 /// The files of a message as they go up: the pictures first, which is the order in which a stored
@@ -61,10 +66,15 @@ pub(super) fn uploads(attachments: Vec<Attachment>) -> Result<Vec<Upload>, Ortzi
         .iter()
         .map(|attachment| {
             let content = files::content(attachment)?;
-            let shown = files::file_ref(&attachment.name, &attachment.mime_type, &content);
             let data = STANDARD.encode(&content);
+            let (shown, picture) =
+                files::file_ref(&attachment.name, &attachment.mime_type, content);
             let data_url = format!("data:{};base64,{data}", shown.mime_type);
-            Ok(Upload { data_url, shown })
+            Ok(Upload {
+                data_url,
+                shown,
+                picture,
+            })
         })
         .collect::<Result<Vec<_>, OrtziError>>()?;
     uploads.sort_by_key(|upload| upload.shown.kind != FileKind::Image);
@@ -166,7 +176,12 @@ pub(super) fn of_another_client(text: &str) -> (String, Attached) {
         pictures: Vec::new(),
         references: references.iter().map(|r| r.to_string()).collect(),
     };
-    (typed.to_string(), Attached { files, carried })
+    let attached = Attached {
+        files,
+        carried,
+        ..Attached::default()
+    };
+    (typed.to_string(), attached)
 }
 
 /// The preview that the gateway lists for a session, without the paths of files. It is the
@@ -257,14 +272,17 @@ fn type_of(name: &str) -> &'static str {
     known.map_or(UNKNOWN_TYPE, |(_, mime)| mime)
 }
 
-/// The picture that the gateway served, if it is one that a message can show: its size in bytes.
-pub(super) fn shown_picture(data_url: &str) -> Option<u64> {
+/// The picture that the gateway served, if it is one that a message can show.
+pub(super) fn shown_picture(data_url: &str) -> Option<Arc<Picture>> {
     let (head, data) = data_url.split_once(',')?;
     if !head.starts_with("data:image/") {
         return None;
     }
-    let size = files::decoded_length(data) as u64;
-    (size <= SHOWN_IMAGE_BYTES).then_some(size)
+    // Asked before it is decoded, so that a large one takes no memory.
+    if files::decoded_length(data) as u64 > SHOWN_IMAGE_BYTES {
+        return None;
+    }
+    Picture::read(STANDARD.decode(data).ok()?)
 }
 
 #[cfg(test)]

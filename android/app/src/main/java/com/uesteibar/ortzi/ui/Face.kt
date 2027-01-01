@@ -1,14 +1,18 @@
 package com.uesteibar.ortzi.ui
 
 import android.graphics.Bitmap
-import android.graphics.BitmapFactory
+import android.graphics.ImageDecoder
 import android.util.LruCache
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.CornerRadius
@@ -40,8 +44,9 @@ import uniffi.ortzi_core.Face
 import uniffi.ortzi_core.FacePath
 import uniffi.ortzi_core.FaceShape
 import uniffi.ortzi_core.Mark
-import java.util.Base64
-import java.util.Locale
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.withContext
+import java.nio.ByteBuffer
 import kotlin.math.roundToInt
 
 private const val VIEWBOX = 40f
@@ -94,23 +99,6 @@ internal object FacePathGeometry {
         val value = clean.toLongOrNull(16) ?: 0x9B9BA1L
         return if (clean.length == 8) value else (0xFF000000L or value)
     }
-
-    fun decodeImageDataUrl(dataUrl: String): ByteArray? {
-        if (!dataUrl.startsWith("data:", ignoreCase = true)) return null
-        val comma = dataUrl.indexOf(',')
-        if (comma <= 5 || comma == dataUrl.lastIndex) return null
-        val header = dataUrl.substring(5, comma).lowercase(Locale.US)
-        val parts = header.split(';')
-        val mime = parts.firstOrNull()?.trim().orEmpty()
-        if (mime != "image/png" && mime != "image/jpeg" && mime != "image/webp") return null
-        if (parts.none { it.trim() == "base64" }) return null
-        val payload = dataUrl.substring(comma + 1)
-        return try {
-            Base64.getMimeDecoder().decode(payload)
-        } catch (_: IllegalArgumentException) {
-            null
-        }
-    }
 }
 
 /** The longer side of an uploaded picture that is kept: that of the largest avatar on a dense screen. */
@@ -119,20 +107,17 @@ private const val PICTURE_PX = 192
 /** Reading in steps skips pixels, so it stops this many times over [PICTURE_PX]. */
 private const val READ_OVER = 4
 
-private fun decodeFaceBitmap(dataUrl: String): Bitmap? {
-    val bytes = FacePathGeometry.decodeImageDataUrl(dataUrl) ?: return null
-    if (bytes.isEmpty()) return null
-    return try {
-        val options = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-        BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options)
-        val longer = maxOf(options.outWidth, options.outHeight)
-        options.inJustDecodeBounds = false
-        options.inSampleSize = 1
-        while (longer / (options.inSampleSize * 2) >= PICTURE_PX * READ_OVER) options.inSampleSize *= 2
-        BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options)?.let(::shrink)
-    } catch (_: Throwable) {
-        null
-    }
+/** In memory that can be read back: the picture is measured. */
+private fun decodeFaceBitmap(bytes: ByteArray): Bitmap? = try {
+    ImageDecoder.decodeBitmap(ImageDecoder.createSource(ByteBuffer.wrap(bytes))) { decoder, info, _ ->
+        decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
+        val longer = maxOf(info.size.width, info.size.height)
+        var sample = 1
+        while (longer / (sample * 2) >= PICTURE_PX * READ_OVER) sample *= 2
+        decoder.setTargetSampleSize(sample)
+    }.let(::shrink)
+} catch (_: Throwable) {
+    null
 }
 
 /** By halves, as one large step leaves rough edges in the picture. */
@@ -259,15 +244,21 @@ private fun drawnPicture(tag: String?, viewbox: Float, paint: DrawScope.() -> Un
     return FacePicture(tag, viewbox, viewbox, box, paint)
 }
 
-private fun uploadedPicture(dataUrl: String): FacePicture? {
-    val bitmap = decodeFaceBitmap(dataUrl) ?: return null
+/** What was read of an uploaded picture. [picture] is null when it cannot be read or shows nothing. */
+private class Uploaded(val picture: FacePicture?, val bytes: Int)
+
+private val nothingToShow = Uploaded(null, 1)
+
+private fun uploadedPicture(content: ByteArray): Uploaded {
+    val bitmap = decodeFaceBitmap(content) ?: return nothingToShow
     val argb = IntArray(bitmap.width * bitmap.height)
     bitmap.getPixels(argb, 0, bitmap.width, 0, 0, bitmap.width, bitmap.height)
-    val box = FaceTrim.visibleBox(argb, bitmap.width, bitmap.height) ?: return null
+    val box = FaceTrim.visibleBox(argb, bitmap.width, bitmap.height) ?: return nothingToShow
     val shown = if (FaceTrim.isOpaque(argb)) withRoundCorners(bitmap) else bitmap
     shown.setHasMipMap(true)
     val image = shown.asImageBitmap()
-    return FacePicture("face_image", bitmap.width.toFloat(), bitmap.height.toFloat(), box) { drawImage(image) }
+    val picture = FacePicture("face_image", bitmap.width.toFloat(), bitmap.height.toFloat(), box) { drawImage(image) }
+    return Uploaded(picture, shown.allocationByteCount)
 }
 
 private fun pathsPicture(paths: List<FacePath>): FacePicture? {
@@ -277,16 +268,55 @@ private fun pathsPicture(paths: List<FacePath>): FacePicture? {
     }
 }
 
-/** Each picture is read and measured once: not again for a scroll, nor for a new roster. */
-private val pictures = LruCache<Face, FacePicture>(64)
+/**
+ * The most that the uploaded avatars hold once nothing shows them. One is shrunk to
+ * [PICTURE_PX], under 150 KB, so this holds more than fifty bots.
+ */
+private const val UPLOADED_BYTES = 8 * 1024 * 1024
 
-/** A picture that cannot be read, or in which nothing can be seen, gives its place to the next kind. */
-internal fun facePicture(face: Face): FacePicture = pictures[face] ?: run {
-    val picture = face.image?.takeIf { it.isNotBlank() }?.let(::uploadedPicture)
-        ?: face.paths.takeIf { it.isNotEmpty() }?.let(::pathsPicture)
+/** Each picture is read and measured once: not again for a scroll, nor for a new roster. */
+private val uploaded = object : LruCache<String, Uploaded>(UPLOADED_BYTES) {
+    override fun sizeOf(key: String, value: Uploaded): Int = value.bytes
+}
+
+private val drawn = LruCache<Face, FacePicture>(64)
+
+/** Reads and measures an uploaded picture, away from the main thread. Null: it is asked again. */
+private suspend fun loadUploaded(source: PictureSource, id: String): Uploaded? = withContext(pictureReads) {
+    uploaded[id] ?: try {
+        uploadedPicture(source.picture(id).bytes).also { uploaded.put(id, it) }
+    } catch (e: CancellationException) {
+        throw e
+    } catch (_: Throwable) {
+        null
+    }
+}
+
+/** The face without its uploaded picture: its paths, or else its shape and colour. */
+private fun drawnFace(face: Face): FacePicture = drawn[face] ?: run {
+    val picture = face.paths.takeIf { it.isNotEmpty() }?.let(::pathsPicture)
         ?: checkNotNull(drawnPicture(null, VIEWBOX) { drawFlatFace(face) })
-    pictures.put(face, picture)
+    drawn.put(face, picture)
     picture
+}
+
+/**
+ * The uploaded picture of [face] when it has been read, and the drawn face until then. A picture
+ * that was shown stays until the one that takes its place is read. When that cannot be read, the
+ * drawn face takes the place: what stood there before can be another bot's.
+ */
+@Composable
+private fun facePicture(face: Face): FacePicture {
+    val id = face.image
+    val source = LocalPictureSource.current
+    val known = id?.let { uploaded[it] }
+    var last by remember(face.color, face.shape, face.paths) { mutableStateOf(known) }
+    LaunchedEffect(id, source) {
+        if (id == null || source == null) return@LaunchedEffect
+        last = loadUploaded(source, id)
+    }
+    val read = if (id == null) null else (known ?: last)
+    return read?.picture ?: remember(face) { drawnFace(face) }
 }
 
 /**
@@ -300,7 +330,7 @@ fun BotFace(
     modifier: Modifier = Modifier,
     mark: Mark? = null,
 ) {
-    val picture = remember(face) { facePicture(face) }
+    val picture = facePicture(face)
     val tag = if (picture.tag != null) Modifier.testTag(picture.tag) else Modifier
     val spec = if (mark != null) SignSpec.onAvatar(size.value) else null
     if (mark == null || spec == null) {

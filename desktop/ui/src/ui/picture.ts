@@ -1,10 +1,15 @@
 // A bot's face as one sealed picture. The core gives it as an image, as paths or as a flat shape.
 // Past this file they are all a picture, with the box of what is visible in it.
-import { useEffect, useState, useSyncExternalStore } from 'react';
+import { useEffect, useMemo, useState, useSyncExternalStore } from 'react';
 import type { Face } from '../core/types';
+import { useContent, useUnread } from './content';
 
-export interface Picture {
+export interface Picture extends Measured {
   src: string;
+}
+
+/** What is read once of a picture, and holds for its content wherever it is shown. */
+interface Measured {
   width: number;
   height: number;
   /** What is visible, in the units of `width` and `height`. */
@@ -80,8 +85,8 @@ const svg = (side: number, parts: string) =>
 
 const sources = new WeakMap<Face, string>();
 
-function sourceOf(face: Face): string {
-  if (face.image) return face.image;
+/** The picture of a face that comes as paths or as a shape. */
+function drawn(face: Face): string {
   let source = sources.get(face);
   if (source === undefined) {
     source = face.paths.length
@@ -110,8 +115,8 @@ function read({ data, width, height }: ImageData) {
   return { left, top, right, bottom, opaque };
 }
 
-function measure(image: HTMLImageElement): Picture {
-  const { src, naturalWidth: width, naturalHeight: height } = image;
+function measure(image: HTMLImageElement): Measured {
+  const { naturalWidth: width, naturalHeight: height } = image;
   const scale = SAMPLE_PX / Math.max(width, height);
   const canvas = document.createElement('canvas');
   canvas.width = Math.max(1, Math.round(width * scale));
@@ -119,7 +124,7 @@ function measure(image: HTMLImageElement): Picture {
   const context = canvas.getContext('2d', { willReadFrequently: true })!;
   context.drawImage(image, 0, 0, canvas.width, canvas.height);
   const seen = read(context.getImageData(0, 0, canvas.width, canvas.height));
-  if (seen.right === 0) return whole(src, width, height);
+  if (seen.right === 0) return whole(width, height);
   const [sx, sy] = [width / canvas.width, height / canvas.height];
   const box = {
     x: seen.left * sx,
@@ -127,33 +132,32 @@ function measure(image: HTMLImageElement): Picture {
     width: (seen.right - seen.left) * sx,
     height: (seen.bottom - seen.top) * sy,
   };
-  return { src, width, height, box, opaque: seen.opaque };
+  return { width, height, box, opaque: seen.opaque };
 }
 
 /** A picture with nothing to measure in it. */
-const whole = (src: string, width = 1, height = 1): Picture => ({
-  src,
+const whole = (width = 1, height = 1): Measured => ({
   width,
   height,
   box: { x: 0, y: 0, width, height },
   opaque: false,
 });
 
-/** By picture, so that a bot in five lists is measured once. */
-const known = new Map<string, Picture>();
+/** By the id of a picture, or by a drawn one itself: a bot in five lists is measured once. */
+const known = new Map<string, Measured>();
 const asked = new Set<string>();
 const listeners = new Set<() => void>();
 
-function ask(src: string) {
-  if (asked.has(src)) return;
-  asked.add(src);
+function ask(key: string, src: string) {
+  if (asked.has(key)) return;
+  asked.add(key);
   const image = new Image();
-  const keep = (picture: Picture) => {
-    known.set(src, picture);
+  const keep = (measured: Measured) => {
+    known.set(key, measured);
     for (const listener of listeners) listener();
   };
   image.onload = () => keep(measure(image));
-  image.onerror = () => keep(whole(src));
+  image.onerror = () => keep(whole());
   image.src = src;
 }
 
@@ -162,12 +166,26 @@ function subscribe(listener: () => void) {
   return () => void listeners.delete(listener);
 }
 
-/** `null` until the picture is measured. A new picture takes the place of the old one only then. */
+/**
+ * `null` until the picture is read and measured. A new picture takes the place of the old one only
+ * then. A picture that cannot be read gives way to the drawn face: what stood there before can be
+ * another bot's.
+ */
 export function usePicture(face: Face): Picture | null {
-  const src = sourceOf(face);
-  const now = useSyncExternalStore(subscribe, () => known.get(src) ?? null);
+  const content = useContent(face.image, face);
+  const unread = useUnread(face.image);
+  const image = unread ? null : face.image;
+  const src = image === null ? drawn(face) : content;
+  const key = image ?? drawn(face);
+  const measured = useSyncExternalStore(subscribe, () => known.get(key) ?? null);
+  const now = useMemo(
+    () => (measured && src !== null ? { ...measured, src } : null),
+    [measured, src],
+  );
   const [last, setLast] = useState(now);
-  useEffect(() => ask(src), [src]);
+  useEffect(() => {
+    if (src !== null) ask(key, src);
+  }, [key, src]);
   if (now && now !== last) setLast(now);
   return now ?? last;
 }
