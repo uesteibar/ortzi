@@ -4,8 +4,8 @@
   and restart; editing and removing queued messages; and a draft opened right after connecting. The
   other cases repeated on the phone what `just core-rig-test` proves through the CLI and what the
   fixture tests prove on the screen. So a release needs `just core-rig-test` too.
-- **A phone test is for what only the phone shows:** drawing, touch, the keyboard, lifecycle and the
-  wiring of the shell. A rule that the core or a JVM test holds is not proven again on the emulator.
+- **A phone test is for what only the phone shows:** `.claude/skills/testing/SKILL.md` says which
+  tests stay on the emulator, and `phone-tests-jvm.md` how the others run on the JVM.
 - **Tests that walk the same way are one test.** Each part starts from the state that it needs, and
   keeps its asserts.
 - **Each test still has its own app process.**

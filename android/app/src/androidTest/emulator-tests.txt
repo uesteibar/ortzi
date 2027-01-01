@@ -1,0 +1,37 @@
+limit: 36
+OrtziAndroid15Test.chatText_longPressSelectsAndCopies_withoutBreakingPeerToggleOrLinks  # real device: system text selection, its Copy and the clipboard
+OrtziAndroid2Test.draft_sendInOrbitMeridianCreatesWorkingFirstSessionAndBackGoesHome  # critical path: start a new session from a place
+OrtziAndroid2Test.search_queryFiltersOpensConversationShowsNewSessionRowAndBackCloses  # happy case: search and open a result
+OrtziAndroid2Test.swipeAndLongPress_archiveAnIdleSessionWithUndoAndRefuseAWorkingOne  # happy case: archive with a swipe and undo
+OrtziAppTest.approval_allowOnceDismissesCardShowsReceiptAndRemovesFromNeedsYou  # critical path: answer an approval from its card
+OrtziAppTest.questionWaiting_composerIsCalmAndCardFieldAnswersWithReceipt  # critical path: answer a question from its card
+OrtziAppTest.queue_inTrayNotTranscript_stopHoldsAndResumeTurnsIntoBubble  # happy case: stop, steer and queue in a turn
+OrtziAttachMenuTest.eachRowBringsItsPictureToTheMessageAndItGoes  # happy case: attach a picture and send it (also the camera)
+OrtziAttachMenuTest.theFocusOfTalkBackComesBackToThePaperclip  # real device: TalkBack
+OrtziAttachmentTest.shareThatStartsTheApp_isHeld_andARecreationDoesNotBringItBack  # real device: a share that starts Ortzi
+OrtziBotFilesTest.aPictureIsSavedToPhotosAndShared  # real device: Photos
+OrtziBotFilesTest.aPressOpensAFileInItsAppAndTheIconSavesIt  # real device: Downloads, opening a file in another app
+OrtziConnectTest.disconnectRemovesStoredPasswordCredentialsAndReturnsToConnect  # real device: Android Keystore
+OrtziConnectTest.tryTheDemoOpensHome_leaveDemoReturnsToConnectAndRestartStaysOnConnect  # critical path: open the demo and see the bots
+OrtziKeptTest.disconnectBeforeTheCoreIsThereDeletesWhatWasKept  # real device: Android Keystore
+OrtziKeptTest.disconnectDeletesWhatWasKept  # real device: Android Keystore
+OrtziKeyboardTest.enterOfASoftKeyboard_addsALine  # real device: Enter of a soft keyboard
+OrtziKeyboardTest.enterWhileTheKeyboardComposes_doesNotSend  # real device: soft keyboard, composing text
+OrtziLargePictureTest.aPictureOf48MegapixelsIsSharpWhenItIsLargeAndNeverWholeInMemory  # real device: picture decoding, memory
+OrtziModelTest.aTapOnAModelOfTheSheetUsesItAndTheEffortFollows  # happy case: change the model
+OrtziRealMicTest.realRecorder_barsStayLowInSilenceAndFollowTheSound  # real device: real microphone (just android-audio-test)
+OrtziReturningTest.aNewNetworkWakesTheCoreOnlyWhileTheAppIsInFront  # real device: network change
+OrtziReturningTest.leavingTheAppPausesTheCoreAndComingBackResumesItWithAndWithoutAnOpenChat  # real device: app in the background and back
+OrtziRigTest.aStartShowsTheKeptRosterWhileTheGatewayIsAway_andDisconnectDeletesIt  # gateway on a phone: rig case (just android-rig-test)
+OrtziRigTest.connectReadSendRestartAndDisconnect  # gateway on a phone: rig case (just android-rig-test)
+OrtziRigTest.connectWithPassword_refusedThenSignsInRestartsAndDisconnects  # gateway on a phone: rig case (just android-rig-test)
+OrtziRigTest.draft_openedAtOnceAfterConnectLearnsModelAndKeepsTypedText  # gateway on a phone: rig case (just android-rig-test)
+OrtziRigTest.queue_twoMessagesEditFirstRemoveSecondRunsEditedOnly  # gateway on a phone: rig case (just android-rig-test)
+OrtziSlashTest.backClosesTheListFirstAndThenTheKeyboard  # real device: soft keyboard, what Back closes and when it stays
+OrtziSlashTest.inASmallWindowTheFieldStaysInSight  # real device: soft keyboard, insets and the field in sight
+OrtziTranscriptTest.point2_afterSendWholeBubbleAboveComposer_streamingFollowsAtBottomAndDoesNotPullWhenScrolledUp  # critical path: open a chat, send, see the reply come in
+OrtziTypingTest.closedKeyboard_staysClosedAndOpensWithATap  # real device: soft keyboard, stays closed and opens with a tap
+OrtziVoiceTest.aMicrophoneThatCannotStart_theNoteIsRecordedByTheOldPath  # real device: real microphone
+OrtziVoiceTest.realRecorder_recordsOneSecondAndSendsToFixtureCore  # happy case: a voice note
+PictureReaderTest.aHeicFromAnySourceGoesUpAsAnUprightJpeg  # real device: picture decoding, HEIC
+PictureReaderTest.aVeryLargePhotoGoesUpUprightAtItsSaneSize  # real device: picture decoding, very large pictures

@@ -162,7 +162,7 @@ android-lib kind="dev":
     cargo ndk -t arm64-v8a -t x86_64 -o android/app/src/main/jniLibs build -p ortzi-core --locked --release
     cargo build --workspace --lib --locked
     cargo run -q --locked --features ortzi-core/bindgen --bin uniffi-bindgen -- \
-        generate --library "${CARGO_TARGET_DIR:-target}/debug/libortzi_core.so" \
+        generate --library "${CARGO_TARGET_DIR:-target}/debug/libortzi_core.{{ if os() == "macos" { "dylib" } else { "so" } }}" \
         --language kotlin --no-format --out-dir android/app/src/generated/kotlin
 
 # Android debug APK (android/app/build/outputs/apk/debug/app-debug.apk). Not part of verify.
@@ -173,12 +173,13 @@ android-build: android-lib
     export JAVA_HOME="${JAVA_HOME:-$HOME/.gradle/jdks/eclipse_adoptium-17-amd64-linux.2}"
     cd android && ./gradlew assembleDebug
 
-# Android JVM unit tests and lint. Not part of verify.
+# The emulator test list, JVM unit and screen tests (they need the host core of android-lib), lint. Not part of verify.
 android-test: android-lib
     #!/usr/bin/env bash
     set -euo pipefail
     export ANDROID_HOME="${ANDROID_HOME:-$HOME/Android/Sdk}"
     export JAVA_HOME="${JAVA_HOME:-$HOME/.gradle/jdks/eclipse_adoptium-17-amd64-linux.2}"
+    /usr/bin/python3 -B tools/emulator_tests.py
     cd android && ./gradlew testDebugUnitTest lintDebug
 
 # This worktree's own headless read-only emulator on a free port, waited for until it has booted.

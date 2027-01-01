@@ -94,6 +94,15 @@ android {
         getByName("main") {
             kotlin.directories.add("src/generated/kotlin")
         }
+        // What the screen tests of the JVM and of the emulator both use.
+        getByName("test") {
+            kotlin.directories.add("src/sharedTest/java")
+            // The pictures of the emulator tests.
+            resources.directories.add("src/androidTest/assets")
+        }
+        getByName("androidTest") {
+            kotlin.directories.add("src/sharedTest/java")
+        }
     }
 
     compileOptions {
@@ -109,6 +118,20 @@ android {
     testOptions {
         execution = "ANDROIDX_TEST_ORCHESTRATOR"
         unitTests.isReturnDefaultValues = true
+        unitTests.isIncludeAndroidResources = true
+        unitTests.all { test ->
+            // The screen tests load the core that cargo built for this machine (`just android-lib`).
+            val cargoTarget = providers.environmentVariable("CARGO_TARGET_DIR").getOrElse("target")
+            val hostCore = rootProject.file("..").resolve(cargoTarget).resolve("debug")
+            test.systemProperty("jna.library.path", hostCore.absolutePath)
+            // A changed core must run the tests again, also when no Kotlin file changed.
+            test.inputs.files(fileTree(hostCore) { include("libortzi_core.so", "libortzi_core.dylib") })
+                .withPropertyName("hostCore")
+                .withPathSensitivity(PathSensitivity.NONE)
+            test.maxHeapSize = "3g"
+            // Several JVMs halve the time on a large machine. Each one starts an Android of its own.
+            test.maxParallelForks = (Runtime.getRuntime().availableProcessors() / 4).coerceIn(1, 4)
+        }
     }
 
     packaging {
@@ -248,6 +271,12 @@ dependencies {
 
     testImplementation(libs.junit)
     testImplementation(libs.jna.aar)
+    testImplementation(platform(libs.compose.bom))
+    testImplementation(libs.compose.ui.test.junit4)
+    testImplementation(libs.androidx.test.core)
+    testImplementation(libs.androidx.test.ext.junit)
+    testImplementation(libs.androidx.test.espresso.core)
+    testImplementation(libs.robolectric)
 
     androidTestImplementation(platform(libs.compose.bom))
     androidTestImplementation(libs.compose.ui.test.junit4)
