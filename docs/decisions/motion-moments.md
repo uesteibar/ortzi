@@ -14,3 +14,6 @@
 - **Mac:** what leaves is a copy that stays where it stood, takes no press, focus or reading, and goes when its motion ends; React has already taken the real one away, so input never waits. A row of the transcript moves inside its slot, never the list's own transform, and the gap above it opens and closes with it.
 - **Mac:** the status line of a turn that ended keeps its slot while it goes, so the reply under the "Worked" line does not jump.
 - **Reduced motion** (`prefers-reduced-motion`, the phone's animator scale 0) makes every one of them instant.
+- **Phone:** a row that came is the core's `came` together with the pending rows that the phone matched to their message. A row that leaves stays drawn while it goes and takes no press.
+- **Phone, gaps the demo left open** (the owner approves looks): the "/" list comes in as on the Mac (140 ms from 0.97, from its lower left); the snackbar comes up 6 dp in 200 ms; the spinner of a save shares the icon's place; a fold's fade follows its height; on Home, section headings and pinned rows join the cascade after a sign-in.
+- **Tokens:** the phone's `OrtziMotion` gains `QUICK_MS` (120, what leaves and icon swaps) and `FOLD_MS` (220); the Mac's `motion.ts` names `T1_MS`, `T2_MS` and `FOLD_MS` from `--t1`, `--t2` and the fold of the request card.
