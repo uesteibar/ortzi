@@ -254,6 +254,8 @@ private fun UnloadedChip(part: Part.Unloaded, onShow: () -> Unit) = Chip(
     name = part.label,
     small = if (part.loads) null else part.reason ?: "Show",
     busy = part.loads,
+    // He decides by the address in it.
+    wraps = true,
     onClick = onShow.takeIf { !part.loads },
     clickLabel = "Show",
     modifier = Modifier.testTag("unloaded_${part.label}"),
@@ -310,7 +312,10 @@ internal fun wordsOf(work: FileWork?): String? = when (work) {
     is FileWork.Getting, null -> null
 }
 
-/** [small] goes under the name when there is no room beside it. [told]: a screen reader says it. */
+/**
+ * [small] goes under the name when there is no room beside it. [told]: a screen reader says it.
+ * [wraps]: the name is never cut.
+ */
 @Composable
 internal fun Chip(
     @DrawableRes icon: Int,
@@ -320,6 +325,7 @@ internal fun Chip(
     busy: Boolean = false,
     gone: Boolean = false,
     told: Boolean = false,
+    wraps: Boolean = false,
     onClick: (() -> Unit)? = null,
     clickLabel: String? = null,
     end: (@Composable () -> Unit)? = null,
@@ -365,9 +371,9 @@ internal fun Chip(
                     lineHeight = 20.sp,
                     fontWeight = OrtziWeights.Medium,
                     color = if (gone) OrtziColors.Ink3 else OrtziColors.Ink,
-                    maxLines = 1,
+                    maxLines = if (wraps) Int.MAX_VALUE else 1,
                     // Its ending says what it is.
-                    overflow = TextOverflow.MiddleEllipsis,
+                    overflow = if (wraps) TextOverflow.Clip else TextOverflow.MiddleEllipsis,
                 )
                 if (small != null) {
                     Text(text = small, fontSize = 13.sp, lineHeight = 18.sp, color = OrtziColors.Ink3)

@@ -200,10 +200,11 @@ class OrtziLargePictureTest {
     fun theWordsOfAChipAreWholeOnAnyPhoneWithAnyFont() {
         var phone by mutableStateOf(Phone(411, 1f))
         val gone = "No longer on the gateway"
+        val web = "Picture from status.example.com"
         val parts = listOf(
             Part.File(file("orders-may.csv", null, gone)),
             Part.File(file("monday-load.pdf", null)),
-            Part.Unloaded("w", "Picture from status.example.com", reason = null, loads = false),
+            Part.Unloaded("w", web, reason = null, loads = false),
         )
         rule.setContent {
             val context = LocalContext.current
@@ -228,7 +229,9 @@ class OrtziLargePictureTest {
                 for ((tag, name, words) in listOf(
                     Triple("file_orders-may.csv", "orders-may.csv", gone),
                     Triple("file_monday-load.pdf", "monday-load.pdf", "3.8 MB"),
-                    Triple("unloaded_Picture from status.example.com", null, "Show"),
+                    // He decides by the address.
+                    Triple("unloaded_$web", null, web),
+                    Triple("unloaded_$web", null, "Show"),
                 )) {
                     rule.onNodeWithTag(tag).assertHeightIsAtLeast(48.dp)
                     expectWhole(phone, tag, words)
