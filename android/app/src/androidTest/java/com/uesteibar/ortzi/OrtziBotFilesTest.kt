@@ -122,7 +122,11 @@ class OrtziBotFilesTest {
         }.filter { (_, name) -> SAVED_NAMES.any(name::startsWith) }
     }
 
-    private fun savedNames(collection: Uri) = saved(collection).map { it.second }
+    /**
+     * What this test saved, without the number that a name gets when it is taken: an app that was
+     * here before this one can have left files that this one does not see.
+     */
+    private fun savedNames(collection: Uri) = saved(collection).map { (_, name) -> name.replace(NUMBER, "") }
 
     private fun shown(tag: String) = rule.onAllNodes(hasTestTag(tag)).fetchSemanticsNodes().isNotEmpty()
 
@@ -182,11 +186,13 @@ class OrtziBotFilesTest {
         assertEquals(emptyList<String>(), savedNames(MediaStore.Downloads.EXTERNAL_CONTENT_URI))
 
         // Twice: the second one takes another name.
-        for (name in listOf(REPORT, "monday-load (1).pdf")) {
+        for (count in 1..2) {
             rule.onNodeWithTag("save_$REPORT").performClick()
+            rule.waitUntil(WAIT_MS) { saved(MediaStore.Downloads.EXTERNAL_CONTENT_URI).size == count }
             awaitOn("file_$REPORT", "Saved to Downloads")
-            assertTrue(name in savedNames(MediaStore.Downloads.EXTERNAL_CONTENT_URI))
         }
+        assertEquals(2, saved(MediaStore.Downloads.EXTERNAL_CONTENT_URI).map { it.second }.toSet().size)
+        assertEquals(listOf(REPORT, REPORT), savedNames(MediaStore.Downloads.EXTERNAL_CONTENT_URI))
         assertEquals(1, phone.opened.size)
         // It goes back to the size of the file.
         rule.waitUntil(WAIT_MS) { "783 B" in wordsOn("file_$REPORT") }
@@ -602,5 +608,6 @@ class OrtziBotFilesTest {
 
     private companion object {
         const val WEB = "Picture from status.example.com"
+        val NUMBER = Regex(""" \(\d+\)(?=\.)""")
     }
 }
