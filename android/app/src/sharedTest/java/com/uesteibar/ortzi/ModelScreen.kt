@@ -6,16 +6,18 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import org.junit.Rule
 
-internal const val FABLE = "anthropic/fable-5.2"
-internal const val OPUS = "anthropic/opus-5.6"
-internal const val HAIKU = "anthropic/haiku-5.5"
-internal const val SOL = "openai/gpt-6.2-sol"
-internal const val TERA = "openai/gpt-5.6-tera"
-internal const val GEMMA = "openrouter/gemma-4-27b"
-internal const val REFUSED = "openrouter/nova-lite-2"
-
 /** What the tests of [OrtziModelTest] share, on the JVM and on the emulator. */
 abstract class ModelScreen {
+
+    companion object {
+        const val FABLE = "anthropic/fable-5.2"
+        const val OPUS = "anthropic/opus-5.6"
+        const val HAIKU = "anthropic/haiku-5.5"
+        const val SOL = "openai/gpt-6.2-sol"
+        const val TERA = "openai/gpt-5.6-tera"
+        const val GEMMA = "openrouter/gemma-4-27b"
+        const val REFUSED = "openrouter/nova-lite-2"
+    }
     @get:Rule
     val rule = createDemoComposeRule()
 

@@ -1,6 +1,9 @@
 package com.uesteibar.ortzi
 
 import android.os.ParcelFileDescriptor
+import androidx.compose.ui.test.junit4.AndroidComposeTestRule
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
 import androidx.test.platform.app.InstrumentationRegistry
 import kotlin.math.roundToInt
 
@@ -24,3 +27,12 @@ fun onScreen(widthDp: Int, heightDp: Int, fontScale: Float, test: () -> Unit) {
 
 /** The system's Back, which the keyboard sees before the app does. */
 fun pressSystemBack() = shell("input keyevent KEYCODE_BACK")
+
+/** After a tap on a field: waits until the soft keyboard is up. */
+fun AndroidComposeTestRule<*, MainActivity>.awaitKeyboard(fieldTag: String) {
+    waitUntil(5_000) {
+        runOnUiThread {
+            ViewCompat.getRootWindowInsets(activity.window.decorView)!!.isVisible(WindowInsetsCompat.Type.ime())
+        }
+    }
+}

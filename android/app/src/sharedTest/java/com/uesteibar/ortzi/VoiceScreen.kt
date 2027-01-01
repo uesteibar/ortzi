@@ -25,7 +25,7 @@ abstract class VoiceScreen {
     }
 
     companion object {
-        private const val FIXTURE_TRANSCRIPT =
+        const val FIXTURE_TRANSCRIPT =
             "This is a sample voice note from the fixture backend."
     }
 }

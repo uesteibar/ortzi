@@ -22,7 +22,7 @@ abstract class KeptScreen {
     protected fun waitFor(tag: String, shown: Boolean = true) =
         rule.waitUntil(5_000) { shows(tag) == shown }
 
-    private companion object {
+    companion object {
         /** A session of the fixture. */
         const val SESSION = "s_mer378"
         const val LOADING = "Loading messages…"

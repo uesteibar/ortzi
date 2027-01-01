@@ -25,7 +25,7 @@ abstract class ReturningScreen {
         waitFor("chat_screen")
     }
 
-    private companion object {
+    companion object {
         const val BOT = "orbit"
 
         /** Sessions of the fixture. */

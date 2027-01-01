@@ -1,6 +1,5 @@
 package com.uesteibar.ortzi
 
-import android.os.ParcelFileDescriptor
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.assertIsDisplayed
@@ -28,7 +27,6 @@ import org.junit.Test
 import org.junit.rules.TestRule
 import org.junit.runner.RunWith
 import org.junit.runners.model.Statement
-import kotlin.math.roundToInt
 
 /** The composer on the widths of common phones, against the fixture backend. */
 @RunWith(AndroidJUnit4::class)
@@ -41,28 +39,14 @@ class OrtziNarrowComposerTest {
     val screen = TestRule { base, description ->
         object : Statement() {
             override fun evaluate() {
-                val density = InstrumentationRegistry.getInstrumentation()
-                    .targetContext.resources.displayMetrics.density
                 val phone = description.getAnnotation(Phone::class.java)
-                shell("wm size ${(phone.width * density).roundToInt()}x${(800 * density).roundToInt()}")
-                shell("settings put system font_scale ${phone.fontScale}")
-                try {
-                    base.evaluate()
-                } finally {
-                    shell("wm size reset")
-                    shell("settings put system font_scale 1.0")
-                }
+                onScreen(phone.width, 800, phone.fontScale) { base.evaluate() }
             }
         }
     }
 
     @get:Rule(order = 1)
     val rule = createDemoComposeRule()
-
-    private fun shell(command: String) {
-        val pfd = InstrumentationRegistry.getInstrumentation().uiAutomation.executeShellCommand(command)
-        ParcelFileDescriptor.AutoCloseInputStream(pfd).use { it.readBytes() }
-    }
 
     private fun openById(conversationId: String) {
         rule.awaitShown("home_list")

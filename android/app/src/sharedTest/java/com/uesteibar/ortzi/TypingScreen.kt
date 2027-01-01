@@ -14,12 +14,14 @@ import org.junit.Before
 import org.junit.Rule
 import uniffi.ortzi_core.ItemBody
 
-/** Made up. It stands for a key, a password and a code. */
-internal const val VALUE = "made-up-7f3a"
-internal const val CIVIC = "c_civic"
-
 /** What the tests of [OrtziTypingTest] share, on the JVM and on the emulator. */
 abstract class TypingScreen {
+
+    companion object {
+        /** Made up. It stands for a key, a password and a code. */
+        const val VALUE = "made-up-7f3a"
+        const val CIVIC = "c_civic"
+    }
     @get:Rule
     val rule = createDemoComposeRule()
 

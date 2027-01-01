@@ -1,6 +1,5 @@
 package com.uesteibar.ortzi
 
-import android.os.ParcelFileDescriptor
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
@@ -18,7 +17,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.width
 import androidx.test.espresso.Espresso
 import androidx.test.ext.junit.runners.AndroidJUnit4
-import androidx.test.platform.app.InstrumentationRegistry
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
@@ -28,7 +26,6 @@ import org.junit.rules.TestRule
 import org.junit.runner.RunWith
 import org.junit.runners.model.Statement
 import uniffi.ortzi_core.ItemBody
-import kotlin.math.roundToInt
 
 private const val WIDE = 1200
 private const val NARROW = 411
@@ -52,15 +49,8 @@ class OrtziColumnTest {
     val screen = TestRule { base, description ->
         object : Statement() {
             override fun evaluate() {
-                val density = InstrumentationRegistry.getInstrumentation()
-                    .targetContext.resources.displayMetrics.density
                 val width = description.getAnnotation(Screen::class.java).width
-                shell("wm size ${(width * density).roundToInt()}x${(600 * density).roundToInt()}")
-                try {
-                    base.evaluate()
-                } finally {
-                    shell("wm size reset")
-                }
+                onScreen(width, 600, 1f) { base.evaluate() }
             }
         }
     }
@@ -69,11 +59,6 @@ class OrtziColumnTest {
     val rule = createDemoComposeRule()
 
     private val state get() = (rule.activity.application as OrtziApp).ortziState
-
-    private fun shell(command: String) {
-        val pfd = InstrumentationRegistry.getInstrumentation().uiAutomation.executeShellCommand(command)
-        ParcelFileDescriptor.AutoCloseInputStream(pfd).use { it.readBytes() }
-    }
 
     private fun openById(conversationId: String) {
         rule.awaitShown("home_list")

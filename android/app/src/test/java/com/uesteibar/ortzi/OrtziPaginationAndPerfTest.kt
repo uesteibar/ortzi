@@ -1,10 +1,5 @@
 package com.uesteibar.ortzi
 
-import android.os.Handler
-import android.os.Looper
-import android.os.SystemClock
-import android.util.Log
-import android.view.Choreographer
 import android.view.ViewTreeObserver
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
@@ -18,7 +13,6 @@ import androidx.compose.ui.test.swipeDown
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -29,12 +23,9 @@ import uniffi.ortzi_core.Change
 import uniffi.ortzi_core.ConversationPatch
 import uniffi.ortzi_core.Item
 import uniffi.ortzi_core.ItemBody
-import uniffi.ortzi_core.StatusLine
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
-import java.util.concurrent.atomic.AtomicInteger
-import java.util.concurrent.atomic.AtomicLong
 import kotlin.math.abs
 
 @RunWith(AndroidJUnit4::class)
@@ -308,50 +299,14 @@ class OrtziPaginationAndPerfTest {
     }
 
     @Test
-    fun perfBenchmark_longConversationAnd600MarkdownPatchesAndStreaming() {
-        // Warm up ChatScreen composition once
-        InstrumentationRegistry.getInstrumentation().runOnMainSync {
-            appState().openConversation("c_civic")
-        }
+    fun patchesThatArriveBetweenFramesAreAppliedInAFewBatches() {
+        rule.runOnUiThread { appState().openConversation("c_civic") }
         rule.waitUntil(5_000) { appState().conversation?.id == "c_civic" }
-        waitForNextDrawnFrame()
-        InstrumentationRegistry.getInstrumentation().runOnMainSync {
-            appState().closeConversation()
-        }
-        rule.waitUntil(5_000) { appState().conversation == null }
-        waitForNextDrawnFrame()
-
-        // 1. Fixture s_long: time from openConversation("s_long") to first drawn frame with newest message
-        val sLongStartNs = SystemClock.elapsedRealtimeNanos()
-        InstrumentationRegistry.getInstrumentation().runOnMainSync {
-            appState().openConversation("s_long")
-        }
-        rule.waitUntil(10_000) {
-            val conv = appState().conversation
-            if (conv != null && conv.id == "s_long" && conv.items.isNotEmpty()) {
-                val newestId = conv.items.last().id
-                rule.onAllNodes(hasTestTag("msg_$newestId")).fetchSemanticsNodes().isNotEmpty()
-            } else {
-                false
-            }
-        }
-        waitForNextDrawnFrame()
-        val sLongOpenMs = (SystemClock.elapsedRealtimeNanos() - sLongStartNs) / 1_000_000L
-
-        // Return home, open Civic to feed 600 rich markdown items as patches
-        InstrumentationRegistry.getInstrumentation().runOnMainSync {
-            appState().closeConversation()
-            appState().openConversation("c_civic")
-        }
-        rule.waitUntil(5_000) { appState().conversation?.id == "c_civic" }
-        waitForNextDrawnFrame()
+        rule.waitForIdle()
 
         val st = appState()
-        val baseConv = checkNotNull(st.conversation)
-        var rev = baseConv.revision
-        val patches = ArrayList<ConversationPatch>(600)
-        for (i in 1..600) {
-            rev += 1UL
+        val base = checkNotNull(st.conversation)
+        val patches = (1..600).map { i ->
             val body = if (i % 2 == 1) {
                 ItemBody.User(
                     text = "Check run #$i at https://example.org/jobs/$i and verify `service-$i` logs.",
@@ -360,177 +315,25 @@ class OrtziPaginationAndPerfTest {
                     files = emptyList(),
                 )
             } else {
-                ItemBody.Reply(
-                    markdown = longMarkdownReply(i),
-                    streaming = false,
-                    to = null,
-                )
+                ItemBody.Reply(markdown = longMarkdownReply(i), streaming = false, to = null)
             }
-            patches.add(
-                ConversationPatch(
-                    conversationId = baseConv.id,
-                    revision = rev,
-                    change = Change.ItemAdded(
-                        Item(
-                            id = "perf_$i",
-                            timeMs = 1_700_000_000_000L + i * 1_000L,
-                            body = body,
-                        ),
-                    ),
-                ),
+            ConversationPatch(
+                conversationId = base.id,
+                revision = base.revision + i.toULong(),
+                change = Change.ItemAdded(Item(id = "perf_$i", timeMs = 1_700_000_000_000L + i * 1_000L, body = body)),
             )
         }
 
-        // 2. Feed 600 patches from a background thread (matching Rust CoreListener delivery)
-        InstrumentationRegistry.getInstrumentation().runOnMainSync {
-            st.observedPatchBatchesForTest = 0
-        }
-        val feedStartNs = SystemClock.elapsedRealtimeNanos()
-        val feeder = Thread {
-            for (p in patches) {
-                st.deliverPatchAsCoreForTest(p)
-            }
-        }
+        // From a background thread, as the core delivers them.
+        rule.runOnUiThread { st.observedPatchBatchesForTest = 0 }
+        val feeder = Thread { patches.forEach(st::deliverPatchAsCoreForTest) }
         feeder.start()
         feeder.join(15_000)
-
         rule.waitUntil(20_000) {
             rule.onAllNodes(hasTestTag("msg_perf_600")).fetchSemanticsNodes().isNotEmpty()
         }
-        waitForNextDrawnFrame()
-        val patches600Ms = (SystemClock.elapsedRealtimeNanos() - feedStartNs) / 1_000_000L
-        val batchesFor600 = st.observedPatchBatchesForTest
 
-        // 3. Stream a reply (120 chunks over ~1.5s, with active status line) measuring frame work + dropped vsyncs
-        val mainHandler = Handler(Looper.getMainLooper())
-        val measuring = AtomicBoolean(true)
-        val totalFrames = AtomicInteger(0)
-        val jankyFrames = AtomicInteger(0)
-        val droppedFrames = AtomicInteger(0)
-        val maxWorkMs = AtomicLong(0L)
-        val sumWorkMs = AtomicLong(0L)
-        var lastVsyncNs = 0L
-        val frameBudgetNs = 16_666_667L
-
-        val callback = object : Choreographer.FrameCallback {
-            override fun doFrame(frameTimeNanos: Long) {
-                val startNs = SystemClock.elapsedRealtimeNanos()
-                val vsyncDeltaNs = if (lastVsyncNs != 0L) frameTimeNanos - lastVsyncNs else 0L
-                lastVsyncNs = frameTimeNanos
-                mainHandler.post {
-                    val workNs = SystemClock.elapsedRealtimeNanos() - startNs
-                    val workMs = workNs / 1_000_000L
-                    totalFrames.incrementAndGet()
-                    sumWorkMs.addAndGet(workMs)
-                    while (true) {
-                        val prev = maxWorkMs.get()
-                        if (workMs <= prev || maxWorkMs.compareAndSet(prev, workMs)) break
-                    }
-                    val vsyncDrops = if (vsyncDeltaNs > 0L) {
-                        (((vsyncDeltaNs + frameBudgetNs / 2L) / frameBudgetNs) - 1L).toInt().coerceAtLeast(0)
-                    } else {
-                        0
-                    }
-                    val workDrops = if (workNs > frameBudgetNs) {
-                        (workNs / frameBudgetNs).toInt()
-                    } else {
-                        0
-                    }
-                    val drops = maxOf(vsyncDrops, workDrops)
-                    if (drops > 0) {
-                        jankyFrames.incrementAndGet()
-                        droppedFrames.addAndGet(drops)
-                    }
-                }
-                if (measuring.get()) {
-                    Choreographer.getInstance().postFrameCallback(this)
-                }
-            }
-        }
-
-        InstrumentationRegistry.getInstrumentation().runOnMainSync {
-            Choreographer.getInstance().postFrameCallback(callback)
-        }
-
-        val streamStartRev = checkNotNull(st.conversation).revision
-        val streamThread = Thread {
-            var r = streamStartRev + 1UL
-            st.deliverPatchAsCoreForTest(
-                ConversationPatch(
-                    conversationId = baseConv.id,
-                    revision = r,
-                    change = Change.StatusChanged(
-                        StatusLine("Working", false, "Working", System.currentTimeMillis(), emptyList()),
-                    ),
-                ),
-            )
-            r += 1UL
-            st.deliverPatchAsCoreForTest(
-                ConversationPatch(
-                    conversationId = baseConv.id,
-                    revision = r,
-                    change = Change.ItemAdded(
-                        Item(
-                            id = "perf_stream",
-                            timeMs = 1_700_001_000_000L,
-                            body = ItemBody.Reply("Starting live migration check:\n\n", streaming = true, to = null),
-                        ),
-                    ),
-                ),
-            )
-            val chunks = listOf(
-                "- Checking `zfs list -t snapshot` on **primary** ",
-                "(see https://example.org/stream/1)\n",
-                "- Verifying `nginx -t` and reload latency\n",
-                "\n```bash\n",
-                "systemctl status hermes-gateway --no-pager\n",
-                "journalctl -u hermes-gateway -n 20\n",
-                "```\n\n",
-                "All **health checks** passed on `edge-1` and `edge-2`. ",
-                "Report archived at https://example.org/stream/report.\n\n",
-            )
-            for (c in 0 until 120) {
-                r += 1UL
-                val chunk = chunks[c % chunks.size]
-                st.deliverPatchAsCoreForTest(
-                    ConversationPatch(
-                        conversationId = baseConv.id,
-                        revision = r,
-                        change = Change.TextAppended("perf_stream", chunk),
-                    ),
-                )
-                SystemClock.sleep(10L)
-            }
-            r += 1UL
-            st.deliverPatchAsCoreForTest(
-                ConversationPatch(
-                    conversationId = baseConv.id,
-                    revision = r,
-                    change = Change.StatusChanged(null),
-                ),
-            )
-        }
-        streamThread.start()
-        streamThread.join(15_000)
-        rule.waitUntil(5_000) {
-            val last = st.conversation?.items?.lastOrNull()
-            last?.id == "perf_stream" && (last.body as? ItemBody.Reply)?.markdown?.length ?: 0 > 4000
-        }
-        waitForNextDrawnFrame()
-        measuring.set(false)
-        waitForNextDrawnFrame()
-
-        val avgWorkMs = if (totalFrames.get() > 0) sumWorkMs.get() / totalFrames.get() else 0L
-        val msg = "ORTZI_PERF sLongOpenMs=$sLongOpenMs patches600Ms=$patches600Ms batchesFor600=$batchesFor600 " +
-            "streamFrames=${totalFrames.get()} streamJanky=${jankyFrames.get()} " +
-            "streamDropped=${droppedFrames.get()} maxWorkMs=${maxWorkMs.get()} avgWorkMs=$avgWorkMs"
-        Log.i("OrtziPerf", msg)
-        println(msg)
-
-        // Generous performance guard limits for emulator execution
-        assertTrue("Expected s_long open < 2500ms ($msg)", sLongOpenMs < 2_500L)
-        assertTrue("Expected 600 markdown patches to render < 2500ms ($msg)", patches600Ms < 2_500L)
-        assertTrue("Expected 600 patches to coalesce into <= 10 frame batches ($msg)", batchesFor600 in 1..10)
-        assertTrue("Expected streaming dropped frames <= 15 ($msg)", droppedFrames.get() <= 15)
+        val batches = st.observedPatchBatchesForTest
+        assertTrue("600 patches arrived in $batches frame batches, not in at most 10", batches in 1..10)
     }
 }

@@ -14,13 +14,14 @@ import androidx.test.platform.app.InstrumentationRegistry
 import org.junit.Rule
 import uniffi.ortzi_core.ItemBody
 
-internal const val CIVIC = "c_civic"
-
-/** A session of the demo whose turn runs. */
-internal const val RUNNING = "s_mer378"
-
 /** What the tests of [OrtziKeyboardTest] share, on the JVM and on the emulator. */
 abstract class KeyboardScreen {
+
+    companion object {
+        const val CIVIC = "c_civic"
+        /** A session of the demo whose turn runs. */
+        const val RUNNING = "s_mer378"
+    }
     @get:Rule
     val rule = createDemoComposeRule()
 
