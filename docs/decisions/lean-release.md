@@ -31,10 +31,9 @@
 
 ## The fonts
 
-`just fonts` remakes both from `docs/mocks/r3/shared/fonts/AlloVariable.woff2`. Every character stays. Only axis ranges are cut.
+`just fonts` remakes the phone's font from `docs/mocks/r3/shared/fonts/AlloVariable.woff2`. Every character stays.
 
-- **Phone:** `opsz` 14, its default, as the phone never sets it. `wght` 400 to 700: it draws 400 to 640. `ROND` 40 to 100.
-- **Mac:** `opsz` whole, as it follows the size of the text. `wght` whole: `bolder` can reach 900, and a drawing in a reply can ask for any weight. `ROND` 40 to 100.
-- **The outlines are not exactly the original's.** The original is drawn at `ROND` 0, 50 and 100 and at `wght` 100, 400, 600 and 900. A range that ends between two of these is drawn again there, in whole units. Points move by at most 1.1 of 2048 units on the phone and 2.2 on the Mac, and widths by 0.8 and 1.2. That changes anti-aliasing, and where a screen rounds widths to whole pixels, now and then where a long line wraps.
-- **The exact cut for the phone was not taken:** `wght` 400 to 900 with `ROND` whole is about 35 KB more. The Mac has no exact cut that saves anything.
+- **Phone:** `opsz` 14, its default, as the phone never sets it. `wght` 400 to 900: it draws 400 to 640, and 900 is the next weight above that the original is drawn at. `ROND` whole.
+- **Nothing that stays is redrawn.** The script keeps the original's own variation data, where fontTools' instancer would write it anew, rounded to whole units. Outlines, widths and kerning are the original's.
+- **The Mac ships the font uncut.** Its text sets `opsz` and can reach weight 900, and a drawing in a reply can ask for any weight. The one cut left, of `ROND`, saved 51 KB and moved outlines.
 - **The Mac preloads the font.** The content policy is as it was.

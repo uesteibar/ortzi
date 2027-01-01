@@ -18,7 +18,7 @@ verify:
 release-test:
     desktop/release/test.sh
 
-# Remake the fonts that both apps ship from the original, with the axis ranges that they draw.
+# Remake the phone's font from the original, without what the phone never draws.
 fonts:
     /usr/bin/python3 -m venv target/font-venv
     target/font-venv/bin/pip install --quiet --disable-pip-version-check fonttools==4.69.1 brotli==1.2.0

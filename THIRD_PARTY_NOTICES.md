@@ -4,7 +4,7 @@ Ortzi contains or derives from the work below. Each keeps its own licence.
 
 ## Allo (font)
 
-- Files: `docs/mocks/r3/shared/fonts/AlloVariable.woff2` (the original), and the two that the apps ship, remade from it by `tools/fonts.py` with narrower ranges of its variation axes: `desktop/ui/src/fonts/AlloVariable.woff2`, and `android/app/src/main/res/font/allo_variable.ttf` (TTF for Android).
+- Files: `docs/mocks/r3/shared/fonts/AlloVariable.woff2` (the original), `desktop/ui/src/fonts/AlloVariable.woff2` (the Mac's), and `android/app/src/main/res/font/allo_variable.ttf` (TTF for Android), remade from the original by `tools/fonts.py` with narrower ranges of its variation axes.
 - Copyright 2026 Josh Puckett (https://joshpuckett.me). Copyright (c) 2016 The Inter Project Authors (https://github.com/rsms/inter).
 - Licence: SIL Open Font License 1.1. The full text is next to the font files (`OFL.txt`) and in `android/app/src/main/assets/OFL.txt`.
 
