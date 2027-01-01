@@ -1,6 +1,45 @@
 {
   "releases": [
     {
+      "version": "0.5.0",
+      "date": "2027-01-01",
+      "changes": [
+        {
+          "title": "Files and pictures from bots",
+          "text": "What a bot sends shows in the chat, ready to open or save."
+        },
+        {
+          "title": "Send a photo from the phone",
+          "text": "The paperclip opens Photos, Camera and Files."
+        },
+        {
+          "title": "Find what was said",
+          "text": "Search finds messages and opens the chat there. ⌘F on the Mac."
+        },
+        {
+          "title": "See what a bot is doing",
+          "text": "The status line says what runs now and opens every step."
+        },
+        {
+          "title": "Subagents in the chat",
+          "text": "See each one, when it finishes and what it found."
+        },
+        {
+          "title": "Skills by “/”",
+          "text": "Type / to pick one of the bot's skills."
+        },
+        {
+          "title": "Quicker to start",
+          "text": "Your bots show at once, and coming back asks less of the gateway."
+        },
+        {
+          "title": "Easier to read",
+          "text": "Fold a request card, and a long reply flows in instead of jumping."
+        }
+      ],
+      "fixes": true
+    },
+    {
       "version": "0.4.0",
       "date": "2026-12-31",
       "changes": [
