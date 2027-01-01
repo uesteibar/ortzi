@@ -690,15 +690,19 @@ fn an_event_of_a_long_turn_sends_only_what_it_changes() {
     sent(&gateway, &harness);
     wait_for("the turn", || line(&harness).is_some());
     let before = harness.patches(ID).len();
-    for number in 0..100 {
-        let (id, args) = (format!("call_{number}"), command(&format!("make {number}")));
-        starts(&gateway, &id, "terminal", &args);
-        ends(&gateway, &id, "terminal", &args);
+    // In two parts: the fake gateway lets go of a client that is 256 events behind.
+    for part in [0..50, 50..100] {
+        let all = part.end;
+        for number in part {
+            let (id, args) = (format!("call_{number}"), command(&format!("make {number}")));
+            starts(&gateway, &id, "terminal", &args);
+            ends(&gateway, &id, "terminal", &args);
+        }
+        wait_for("all of them", || {
+            let steps = doing(&harness);
+            steps.len() == all && steps.iter().all(|(_, over)| *over)
+        });
     }
-    wait_for("all of them", || {
-        let steps = doing(&harness);
-        steps.len() == 100 && steps.iter().all(|(_, over)| *over)
-    });
     let now = harness.caught_up(ID);
     assert_eq!(now.status.expect("it runs").steps.len(), 100);
 
