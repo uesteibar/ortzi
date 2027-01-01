@@ -3,6 +3,7 @@ package com.uesteibar.ortzi
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertHasClickAction
 import androidx.compose.ui.test.onNodeWithText
@@ -118,7 +119,9 @@ class OrtziQuotaTest {
         assertEquals(listOf(sharers, "Vesta"), spokenFaces())
         // From seven bots on, five faces and a number.
         assertEquals(listOf(5, 1), listOf(0, 1).map { facesIn(it) })
-        rule.onNode(hasText("+2"), useUnmergedTree = true).assertExists()
+        // The names say who they are, so a screen reader does not read the number after them.
+        rule.onNode(hasText("+2"), useUnmergedTree = true)
+            .assert(SemanticsMatcher.keyIsDefined(SemanticsProperties.HideFromAccessibility))
         rule.onNode(hasText("Codex  Work")).assertExists()
 
         rule.onNodeWithText(sharers).assertDoesNotExist()

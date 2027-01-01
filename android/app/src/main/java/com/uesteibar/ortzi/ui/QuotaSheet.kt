@@ -43,6 +43,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.hideFromAccessibility
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
@@ -334,7 +335,7 @@ private fun Faces(block: QuotaBlock, names: String, onClick: () -> Unit, modifie
                 fontSize = 13.sp,
                 lineHeight = 26.sp,
                 color = OrtziColors.Ink3,
-                modifier = Modifier.padding(start = 5.dp),
+                modifier = Modifier.padding(start = 5.dp).semantics { hideFromAccessibility() },
             )
         }
     }
