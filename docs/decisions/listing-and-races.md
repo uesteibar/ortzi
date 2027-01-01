@@ -26,3 +26,12 @@
 - **A core that is closed goes on sending.** Its engine ends once the writes under way are done; each call keeps its own time limit. This covers the phone closing its core and the Mac app changing gateway, with no call of theirs. For that, a request holds the core until the engine has taken it, so closing the core right after asking drops nothing.
 - **Who calls `finish()`:** the Mac app as it quits, and `ortzi send` and `ortzi open` before they exit. `serve` runs until it is killed.
 - **Not covered:** a process that is killed, and the files of a message that are still uploading at a quit.
+
+## Every session is listed, however many rows the gateway holds
+
+- **All of them are read, page by page.** The roster and the finder keep working from one whole list, so no screen changes. A reading of 500 rows or fewer of UI sources is one request, as before.
+- **The gateway is asked for the UI sources only.** Rows of cron and of chat platforms no longer take room. A session of another source that waits for him is no longer attached either: it was never shown.
+- **Rows that move between two pages:** pages overlap by 50 rows, for rows that went, and the first page is read once more, for a session with news. A row that is missed in spite of this comes with the next change, which the gateway tells.
+- **A change of one bot reads only that bot,** also past 500 rows: a bot read alone now shows the same rows as a reading of all of them, so the core counts no rows any more.
+- **The cost grows faster than the list.** For a page further back the gateway reads all the rows before it again. A gateway with thousands of sessions of his own takes longer for its first roster.
+

@@ -97,7 +97,7 @@ pub(super) mod quota;
 pub(super) mod roster;
 pub(super) mod said;
 pub(super) use approvals::Changing;
-use roster::{Bots, Rows};
+use roster::Bots;
 
 /// What the core asks for.
 pub(crate) enum Order {
@@ -1130,12 +1130,12 @@ impl Gateway {
     async fn listing(
         &self,
         asked: Bots,
-        rows: Rows,
+        known: Vec<String>,
         listed: HashMap<String, i64>,
         first: Option<u64>,
     ) -> Result<Listing, LinkError> {
         let started = Instant::now();
-        let (profiles, read, sessions) = self.sessions_of(asked, &rows, &listed).await?;
+        let (profiles, read, sessions) = self.sessions_of(asked, &known, &listed).await?;
         let read_bots = profiles.iter().filter(|p| read.has(&p.name));
         let names: Vec<String> = read_bots.map(|p| p.name.clone()).collect();
         // The tree of all profiles at once folds equal folders into one project, so an empty
@@ -1390,7 +1390,6 @@ pub(crate) struct Engine {
     /// The bots that he wrote to, and when their part of the roster is read once more: a change
     /// that undoes a write of his soon is not told.
     settling: Option<(Instant, Bots)>,
-    rows: Rows,
     refreshing: bool,
     polling: bool,
     /// The models of the bots are asked for.
@@ -1443,7 +1442,6 @@ impl Engine {
             stale: Bots::All,
             reading: Bots::default(),
             settling: None,
-            rows: Rows::default(),
             refreshing: false,
             polling: false,
             models_read: false,
@@ -2683,8 +2681,6 @@ impl Engine {
                 let profiles = &self.profiles;
                 self.statuses.retain(|bot, _| profiles.contains(bot));
                 self.statuses.extend(listing.statuses.clone());
-                self.rows
-                    .listed(&listing.profiles, &listing.read, &listing.sessions);
                 for (bot, _, sessions) in &listing.at_work {
                     self.at_work.answered(bot, !sessions.is_empty());
                 }
@@ -3056,11 +3052,11 @@ impl Engine {
             self.refreshed = Instant::now();
             let gateway = gateway.clone();
             let listed = self.sessions().listed();
-            let rows = self.rows.clone();
+            let known = self.profiles.clone();
             let link = self.link;
             let first = (!self.listed).then_some(link);
             tokio::spawn(async move {
-                let listing = gateway.listing(asked, rows, listed, first).await;
+                let listing = gateway.listing(asked, known, listed, first).await;
                 gateway.note(Note::Listed(link, listing.map(Box::new)));
             });
         }

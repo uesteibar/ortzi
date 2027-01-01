@@ -22,6 +22,7 @@ mod models;
 mod notes;
 mod one_shot;
 mod opening;
+mod pages;
 mod password;
 mod pause;
 mod peer;

@@ -38,6 +38,9 @@ pub const NEW_SESSION: &str = "new-1";
 pub struct State {
     pub profiles: Vec<Value>,
     pub sessions: Vec<Value>,
+    /// What `sessions` is after so many more pages were read of it: rows that move or go between
+    /// two pages of one reading.
+    pub becomes: Option<(u32, Vec<Value>)>,
     /// `None`: the route fails.
     pub projects: Option<Vec<Value>>,
     /// Profile → rows of `session.active_list`.
@@ -678,16 +681,39 @@ async fn http(
             let all = request.contains("archived=include");
             let held = state.holding.iter().any(|held| held == LISTING);
             slow = held.then_some(state.releases);
-            // Of all profiles, or of the one that is named.
-            let profile = request.split("profile=").nth(1).unwrap_or_default();
-            let profile = profile.split([' ', '&']).next().unwrap_or_default();
-            let listed: Vec<&Value> = state
+            // Of all profiles, or of the one that is named, and of the sources that are named.
+            let params = query(&head);
+            let profile = params.get("profile").map_or("", String::as_str);
+            let sources = params.get("sources").map(|sources| sources.split(','));
+            let sources: Option<Vec<&str>> = sources.map(Iterator::collect);
+            let mut listed: Vec<&Value> = state
                 .sessions
                 .iter()
                 .filter(|s| all || s["archived"] != true)
                 .filter(|s| profile == "all" || s["profile"] == profile)
+                .filter(|s| {
+                    let named = sources.as_ref();
+                    named.is_none_or(|named| named.iter().any(|one| s["source"] == *one))
+                })
                 .collect();
-            let listing = json!({"sessions": listed});
+            // The latest activity first, one page of it, and the pinned ones that come after it.
+            let active = |s: &Value| s["last_active"].as_f64().unwrap_or_default();
+            listed.sort_by(|a, b| active(b).total_cmp(&active(a)));
+            let number = |name| params.get(name).and_then(|n| n.parse::<usize>().ok());
+            let limit = number("limit").unwrap_or(20).min(500);
+            let offset = number("offset").unwrap_or_default();
+            let page: Vec<&Value> = (listed.into_iter().enumerate())
+                .filter(|(n, s)| *n >= offset && (*n < offset + limit || s["pinned"] == true))
+                .map(|(_, s)| s)
+                .collect();
+            let listing = json!({"sessions": page});
+            if let Some((pages, sessions)) = state.becomes.take() {
+                if pages > 1 {
+                    state.becomes = Some((pages - 1, sessions));
+                } else {
+                    state.sessions = sessions;
+                }
+            }
             // As the real gateway does: a tag of the content, and nothing when it is held.
             let mut tag = DefaultHasher::new();
             listing.to_string().hash(&mut tag);

@@ -1,7 +1,8 @@
 //! Which bots a reading of the roster is for, and the reading of their sessions. A change names
 //! the bots that it is of: the others are not read again.
 
-use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::collections::hash_map::Entry;
+use std::collections::{BTreeSet, HashMap};
 
 use futures_util::future::try_join_all;
 use serde::Deserialize;
@@ -9,15 +10,51 @@ use serde_json::{Value, json};
 
 use super::Gateway;
 use crate::gateway::link::LinkError;
+use crate::gateway::session::KEPT_SOURCES;
 use crate::gateway::wire::{Method, Profile, Profiles, SessionList, StoredSession};
 
-/// The rows that one listing holds at the most: of all bots together, or of one bot alone.
-const LISTED_ROWS: usize = 500;
+/// The rows that one page of the gateway's list holds at the most.
+const PAGE_ROWS: usize = 500;
+/// The rows that a page has again of the one before it. Sessions that go between the reading of
+/// the two move the ones behind them up.
+const PAGE_OVERLAP: usize = 50;
 /// Of all bots together. One bot is asked for by its name in the same place.
 const ALL: &str = "all";
 
-fn path(profile: &str) -> String {
-    format!("api/profiles/sessions?profile={profile}&limit={LISTED_ROWS}&archived=include")
+/// The page that begins at `offset` of the sessions of a bot, the latest activity first. The
+/// gateway leaves the rows of other sources out, or they would fill the pages.
+fn path(profile: &str, offset: usize) -> String {
+    let sources = KEPT_SOURCES.join(",");
+    format!(
+        "api/profiles/sessions?profile={profile}&limit={PAGE_ROWS}&archived=include\
+         &sources={sources}&offset={offset}"
+    )
+}
+
+/// The sessions of the pages that were read: each once, where it came first and as it was read
+/// last. Pages overlap, and a pinned session comes with every one of them.
+#[derive(Default)]
+struct Pages {
+    sessions: Vec<StoredSession>,
+    /// Profile and id → the place in `sessions`.
+    places: HashMap<(String, String), usize>,
+}
+
+impl Pages {
+    /// Takes one page, and says whether it had a session that none before it had.
+    fn add(&mut self, page: Vec<StoredSession>) -> bool {
+        let before = self.sessions.len();
+        for session in page {
+            match (self.places).entry((session.profile.clone(), session.id.clone())) {
+                Entry::Occupied(place) => self.sessions[*place.get()] = session,
+                Entry::Vacant(place) => {
+                    place.insert(self.sessions.len());
+                    self.sessions.push(session);
+                }
+            }
+        }
+        self.sessions.len() > before
+    }
 }
 
 /// The bots that a change is of, or that a reading is for.
@@ -76,75 +113,63 @@ impl Bots {
     }
 }
 
-/// Bot → the rows that the gateway listed of it, at the last reading of it. Empty until the
-/// first whole reading.
-#[derive(Debug, Default, Clone)]
-pub(super) struct Rows(BTreeMap<String, usize>);
-
-impl Rows {
-    /// Takes what a reading of `read` listed. `bots` are all that there are.
-    pub fn listed(&mut self, bots: &[Profile], read: &Bots, sessions: &[StoredSession]) {
-        self.0
-            .retain(|name, _| bots.iter().any(|bot| &bot.name == name));
-        for bot in bots.iter().filter(|bot| read.has(&bot.name)) {
-            let rows = sessions.iter().filter(|s| s.profile == bot.name).count();
-            self.0.insert(bot.name.clone(), rows);
-        }
-    }
-
-    fn total(&self) -> usize {
-        self.0.values().sum()
-    }
-
-    fn beside(&self, read: &BTreeSet<String>) -> usize {
-        let unread = self.0.iter().filter(|(name, _)| !read.contains(*name));
-        unread.map(|(_, rows)| rows).sum()
-    }
-}
-
 impl Gateway {
     /// The bots that there are, those whose sessions were read, and these sessions. More can be
-    /// read than was asked for, and the roster shows what a reading of all of them would show.
-    /// `listed` has the conversations that were read before.
+    /// read than was asked for. `known` are the bots that were read before, and `listed` has
+    /// their conversations.
     pub(super) async fn sessions_of(
         &self,
         asked: Bots,
-        rows: &Rows,
+        known: &[String],
         listed: &HashMap<String, i64>,
     ) -> Result<(Vec<Profile>, Bots, Vec<StoredSession>), LinkError> {
         let profiles = self.rpc.call::<Profiles>(Method::Profiles, json!({}));
-        let all = path(ALL);
-        let all = self.rest.get_tagged::<SessionList>(&all);
-        // A listing of all bots that is full leaves rows out, which a listing of one bot alone
-        // would show: then only the whole one tells.
+        // No bot is known before the first reading of all of them.
         let mut names = match asked {
-            Bots::Named(names) if !rows.0.is_empty() && rows.total() < LISTED_ROWS => names,
+            Bots::Named(names) if !known.is_empty() => names,
             _ => {
-                let (profiles, sessions) = tokio::try_join!(profiles, all)?;
-                return Ok((profiles.profiles, Bots::All, sessions.sessions));
+                let (profiles, sessions) = tokio::try_join!(profiles, self.every_session(ALL))?;
+                return Ok((profiles.profiles, Bots::All, sessions));
             }
         };
         let profiles = profiles.await?.profiles;
         for bot in &profiles {
             let chat = bot.canonical_session.as_ref();
             let new_chat = chat.is_some_and(|chat| !listed.contains_key(&chat.id));
-            if new_chat || !rows.0.contains_key(&bot.name) {
+            if new_chat || !known.contains(&bot.name) {
                 names.insert(bot.name.clone());
             }
         }
         names.retain(|name| profiles.iter().any(|bot| &bot.name == name));
-        let read = try_join_all(
-            names
-                .iter()
-                .map(|name| async { self.rest.get_tagged::<SessionList>(&path(name)).await }),
-        )
-        .await?;
-        let sessions: Vec<StoredSession> = read.into_iter().flat_map(|r| r.sessions).collect();
-        // It has filled up since the last reading.
-        if rows.beside(&names) + sessions.len() >= LISTED_ROWS {
-            let sessions = all.await?.sessions;
-            return Ok((profiles, Bots::All, sessions));
-        }
+        let read = try_join_all(names.iter().map(|name| self.every_session(name))).await?;
+        let sessions = read.into_iter().flatten().collect();
         Ok((profiles, Bots::Named(names), sessions))
+    }
+
+    /// Every session of a UI source that a bot has, or that all of them have: page after page.
+    async fn every_session(&self, profile: &str) -> Result<Vec<StoredSession>, LinkError> {
+        let read = |offset| async move {
+            let path = path(profile, offset);
+            let page = self.rest.get_tagged::<SessionList>(&path).await?;
+            Ok::<_, LinkError>(page.sessions)
+        };
+        let mut pages = Pages::default();
+        let mut offset = 0;
+        loop {
+            let page = read(offset).await?;
+            // A page that is not full is the last. One with nothing new ends it too: a gateway
+            // that took no `offset` would send the first one for ever.
+            let full = page.len() >= PAGE_ROWS;
+            if !pages.add(page) || !full {
+                break;
+            }
+            offset += PAGE_ROWS - PAGE_OVERLAP;
+        }
+        // A session with news between two of these readings went to the front again, where
+        // the page that was read before does not have it.
+        if offset > 0 {
+            pages.add(read(0).await?);
+        }
+        Ok(pages.sessions)
     }
 }

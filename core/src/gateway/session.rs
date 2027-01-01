@@ -39,7 +39,7 @@ pub(super) use files::Place;
 pub(crate) type Outcome = Result<Option<Guard>, Option<String>>;
 
 /// The sessions that he starts himself. Cron, chat platforms and subagents stay out.
-const KEPT_SOURCES: [&str; 6] = ["local", "desktop", "gui", "tui", "cli", "acp"];
+pub(crate) const KEPT_SOURCES: [&str; 6] = ["local", "desktop", "gui", "tui", "cli", "acp"];
 const PLACEHOLDER_CHAT: &str = "chat:";
 const BOT_CHAT: &str = "Bot chat";
 const UNTITLED: &str = "Untitled";
