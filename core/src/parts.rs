@@ -36,7 +36,7 @@ pub(crate) enum Piece {
 }
 
 /// What stands before the path, as a model writes it.
-const TAGS: [&str; 3] = ["MEDIA:", "Media:", "media:"];
+pub(crate) const TAGS: [&str; 3] = ["MEDIA:", "Media:", "media:"];
 /// A line that asks another app to run a page in the chat. Here it is a file.
 const PAGE: &str = "::preview{";
 const WEB: &str = "https://";

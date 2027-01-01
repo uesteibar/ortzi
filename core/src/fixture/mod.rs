@@ -3,19 +3,22 @@
 mod asks;
 mod catalog;
 mod data;
+mod files;
 mod plans;
 mod work;
 
 use std::collections::HashMap;
 
+use tokio::sync::mpsc::Sender;
+
 use self::work::Played;
-use crate::backend::{Attached, Backend, Command, Event, Stager, Stopper, Transcriber};
+use crate::OrtziError;
+use crate::backend::{Attached, Backend, Chunk, Command, Event, Stager, Stopper, Transcriber};
 use crate::said::{Hit, Words};
 use crate::slash::Scope;
 use crate::state::{Conv, World};
 use crate::steps::{STAYS_MS, WRITING};
 use crate::view::{ApprovalDecision, Attachment, Item, Request, SubagentState, Task, VoiceNote};
-use crate::{OrtziError, files};
 
 /// What the fixture "hears" in every voice note.
 const TRANSCRIPT: &str = "This is a sample voice note from the fixture backend.";
@@ -29,6 +32,8 @@ const TASK_MS: i64 = 4_000;
 const STOP_MS: i64 = 500;
 /// How long after he typed the messages are searched: the pause, and what a gateway takes.
 const SAID_MS: i64 = 350;
+/// How long a picture of the web takes.
+const PICTURE_MS: i64 = 900;
 
 const PROMPT_REPLY: &str = "Got it. This is a sample reply from the fixture backend, streamed in \
     small chunks so that the screens can be built against it.";
@@ -57,6 +62,7 @@ pub(crate) struct FixtureBackend {
     older: Vec<Item>,
     /// The questions that come after the one on screen, by conversation, the next one last.
     asks: HashMap<String, Vec<Request>>,
+    files: files::Files,
 }
 
 impl FixtureBackend {
@@ -89,7 +95,7 @@ impl FixtureBackend {
         self.schedule.retain(|s| {
             let goes_on = matches!(
                 s.event,
-                Event::TaskEnded { .. } | Event::SubagentEnded { .. }
+                Event::TaskEnded { .. } | Event::SubagentEnded { .. } | Event::FileCame { .. }
             );
             s.conversation_id != conversation_id || goes_on
         });
@@ -251,7 +257,16 @@ impl Backend for FixtureBackend {
             self.older = long.items.drain(..shown).collect();
             long.has_older = !self.older.is_empty();
         }
+        self.files.show_all(&mut world);
         world
+    }
+
+    fn get_file(&mut self, conversation_id: &str, file_id: &str, chunks: Sender<Chunk>) {
+        self.files.get(conversation_id, file_id, chunks);
+    }
+
+    fn file_came(&mut self, world: &mut World, conversation_id: &str, file_id: &str) {
+        self.files.came(world, conversation_id, file_id);
     }
 
     fn transcriber(&mut self, _bot_id: &str, _voice: VoiceNote) -> Result<Transcriber, OrtziError> {
@@ -263,11 +278,14 @@ impl Backend for FixtureBackend {
         _bot_id: &str,
         attachments: Vec<Attachment>,
     ) -> Result<Stager, OrtziError> {
+        let sent = self.files.sent.clone();
         Ok(Box::new(move |_| {
             let mut attached = Attached::default();
             for a in &attachments {
-                let content = files::content(a)?;
-                let (file, picture) = files::file_ref(&a.name, &a.mime_type, content);
+                let content = crate::files::content(a)?;
+                let (mut file, picture) =
+                    crate::files::file_ref(&a.name, &a.mime_type, content.clone());
+                files::keep(&sent, &mut file, content);
                 attached.files.push(file);
                 attached.shown.extend(picture);
             }
@@ -430,6 +448,18 @@ impl Backend for FixtureBackend {
             | Command::AnswerSecret {
                 conversation_id, ..
             } => self.after_answer(conversation_id, now_ms, "Continuing", ANSWERED_REPLY),
+            Command::ShowPicture {
+                conversation_id,
+                file_id,
+            } => {
+                self.files.show(world, &conversation_id, &file_id);
+                let came = Event::FileCame {
+                    conversation_id: conversation_id.clone(),
+                    file_id,
+                };
+                self.at(now_ms + PICTURE_MS, &conversation_id, came);
+                Vec::new()
+            }
             // The core keeps the queue of the fixture, and runs it.
             Command::ResumeQueue { conversation_id } => {
                 vec![Event::QueueResumed { conversation_id }]

@@ -2,7 +2,6 @@
 //! order of a live turn. No network here.
 
 use std::collections::{BTreeMap, HashMap, HashSet};
-use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use serde_json::{Value, json};
@@ -12,7 +11,6 @@ use super::attach;
 use super::catalog;
 use super::engine::roster::Bots;
 use super::face::{self, face};
-use super::link::LinkError;
 use super::map::{self, Kept};
 use super::notes;
 use super::pictures::Pictures;
@@ -27,11 +25,14 @@ use super::wire::{
 };
 use super::words::words;
 use crate::backend::Attached;
-use crate::picture::Picture;
+use crate::chat_files::{ChatFiles, cut_in_words};
 use crate::project;
 use crate::state::{Bot, Conv, Fallback, Model, Offer, Project, Question, World};
 use crate::steps::{self, Doing, WORKING, WRITING, Work};
 use crate::view::*;
+
+mod files;
+pub(super) use files::Place;
 
 /// How the gateway answered a change: taken, stopped by a guard, or refused, with the reason when
 /// it gave one.
@@ -363,6 +364,8 @@ struct Thread {
     /// Bubble id → the seconds of the voice note that it was. The gateway stores the words only,
     /// so this core alone knows.
     voices: HashMap<String, u32>,
+    /// The files and pictures that its messages name.
+    files: ChatFiles,
     /// When its rows were let go, and how new the listing knew the chat to be then. What was read
     /// before that does not bring them back, and the roster keeps the line that they gave until
     /// the chat changes: the gateway's line can differ from it.
@@ -859,6 +862,8 @@ impl Thread {
 #[derive(Default)]
 pub(crate) struct Sessions {
     threads: HashMap<String, Thread>,
+    /// The conversations that may name files that the gateway was not asked about.
+    pub wanting: HashSet<String>,
     /// The newest activity at the first reading. What comes after it is new to him.
     start_ms: Option<i64>,
     /// Project id → its folder.
@@ -930,7 +935,8 @@ fn last_ms(items: &[Item]) -> Option<i64> {
 
 /// The first line of a preview or a name of the gateway, which it may have cut from a note.
 fn listed_line(text: Option<&str>) -> String {
-    let line = one_line(&words(attach::listed(text.unwrap_or_default())));
+    let text = words(attach::listed(text.unwrap_or_default()));
+    let line = one_line(&cut_in_words(&text, false));
     if notes::opens_note(&line) {
         String::new()
     } else {
@@ -1015,7 +1021,11 @@ impl Sessions {
             return;
         };
         thread.follow_subagents();
-        let items = thread.items(&world.bots);
+        let mut items = thread.items(&world.bots);
+        thread.files.dress(&mut items);
+        if thread.files.wants() {
+            self.wanting.insert(id.to_string());
+        }
         let Some(conv) = world.conv_mut(id) else {
             return;
         };
@@ -1150,7 +1160,7 @@ impl Sessions {
     pub fn files_sent(&mut self, id: &str, attached: &Attached) {
         if !attached.files.is_empty() {
             let thread = self.threads.entry(id.to_string()).or_default();
-            thread.kept.knows(attached);
+            thread.knows(attached);
         }
     }
 
@@ -1451,6 +1461,7 @@ impl Sessions {
             resolved_id: held.resolved_id,
             kept: held.kept,
             voices: held.voices,
+            files: held.files,
             done: held.done,
             settled: held.settled,
             open: held.open,
@@ -1479,7 +1490,10 @@ impl Sessions {
             chose: held.chose,
             ..Thread::default()
         };
-        thread.kept.forget_pictures();
+        thread.files.ask_again();
+        for image_id in thread.files.image_ids() {
+            world.held.let_go(image_id);
+        }
         let Some(conv) = world.conv_mut(id) else {
             return;
         };
@@ -1487,7 +1501,6 @@ impl Sessions {
             conv.stored_preview = project::last_said(conv);
         }
         conv.items = Vec::new();
-        conv.pictures.clear();
         conv.loaded = false;
         conv.partial = false;
         conv.has_older = false;
@@ -1689,42 +1702,6 @@ impl Sessions {
         found.map(|(id, _)| id.clone())
     }
 
-    /// The pictures of his messages to ask the gateway for, with the bot whose they are.
-    pub fn wanted_pictures(&mut self, id: &str) -> Option<(String, Vec<String>)> {
-        let thread = self.threads.get_mut(id)?;
-        let paths = thread.kept.unseen_pictures(&thread.rows);
-        (!paths.is_empty()).then(|| (thread.profile.clone(), paths))
-    }
-
-    /// What came of asking for one of them. One that the gateway does not serve keeps its name.
-    pub fn picture_read(
-        &mut self,
-        world: &mut World,
-        id: &str,
-        path: &str,
-        answer: Result<Option<Arc<Picture>>, LinkError>,
-    ) {
-        let Some(thread) = self.threads.get_mut(id) else {
-            return;
-        };
-        match answer {
-            Ok(picture) => {
-                let Some(picture) = picture else {
-                    return;
-                };
-                // Asked before the chat was let go, it is dropped.
-                if thread.kept.pictured(path, &picture) {
-                    world.hold(id, picture);
-                    self.compose(world, id);
-                }
-            }
-            Err(LinkError::Unreachable | LinkError::Starting | LinkError::Busy) => {
-                thread.kept.not_asked(path);
-            }
-            Err(_) => {}
-        }
-    }
-
     /// The rows that were read from `cursor`. `None`: the read failed.
     pub fn apply_older(
         &mut self,
@@ -1753,6 +1730,7 @@ impl Sessions {
         steps::join(last.unwrap_or(&mut before), held);
         thread.before = before;
         thread.rows.extend(rows);
+        thread.find_his_files();
         self.compose(world, id);
     }
 
@@ -1800,7 +1778,9 @@ impl Sessions {
             if reset {
                 thread.kept.forget_the_gone(&thread.rows, last);
             }
+            thread.find_his_files();
         }
+        thread.files.retry();
 
         // The stored rows take the place of a turn once they reach its end.
         let mut settled = false;
@@ -2625,7 +2605,6 @@ impl Sessions {
                 stored_preview: String::new(),
                 tasks: Vec::new(),
                 subagents_run: false,
-                pictures: HashMap::new(),
             });
             // The tree leaves the archived sessions out: theirs is the project they were in.
             if wanted.project_id.is_some() || !wanted.archived {

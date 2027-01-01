@@ -22,6 +22,7 @@ mod subagents;
 mod tasks;
 mod turn;
 mod usage;
+mod web;
 mod wire;
 mod words;
 
@@ -41,7 +42,8 @@ use self::link::{Address, Credential};
 use self::session::Sessions;
 use self::tasks::Stopped;
 use crate::backend::{
-    Backend, Command, Event, Pinner, Renamer, SessionMaker, Stager, Stopper, Transcriber,
+    Backend, Chunk, Command, Event, PictureReader, Pinner, Renamer, SessionMaker, Stager, Stopper,
+    Transcriber,
 };
 use crate::handle::{NOT_BUILT, refused};
 use crate::state::{Conv, World};
@@ -154,6 +156,7 @@ fn world(connection: Connection) -> World {
         bots: Vec::new(),
         pinned: Vec::new(),
         projects: Vec::new(),
+        held: Default::default(),
         convs: Vec::new(),
         models: Vec::new(),
         bot_offers: Default::default(),
@@ -430,6 +433,15 @@ impl Backend for GatewayBackend {
             } => {
                 self.answer(world, conversation_id, request_id, Answer::Value(value));
             }
+            Command::ShowPicture {
+                conversation_id,
+                file_id,
+            } => {
+                let _ = self.orders.send(Order::ShowPicture {
+                    conversation_id,
+                    file_id,
+                });
+            }
             Command::ResumeQueue { conversation_id } => {
                 lock(&self.sessions).resume_queue(world, &conversation_id);
                 let _ = self.orders.send(Order::ResumeQueue { conversation_id });
@@ -586,6 +598,26 @@ impl Backend for GatewayBackend {
             });
             let heard = answer.recv_timeout(TRANSCRIBE_PATIENCE).ok().flatten();
             heard.ok_or_else(|| refused(NOT_TRANSCRIBED))
+        }))
+    }
+
+    fn get_file(&mut self, conversation_id: &str, file_id: &str, chunks: mpsc::Sender<Chunk>) {
+        let _ = self.orders.send(Order::GetFile {
+            conversation_id: conversation_id.to_string(),
+            file_id: file_id.to_string(),
+            chunks,
+        });
+    }
+
+    fn picture_reader(&mut self, image_id: &str) -> Option<PictureReader> {
+        let (reply, answer) = std::sync::mpsc::channel();
+        let _ = self.orders.send(Order::ReadPicture {
+            image_id: image_id.to_string(),
+            reply,
+        });
+        // The size and the content are two calls.
+        Some(Box::new(move || {
+            answer.recv_timeout(link::TIMEOUT.saturating_mul(2)).ok()
         }))
     }
 

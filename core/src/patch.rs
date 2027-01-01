@@ -19,13 +19,19 @@ impl Conversation {
             Change::ItemAdded { item } => self.items.push(item.clone()),
             Change::TextAppended { item_id, text } => {
                 let Some(Item {
-                    body: ItemBody::Reply { markdown, .. },
+                    body:
+                        ItemBody::Reply {
+                            markdown, parts, ..
+                        },
                     ..
                 }) = self.items.iter_mut().rev().find(|i| i.id == *item_id)
                 else {
                     return false;
                 };
                 markdown.push_str(text);
+                if let Some(Part::Markdown { text: last }) = parts.last_mut() {
+                    last.push_str(text);
+                }
             }
             Change::ItemReplaced { item } => {
                 let Some(old) = self.items.iter_mut().rev().find(|i| i.id == item.id) else {
@@ -89,11 +95,13 @@ fn appended(old: &Item, new: &Item) -> Option<String> {
     let (
         ItemBody::Reply {
             markdown: before,
+            parts: old_parts,
             streaming: was,
             to: whom,
         },
         ItemBody::Reply {
             markdown: after,
+            parts: new_parts,
             streaming: is,
             to,
         },
@@ -104,7 +112,16 @@ fn appended(old: &Item, new: &Item) -> Option<String> {
     if old.id != new.id || old.time_ms != new.time_ms || was != is || whom != to {
         return None;
     }
-    after.strip_prefix(before.as_str()).map(str::to_string)
+    let text = after.strip_prefix(before.as_str())?;
+    let grew = match (old_parts.split_last(), new_parts.split_last()) {
+        (None, None) => true,
+        (
+            Some((Part::Markdown { text: before }, held)),
+            Some((Part::Markdown { text: after }, rest)),
+        ) => held == rest && after.strip_prefix(before.as_str()) == Some(text),
+        _ => false,
+    };
+    grew.then(|| text.to_string())
 }
 
 fn set<T: PartialEq + Clone>(old: &mut T, new: T) -> Option<T> {

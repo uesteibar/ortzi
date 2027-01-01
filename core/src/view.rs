@@ -56,18 +56,58 @@ pub enum FileKind {
     File,
 }
 
-/// A file of a message of his.
+/// A file of a message, his or a bot's.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS, uniffi::Record)]
 #[serde(rename_all = "camelCase")]
 pub struct FileRef {
+    /// What an intent names it by, with its item. Equal files have the same one.
+    pub id: String,
+    /// It has no folders and nothing that hides its ending.
     pub name: String,
     pub mime_type: String,
     pub kind: FileKind,
-    /// Not known for every file that was sent from elsewhere.
+    /// Not known until the gateway has said it.
     #[ts(type = "number | null")]
     pub size_bytes: Option<u64>,
     /// The picture, when the core can give it. Without one, show the name.
     pub image: Option<ImageRef>,
+    /// The system's app may open it. Any other file can be a program: it is only saved.
+    pub opens: bool,
+    /// Why it cannot be had, in words to show, such as "No longer on the gateway".
+    pub gone: Option<String>,
+}
+
+/// A piece of what a bot says.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS, uniffi::Enum)]
+#[serde(
+    tag = "type",
+    rename_all = "camelCase",
+    rename_all_fields = "camelCase"
+)]
+pub enum Part {
+    /// Whole Markdown.
+    Markdown {
+        text: String,
+    },
+    /// A picture, or several with nothing between them. One without `image` is on its way: hold
+    /// its place.
+    Pictures {
+        pictures: Vec<FileRef>,
+    },
+    File {
+        file: FileRef,
+    },
+    /// A picture that is not there. `showPicture` has it read.
+    Unloaded {
+        /// What `showPicture` names it by, with its item.
+        id: String,
+        /// "Picture from status.example.com", or the name of the file.
+        label: String,
+        /// Why it did not come, once it was asked for.
+        reason: Option<String>,
+        /// It is being read.
+        loads: bool,
+    },
 }
 
 /// A picture of a message: what to ask `picture` for, and the size that it is drawn at, so that
@@ -471,7 +511,11 @@ pub enum ItemBody {
     },
     /// The bot's reply.
     Reply {
+        /// All that it says. A file reads as its name.
         markdown: String,
+        /// The same in its pieces, when it has files or pictures. Empty: all of it is `markdown`.
+        #[uniffi(default = [])]
+        parts: Vec<Part>,
         streaming: bool,
         /// The display name of the bot that this reply answers. Without one, it answers him.
         to: Option<String>,
@@ -486,12 +530,18 @@ pub enum ItemBody {
         /// The first line of the answer, without markdown marks.
         line: String,
         markdown: String,
+        /// As in `Reply`.
+        #[uniffi(default = [])]
+        parts: Vec<Part>,
     },
     /// A message that another bot sent to this one.
     Peer {
         /// The display name of that bot.
         from: String,
         markdown: String,
+        /// As in `Reply`.
+        #[uniffi(default = [])]
+        parts: Vec<Part>,
     },
     /// The subagents that the bot started in one place.
     Subagents {
@@ -526,6 +576,9 @@ pub struct Subagent {
     pub ended_ms: Option<i64>,
     /// What it found, as Markdown. For one that failed, first why.
     pub found: Option<String>,
+    /// The pieces of `found`, as in `Reply`.
+    #[uniffi(default = [])]
+    pub parts: Vec<Part>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS, uniffi::Enum)]

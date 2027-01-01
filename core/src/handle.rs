@@ -21,6 +21,7 @@ use crate::view::*;
 use crate::{CoreListener, OrtziError, Push, files, patch, project, slash};
 
 mod find;
+mod get;
 
 const TICK: Duration = Duration::from_millis(20);
 const TITLE_CHARS: usize = 44;
@@ -118,6 +119,7 @@ struct Inner {
     /// What was found in the messages, as the listener has it.
     said: Option<FoundMessages>,
     seek: Option<find::Seek>,
+    getting: Vec<get::Getting>,
     pushes: Vec<Push>,
 }
 
@@ -374,6 +376,7 @@ impl Inner {
                         now_ms,
                         ItemBody::Reply {
                             markdown: text,
+                            parts: Vec::new(),
                             streaming: true,
                             to: None,
                         },
@@ -409,6 +412,13 @@ impl Inner {
                 self.start_queued(&conversation_id, now_ms);
             }
             Event::Said { number, hits } => self.world.said.add(number, hits, true),
+            Event::FileCame {
+                conversation_id,
+                file_id,
+            } => {
+                let backend = &mut self.backend;
+                backend.file_came(&mut self.world, &conversation_id, &file_id);
+            }
             Event::TaskEnded {
                 conversation_id,
                 task_id,
@@ -655,7 +665,7 @@ impl Inner {
         // Held before its item is there, so that what shows it can ask at once.
         if live(&mut self.world, id).is_ok() {
             for picture in &said.attached.shown {
-                self.world.hold(id, picture.clone());
+                self.world.held.put(picture.clone());
             }
         }
         let conv = live(&mut self.world, id)?;
@@ -975,6 +985,7 @@ impl OrtziCore {
                 calls: 0,
                 said: find::nothing_said(),
                 seek: None,
+                getting: Vec::new(),
                 pushes: Vec::new(),
             }),
             turn: Condvar::new(),
@@ -1222,11 +1233,20 @@ impl OrtziCore {
         self.run(|inner, _| inner.roster.clone())
     }
 
-    /// The content of a picture that a view model names by its id. It may be called from any
-    /// thread: only the handle on the picture is taken under the lock, and it is copied outside.
+    /// The content of a picture that a view model names by its id. Only the handle on the picture
+    /// is taken under the lock, and it is copied outside. Call it from a thread that can wait:
+    /// what is not held any more is read from the gateway again.
     pub fn picture(&self, id: String) -> Result<PictureContent, OrtziError> {
-        let held = lock(&self.inner).world.picture(&id);
-        let picture = held.ok_or_else(|| not_found(&id))?;
+        let mut inner = lock(&self.inner);
+        let mut picture = inner.world.picture(&id);
+        if picture.is_none() {
+            let reader = inner.backend.picture_reader(&id);
+            drop(inner);
+            picture = reader.and_then(|read| read());
+        } else {
+            drop(inner);
+        }
+        let picture = picture.ok_or_else(|| not_found(&id))?;
         Ok(PictureContent {
             mime_type: picture.mime_type.to_string(),
             bytes: picture.bytes.clone(),
@@ -2293,10 +2313,9 @@ impl OrtziCore {
                 stored_preview: String::new(),
                 tasks: Vec::new(),
                 subagents_run: false,
-                pictures: HashMap::new(),
             });
             for picture in &said.attached.shown {
-                inner.world.hold(&id, picture.clone());
+                inner.world.held.put(picture.clone());
             }
             remember(&mut inner.world.recent_places, place.clone());
             if let Some(effort) = choice {

@@ -7,7 +7,8 @@ use std::sync::Arc;
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD;
 
-use super::work;
+use super::{files, work};
+use crate::chat_files::id_of;
 use crate::picture::Picture;
 use crate::project;
 use crate::state::{Bot, Conv, Fallback, Model, Offer, OtherResult, Project, Question, World};
@@ -51,10 +52,12 @@ const DRAWN_FACE: [(&str, &str); 3] = [
 /// The bot with a picture, and its picture: a pale disc on a teal square.
 const PICTURED_BOT: &str = "vesta";
 /// A made-up photo, stored on its side: 48 by 32 pixels that stand 32 by 48.
-const TURNED: &[u8] = include_bytes!("turned.jpg");
+pub(super) const TURNED: &[u8] = include_bytes!("turned.jpg");
 /// The conversations whose messages have the two pictures.
 const PHOTOGRAPHED: &str = "s_keys";
 const PICTURED_SESSION: &str = "s_ortzi_stack";
+/// The conversation in which the bot sends files and pictures of every sort.
+const FILED: &str = "s_mer366";
 const PICTURE: &str = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAABgAAAAYCAIAAABvFaqvAAAAQUlEQVR42mPgK5lAFcQwahBFBn34+R8NkWwQphEEjWMg1RRcZtHMIGJMwWrWqEEDaNDgS0fUzCLUzLSjJSRNDAIAyBGVxhZS8IIAAAAASUVORK5CYII=";
 
 fn drawn(bot: &str) -> Vec<FacePath> {
@@ -308,6 +311,7 @@ fn subagent(id: &str, task: &str, started_ms: i64) -> Subagent {
         started_ms,
         ended_ms: None,
         found: None,
+        parts: Vec::new(),
     }
 }
 
@@ -659,7 +663,6 @@ fn conv(id: &str, bot: &str, kind: ConversationKind, title: &str, updated_ms: i6
         stored_preview: String::new(),
         tasks: Vec::new(),
         subagents_run: false,
-        pictures: HashMap::new(),
     }
 }
 
@@ -677,7 +680,7 @@ fn user_with_files(text: &str, files: Vec<FileRef>) -> ItemBody {
 }
 
 /// The content of `PICTURE`.
-fn sample_picture() -> Arc<Picture> {
+pub(super) fn sample_picture() -> Arc<Picture> {
     let (_, data) = PICTURE.split_once(',').expect("a data URL");
     made(STANDARD.decode(data).expect("base64"))
 }
@@ -690,6 +693,9 @@ fn made(content: Vec<u8>) -> Arc<Picture> {
 fn turned_photo() -> FileRef {
     let picture = made(TURNED.to_vec());
     FileRef {
+        id: id_of(files::KEY_CARD),
+        opens: true,
+        gone: None,
         name: "key_card.jpg".to_string(),
         mime_type: "image/jpeg".to_string(),
         kind: FileKind::Image,
@@ -698,10 +704,27 @@ fn turned_photo() -> FileRef {
     }
 }
 
+/// What he saw on the board.
+fn screenshot() -> FileRef {
+    FileRef {
+        id: id_of(files::SCREENSHOT),
+        opens: true,
+        gone: None,
+        name: "Screenshot 09.41.png".to_string(),
+        mime_type: "image/png".to_string(),
+        kind: FileKind::Image,
+        size_bytes: None,
+        image: None,
+    }
+}
+
 /// One picture and one file.
 fn sample_files() -> Vec<FileRef> {
     vec![
         FileRef {
+            id: id_of(files::LAYOUT),
+            opens: true,
+            gone: None,
             name: "layout.png".to_string(),
             mime_type: "image/png".to_string(),
             kind: FileKind::Image,
@@ -709,6 +732,9 @@ fn sample_files() -> Vec<FileRef> {
             image: Some(sample_picture().image_ref()),
         },
         FileRef {
+            id: id_of(files::REQUIREMENTS),
+            opens: true,
+            gone: None,
             name: "requirements.md".to_string(),
             mime_type: "text/markdown".to_string(),
             kind: FileKind::File,
@@ -730,6 +756,7 @@ fn steer(text: &str) -> ItemBody {
 fn reply(markdown: &str) -> ItemBody {
     ItemBody::Reply {
         markdown: markdown.to_string(),
+        parts: Vec::new(),
         streaming: false,
         to: None,
     }
@@ -740,6 +767,7 @@ fn peer(from: &str, markdown: &str) -> ItemBody {
     ItemBody::Peer {
         from: from.to_string(),
         markdown: markdown.to_string(),
+        parts: Vec::new(),
     }
 }
 
@@ -747,6 +775,7 @@ fn peer(from: &str, markdown: &str) -> ItemBody {
 fn answer(to: &str, markdown: &str) -> ItemBody {
     ItemBody::Reply {
         markdown: markdown.to_string(),
+        parts: Vec::new(),
         streaming: false,
         to: Some(to.to_string()),
     }
@@ -810,6 +839,7 @@ fn transcripts() -> Vec<(&'static str, i64, ItemBody)> {
         ("s_mer378", 5, steer("Keep the old filter parameters working for one release.")),
         ("s_mer378", 1, ItemBody::Reply {
             markdown: "Understood. The old parameters stay and map to an unsaved view, so both paths run the same query.\n\n```http\nGET /api/issues?view=v_41\nGET /api/issues?status=todo&assignee=me   # still answers, same rows\n```\n\nI added a test that compares the rows of both paths.".to_string(),
+            parts: Vec::new(),
             streaming: true,
             to: None,
         }),
@@ -838,6 +868,12 @@ fn transcripts() -> Vec<(&'static str, i64, ItemBody)> {
         ("s_mer357", 1_475, user("Are the due reminders ready to merge?")),
         ("s_mer357", 1_471, reply("I have three things checked first.")),
         ("s_mer357", 1_440, reply("The time zones are right. I stopped the reading of the old clients: they show no due dates.")),
+        (FILED, 190, user("Clean up the old exports of the orders board. Keep the two newest.")),
+        (FILED, 188, reply(files::CLEANED)),
+        (FILED, 130, user_with_files("The board is slow every Monday. Find out why, and give me a chart and something I can send to the team.", vec![screenshot()])),
+        (FILED, 127, reply(files::SLOW_MONDAYS)),
+        (FILED, 124, user("Good. Show me the fix, on the phone too.")),
+        (FILED, 120, reply(files::FIXED)),
         (PHOTOGRAPHED, 850, user_with_files("Who copies security keys around here?", vec![turned_photo()])),
         ("s_keys", 840, reply("Corner Keys does, on Saturday until 14:00. Bring the card of the key.")),
         ("s_harbor_pub", 20_190, user("Where does the Harbor site build?")),
@@ -980,6 +1016,7 @@ pub(super) fn world(now_ms: i64) -> World {
         bots,
         pinned: Vec::new(),
         projects,
+        held: Default::default(),
         convs,
         models: MODELS
             .iter()
@@ -1112,9 +1149,6 @@ pub(super) fn world(now_ms: i64) -> World {
         replied: true,
     };
     worked.put(&mut conv.items, 0);
-
-    world.hold(PICTURED_SESSION, sample_picture());
-    world.hold(PHOTOGRAPHED, made(TURNED.to_vec()));
 
     for (id, unread) in [("c_orbit", true), ("s_ortzi_stack", true)] {
         world.conv_mut(id).expect("a seeded conversation").unread = unread;

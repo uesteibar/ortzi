@@ -221,8 +221,32 @@ fn hides(c: char) -> bool {
         )
 }
 
+/// The pictures that a chat draws, by their ending.
+const SHOWS: [(&str, &str); 5] = [
+    ("png", picture::PNG),
+    ("jpg", picture::JPEG),
+    ("jpeg", picture::JPEG),
+    ("gif", picture::GIF),
+    ("webp", picture::WEBP),
+];
+
+/// Whether a file of this name is drawn as a picture, if it turns out to be one.
+pub(crate) fn shows(name: &str) -> bool {
+    let ending = ending(name).unwrap_or_default();
+    SHOWS
+        .iter()
+        .any(|(shows, _)| shows.eq_ignore_ascii_case(ending))
+}
+
+/// The ending of a picture of this type.
+pub(crate) fn ending_of(mime_type: &str) -> Option<&'static str> {
+    let found = SHOWS.iter().find(|(_, shows)| *shows == mime_type);
+    found.map(|(ending, _)| *ending)
+}
+
 /// What his item shows of a file whose content is at hand, and the picture to hold for it. It
-/// is a picture when its content is one, whatever it was said to be.
+/// is a picture when its content is one, whatever it was said to be. Its `id` is given when it is
+/// known where the gateway put it.
 pub(crate) fn file_ref(
     name: &str,
     mime_type: &str,
@@ -234,12 +258,16 @@ pub(crate) fn file_ref(
     let size = content.len() as u64;
     let shown = found.is_some() && size <= SHOWN_IMAGE_BYTES;
     let picture = shown.then(|| Picture::read(content)).flatten();
+    let name = shown_name(name);
     let file = FileRef {
-        name: shown_name(name),
+        id: String::new(),
+        opens: opens(&name),
+        name,
         kind,
         size_bytes: Some(size),
         image: picture.as_deref().map(Picture::image_ref),
         mime_type,
+        gone: None,
     };
     (file, picture)
 }

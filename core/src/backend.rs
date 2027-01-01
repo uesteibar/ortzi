@@ -6,6 +6,7 @@ use std::sync::Arc;
 
 use serde::de::Error;
 use serde::{Deserialize, Deserializer, Serialize};
+use tokio::sync::mpsc;
 use ts_rs::TS;
 
 use crate::OrtziError;
@@ -71,6 +72,16 @@ pub(crate) struct Carried {
     pub pictures: Vec<(String, String)>,
     /// The reference to each other file, which goes into the text.
     pub references: Vec<String>,
+}
+
+/// What comes of a file that is got, in order. `End` or `Failed` is the last.
+pub(crate) enum Chunk {
+    Bytes(Vec<u8>),
+    End,
+    /// Words that say why it did not come.
+    Failed(&'static str),
+    /// He stopped it.
+    Stopped,
 }
 
 /// What the user did, for the gateway to carry out. A backend reads only some of the fields.
@@ -201,6 +212,11 @@ pub(crate) enum Command {
         conversation_id: String,
         unread: bool,
     },
+    /// He wants to see a picture of the conversation that is not there.
+    ShowPicture {
+        conversation_id: String,
+        file_id: String,
+    },
 }
 
 /// What happened in a conversation.
@@ -267,6 +283,11 @@ pub(crate) enum Event {
         number: u64,
         hits: Vec<Hit>,
     },
+    /// A picture that he wanted to see came.
+    FileCame {
+        conversation_id: String,
+        file_id: String,
+    },
     /// A background task of the conversation runs no more.
     TaskEnded {
         conversation_id: String,
@@ -283,6 +304,9 @@ pub(crate) type Transcriber = Box<dyn FnOnce() -> Result<String, OrtziError> + S
 /// Takes the files of one message to the gateway, for the conversation of that id, or says why
 /// the message is refused.
 pub(crate) type Stager = Box<dyn FnOnce(&str) -> Result<Attached, OrtziError> + Send>;
+
+/// Reads a picture, if it is still to be had.
+pub(crate) type PictureReader = Box<dyn FnOnce() -> Option<Arc<Picture>> + Send>;
 
 /// Gives a session its new title, or says why it is refused.
 pub(crate) type Renamer = Box<dyn FnOnce() -> Result<(), OrtziError> + Send>;
@@ -305,6 +329,19 @@ pub(crate) trait Backend: Send {
     fn stager(&mut self, _bot_id: &str, _files: Vec<Attachment>) -> Result<Stager, OrtziError> {
         Err(refused(NOT_BUILT))
     }
+
+    /// Sends the content of a file that an item of the conversation shows into `chunks`. It
+    /// returns at once. `chunks` closed without an end is a failure.
+    fn get_file(&mut self, conversation_id: &str, file_id: &str, chunks: mpsc::Sender<Chunk>);
+
+    /// How a picture is read again whose content is not held any more. The core calls the reader
+    /// without a lock held, as it may wait for the gateway.
+    fn picture_reader(&mut self, _image_id: &str) -> Option<PictureReader> {
+        None
+    }
+
+    /// A file that `Event::FileCame` names is there.
+    fn file_came(&mut self, _world: &mut World, _conversation_id: &str, _file_id: &str) {}
 
     /// What exists when the core starts.
     fn load(&mut self, now_ms: i64) -> World;
