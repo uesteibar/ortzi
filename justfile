@@ -212,6 +212,18 @@ android-emulator avd="ortzi_pixel":
 android-emulator-stop:
     /usr/bin/python3 -B tools/dev.py emulator-stop
 
+# Emulator tests, each in a process of its own with no data, on this worktree's emulator only.
+# All of them, or one class or case: `OrtziAndroid2Test`, `OrtziAndroid2Test#name`.
+android-emulator-test class="": android-lib android-emulator
+    #!/usr/bin/env bash
+    set -euo pipefail
+    export ANDROID_HOME="${ANDROID_HOME:-$HOME/Android/Sdk}"
+    export JAVA_HOME="${JAVA_HOME:-$HOME/.gradle/jdks/eclipse_adoptium-17-amd64-linux.2}"
+    export ANDROID_SERIAL="$(/usr/bin/python3 -B tools/dev.py emulator-serial)"
+    class="{{class}}"
+    cd android && ./gradlew :app:connectedDebugAndroidTest \
+        ${class:+"-Pandroid.testInstrumentationRunnerArguments.class=com.uesteibar.ortzi.$class"}
+
 # An emulator on port 5592 whose microphone hears a test sound, until Ctrl+C. See docs/rig.md.
 android-emu-audio avd="ortzi_pixel":
     android/tools/audio-emulator.sh "{{avd}}"

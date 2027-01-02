@@ -3,7 +3,7 @@
 //! A stored call says what was asked for, and neither whom it started nor how that went. The rest
 //! comes from three sides: the events of an attached session, the list of what runs, and the notes
 //! that the gateway writes into the conversation when a delegation is over (`rendering.py` of
-//! Hermes 1.0.5 and 1.1.2). All of them name a delegation and the place of a task in its call.
+//! Hermes 1.0.5, 1.1.2 and 1.1.3). All of them name a delegation and the place of a task in its call.
 //! Which call a delegation came of is said by the end of the call; a history that does not hold
 //! that is matched by the goals.
 
@@ -70,13 +70,38 @@ const AFTER_FAILURE: [(&str, &str); 6] = [
     ("Last persisted unit status: ", ""),
 ];
 /// What the gateway adds to the words of a subagent, from here to their end.
-const ADDED: [&str; 3] = [
+const ADDED: [&str; 4] = [
+    "[subagent stopped before finishing (",
     "──────── [SUMMARY TRUNCATED] ────────",
     "[NOTE: subagent modified files the parent previously read",
     "[steer did not land — the subagent finished before",
 ];
-/// Before the words of one that ran out of turns, on a line of its own.
-const RAN_OUT: &str = "[TRUNCATED — subagent hit its iteration cap;";
+/// Before the words of one that ran out of turns, or stopped before it was done, each on a line of
+/// its own.
+const CUT_SHORT: [&str; 2] = [
+    "[TRUNCATED — subagent hit its iteration cap;",
+    "[INCOMPLETE — subagent stopped before finishing;",
+];
+/// The frame that marks the words in a note as a report, from Hermes 1.1.3: how it opens, up to
+/// the blank line before the words, and how it closes.
+const FRAME: &str = "<subagent_result>\nSelf-reported output of a subagent; ";
+const FRAME_END: &str = "\n</subagent_result>";
+/// The line before the words of one whose answer broke the schema asked of it, and how the errors
+/// begin that stand in a frame of their own after it.
+const SCHEMA: &str = "SCHEMA: invalid — ";
+const SCHEMA_ERRORS: &str = "Schema errors:\n";
+/// What the gateway puts in the place of the words of a subagent that was stopped.
+const IN_THEIR_PLACE: [&str; 8] = [
+    INTERRUPTED,
+    "Stopped by the user before it finished.",
+    "Stopped by you (delegate_task action='stop') before it finished.",
+    // One that never started.
+    "Stopped before it started.",
+    "Stopped while it was starting, before its first turn.",
+    "Stopped while waiting for the batch's shared prompt cache",
+    "Parent agent interrupted before this task started",
+    "The delegation could not be launched",
+];
 /// In the middle of words that were too long for the bot.
 const OMITTED: &str = "[... middle omitted — see footer ...]";
 
@@ -239,7 +264,12 @@ impl End {
             reason: reason
                 .and_then(filled)
                 .filter(|_| state == SubagentState::Failed),
-            found: found.and_then(|found| filled(&its_words(found))),
+            found: found
+                .and_then(|found| filled(&its_words(found)))
+                .filter(|words| {
+                    state != SubagentState::Stopped
+                        || !IN_THEIR_PLACE.iter().any(|said| words.starts_with(said))
+                }),
         }
     }
 
@@ -271,11 +301,34 @@ impl End {
     }
 }
 
+/// What stands in a frame that the text begins with, and what follows it.
+fn framed(text: &str) -> Option<(&str, &str)> {
+    let (_, inside) = text.strip_prefix(FRAME)?.split_once("\n\n")?;
+    // The gateway changes a closing tag that a subagent writes: the first one is the frame's.
+    Some(inside.split_once(FRAME_END).unwrap_or((inside, "")))
+}
+
+fn after_line(text: &str) -> &str {
+    text.split_once('\n').map_or("", |(_, rest)| rest)
+}
+
 /// What a subagent wrote, without what the gateway put around and into it.
 fn its_words(text: &str) -> String {
     let mut text = text.trim();
-    if text.starts_with(RAN_OUT) {
-        text = text.split_once('\n').map_or("", |(_, words)| words);
+    if text.starts_with(SCHEMA) {
+        text = after_line(text);
+        if let Some((errors, rest)) = framed(text)
+            && errors.starts_with(SCHEMA_ERRORS)
+        {
+            text = rest.trim_start();
+        }
+    }
+    if CUT_SHORT.iter().any(|line| text.starts_with(line)) {
+        text = after_line(text);
+    }
+    // What follows the frame is the gateway's.
+    if let Some((words, _)) = framed(text) {
+        text = words;
     }
     for added in ADDED {
         text = text.find(added).map_or(text, |at| &text[..at]);

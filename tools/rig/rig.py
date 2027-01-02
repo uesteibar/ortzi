@@ -50,9 +50,9 @@ def _shared_rig() -> Path:
 
 SHARED_RIG = _shared_rig()
 UPSTREAM = "https://github.com/NousResearch/hermes-agent"
-# The commit of the latest stable release (v1.1.2). Rig tests run on that one version. A commit,
+# The commit of the latest stable release (v1.1.3). Rig tests run on that one version. A commit,
 # so no rig code ever looks inside the live install.
-DEFAULT_REF = "d8778557d325ba4ad5c7da02ec9717c7e7b72e66"
+DEFAULT_REF = "2973acab88a1580343b65a9811748f0c3e14840f"
 LIVE_GATEWAY_PORT = 9119
 TAG_VAR = "ORTZI_RIG_TAG"
 PR_SET_NO_NEW_PRIVS = 38

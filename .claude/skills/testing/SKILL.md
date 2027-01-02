@@ -77,7 +77,8 @@ Speed and frame timing are not in the suite. Measure them on demand.
 - Before the pull request: `just verify`, and `just android-test` when `android/` changed.
 - Emulator tests only when you changed one, or the change touches what one of them proves (the
   keyboard, the Keystore, Photos or Downloads, the microphone, the lifecycle, the native library).
-  Run only those classes.
+  Run only those classes: `just android-emulator-test <Class>`. Not `adb shell am instrument` on more
+  than one test: it runs them in one process, where the demo app keeps what the test before did.
 - The whole emulator suite and the rig suites run at a release, not for each pull request.
 
 ## Write a Robolectric screen test

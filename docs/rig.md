@@ -26,7 +26,7 @@ just -f tools/rig/rig.just rig-prove                # two rigs share nothing
 
 Once the root `justfile` imports `rig.just`, drop the `-f tools/rig/rig.just`.
 
-- `ref` is a tag or a commit. The default is `d8778557d325` (1.1.2), the latest stable release.
+- `ref` is a tag or a commit. The default is `2973acab88a1` (1.1.3), the latest stable release.
   It is a constant in `tools/rig/rig.py`; the rig does not look at the live install.
 - Rig tests run on the default only. Do not repeat a suite on a second version.
 - `just drift [ref]` runs the live suites on rigs at a newer release and compares its contract with the pin: `docs/upgrade.md`.
@@ -146,7 +146,7 @@ markers run in order.
 | `[[page code]] [[vault enter_code]]` | Opens a page and asks for a one-time code. |
 | `[[vault preview]]` | Asks for a login in the window of the desktop app of Hermes, which only that app has. |
 | `[[write PATH \| TEXT]]` | Writes a file. `AGENTS.md` is guarded, so Hermes asks for approval of the edit. |
-| `[[delegate GOAL \| SECONDS \|\| GOAL \| fail]]` | Calls `delegate_task` with a task for each part. A subagent works for `SECONDS` (at most 60) and says `Checked. GOAL.`; with `fail` for the seconds, its model call is refused. |
+| `[[delegate GOAL \| SECONDS \|\| GOAL \| fail]]` | Calls `delegate_task` with a task for each part. A subagent works for `SECONDS` (at most 60) and says `Checked. GOAL.`; with `fail` for the seconds, its model call is refused. A third part, `GOAL \| SECONDS \| WORDS`, is what that subagent says before its seconds. |
 | `[[together read PATH \|\| search WORDS \|\| run COMMAND]]` | Makes several calls in one answer: `read_file`, `search_files` and `terminal`. The gateway runs reads and searches at once, and commands one after the other. One part alone is one call. |
 | `[[fail STATUS \| MESSAGE \| SECONDS]]` | Refuses the model call with that HTTP status (400 without one) and that message. With `SECONDS` it sends them as `Retry-After`. `[[fail]]` alone is a 400. |
 | `[[dm BOT \| TEXT]]` | Calls `message_agent` to send `TEXT` to the bot `BOT`. Only a bot chat has this tool. |
