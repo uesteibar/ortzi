@@ -519,6 +519,14 @@ impl Event {
             }
             "message.delta" => Signal::Delta(read(&self.payload)),
             "message.interim" => Signal::Interim(read(&self.payload)),
+            // A message that leaves the queue unrun, cancelled or taken as a steer, says how it
+            // went and no status. No turn ends.
+            "message.complete"
+                if self.payload.get("outcome").is_some()
+                    && self.payload.get("status").is_none() =>
+            {
+                Signal::Other
+            }
             "message.complete" => Signal::Complete(read(&self.payload)),
             "agent.step" => Signal::Stepped,
             "tool.generating" => Signal::ToolComing,

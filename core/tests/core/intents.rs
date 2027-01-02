@@ -987,6 +987,40 @@ fn an_edit_and_a_removal_keep_the_queue_in_his_order() {
     assert_eq!(transcript(&harness.conversation("slow")), lines);
 }
 
+/// The gateway ends each message that leaves the queue unrun with a completion of its own: how
+/// it went, and no status.
+#[test]
+fn a_removed_message_does_not_end_the_turn_that_runs() {
+    let gateway = FakeGateway::start(state("slow"));
+    let harness = mid_turn(&gateway, "slow");
+    let core = &harness.core;
+    let runs = |call: &str, command: &str| {
+        let args = json!({"command": command});
+        let tool = json!({"name": "terminal", "tool_call_id": call, "args": args});
+        gateway.event(Some("slow"), "tool.start", tool.clone());
+        gateway.event(Some("slow"), "tool.complete", tool);
+    };
+    runs("c1", "make");
+    core.queue("slow".into(), "Never.".into()).unwrap();
+    let sent = gateway.called("prompt.submit");
+    let id = harness.conversation("slow").queue.messages[0].id.clone();
+
+    core.remove_queued("slow".into(), id).unwrap();
+    gateway.called("prompt.cancel");
+    let admission = format!("adm-{}", text(&sent, "submission_id"));
+    let end = json!({"text": "", "content": "", "admission_id": admission,
+        "outcome": "cancelled"});
+    gateway.event(Some("slow"), "message.complete", end);
+    runs("c2", "make test");
+
+    wait_for("the next step", || {
+        let line = harness.conversation("slow").status;
+        line.is_some_and(|line| line.steps.len() == 2)
+    });
+    let lines = ["user: Go.", "replying: First."];
+    assert_eq!(transcript(&harness.conversation("slow")), lines);
+}
+
 #[test]
 fn a_message_removed_while_its_edit_is_refused_is_still_taken_out_of_the_gateway() {
     let mut state = state("slow");
