@@ -20,6 +20,7 @@ pub mod keep;
 mod marks;
 mod math;
 mod notices;
+mod pages;
 mod parts;
 mod patch;
 mod picture;

@@ -268,6 +268,7 @@ impl<'a> Current<'a> {
     }
 
     fn end(self, items: &mut Vec<Item>) {
+        one_card_a_page(items, self.from);
         let worked = Worked {
             steps: steps::as_seen(self.steps, self.seen),
             took_ms: self.began_ms.zip(self.last_ms).map(|(from, to)| to - from),
@@ -275,6 +276,23 @@ impl<'a> Current<'a> {
             replied: self.replied,
         };
         worked.put(items, self.from);
+    }
+}
+
+/// Leaves one card of a page that the items from `from` on, those of one turn, open again and
+/// again: the first.
+pub(crate) fn one_card_a_page(items: &mut Vec<Item>, from: usize) {
+    let mut seen = Vec::new();
+    let mut at = from;
+    while at < items.len() {
+        if let ItemBody::Page { page } = &items[at].body {
+            if seen.contains(&page.kind) {
+                items.remove(at);
+                continue;
+            }
+            seen.push(page.kind.clone());
+        }
+        at += 1;
     }
 }
 
@@ -299,7 +317,9 @@ pub(crate) fn reply_items(after: &str, parts: Vec<Part>) -> Vec<Item> {
                 });
                 number += 1;
             }
-            (Part::Called(call), Some(ItemBody::Subagents { subagents, .. })) => {
+            (Part::Called(call), Some(ItemBody::Subagents { subagents, .. }))
+                if call.opened.is_none() =>
+            {
                 subagents.extend(call.subagents());
             }
             (Part::Called(call), _) => items.push(call.item()),
@@ -1158,6 +1178,7 @@ mod tests {
                 ItemBody::Peer { from, markdown, .. } => format!("peer {from}: {markdown}"),
                 ItemBody::Ran { command, line, .. } => format!("ran {command}: {line}"),
                 ItemBody::Subagents { subagents, .. } => format!("{} subagents", subagents.len()),
+                ItemBody::Page { page } => format!("page: {}", page.label),
                 ItemBody::Worked { line, .. } => format!("worked: {line}"),
             })
             .collect()

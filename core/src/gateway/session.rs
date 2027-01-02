@@ -27,7 +27,7 @@ use super::wire::{
 };
 use super::words::words;
 use crate::backend::{Attached, Unsent};
-use crate::chat_files::{ChatFiles, cut_in_words};
+use crate::chat_files::{ChatFiles, cut_in_words, id_of};
 use crate::project;
 use crate::state::{Bot, Conv, Fallback, Model, Offer, Project, Question, World};
 use crate::steps::{self, Doing, WORKING, WRITING, Work};
@@ -669,6 +669,23 @@ impl Thread {
         all_its.then_some(first - 1)
     }
 
+    /// Lets the files know the files of the pages that the bot opened.
+    fn learn_pages(&mut self) {
+        let rows = self.rows.values();
+        let calls = rows.flat_map(|row| row.called.iter().chain(&row.called_before));
+        let calls = calls.chain(self.turns.iter().flat_map(Turn::calls));
+        let opened = calls.filter_map(|call| call.opened.as_ref());
+        let files: Vec<(String, String)> = opened
+            .filter_map(|opened| {
+                let path = opened.path.clone()?;
+                Some((id_of(&path), path))
+            })
+            .collect();
+        for (id, path) in files {
+            self.files.page(&id, &path);
+        }
+    }
+
     fn newest_held(&self) -> i64 {
         self.rows.keys().next_back().copied().unwrap_or(0)
     }
@@ -1172,6 +1189,7 @@ impl Sessions {
         };
         thread.follow_subagents();
         let mut items = thread.items(&world.bots);
+        thread.learn_pages();
         thread.files.dress(&mut items);
         if thread.files.wants() {
             self.wanting.insert(id.to_string());
@@ -2295,7 +2313,9 @@ impl Sessions {
                 call.into_iter()
                     .for_each(|call| thread.commands.learn(call));
                 if let Some(call) = delegation {
-                    thread.subagents.called(&call);
+                    if call.opened.is_none() {
+                        thread.subagents.called(&call);
+                    }
                     thread.start_subagents(call, now_ms);
                 }
                 // The row of the message that runs it is saved by now.
@@ -2321,7 +2341,9 @@ impl Sessions {
                 call.into_iter()
                     .for_each(|call| thread.commands.learn(call));
                 if let Some((call, said)) = delegation {
-                    thread.subagents.dispatched(&call, *said);
+                    if call.opened.is_none() {
+                        thread.subagents.dispatched(&call, *said);
+                    }
                     // Its start may not have been heard.
                     thread.start_subagents(call, now_ms);
                 }
@@ -2441,6 +2463,7 @@ impl Sessions {
                 thread.free_ms = now_ms;
                 thread.ended = thread.ended.max(Some(at));
                 thread.subagents.turn_ended();
+                thread.files.turn_ended();
                 // The turn of a bot says what it used, or what it saved. Neither: no turn ran.
                 let alone = status.as_deref() == Some(COMPLETED)
                     && usage.is_none()

@@ -34,6 +34,7 @@ mod pin;
 mod provider_mark;
 mod push;
 mod quota;
+mod html;
 mod ran;
 mod rename;
 mod requests;

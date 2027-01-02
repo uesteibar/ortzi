@@ -61,6 +61,7 @@ pub(crate) fn last_said(conv: &Conv) -> String {
         | ItemBody::Failed { .. }
         | ItemBody::Peer { .. }
         | ItemBody::Subagents { .. }
+        | ItemBody::Page { .. }
         | ItemBody::Worked { .. }
         | ItemBody::Ran { .. } => None,
     });

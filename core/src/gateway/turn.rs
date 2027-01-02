@@ -621,6 +621,7 @@ impl Turn {
             said.push(Part::Said(self.heard_ms, line.clone()));
         }
         items.extend(map::reply_items(after, said));
+        map::one_card_a_page(&mut items, 0);
         items
     }
 
