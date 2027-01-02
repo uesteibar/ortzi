@@ -545,9 +545,17 @@ Only a release build checks for updates (at start, every six hours while open, a
 
 ## Push on the phone
 
-- An approval or a question: a notification with what is asked and where. A tap opens the conversation with the card docked.
-- A reply in a bot chat: a notification with the bot and the start of the reply. A tap opens the bot chat.
-- The mock (`#push`) also shows the actions Deny and Allow once on the approval, and Reply on the bot chat. These actions are a stretch goal (`plan.md`, increment 7). Push is built after the review of the proof of concept.
+- Encrypted Web Push arrives over FCM (`docs/push.md`). Each conversation has one notification, tagged with its id, under one Ortzi summary.
+- **Channels:** "Needs you" (`IMPORTANCE_HIGH`) for approvals, questions, sudo, secret and vault prompts; "Bot replies" (`IMPORTANCE_DEFAULT`) for `reply`.
+- An approval, question or other prompt shows what is asked and where (session title or "Bot chat"). A tap opens the conversation with the card docked, also from a killed app and over an open app.
+- A reply in a bot chat shows the bot and the start of the reply. A tap opens the bot chat.
+- A later `show` replaces the conversation's notification in place (`alert: false` updates silently); a `clear` removes it, and removes the summary when none remain. An unknown `v`, `type` or `kind` shows nothing.
+- **Permission card** (after sign-in, on Android 13 and up when notifications are not yet allowed): a tray card (`--tray`, radius 20 dp) at the top of Home, "Get a push when a bot needs you", one short grey line, primary "Turn on" (opens Android's prompt) and quiet "Not now". Shown once until answered or dismissed.
+- **Settings** (phone): adds a "Notifications" row above "What's new" showing "On" or "Off" and a chevron. Tapping opens the **Notifications** sheet (decided by the owner on 2027-01-01):
+  - "On this phone" with the app's `CheckBox` (turning it off deletes the device at the daemon; turning it on registers it again). When Android blocks notifications, it shows "Off", a note and an "Open Android settings" button. On a phone without Google Play services, or a build without Firebase/relay config, it shows "Off" and says why.
+  - Under a hairline, every bot in two checkbox columns ("Bot chat" and "Sessions", 72 dp cells, 28 dp avatars, single-line ellipsised names). A press patches one switch on the daemon; a failed patch keeps the old value and says why in one grey line under that row.
+  - The foot note explaining both columns ("The same on every device."), and the **Push address** field at the end of the sheet.
+- Quick actions on notifications (Deny, Allow once, Reply) remain a stretch goal.
 
 ## Keyboard
 

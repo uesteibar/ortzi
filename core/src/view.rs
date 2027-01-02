@@ -1310,3 +1310,52 @@ pub struct TextRange {
     pub from: u32,
     pub to: u32,
 }
+
+// ---- push
+
+/// Which shell is reporting presence to the push daemon (`docs/push.md`, section 2).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS, uniffi::Enum)]
+#[serde(rename_all = "camelCase")]
+pub enum PushApp {
+    Phone,
+    Mac,
+}
+
+/// Which per-bot notification switch is being toggled.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS, uniffi::Enum)]
+#[serde(rename_all = "camelCase")]
+pub enum PushSwitch {
+    BotChat,
+    Sessions,
+}
+
+/// Answer of `GET /v1/status` from the push daemon.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS, uniffi::Record)]
+#[serde(rename_all = "camelCase")]
+pub struct PushStatus {
+    pub ok: bool,
+    pub version: String,
+    pub devices: u32,
+}
+
+/// One bot row in the Notifications sheet, joined from the roster and the daemon's settings.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS, uniffi::Record)]
+#[serde(rename_all = "camelCase")]
+pub struct BotPushSetting {
+    pub bot_id: String,
+    pub name: String,
+    pub face: Face,
+    pub bot_chat: bool,
+    pub sessions: bool,
+    /// Why the last switch change for this bot failed, if any.
+    pub error: Option<String>,
+}
+
+/// View model for the Notifications settings sheet / section.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS, uniffi::Record)]
+#[serde(rename_all = "camelCase")]
+pub struct PushSettingsView {
+    pub bots: Vec<BotPushSetting>,
+    /// Why loading settings from the daemon failed, if any.
+    pub error: Option<String>,
+}

@@ -43,12 +43,16 @@ import uniffi.ortzi_core.Place
 import uniffi.ortzi_core.PlaceRef
 import uniffi.ortzi_core.ProviderSign
 import uniffi.ortzi_core.Places
+import uniffi.ortzi_core.PushApp
+import uniffi.ortzi_core.PushSettingsView
+import uniffi.ortzi_core.PushSwitch
 import uniffi.ortzi_core.Roster
 import uniffi.ortzi_core.SearchResults
 import uniffi.ortzi_core.SlashList
 import uniffi.ortzi_core.TextRange
 import uniffi.ortzi_core.VoiceNote
 import uniffi.ortzi_core.forgetKeptRoster
+import uniffi.ortzi_core.registerPushRelay
 
 sealed interface SessionMode {
     /** A stored sign-in is being read: which screen comes is not known yet. */
@@ -335,6 +339,74 @@ class OrtziState(
     val visibleHomeUpdate: AvailableUpdate?
         get() = if (selfUpdateEnabled && !updateDismissedForSession) availableUpdate else null
 
+    var pushAddress: String by mutableStateOf(prefs.getString(KEY_PUSH_ADDRESS, "") ?: "")
+        private set
+
+    var pushOnThisPhone: Boolean by mutableStateOf(prefs.getBoolean(KEY_PUSH_ON_THIS_PHONE, true))
+        private set
+
+    var pushSettings: PushSettingsView? by mutableStateOf(null)
+        private set
+
+    var pushLoading: Boolean by mutableStateOf(false)
+        private set
+
+    var pushStatusLine: String? by mutableStateOf(null)
+        private set
+
+    var pushStatusIsError: Boolean by mutableStateOf(false)
+        private set
+
+    var pushAvailability: PushAvailability by mutableStateOf(PushAvailability.NOT_BUILT_IN)
+        private set
+
+    var notificationsPermitted: Boolean by mutableStateOf(true)
+        private set
+
+    var showPushPermissionCard: Boolean by mutableStateOf(false)
+        private set
+
+    private var pushPermissionDismissed: Boolean =
+        prefs.getBoolean(KEY_PUSH_PERMISSION_DISMISSED, false)
+
+    /** Pending conversation id tapped from a push notification while the app was restoring. */
+    private var pendingPushConversationId: String? = null
+
+    /** Whether the Activity is currently resumed with the screen interactive. */
+    @Volatile
+    private var activityInFront: Boolean = false
+
+    /** Whether the user has given touch/key input during this session. */
+    @Volatile
+    private var hadUserInput: Boolean = false
+
+    /** Elapsed-realtime ms of the last presence input enqueue, to avoid flooding on touch bursts. */
+    @Volatile
+    private var lastInputReportedMs: Long = 0L
+
+    val effectivePushAvailability: PushAvailability
+        get() = if (sessionMode is SessionMode.Demo && !pushEnvOverriddenForTest) {
+            PushAvailability.READY
+        } else {
+            pushAvailability
+        }
+
+    val notificationsRowOn: Boolean
+        get() {
+            val avail = effectivePushAvailability
+            if (avail != PushAvailability.READY || !notificationsPermitted || !pushOnThisPhone) {
+                return false
+            }
+            return sessionMode is SessionMode.Demo || pushAddress.isNotBlank()
+        }
+
+    val displayPushAddress: String
+        get() = if (sessionMode is SessionMode.Demo && pushAddress.isBlank()) {
+            DEMO_PUSH_ADDRESS
+        } else {
+            pushAddress
+        }
+
     @Volatile
     internal var loadOlderGateForTest: (() -> Unit)? = null
     @Volatile
@@ -368,6 +440,15 @@ class OrtziState(
     private val voiceWorker = CoreCommandWorker("ortzi-voice-worker")
     private val voiceLevelWorker = CoreCommandWorker("ortzi-voice-level-worker")
     private val updateWorker = CoreCommandWorker("ortzi-update-worker")
+    private val pushWorker = CoreCommandWorker("ortzi-push-worker")
+
+    private var pushKeyStore: PushKeyStore = KeystorePushKeyStore(appContext)
+    private var pushEnvironment: PushEnvironment = AndroidPushEnvironment(appContext)
+    private var pushEnvOverriddenForTest: Boolean = false
+    @Volatile
+    private var pushGeneration: Long = 0L
+    @Volatile
+    private var pushRegistrationSeq: Long = 0L
 
     private var updateTransport: UpdateTransport = AndroidUpdateTransport()
     private var updateInstaller: UpdateInstaller = AndroidUpdateInstaller(appContext)
@@ -401,6 +482,8 @@ class OrtziState(
     private var pendingGateway: StoredGateway? = null
 
     init {
+        (appContext as? OrtziApp)?.pushKeyStore = pushKeyStore
+        refreshPushEnvironment()
         coreWorker.enqueue {
             AndroidVoiceRecorderFactory.cleanupOrphanedFiles(appContext)
         }
@@ -481,6 +564,8 @@ class OrtziState(
                 if (initial != null && PatchApplier.shouldAcceptRoster(roster, initial)) {
                     roster = initial
                 }
+                syncPushForCore(afterSignIn = false)
+                tryOpenPendingPushConversation()
             }
         }
     }
@@ -583,7 +668,9 @@ class OrtziState(
             if (PatchApplier.shouldAcceptRoster(roster, initial)) {
                 roster = initial
             }
+            pushSettings = created.pushSettings()
         }
+        tryOpenPendingPushConversation()
     }
 
     fun enterDemoModeIfDisconnected() {
@@ -594,13 +681,46 @@ class OrtziState(
 
     fun disconnect() {
         credentialsStore.clear()
-        // What was kept for the next start goes with the gateway, before the core is closed.
-        core?.let { active -> coreWorker.enqueue { safeCore { active.forgetRoster() } } }
+        val activeCore = core
+        val addrToUnregister = if (sessionMode is SessionMode.Gateway) pushAddress.trim() else ""
+        val keyStore = pushKeyStore
+        // What was kept for the next start goes with the gateway.
+        if (activeCore != null) {
+            coreWorker.enqueue { safeCore { activeCore.forgetRoster() } }
+        }
+        if (activeCore != null && addrToUnregister.isNotEmpty()) {
+            // Detach activeCore so closeActiveCores() does not close it before unregister runs
+            // on pushWorker, keeping blocking push HTTP off coreWorker.
+            core = null
+            activeListener = null
+            val seeks = sought?.conversationId
+            coreWorker.enqueue {
+                if (seeks != null) safeCore { activeCore.closeConversation(seeks) }
+                pushWorker.enqueue {
+                    val deviceId = try {
+                        keyStore.load()?.deviceId
+                    } catch (_: Throwable) {
+                        null
+                    }
+                    if (!deviceId.isNullOrBlank()) {
+                        safeCore { activeCore.unregisterPushDevice(addrToUnregister, deviceId) }
+                    }
+                    try {
+                        activeCore.close()
+                    } catch (_: Throwable) {
+                    }
+                }
+            }
+        }
         closeActiveCores()
         // With no core yet there is nothing to ask. Behind the closes, which write.
         forgetKeptFile()
         resetSessionUi()
         discardShare()
+        pushSettings = null
+        pushStatusLine = null
+        pushStatusIsError = false
+        showPushPermissionCard = false
         connectState = connectState.reset()
         sessionMode = SessionMode.Disconnected
     }
@@ -626,6 +746,7 @@ class OrtziState(
         voiceWorker.shutdown()
         voiceLevelWorker.shutdown()
         updateWorker.shutdown()
+        pushWorker.shutdown()
     }
 
     private fun closeActiveCores() {
@@ -697,6 +818,25 @@ class OrtziState(
                     if (waited != null && !listed(waited)) leaveIfGone(waited)
                     if (roster.bots.none { it.id == allSessions?.botId }) closeAllSessions()
                     refreshActiveDraft()
+                    if (pushSettings != null) {
+                        val active = core
+                        if (active != null) {
+                            pushWorker.enqueue {
+                                if (generation != coreGeneration) return@enqueue
+                                val view = try {
+                                    active.pushSettings()
+                                } catch (_: Throwable) {
+                                    return@enqueue
+                                }
+                                postMain {
+                                    if (generation == coreGeneration && pushSettings != null) {
+                                        pushSettings = view
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    tryOpenPendingPushConversation()
                 }
             }
         }
@@ -913,6 +1053,8 @@ class OrtziState(
                 if (pinsToSync.isNotEmpty()) {
                     enqueueIntent { it.setPinnedBots(pinsToSync) }
                 }
+                syncPushForCore(afterSignIn = true)
+                tryOpenPendingPushConversation()
             }
 
             ConnectionState.OFFLINE -> {
@@ -1409,6 +1551,11 @@ class OrtziState(
             snackbar = null
         }
         val gen = coreGeneration
+        pushWorker.enqueue {
+            if (gen != coreGeneration) return@enqueue
+            PushNotifications.clearConversation(appContext, conversationId)
+            safeCore { active.reportOpen(conversationId) }
+        }
         coreWorker.enqueue {
             if (gen != coreGeneration) return@enqueue
             if (previous != null && previous != conversationId) {
@@ -1513,6 +1660,9 @@ class OrtziState(
         }
         val active = core ?: return
         val gen = coreGeneration
+        pushWorker.enqueue {
+            if (gen == coreGeneration) safeCore { active.reportOpen(null) }
+        }
         coreWorker.enqueue {
             if (gen == coreGeneration) {
                 safeCore { active.closeConversation(current) }
@@ -2740,6 +2890,415 @@ class OrtziState(
         core = wrapper(current)
     }
 
+    // ---- Push notifications, presence, and settings
+
+    fun refreshPushEnvironment() {
+        val prevPermitted = notificationsPermitted
+        pushAvailability = pushEnvironment.availability()
+        notificationsPermitted = pushEnvironment.notificationsPermitted()
+        updatePermissionCardVisibility()
+        if (!prevPermitted && notificationsPermitted && sessionMode is SessionMode.Gateway) {
+            registerPushDeviceIfReady()
+        }
+    }
+
+    fun onActivityFront(inFront: Boolean) {
+        activityInFront = inFront
+        if (inFront) lastInputReportedMs = 0L
+        val active = core ?: return
+        val gen = coreGeneration
+        pushWorker.enqueue {
+            if (gen == coreGeneration) safeCore { active.reportFront(inFront) }
+        }
+    }
+
+    fun onUserInput() {
+        hadUserInput = true
+        val active = core ?: return
+        val now = try {
+            SystemClock.elapsedRealtime()
+        } catch (_: Throwable) {
+            0L
+        }
+        val prev = lastInputReportedMs
+        if (prev != 0L && now >= prev && now - prev < INPUT_REPORT_THROTTLE_MS) {
+            return
+        }
+        lastInputReportedMs = now
+        val gen = coreGeneration
+        pushWorker.enqueue {
+            if (gen == coreGeneration) safeCore { active.reportInput() }
+        }
+    }
+
+    fun openConversationFromPush(conversationId: String) {
+        if (conversationId.isBlank()) return
+        pendingPushConversationId = conversationId
+        PushNotifications.clearConversation(appContext, conversationId)
+        tryOpenPendingPushConversation()
+    }
+
+    private fun tryOpenPendingPushConversation() {
+        val target = pendingPushConversationId ?: return
+        if (core == null || sessionMode == SessionMode.Restoring || sessionMode == SessionMode.Disconnected) {
+            return
+        }
+        val currentRoster = roster ?: return
+        val ready = sessionMode is SessionMode.Demo ||
+            listed(target) ||
+            (currentRoster.connection?.state == ConnectionState.ONLINE && currentRoster.bots.isNotEmpty())
+        if (!ready) return
+        pendingPushConversationId = null
+        searchOpen = false
+        allSessions = null
+        activeDraft = null
+        showModelSheet = false
+        showControlsSheet = false
+        openConversation(target)
+    }
+
+    fun dismissPushPermissionCard() {
+        pushPermissionDismissed = true
+        prefs.edit().putBoolean(KEY_PUSH_PERMISSION_DISMISSED, true).apply()
+        showPushPermissionCard = false
+    }
+
+    fun onNotificationPermissionResult(granted: Boolean) {
+        pushPermissionDismissed = true
+        prefs.edit().putBoolean(KEY_PUSH_PERMISSION_DISMISSED, true).apply()
+        showPushPermissionCard = false
+        refreshPushEnvironment()
+        if (granted && sessionMode is SessionMode.Gateway) {
+            registerPushDeviceIfReady()
+        }
+    }
+
+    private fun updatePermissionCardVisibility() {
+        showPushPermissionCard = sessionMode is SessionMode.Gateway &&
+            !pushPermissionDismissed &&
+            pushEnvironment.needsRuntimePermission() &&
+            !notificationsPermitted &&
+            effectivePushAvailability == PushAvailability.READY
+    }
+
+    private fun syncPushForCore(afterSignIn: Boolean) {
+        val active = core ?: return
+        val gen = coreGeneration
+        val addr = pushAddress.trim().takeIf { it.isNotEmpty() }
+        val inFront = activityInFront
+        val hadInput = hadUserInput
+        val openId = openConversationId
+        val keyStore = pushKeyStore
+        refreshPushEnvironment()
+        if (afterSignIn) {
+            updatePermissionCardVisibility()
+        }
+        pushWorker.enqueue {
+            if (gen != coreGeneration) return@enqueue
+            val identity = try {
+                keyStore.getOrCreate()
+            } catch (_: Throwable) {
+                return@enqueue
+            }
+            safeCore { active.configurePush(addr, identity.deviceId, PushApp.PHONE) }
+            if (inFront) safeCore { active.reportFront(true) }
+            if (hadInput) safeCore { active.reportInput() }
+            if (openId != null) safeCore { active.reportOpen(openId) }
+        }
+        if (addr != null) {
+            registerPushDeviceIfReady()
+        }
+    }
+
+    fun updatePushAddress(raw: String) {
+        hadUserInput = true
+        val trimmed = raw.trim()
+        pushAddress = trimmed
+        prefs.edit().putString(KEY_PUSH_ADDRESS, trimmed).apply()
+        if (sessionMode is SessionMode.Demo) {
+            pushStatusLine = null
+            pushStatusIsError = false
+            return
+        }
+        val active = core ?: return
+        val gen = coreGeneration
+        val pushGen = ++pushGeneration
+        val keyStore = pushKeyStore
+        if (trimmed.isEmpty()) {
+            pushSettings = null
+            pushStatusLine = null
+            pushStatusIsError = false
+            pushLoading = false
+            pushWorker.enqueue {
+                if (gen != coreGeneration) return@enqueue
+                val devId = try {
+                    keyStore.load()?.deviceId.orEmpty()
+                } catch (_: Throwable) {
+                    ""
+                }
+                safeCore { active.configurePush(null, devId, PushApp.PHONE) }
+            }
+            return
+        }
+        pushLoading = true
+        pushStatusLine = null
+        pushStatusIsError = false
+        pushWorker.enqueue {
+            if (gen != coreGeneration || pushGen != pushGeneration) return@enqueue
+            val identity = try {
+                keyStore.getOrCreate()
+            } catch (_: Throwable) {
+                postMain {
+                    if (gen == coreGeneration && pushGen == pushGeneration) {
+                        pushLoading = false
+                        pushStatusLine = "Could not create device keys"
+                        pushStatusIsError = true
+                    }
+                }
+                return@enqueue
+            }
+            safeCore { active.configurePush(trimmed, identity.deviceId, PushApp.PHONE) }
+            if (activityInFront) safeCore { active.reportFront(true) }
+            if (hadUserInput) safeCore { active.reportInput() }
+            openConversationId?.let { id -> safeCore { active.reportOpen(id) } }
+
+            val statusErr = try {
+                active.pushStatus(trimmed)
+                null
+            } catch (e: OrtziException) {
+                exceptionMessage(e)
+            }
+            val view = active.refreshPushSettings()
+            postMain {
+                if (gen != coreGeneration || pushGen != pushGeneration) return@postMain
+                pushLoading = false
+                pushSettings = view
+                if (statusErr != null) {
+                    pushStatusLine = statusErr
+                    pushStatusIsError = true
+                } else {
+                    pushStatusLine = null
+                    pushStatusIsError = false
+                    registerPushDeviceIfReady()
+                }
+            }
+        }
+    }
+
+    fun togglePushOnThisPhone(enabled: Boolean) {
+        pushOnThisPhone = enabled
+        prefs.edit().putBoolean(KEY_PUSH_ON_THIS_PHONE, enabled).apply()
+        if (sessionMode is SessionMode.Demo) return
+        if (enabled) {
+            registerPushDeviceIfReady()
+        } else {
+            unregisterPushDeviceNow()
+        }
+    }
+
+    fun refreshPushSettings() {
+        val active = core ?: return
+        if (sessionMode is SessionMode.Demo) {
+            pushSettings = active.pushSettings()
+            return
+        }
+        val addr = pushAddress.trim()
+        if (addr.isEmpty()) {
+            pushSettings = null
+            pushStatusLine = null
+            pushStatusIsError = false
+            return
+        }
+        val gen = coreGeneration
+        val pushGen = ++pushGeneration
+        pushLoading = true
+        pushWorker.enqueue {
+            if (gen != coreGeneration || pushGen != pushGeneration) return@enqueue
+            val statusErr = try {
+                active.pushStatus(addr)
+                null
+            } catch (e: OrtziException) {
+                exceptionMessage(e)
+            }
+            val view = active.refreshPushSettings()
+            postMain {
+                if (gen != coreGeneration || pushGen != pushGeneration) return@postMain
+                pushLoading = false
+                pushSettings = view
+                if (statusErr != null) {
+                    pushStatusLine = statusErr
+                    pushStatusIsError = true
+                } else {
+                    pushStatusLine = null
+                    pushStatusIsError = false
+                }
+            }
+        }
+    }
+
+    fun toggleBotPushSetting(botId: String, switch: PushSwitch, enabled: Boolean) {
+        val active = core ?: return
+        val gen = coreGeneration
+        pushWorker.enqueue {
+            if (gen != coreGeneration) return@enqueue
+            val updated = active.setBotPushSetting(botId, switch, enabled)
+            postMain {
+                if (gen == coreGeneration) {
+                    pushSettings = updated
+                }
+            }
+        }
+    }
+
+    fun onNewFcmToken(token: String) {
+        if (token.isBlank()) return
+        postMain {
+            if (sessionMode is SessionMode.Gateway) {
+                registerPushDeviceIfReady(tokenOverride = token.trim())
+            }
+        }
+    }
+
+    private fun registerPushDeviceIfReady(tokenOverride: String? = null) {
+        if (sessionMode !is SessionMode.Gateway) return
+        val active = core ?: return
+        val addr = pushAddress.trim()
+        if (addr.isEmpty() || !pushOnThisPhone || !notificationsPermitted) return
+        if (effectivePushAvailability != PushAvailability.READY) return
+        val relayUrl = pushEnvironment.relayUrl()
+        if (relayUrl.isBlank()) return
+
+        val gen = coreGeneration
+        val seq = ++pushRegistrationSeq
+        val keyStore = pushKeyStore
+        val modelName = pushEnvironment.deviceModel()
+
+        val performRegister: (String) -> Unit = { fcmToken ->
+            pushWorker.enqueue {
+                if (gen != coreGeneration || seq != pushRegistrationSeq) return@enqueue
+                try {
+                    keyStore.saveFcmToken(fcmToken)
+                } catch (_: Throwable) {
+                }
+                val identity = try {
+                    keyStore.getOrCreate()
+                } catch (_: Throwable) {
+                    postMain {
+                        if (gen == coreGeneration && seq == pushRegistrationSeq) {
+                            pushStatusLine = "Could not load device keys"
+                            pushStatusIsError = true
+                        }
+                    }
+                    return@enqueue
+                }
+                val error = try {
+                    val endpoint = registerPushRelay(relayUrl, fcmToken)
+                    active.registerPushDevice(
+                        daemonUrl = addr,
+                        deviceId = identity.deviceId,
+                        endpoint = endpoint,
+                        p256dh = identity.p256dh,
+                        auth = identity.auth,
+                        name = modelName,
+                    )
+                    null
+                } catch (e: OrtziException) {
+                    exceptionMessage(e)
+                }
+                postMain {
+                    if (gen != coreGeneration || seq != pushRegistrationSeq) return@postMain
+                    if (error != null) {
+                        pushStatusLine = error
+                        pushStatusIsError = true
+                    } else {
+                        pushStatusLine = null
+                        pushStatusIsError = false
+                    }
+                }
+            }
+        }
+
+        if (tokenOverride != null) {
+            performRegister(tokenOverride)
+            return
+        }
+
+        pushEnvironment.fetchFcmToken { token ->
+            if (token != null) {
+                performRegister(token)
+            } else {
+                pushWorker.enqueue {
+                    val cached = try {
+                        keyStore.loadFcmToken()
+                    } catch (_: Throwable) {
+                        null
+                    }
+                    if (cached != null) {
+                        performRegister(cached)
+                    } else {
+                        postMain {
+                            if (gen == coreGeneration && seq == pushRegistrationSeq) {
+                                pushStatusLine = "Could not get a push token from Firebase"
+                                pushStatusIsError = true
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    private fun unregisterPushDeviceNow() {
+        val active = core ?: return
+        val addr = pushAddress.trim()
+        if (addr.isEmpty()) return
+        val gen = coreGeneration
+        val seq = ++pushRegistrationSeq
+        val keyStore = pushKeyStore
+        pushWorker.enqueue {
+            if (gen != coreGeneration || seq != pushRegistrationSeq) return@enqueue
+            val deviceId = try {
+                keyStore.load()?.deviceId
+            } catch (_: Throwable) {
+                null
+            } ?: return@enqueue
+            val error = try {
+                active.unregisterPushDevice(addr, deviceId)
+                null
+            } catch (e: OrtziException) {
+                exceptionMessage(e)
+            }
+            postMain {
+                if (gen == coreGeneration && seq == pushRegistrationSeq && error != null) {
+                    pushStatusLine = error
+                    pushStatusIsError = true
+                }
+            }
+        }
+    }
+
+    internal fun setPushEnvironmentForTest(
+        environment: PushEnvironment,
+        keyStore: PushKeyStore? = null,
+    ) {
+        pushEnvironment = environment
+        pushEnvOverriddenForTest = true
+        if (keyStore != null) {
+            pushKeyStore = keyStore
+            (appContext as? OrtziApp)?.pushKeyStore = keyStore
+        }
+        refreshPushEnvironment()
+    }
+
+    internal fun showPushPermissionCardForTest(show: Boolean = true) {
+        pushPermissionDismissed = !show
+        showPushPermissionCard = show
+    }
+
+    internal fun setPushSettingsForTest(view: PushSettingsView?) {
+        pushSettings = view
+    }
+
     private fun ensureProjectVisible(botId: String, projectId: String?) {
         if (botId !in openBots) {
             openBots = openBots + botId
@@ -2865,5 +3424,10 @@ class OrtziState(
         private const val KEY_MODEL_PREFS = "model_prefs"
         private const val KEY_COLLAPSED_PROJECTS = "collapsed_projects"
         private const val KEY_LAST_SEEN_VERSION = "last_seen_version"
+        private const val KEY_PUSH_ADDRESS = "push_address"
+        private const val KEY_PUSH_ON_THIS_PHONE = "push_on_this_phone"
+        private const val KEY_PUSH_PERMISSION_DISMISSED = "push_permission_dismissed"
+        internal const val DEMO_PUSH_ADDRESS = "http://devbox.example.ts.net:8788"
+        private const val INPUT_REPORT_THROTTLE_MS = 1_000L
     }
 }

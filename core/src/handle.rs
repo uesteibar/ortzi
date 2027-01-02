@@ -14,6 +14,7 @@ use serde_json::json;
 use crate::backend::{Attached, Backend, Command, Event, Secret, Stager, Transcriber, Unsent};
 use crate::clock::{Clock, ManualClock, SystemClock};
 use crate::fixture::FixtureBackend;
+use crate::push::PushController;
 use crate::slash::Scope;
 use crate::state::{Conv, World, remember};
 use crate::steps::WORKING;
@@ -183,6 +184,7 @@ pub struct OrtziCore {
     outbox: Mutex<Outbox>,
     listener: Arc<dyn CoreListener>,
     clock: Arc<dyn Clock>,
+    push: PushController,
 }
 
 fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -1104,6 +1106,7 @@ impl OrtziCore {
         mut backend: Box<dyn Backend>,
     ) -> Arc<Self> {
         let now_ms = clock.now_ms();
+        let push = PushController::new(backend.is_fixture(), clock.clone(), backend.push_auth());
         let world = backend.load(now_ms);
         let roster = project::roster(&world, now_ms);
         let prefs = world.prefs.clone();
@@ -1128,6 +1131,7 @@ impl OrtziCore {
             outbox: Mutex::default(),
             listener,
             clock,
+            push,
         })
     }
 
@@ -1402,6 +1406,87 @@ impl OrtziCore {
     /// disconnects.
     pub fn forget_roster(&self) {
         self.run(|inner, _| inner.backend.forget());
+    }
+
+    // ---- push daemon, presence, notifications settings
+
+    /// Configures the push daemon address, device id (UUID), and app role (`Phone` or `Mac`).
+    /// Pass `None` or an empty `daemon_url` to disable daemon calls.
+    pub fn configure_push(&self, daemon_url: Option<String>, device_id: String, app: PushApp) {
+        self.push.configure(daemon_url, device_id, app);
+    }
+
+    /// Calls `GET /v1/status` on `daemon_url` with the gateway bearer. Waits on network I/O.
+    pub fn push_status(&self, daemon_url: String) -> Result<PushStatus, OrtziError> {
+        self.push.status(daemon_url)
+    }
+
+    /// Registers or updates this device at `PUT /v1/devices/<device_id>`. Waits on network I/O.
+    pub fn register_push_device(
+        &self,
+        daemon_url: String,
+        device_id: String,
+        endpoint: String,
+        p256dh: String,
+        auth: String,
+        name: String,
+    ) -> Result<(), OrtziError> {
+        self.push
+            .register_device(daemon_url, device_id, endpoint, p256dh, auth, name)
+    }
+
+    /// Deletes this device at `DELETE /v1/devices/<device_id>`. Waits on network I/O.
+    pub fn unregister_push_device(
+        &self,
+        daemon_url: String,
+        device_id: String,
+    ) -> Result<(), OrtziError> {
+        self.push.unregister_device(daemon_url, device_id)
+    }
+
+    /// Reports whether the app is currently in front (foreground with screen on / focused window).
+    pub fn report_front(&self, in_front: bool) {
+        self.push.report_front(in_front);
+    }
+
+    /// Reports that the user gave input (touch, key, click). Keeps the device active for 3 minutes.
+    pub fn report_input(&self) {
+        self.push.report_input();
+    }
+
+    /// Reports which conversation is currently on screen, or `None` when none is.
+    pub fn report_open(&self, conversation_id: Option<String>) {
+        self.push.report_open(conversation_id);
+    }
+
+    /// Whether another device was reported active by the push daemon's latest presence response.
+    pub fn others_active(&self) -> bool {
+        self.push.others_active()
+    }
+
+    /// Current Notifications view model: roster bots joined with cached daemon settings.
+    pub fn push_settings(&self) -> PushSettingsView {
+        let bots = lock(&self.inner).roster.bots.clone();
+        self.push.settings_view(&bots)
+    }
+
+    /// Fetches `GET /v1/settings` from the configured daemon and returns the updated view model.
+    /// Waits on network I/O.
+    pub fn refresh_push_settings(&self) -> PushSettingsView {
+        let bots = lock(&self.inner).roster.bots.clone();
+        self.push.refresh_settings(&bots)
+    }
+
+    /// Sends `PATCH /v1/settings/bots/<bot_id>` for one switch. On failure, keeps the old value
+    /// and sets `error` on that bot's row. Waits on network I/O.
+    pub fn set_bot_push_setting(
+        &self,
+        bot_id: String,
+        switch: PushSwitch,
+        enabled: bool,
+    ) -> PushSettingsView {
+        let bots = lock(&self.inner).roster.bots.clone();
+        self.push.set_bot_setting(&bots, &bot_id, switch, enabled)
     }
 
     // ---- queries

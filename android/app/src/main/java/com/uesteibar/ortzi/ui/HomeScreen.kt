@@ -1,5 +1,9 @@
 package com.uesteibar.ortzi.ui
 
+import android.Manifest
+import android.os.Build
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
@@ -95,7 +99,13 @@ fun HomeScreen(
     val roster = state.roster
     var menuTarget by remember { mutableStateOf<RowMenuTarget?>(null) }
     var showGatewaySheet by remember { mutableStateOf(false) }
+    var showNotificationsSheet by remember { mutableStateOf(false) }
     var showQuota by remember { mutableStateOf(false) }
+    val notificationPermissionLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission(),
+    ) { granted ->
+        state.onNotificationPermissionResult(granted)
+    }
     val quota = roster?.quota.orEmpty()
     val nowMs = rememberNowMs()
     // After a sign-in the bots come in one after the other; a start with the last list stands still.
@@ -150,6 +160,22 @@ fun HomeScreen(
                 }
                 // The place of each row as the bots arrive.
                 var order = 0
+
+                if (state.showPushPermissionCard) {
+                    item(key = "push_permission_card") {
+                        PushPermissionCard(
+                            onTurnOn = {
+                                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                                    notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                                } else {
+                                    state.onNotificationPermissionResult(true)
+                                }
+                            },
+                            onNotNow = { state.dismissPushPermissionCard() },
+                            modifier = homeRowMotion(),
+                        )
+                    }
+                }
 
                 if (roster != null && roster.needsYou.isNotEmpty()) {
                     val heading = order++
@@ -381,8 +407,13 @@ fun HomeScreen(
             mode = state.sessionMode,
             versionName = state.installedVersionName,
             selfUpdateEnabled = state.selfUpdateEnabled,
+            notificationsOn = state.notificationsRowOn,
             lastRecordingLine = state.lastRecordingLine,
             manualCheckState = state.manualUpdateCheckState,
+            onOpenNotifications = {
+                showGatewaySheet = false
+                showNotificationsSheet = true
+            },
             onCheckForUpdates = { state.checkForUpdates(userInitiated = true) },
             onOpenWhatsNew = {
                 showGatewaySheet = false
@@ -390,6 +421,12 @@ fun HomeScreen(
             },
             onDismiss = { showGatewaySheet = false },
             onDisconnect = { state.disconnect() },
+        )
+    }
+    if (showNotificationsSheet) {
+        NotificationsSheet(
+            state = state,
+            onDismiss = { showNotificationsSheet = false },
         )
     }
     if (showQuota) QuotaSheet(quota, onOpen = state::refreshQuota, onDismiss = { showQuota = false })

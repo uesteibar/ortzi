@@ -2,8 +2,10 @@
 <data-extraction-rules>
     <cloud-backup>
         <exclude domain="sharedpref" path="ortzi_gateway_secret.xml" />
+        <exclude domain="sharedpref" path="ortzi_push_secret.xml" />
     </cloud-backup>
     <device-transfer>
         <exclude domain="sharedpref" path="ortzi_gateway_secret.xml" />
+        <exclude domain="sharedpref" path="ortzi_push_secret.xml" />
     </device-transfer>
 </data-extraction-rules>

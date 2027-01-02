@@ -32,6 +32,7 @@ mod peer;
 mod pictures;
 mod pin;
 mod provider_mark;
+mod push;
 mod quota;
 mod ran;
 mod rename;

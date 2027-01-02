@@ -3,7 +3,7 @@
 
 mod asked;
 mod attach;
-mod auth;
+pub(crate) mod auth;
 mod catalog;
 mod dm;
 mod engine;
@@ -108,6 +108,7 @@ impl Orders {
 }
 
 struct GatewayBackend {
+    address: Address,
     sessions: Arc<Mutex<Sessions>>,
     orders: Orders,
     /// How long a loss is not said.
@@ -738,6 +739,10 @@ impl Backend for GatewayBackend {
         }
         Ok(())
     }
+
+    fn push_auth(&self) -> Option<crate::push::PushAuth> {
+        Some(self.address.push_auth())
+    }
 }
 
 fn invalid(reason: &str) -> OrtziError {
@@ -883,6 +888,7 @@ fn connect(
     let kept = keeper.as_ref().and_then(|keeper| keeper.read());
     let returning = kept.is_some();
     let backend = GatewayBackend {
+        address: address.clone(),
         sessions: sessions.clone(),
         orders,
         gap: timing.gap,

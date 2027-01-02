@@ -22,7 +22,10 @@ import androidx.test.espresso.Espresso
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import java.io.File
+import java.net.HttpURLConnection
 import java.net.URI
+import java.net.URL
+import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -106,6 +109,70 @@ class OrtziRigTest {
         }
         rule.onAllNodes(hasTestTag("connection_bar")).assertCountEquals(0)
 
+        // 2b. When a real push daemon and fake relay are supplied by `just android-rig-test`,
+        // verify device registration, presence, per-bot settings patch, and device removal on disconnect.
+        val pushArgs = rigPushArgs()
+        if (pushArgs != null) {
+            val (daemonUrl, relayUrl, daemonToken) = pushArgs
+            InstrumentationRegistry.getInstrumentation().runOnMainSync {
+                appState().setPushEnvironmentForTest(
+                    object : PushEnvironment {
+                        override fun relayUrl(): String = relayUrl
+                        override fun availability(): PushAvailability = PushAvailability.READY
+                        override fun notificationsPermitted(): Boolean = true
+                        override fun needsRuntimePermission(): Boolean = true
+                        override fun deviceModel(): String = "Ortzi Rig Emulator"
+                        override fun fetchFcmToken(onResult: (String?) -> Unit) =
+                            onResult("rig-test-fcm-token")
+                    },
+                )
+            }
+
+            // Open Settings -> Notifications and save the push daemon address.
+            rule.onNodeWithTag("home_title").performTouchInput { longClick() }
+            waitUntilOrExplain(5_000, "gateway sheet to open for push setup") {
+                rule.onAllNodes(hasTestTag("gateway_sheet")).fetchSemanticsNodes().isNotEmpty()
+            }
+            rule.onNodeWithTag("settings_notifications").performClick()
+            waitUntilOrExplain(5_000, "notifications sheet to open") {
+                rule.onAllNodes(hasTestTag("notifications_sheet")).fetchSemanticsNodes().isNotEmpty()
+            }
+            rule.onNodeWithTag("notifications_push_address_input").performTextReplacement(daemonUrl)
+            Espresso.closeSoftKeyboard()
+            rule.onNodeWithTag("notifications_push_address_save").performClick()
+
+            // Wait for settings to load from GET /v1/settings and device registration via fake relay.
+            waitUntilOrExplain(20_000, "alpha bot row to load from push daemon") {
+                rule.onAllNodes(hasTestTag("notif_chat_alpha")).fetchSemanticsNodes().isNotEmpty()
+            }
+            waitUntilOrExplain(20_000, "phone device to register with push daemon") {
+                val status = daemonHttp("GET", "$daemonUrl/v1/status", daemonToken)
+                status?.optInt("devices", 0)?.let { it >= 1 } == true
+            }
+
+            // Presence beat from the active app reaches the daemon (verified via a second probe device).
+            waitUntilOrExplain(15_000, "active phone presence to reach push daemon") {
+                val probe = daemonHttp(
+                    "PUT",
+                    "$daemonUrl/v1/presence/00000000-0000-4000-8000-000000000099",
+                    daemonToken,
+                    """{"app":"mac","active":false,"open":null}""",
+                )
+                probe?.optBoolean("others_active", false) == true
+            }
+
+            // Toggle alpha's bot_chat off in the sheet and verify GET /v1/settings reflects it.
+            rule.onNodeWithTag("notif_chat_alpha").performClick()
+            waitUntilOrExplain(15_000, "alpha bot_chat=false to reach GET /v1/settings") {
+                val settings = daemonHttp("GET", "$daemonUrl/v1/settings", daemonToken)
+                val alpha = settings?.optJSONObject("bots")?.optJSONObject("alpha")
+                alpha != null && !alpha.optBoolean("bot_chat", true)
+            }
+
+            Espresso.pressBack()
+            rule.waitForIdle()
+        }
+
         // 3. Restart signs in again with stored password credentials without showing Connect
         InstrumentationRegistry.getInstrumentation().runOnMainSync {
             (rule.activity.application as OrtziApp).recreateStateForRestart()
@@ -133,6 +200,13 @@ class OrtziRigTest {
         rule.onNodeWithTag("gateway_disconnect").performClick()
         waitUntilOrExplain(5_000, "connect screen after disconnect") {
             rule.onAllNodes(hasTestTag("connect_screen")).fetchSemanticsNodes().isNotEmpty()
+        }
+        if (pushArgs != null) {
+            val (daemonUrl, _, daemonToken) = pushArgs
+            waitUntilOrExplain(15_000, "disconnect to delete the device at the push daemon") {
+                val status = daemonHttp("GET", "$daemonUrl/v1/status", daemonToken)
+                status?.optInt("devices", -1) == 0
+            }
         }
 
         InstrumentationRegistry.getInstrumentation().runOnMainSync {
@@ -755,10 +829,54 @@ class OrtziRigTest {
         }
     }
 
+    private fun rigPushArgs(): Triple<String, String, String>? {
+        val args = InstrumentationRegistry.getArguments()
+        val daemonUrl = args.getString(ARG_DAEMON_URL)
+        val relayUrl = args.getString(ARG_RELAY_URL)
+        val daemonToken = args.getString(ARG_DAEMON_TOKEN)
+        if (daemonUrl.isNullOrBlank() || relayUrl.isNullOrBlank() || daemonToken.isNullOrBlank()) {
+            return null
+        }
+        return Triple(daemonUrl, relayUrl, daemonToken)
+    }
+
+    private fun daemonHttp(
+        method: String,
+        url: String,
+        token: String,
+        body: String? = null,
+    ): JSONObject? {
+        return try {
+            val conn = (URL(url).openConnection() as HttpURLConnection).apply {
+                requestMethod = method
+                connectTimeout = 5_000
+                readTimeout = 5_000
+                setRequestProperty("Authorization", "Bearer $token")
+                if (body != null) {
+                    doOutput = true
+                    setRequestProperty("Content-Type", "application/json")
+                }
+            }
+            if (body != null) {
+                conn.outputStream.use { it.write(body.toByteArray(Charsets.UTF_8)) }
+            }
+            val code = conn.responseCode
+            val stream = if (code in 200..299) conn.inputStream else conn.errorStream
+            val text = stream?.bufferedReader()?.use { it.readText() }.orEmpty()
+            conn.disconnect()
+            if (code in 200..299 && text.isNotBlank()) JSONObject(text) else null
+        } catch (_: Throwable) {
+            null
+        }
+    }
+
     companion object {
         const val ARG_URL = "ortzi_rig_url"
         const val ARG_TOKEN = "ortzi_rig_token"
         const val ARG_USERNAME = "ortzi_rig_username"
         const val ARG_PASSWORD = "ortzi_rig_password"
+        const val ARG_DAEMON_URL = "ortzi_rig_daemon_url"
+        const val ARG_RELAY_URL = "ortzi_rig_relay_url"
+        const val ARG_DAEMON_TOKEN = "ortzi_rig_daemon_token"
     }
 }

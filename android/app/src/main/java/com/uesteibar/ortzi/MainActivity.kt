@@ -1,11 +1,15 @@
 package com.uesteibar.ortzi
 
+import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.graphics.Color
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.os.PowerManager
+import androidx.lifecycle.Lifecycle
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.BackHandler
@@ -39,6 +43,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.focusProperties
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -76,17 +85,37 @@ class MainActivity : ComponentActivity() {
     private val ortziState: OrtziState
         get() = (application as OrtziApp).ortziState
 
+    private val screenReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context?, intent: Intent?) {
+            when (intent?.action) {
+                Intent.ACTION_SCREEN_OFF -> ortziState.onActivityFront(false)
+                Intent.ACTION_SCREEN_ON -> {
+                    if (lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) {
+                        ortziState.onActivityFront(isScreenInteractive())
+                    }
+                }
+            }
+        }
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge(
             statusBarStyle = SystemBarStyle.light(Color.TRANSPARENT, Color.TRANSPARENT),
             navigationBarStyle = SystemBarStyle.light(Color.TRANSPARENT, Color.TRANSPARENT),
         )
         super.onCreate(savedInstanceState)
+        registerReceiver(
+            screenReceiver,
+            IntentFilter().apply {
+                addAction(Intent.ACTION_SCREEN_OFF)
+                addAction(Intent.ACTION_SCREEN_ON)
+            },
+        )
         if (intent?.getBooleanExtra(EXTRA_DEMO_MODE, false) == true) {
             ortziState.enterDemoModeIfDisconnected()
         }
         if (savedInstanceState == null) {
-            handleShareIntent(intent)
+            handleLaunchIntent(intent)
         }
         setContent {
             OrtziTheme {
@@ -97,22 +126,36 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    override fun onDestroy() {
+        try {
+            unregisterReceiver(screenReceiver)
+        } catch (_: IllegalArgumentException) {
+        }
+        super.onDestroy()
+    }
+
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         if (intent.getBooleanExtra(EXTRA_DEMO_MODE, false)) {
             ortziState.enterDemoModeIfDisconnected()
         }
-        handleShareIntent(intent)
+        handleLaunchIntent(intent)
     }
 
     internal fun deliverNewIntentForTest(intent: Intent) {
         onNewIntent(intent)
     }
 
-    private fun handleShareIntent(intent: Intent?) {
+    private fun handleLaunchIntent(intent: Intent?) {
         if (intent == null) return
         // From Recents, Android gives a task's first intent again once its activity is gone: it was used.
         if (intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0) return
+        val pushConv = intent.getStringExtra(PushNotifications.EXTRA_CONVERSATION_ID)
+            ?.takeIf { it.isNotBlank() }
+        if (pushConv != null) {
+            ortziState.openConversationFromPush(pushConv)
+            return
+        }
         ortziState.receiveShare(extractSharedUris(intent), extractSharedText(intent))
     }
 
@@ -121,9 +164,30 @@ class MainActivity : ComponentActivity() {
         ortziState.onForeground()
     }
 
+    override fun onResume() {
+        super.onResume()
+        ortziState.refreshPushEnvironment()
+        ortziState.onActivityFront(isScreenInteractive())
+    }
+
+    override fun onPause() {
+        ortziState.onActivityFront(false)
+        super.onPause()
+    }
+
     override fun onStop() {
         super.onStop()
         ortziState.onBackground()
+    }
+
+    override fun onUserInteraction() {
+        super.onUserInteraction()
+        ortziState.onUserInput()
+    }
+
+    private fun isScreenInteractive(): Boolean {
+        val pm = getSystemService(PowerManager::class.java)
+        return pm?.isInteractive ?: true
     }
 
     companion object {
@@ -249,7 +313,26 @@ fun OrtziRoot(state: OrtziState) {
     }
 
     val viewed = state.viewed
-    Box(modifier = Modifier.fillMaxSize()) {
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .pointerInput(state) {
+                awaitPointerEventScope {
+                    while (true) {
+                        val event = awaitPointerEvent(PointerEventPass.Initial)
+                        if (event.changes.any { it.pressed && !it.previousPressed }) {
+                            state.onUserInput()
+                        }
+                    }
+                }
+            }
+            .onPreviewKeyEvent {
+                if (it.type == KeyEventType.KeyDown) {
+                    state.onUserInput()
+                }
+                false
+            },
+    ) {
         Crossfade(
             targetState = currentScreen,
             // Under the viewer a screen reader and a keyboard find nothing.
