@@ -674,12 +674,20 @@ pub(crate) fn search(world: &World, query: &str, offered: &[SearchCommand]) -> S
         convs.filter(move |c| c.kind == kind && !c.archived)
     };
 
-    let bot_chats = ranked(of_kind(ConversationKind::BotChat).map(|c| (key(c), found(world, c))));
-    // Without a query the sessions show only by their activity, as the recent ones.
     let of_sessions = || of_kind(ConversationKind::Session);
-    let mut recent: Vec<&Conv> = of_sessions().filter(|_| empty).collect();
+    // Without a query the chats of both kinds that were active last are the recent ones, a
+    // session first of two of one time. A bot chat with no activity has no time. The sessions
+    // show only so.
+    let active = of_kind(ConversationKind::BotChat).filter(|c| c.updated_ms > 0);
+    let mut recent: Vec<&Conv> = of_sessions().chain(active).filter(|_| empty).collect();
     recent.sort_by_key(|c| Reverse(c.updated_ms));
     recent.truncate(RECENT_IN_FINDER);
+    let shown: HashSet<&str> = recent.iter().map(|c| c.id.as_str()).collect();
+    let bot_chats = ranked(
+        of_kind(ConversationKind::BotChat)
+            .filter(|c| !shown.contains(c.id.as_str()))
+            .map(|c| (key(c), found(world, c))),
+    );
     let sessions = ranked(of_sessions().filter(|_| !empty).map(|c| (key(c), c)));
 
     let archived = world.convs.iter().filter(|c| c.archived).map(|c| {

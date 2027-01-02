@@ -34,15 +34,15 @@ class OrtziAndroid2Test : Android2Screen() {
         }
 
         // Close IME if open so the full empty-query list is visible. "Recent" holds the five
-        // sessions active last, the latest first, above the bot chats
+        // chats active last, sessions and bot chats, the latest first, above the other bot chats
         Espresso.closeSoftKeyboard()
         rule.onNodeWithText("Recent").assertIsDisplayed()
-        val tops = listOf("s_mer378", "s_ortzi_audit", "s_mer377", "s_gift", "s_ortzi_stack")
+        val tops = listOf("s_mer378", "s_ortzi_audit", "c_sentinel", "s_mer377", "c_juno")
             .map { rule.onNodeWithTag("search_conv_$it").fetchSemanticsNode().boundsInRoot.top }
         assertEquals(tops.sorted(), tops)
         rule.onNodeWithTag("search_list").performScrollToNode(hasText("Bot chats"))
         val botChatsTop = rule.onNodeWithText("Bot chats").fetchSemanticsNode().boundsInRoot.top
-        val lastRecent = rule.onNodeWithTag("search_conv_s_ortzi_stack").fetchSemanticsNode()
+        val lastRecent = rule.onNodeWithTag("search_conv_c_juno").fetchSemanticsNode()
         assertTrue(lastRecent.boundsInRoot.top < botChatsTop)
         rule.onAllNodes(hasText("Sessions")).assertCountEquals(0)
 

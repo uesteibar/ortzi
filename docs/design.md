@@ -528,7 +528,7 @@ Only a release build checks for updates (at start, every six hours while open, a
 ## Finder
 
 - Desktop: ⌘K opens a centred panel of about 640 px. Phone: the search icon in the top bar opens a full-screen search.
-- Empty query: "Recent", the five sessions that were active last over all bots, then "Bot chats". With a query: matches, then "New session" for a matching place (at most three rows), then a dimmed "More" group with archived sessions and the reason on each row.
+- Empty query: "Recent", the five chats that were active last over all bots, sessions and bot chats together, then "Bot chats", without those that "Recent" shows. With a query: matches, then "New session" for a matching place (at most three rows), then a dimmed "More" group with archived sessions and the reason on each row.
 - Matches: title matches at the start of a word, then mid-word ones, then those in the place or preview; within each, the latest active first.
 - Each row: sign, title, path, time. ↑ ↓ and ⌃N ⌃P move, ↵ opens, Esc closes.
 - **"In messages"** (approved by the owner on a prototype, 2026-12-31): the chats in which the words were said, from three letters on. It stands after "Sessions" and comes a moment later than the rest: the highlight stays on the row that he is on, and ↵ before it comes takes what he sees. "Nothing matches" waits for it.
