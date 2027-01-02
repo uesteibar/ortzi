@@ -1,5 +1,8 @@
 import { expect, test } from './harness';
 
+/** The groups with nothing typed, while something waits for him. */
+const HEADS = ['Waiting for you', 'Recent', 'Bot chats', 'Commands', 'More'];
+
 test('Ctrl+K opens the finder, typing filters, ↓ and ↵ open the second row, Esc closes', async ({
   app,
 }) => {
@@ -10,7 +13,7 @@ test('Ctrl+K opens the finder, typing filters, ↓ and ↵ open the second row, 
 
   await app.keyboard.press('Control+k');
   await expect(field).toBeFocused();
-  await expect(finder.locator('.f-h')).toHaveText(['Recent', 'Bot chats', 'Commands', 'More']);
+  await expect(finder.locator('.f-h')).toHaveText(HEADS);
   await expect(rows.first()).toHaveAttribute('aria-selected', 'true');
   const all = await rows.count();
 
@@ -31,35 +34,59 @@ test('Ctrl+K opens the finder, typing filters, ↓ and ↵ open the second row, 
   await expect(finder).toBeHidden();
 });
 
-test('with nothing typed, the five chats active last are first, each shown once', async ({
+test('with nothing typed, what waits is first, then the five latest of the rest', async ({
   app,
 }) => {
   const finder = app.getByRole('dialog', { name: 'Search' });
   const rows = finder.getByRole('option');
   await app.keyboard.press('Control+k');
 
-  await expect(finder.locator('.f-h')).toHaveText(['Recent', 'Bot chats', 'Commands', 'More']);
-  // "Recent" is the first five rows: sessions and bot chats, the latest first, of more than one bot.
-  const titles = [
+  await expect(finder.locator('.f-h')).toHaveText(HEADS);
+  // What needs him, the longest waiting first, then what is unread, also the chat that is on
+  // screen and that he has not left. Then "Recent": sessions and bot chats, the latest first.
+  const waiting = [
+    'Juno',
+    'MER-377 · Workspace switch opens the last page',
+    'Orbit',
+    'UI stack research',
+  ];
+  const recent = [
     'MER-378 · Saved views: server',
     'Protocol audit',
     'Sentinel',
-    'MER-377 · Workspace switch opens the last page',
-    'Juno',
+    'Gift ideas',
+    'Backup schedule',
   ];
-  for (const [at, title] of titles.entries()) {
+  for (const [at, title] of [...waiting, ...recent].entries()) {
     await expect(rows.nth(at).locator('.f-t')).toHaveText(title);
   }
-  // A bot chat up there is not under "Bot chats" too.
-  await expect(rows.nth(5).locator('.f-t')).toHaveText('Orbit');
-  for (const name of ['Sentinel', 'Juno']) {
-    await expect(rows.filter({ has: app.locator('.f-t', { hasText: name }) })).toHaveCount(1);
+  await expect(finder.locator('.f-h:text("Recent") + [role=option] .f-t')).toHaveText(recent[0]!);
+  // A chat up there is under no other group.
+  for (const name of [...waiting, 'Sentinel']) {
+    await expect(rows.filter({ has: app.getByText(name, { exact: true }) })).toHaveCount(1);
   }
 
+  // The first row that waits is the selected one.
   await expect(rows.first()).toHaveAttribute('aria-selected', 'true');
-  await app.keyboard.press('ArrowDown');
   await app.keyboard.press('Enter');
-  await expect(app.getByRole('main').getByRole('heading', { level: 1 })).toHaveText(titles[1]!);
+  await expect(app.getByRole('main').getByRole('heading', { level: 1 })).toHaveText('Juno');
+});
+
+test('a chat that he has read and left is not waiting any more', async ({ app }) => {
+  const finder = app.getByRole('dialog', { name: 'Search' });
+  const rows = finder.getByRole('option');
+  // The bot chat of Orbit is on screen: leaving it for the other unread one reads it.
+  await app.keyboard.press('Control+k');
+  await rows.filter({ hasText: 'UI stack research' }).click();
+  await app.keyboard.press('Control+k');
+  await rows.filter({ hasText: 'MER-378' }).click();
+
+  await app.keyboard.press('Control+k');
+  // Only what needs him is left: "Recent" starts on the third row.
+  await expect(finder.locator('.f-h:text("Recent") + [role=option] .f-t')).toHaveText(
+    'MER-378 · Saved views: server',
+  );
+  await expect(rows.nth(2).locator('.f-t')).toHaveText('MER-378 · Saved views: server');
 });
 
 test('of an old and a new session that match, the new one is first', async ({ app }) => {
@@ -110,7 +137,7 @@ test('commands come first, ranked by the core, with their keys', async ({ app })
   await row.focus();
   await app.keyboard.press('Control+k');
   // With nothing typed, only the sheet is offered, the last command before "More".
-  await expect(finder.locator('.f-h')).toHaveText(['Recent', 'Bot chats', 'Commands', 'More']);
+  await expect(finder.locator('.f-h')).toHaveText(HEADS);
   await expect(finder.locator('.f-h:text("Commands") + [role=option]')).toContainText(
     'Keyboard shortcuts',
   );
