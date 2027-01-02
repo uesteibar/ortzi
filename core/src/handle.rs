@@ -769,8 +769,13 @@ impl Inner {
                 self.enqueue(id, said, None, now_ms);
                 Ok(())
             }
-            // A steer is text only: files wait for the turn to end.
-            None if conv.status.is_some() && (has_files || command) => {
+            // A steer is text only: files wait for the turn to end. The gateway drops what steers
+            // a `/compress`.
+            None if conv
+                .status
+                .as_ref()
+                .is_some_and(|s| has_files || command || s.compresses) =>
+            {
                 self.enqueue(id, said, None, now_ms);
                 Ok(())
             }

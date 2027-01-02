@@ -1852,3 +1852,98 @@ where
         }
     }
 }
+
+/// What `just core-rig-test` stops: a rig whose `alpha` compacts once a prompt is `[[big]]`.
+const COMPACTION_RIG: &str = "-compaction";
+const COMPRESSING: &str = "Compressing the chat";
+
+fn compaction_rig() -> Rig {
+    let rig = Rig::start(COMPACTION_RIG, "");
+    support::intents::add_to_alpha(&rig, |_| {
+        // Else a summary that is made ahead takes the place of the compaction that is told of.
+        "compression: {threshold_tokens: 70000, protect_last_n: 2, prepare_ahead: false}\n".into()
+    });
+    let name = std::env::var("ORTZI_RIG").expect("run this with: just core-rig-test");
+    support::approvals::restart(&format!("{name}{COMPACTION_RIG}"));
+    rig
+}
+
+fn replied(shell: &Shell, id: &str, reply: &str) -> bool {
+    let line = format!("reply: {reply}");
+    over(shell.conversation(id)) && shell.lines(id).contains(&line)
+}
+
+/// A new session of `alpha` with as many turns as prompts, each with a long output.
+async fn long_session(shell: &mut Shell, prompts: &[&str]) -> String {
+    let place = json!({"botId": "alpha", "projectId": null});
+    let mut id = String::new();
+    for (turn, prompt) in prompts.iter().enumerate() {
+        let text = format!("{prompt}[[print 12]] [[say turn {turn}.]]");
+        match turn {
+            0 => id = shell.new_session(&place, &text).await,
+            _ => drop(shell.intent("send", &id, json!({"text": text})).await),
+        }
+        let reply = format!("turn {turn}.");
+        shell.until(&reply, |s| replied(s, &id, &reply)).await;
+    }
+    id
+}
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "needs a rig: just core-rig-test"]
+async fn the_line_of_a_rig_gateway_says_that_the_chat_compresses() {
+    let rig = compaction_rig();
+    let mut shell = Shell::start(&rig.url, &rig.token).await;
+    let mut watches = Shell::start(&rig.url, &rig.token).await;
+
+    // The gateway compacts by itself, between the two calls of the model of one turn.
+    let id = long_session(&mut shell, &[""; 8]).await;
+    open_listed(&mut watches, &id).await;
+    watches.open(&id).await;
+    let text = "[[summary 5]] [[big]] [[tool 1]] [[say compacted.]]";
+    shell.intent("send", &id, json!({"text": text})).await;
+    for one in [&mut shell, &mut watches] {
+        one.until("the turn", |s| replied(s, &id, "compacted."))
+            .await;
+        let said = one.said(&id);
+        println!("the line said: {said:?}");
+        let at = said.iter().rposition(|text| text == COMPRESSING);
+        assert!(at.is_some_and(|at| at + 1 < said.len()));
+    }
+
+    // A typed /compress, of which no status tells. The other device has the chat open.
+    let prompts = ["", "[[summary 8]] ", "", "", "", ""];
+    let id = long_session(&mut shell, &prompts).await;
+    open_listed(&mut watches, &id).await;
+    watches.open(&id).await;
+    shell
+        .intent("send", &id, json!({"text": "/compress"}))
+        .await;
+    for one in [&mut shell, &mut watches] {
+        one.until("the quiet line and the words", |s| {
+            let said = s.conversation(&id).status.as_ref();
+            said.is_some_and(|line| line.text == COMPRESSING)
+                && s.lines(&id).last().is_some_and(|l| l == "ran /compress: ")
+        })
+        .await;
+    }
+    // A message sent meanwhile waits for the end, and then runs.
+    let after = "[[say after.]]";
+    shell.intent("send", &id, json!({"text": after})).await;
+    shell
+        .until("the message in the queue", |s| {
+            let queued = &s.conversation(&id).queue.messages;
+            queued.iter().any(|message| message.text == after)
+        })
+        .await;
+    for one in [&mut shell, &mut watches] {
+        one.until("the message after it", |s| replied(s, &id, "after."))
+            .await;
+        let lines = one.lines(&id);
+        println!("lines: {lines:#?}");
+        let ran = |l: &String| l.starts_with("ran /compress: ") && l.contains("Compressed");
+        assert!(lines.iter().any(ran));
+        assert!(lines.contains(&format!("user: {after}")));
+        assert!(!lines.contains(&"user: /compress".into()));
+    }
+}
