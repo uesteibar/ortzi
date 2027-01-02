@@ -9,12 +9,19 @@ import type { Place } from "./Place";
  */
 export type SearchResults = { 
 /**
+ * "Waiting for you": the chats that need him, the longest waiting first, then the other
+ * unread ones, the latest active first. An open chat that will be marked read when he
+ * leaves it is not among the unread. Only without a query. A chat here is in no other group.
+ */
+waiting: Array<FoundConversation>, 
+/**
  * The five chats that were active last, sessions and bot chats of all bots together, the
- * latest first. A bot chat with no activity is not one. Only without a query.
+ * latest first, without those in `waiting`. A bot chat with no activity is not one. Only
+ * without a query.
  */
 recent: Array<FoundConversation>, 
 /**
- * With a query, the bot chats that match. Without one, those that are not in `recent`.
+ * With a query, the bot chats that match. Without one, those in neither group above.
  */
 botChats: Array<FoundConversation>, 
 /**

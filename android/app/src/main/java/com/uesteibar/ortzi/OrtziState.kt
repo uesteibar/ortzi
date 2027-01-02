@@ -1092,7 +1092,7 @@ class OrtziState(
 
     fun search(query: String): SearchResults =
         core?.search(query)
-            ?: SearchResults(emptyList(), emptyList(), emptyList(), emptyList(), emptyList(), emptyList())
+            ?: SearchResults(emptyList(), emptyList(), emptyList(), emptyList(), emptyList(), emptyList(), emptyList())
 
     /** Looks for the chats in which it was said, for [said]. An empty query ends that. */
     fun searchMessages(query: String) = enqueueIntent { it.searchMessages(query) }

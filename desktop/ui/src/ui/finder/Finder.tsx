@@ -107,6 +107,7 @@ function searchGroups(
   now: number,
 ): Group[] {
   return [
+    { label: 'Waiting for you', rows: results.waiting.map((row) => found(store, row, now)) },
     { label: 'Recent', rows: results.recent.map((row) => found(store, row, now)) },
     { label: 'Bot chats', rows: results.botChats.map((row) => found(store, row, now)) },
     { label: 'Sessions', rows: results.sessions.map((row) => found(store, row, now)) },

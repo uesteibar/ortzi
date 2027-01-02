@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.text.BasicTextField
@@ -28,6 +29,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
@@ -92,7 +94,15 @@ fun SearchScreen(
     val whole = query.isBlank() || said?.done == true
     LaunchedEffect(query) { state.searchMessages(query) }
     DisposableEffect(state) { onDispose { state.searchMessages("") } }
+    // The list starts at its top with a query and again without one: kept on a row that both
+    // have, it would leave what waits for him above what he sees
+    val listState = remember(query.isBlank()) { LazyListState() }
+    // And one at its top stays there: a group that comes would else go above the row it is kept on
+    SideEffect {
+        if (!listState.canScrollBackward && !listState.isScrollInProgress) listState.requestScrollToItem(0)
+    }
     val hasAny = saidRows.isNotEmpty() ||
+        results.waiting.isNotEmpty() ||
         results.recent.isNotEmpty() ||
         results.botChats.isNotEmpty() ||
         results.sessions.isNotEmpty() ||
@@ -187,6 +197,7 @@ fun SearchScreen(
         HorizontalDivider(thickness = 1.dp, color = OrtziColors.Line2)
 
         LazyColumn(
+            state = listState,
             modifier = Modifier
                 .weight(1f)
                 .fillMaxWidth()
@@ -207,6 +218,23 @@ fun SearchScreen(
                             color = OrtziColors.Ink3,
                         )
                     }
+                }
+            }
+
+            if (results.waiting.isNotEmpty()) {
+                item(key = "g_waiting") {
+                    SearchGroupHeader("Waiting for you")
+                }
+                items(
+                    items = results.waiting,
+                    key = { "wait_${it.conversationId}" },
+                ) { row ->
+                    SearchConversationRow(
+                        row = row,
+                        isBotChat = false,
+                        nowMs = nowMs,
+                        onClick = { onOpenConversation(row.conversationId) },
+                    )
                 }
             }
 

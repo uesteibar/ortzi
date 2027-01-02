@@ -4,8 +4,10 @@ Approved by the owner on pictures, 2027-01-02. Before, "Recent" took only sessio
 with fresh activity never showed there.
 
 - Without a query, "Recent" holds the five chats that were active last over all bots, sessions and
-  bot chats together, the latest first, none archived.
-- A bot chat in "Recent" shows once: it leaves "Bot chats". The others stay there in their order.
+  bot chats together, the latest first, none archived, of those that are not in "Waiting for you"
+  (`finder-waiting.md`).
+- A bot chat in "Recent" or in "Waiting for you" shows once: it leaves "Bot chats". The others stay
+  there in their order.
 - A bot chat with no activity does not count as recent.
 - With a query nothing changes, and the rows look as before.
 - The core decides it (`search` in `core/src/project.rs`), so both apps show the same.
