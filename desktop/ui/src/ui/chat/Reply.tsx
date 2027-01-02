@@ -1,10 +1,10 @@
 // A reply's markdown as HTML. The HTML carries no handler: a press on the copy of a code block is
 // heard here, and so is the check that says the code was copied.
 import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState, type MouseEvent } from 'react';
+import { COPIED_MS } from './copy';
 import { COPY_MARK, replyHtml, type Words } from './markdown';
 
 /** How long the check stands in the place of the copy icon. */
-const COPIED_MS = 1500;
 const BUTTONS = `button[data-copy="${COPY_MARK}"]`;
 
 interface Props {

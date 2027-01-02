@@ -1261,24 +1261,29 @@ private fun TranscriptRow(
                                 },
                             ) {
                                 if (voiceSeconds != null) {
-                                    VoiceBubbleContent(
-                                        itemId = item.id,
-                                        seconds = voiceSeconds.toInt(),
-                                        transcript = body.text,
-                                    )
+                                    CopyableMessage(body.text) {
+                                        VoiceBubbleContent(
+                                            itemId = item.id,
+                                            seconds = voiceSeconds.toInt(),
+                                            transcript = body.text,
+                                            selectable = true,
+                                        )
+                                    }
                                 } else {
                                     val formatted = remember(body.text) { cachedInlineMarkdown(body.text) }
                                     val marked = rememberMarked(formatted, onInk = true)
-                                    SelectionContainer {
-                                        Text(
-                                            text = marked.text,
-                                            fontFamily = AlloChatFontFamily,
-                                            fontSize = 16.sp,
-                                            lineHeight = 24.sp,
-                                            color = OrtziColors.Bg,
-                                            onTextLayout = marked.onLayout,
-                                            modifier = marked.modifier,
-                                        )
+                                    CopyableMessage(body.text) {
+                                        SelectionContainer {
+                                            Text(
+                                                text = marked.text,
+                                                fontFamily = AlloChatFontFamily,
+                                                fontSize = 16.sp,
+                                                lineHeight = 24.sp,
+                                                color = OrtziColors.Bg,
+                                                onTextLayout = marked.onLayout,
+                                                modifier = marked.modifier.offersCopyMessage(),
+                                            )
+                                        }
                                     }
                                 }
                             }
@@ -1341,7 +1346,7 @@ private fun TranscriptRow(
                                 .testTag("reply_to_${item.id}"),
                         )
                     }
-                    PacedSaid(item, body, margin = TRANSCRIPT_MARGIN)
+                    CopyableMessage(body.markdown) { PacedSaid(item, body, margin = TRANSCRIPT_MARGIN) }
                 }
                 if (drag.showsTime) {
                     MessageGutterTime(
@@ -2029,12 +2034,13 @@ private fun VoiceBubbleContent(
     seconds: Int,
     transcript: String,
     transcriptFontFamily: FontFamily = AlloChatFontFamily,
+    selectable: Boolean = false,
 ) {
     val durationLabel = VoiceRecordingMath.formatDuration(seconds)
     val bars = remember { VoiceRecordingMath.bubbleBarHeightsDp(22) }
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Row(
-            modifier = Modifier.semantics { contentDescription = "Voice note, $durationLabel" },
+            modifier = Modifier.semantics { contentDescription = "Voice note, $durationLabel" }.offersCopyMessage(),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
@@ -2075,15 +2081,18 @@ private fun VoiceBubbleContent(
         }
         if (transcript.isNotBlank()) {
             val marked = rememberMarked(cachedInlineMarkdown(transcript), onInk = true)
-            Text(
-                text = marked.text,
-                fontFamily = transcriptFontFamily,
-                fontSize = 16.sp,
-                lineHeight = 24.sp,
-                color = OrtziColors.Bg,
-                onTextLayout = marked.onLayout,
-                modifier = marked.modifier,
-            )
+            val words = @Composable {
+                Text(
+                    text = marked.text,
+                    fontFamily = transcriptFontFamily,
+                    fontSize = 16.sp,
+                    lineHeight = 24.sp,
+                    color = OrtziColors.Bg,
+                    onTextLayout = marked.onLayout,
+                    modifier = marked.modifier.offersCopyMessage(),
+                )
+            }
+            if (selectable) SelectionContainer { words() } else words()
         }
     }
 }

@@ -5,6 +5,7 @@ import type { Item } from '../../core/types';
 import { useCore, useCoreStore } from '../core';
 import { clock, duration } from '../format';
 import { splitAddresses } from './address';
+import { CopyMessage, wordsOf } from './copy';
 import { Failed } from './Failed';
 import { MessageFiles } from './FileViews';
 import { NotSent } from './NotSent';
@@ -96,14 +97,18 @@ export const Row = memo(function Row({ item, opened, toggle, press }: Props) {
   const botName = useCore((s) => s.conversation!.botName);
   const conversationId = useCore((s) => s.conversation!.id);
   const store = useCoreStore();
-  const at = <time className="at">{clock(timeMs)}</time>;
+  const time = <time>{clock(timeMs)}</time>;
+  const copy = wordsOf(item) ? <CopyMessage item={item} /> : null;
   switch (body.type) {
     case 'reply': {
       const reply = (
         <div className="row bot">
           <Speaker name={botName} />
           <PacedSaid item={item} body={body} />
-          {at}
+          <span className="at">
+            {copy}
+            {time}
+          </span>
         </div>
       );
       if (!body.to) return reply;
@@ -176,7 +181,10 @@ export const Row = memo(function Row({ item, opened, toggle, press }: Props) {
       const row = (
         <div className={`row me${body.steer ? ' steer' : ''}`}>
           <Speaker name={HIM} />
-          {at}
+          <span className="at">
+            {time}
+            {copy}
+          </span>
           {body.steer || body.files.length ? (
             <div className="said">
               {body.steer && (

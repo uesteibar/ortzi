@@ -3,6 +3,7 @@
 import type { CoreStore } from '../core/store';
 import { showNews, updates } from '../update/store';
 import { archiveSession, canUndoArchive, undoArchive } from './archive';
+import { copyLastReply, lastReply } from './chat/copy';
 import { openFind } from './chat/find';
 import { setColumnClosed } from './column/useColumn';
 import { MAC } from './keys';
@@ -454,6 +455,16 @@ export const COMMANDS: readonly Command[] = [
     // There is no approvals part until the settings are read.
     offered: hasPart('approvals'),
     run: openApprovals,
+  },
+  {
+    id: 'copyReply',
+    group: 'chat',
+    label: 'Copy the last reply',
+    keys: [['⇧', MOD, 'C']],
+    combos: [{ key: 'c', mod: true, shift: true }],
+    words: 'clipboard answer message',
+    offered: (store) => !!lastReply(store),
+    run: copyLastReply,
   },
   {
     id: 'attach',
