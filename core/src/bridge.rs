@@ -1,6 +1,7 @@
 //! The handle as data, for a shell that speaks JSON: `{method, params}` in, a result value out.
 //! `ortzi serve` puts it on a WebSocket. See `docs/seam.md`.
 
+use std::collections::HashMap;
 use std::sync::Arc;
 
 use base64::Engine as _;
@@ -190,6 +191,12 @@ pub enum Call {
         request_id: String,
         identifier: Secret,
         password: Secret,
+    },
+    AnswerConnection {
+        conversation_id: String,
+        request_id: String,
+        #[serde(default)]
+        values: HashMap<String, Secret>,
     },
     FoldRequest {
         conversation_id: String,
@@ -572,6 +579,17 @@ impl Call {
                 identifier.into_inner(),
                 password.into_inner(),
             )),
+            Call::AnswerConnection {
+                conversation_id,
+                request_id,
+                values,
+            } => {
+                let values = values
+                    .into_iter()
+                    .map(|(k, v)| (k, v.into_inner()))
+                    .collect();
+                done(core.answer_connection(conversation_id, request_id, values))
+            }
             Call::FoldRequest {
                 conversation_id,
                 request_id,

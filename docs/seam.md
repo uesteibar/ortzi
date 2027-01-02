@@ -36,7 +36,8 @@ One handle, `OrtziCore`, and one listener, `CoreListener`.
 | `answerChoices(id, requestId, choices)` | the choices that he picked, for a question with `multiSelect` |
 | `answerSecret(id, requestId, value)` | what he typed into the masked field of a `secret`. Never empty |
 | `answerLogin(id, requestId, identifier, password)` | for a `login` |
-| `skipRequest(id, requestId)` | goes on without what a `secret` or a `login` asks for |
+| `answerConnection(id, requestId, values)` | env values for a `connection` card (empty for a no-field approval). Over JSON each value travels as `Secret` |
+| `skipRequest(id, requestId)` | goes on without what a `secret`, `login` or `connection` asks for |
 | `setModel(id, modelId)` / `setEffort(id, effort)` | |
 | `confirmModel(id)` | his yes to `composer.confirm`. Without a question it does nothing |
 | `setApproval(id, approval)` | a row of `composer.approvals`. See "Approvals" |
@@ -317,7 +318,7 @@ While a request waits, `status` is null and `composer.turnRunning` stays true: t
 A shell looks at `request` before `turnRunning`, and shows neither "Steer" nor Stop next to the
 card. The status line returns when the request is answered or settled.
 
-`request` has one of five types:
+`request` has one of six types:
 
 | `type` | What it is | Answered with |
 | --- | --- | --- |
@@ -325,11 +326,14 @@ card. The status line returns when the request is answered or settled.
 | `question` | `choices` may be empty. With `multiSelect` he can pick several. `step` is its place among questions that belong together | `answerQuestion`, `answerChoices` or `send` |
 | `secret` | `kind` is `key`, `sudo`, `unlock` or `code`. `detail` is what it is for, as code. `detail` and `prompt` may be empty | `answerSecret` or `skipRequest` |
 | `login` | a name and a password to save for `site` | `answerLogin` or `skipRequest` |
+| `connection` | an MCP tool server step (`manage_connections`): `target` in mono, `detail`, `fields` (`name`, `required`, `secret`, `default`), `action`, `phase` (`pending`, `connecting`, `failed`), `attempt` (increments on retry so fields reset) and `step` | `answerConnection` or `skipRequest` |
 | `unsupported` | something that Ortzi cannot show. Another client can answer it | nothing |
 
-**A value that he types** for a `secret` or a `login` goes into the call and nowhere else. A shell keeps
-it in the field, not in a draft or in saved state, and does not log the call. The bridge does not
-repeat it in an error. When the gateway did not take an answer, the same request comes back.
+**A value that he types** for a `secret`, a `login` or a `connection` goes into the call and nowhere
+else. A shell keeps it in the field, not in a draft or in saved state, and does not log the call.
+The bridge does not repeat it in an error. When the gateway did not take an answer, the same request
+comes back. For a `connection`, the card moves to `connecting` until `connection.update` settles it
+(leaving a receipt with no typed value) or returns it to `failed` with `attempt` incremented.
 
 A bot's `name` is the one the official apps show: the title of the bot, else the display name of its
 profile, else `Hermes` for the `default` profile and the profile's name with capitals for another.

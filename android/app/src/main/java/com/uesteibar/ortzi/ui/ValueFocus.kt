@@ -26,6 +26,7 @@ import androidx.compose.ui.platform.PlatformTextInputInterceptor
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import kotlinx.coroutines.flow.first
+import uniffi.ortzi_core.ConnectionPhase
 import uniffi.ortzi_core.Request
 
 /** A place for the cursor, which can go there without opening a keyboard that is closed. */
@@ -93,6 +94,8 @@ private val Request.asksForValue: String?
     get() = when (this) {
         is Request.Secret -> id
         is Request.Login -> id
+        is Request.Connection ->
+            if (phase != ConnectionPhase.CONNECTING && fields.isNotEmpty()) "$id:$attempt" else null
         is Request.Approval, is Request.Question, is Request.Unsupported -> null
     }
 

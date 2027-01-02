@@ -1,7 +1,10 @@
 //! Every way in which the gateway asks him something, and the way that his answer goes back.
 
+use std::collections::HashMap;
+
 use ortzi_core::{
-    ApprovalDecision, ConnectionState, Conversation, OrtziError, QuestionStep, Request, SecretKind,
+    ApprovalDecision, ConnectionField, ConnectionPhase, ConnectionState, Conversation, OrtziError,
+    QuestionStep, Request, SecretKind,
 };
 use serde_json::{Value, json};
 
@@ -65,6 +68,12 @@ fn words(request: &Request) -> (&'static str, Vec<&str>) {
             (kind, vec![title, detail, prompt])
         }
         Request::Login { title, site, .. } => ("login", vec![title, site]),
+        Request::Connection {
+            title,
+            target,
+            detail,
+            ..
+        } => ("connection", vec![title, target, detail]),
         Request::Unsupported { title, .. } => ("unsupported", vec![title]),
     }
 }
@@ -705,4 +714,701 @@ fn an_approval_that_does_not_say_what_it_is_for_is_not_put_to_him_as_one() {
     );
     let refused = harness.core.skip_request(SLOW.into(), shown.id().into());
     assert!(refused.is_err(), "another client answers it");
+}
+
+fn mcp_target(name: &str, action: &str, state: &str, extra: Value) -> Value {
+    let mut obj = json!({
+        "name": name,
+        "kind": "mcp",
+        "action": action,
+        "state": state,
+        "resolved": matches!(state, "connected" | "skipped"),
+        "launch": {"kind": "stdio", "target": format!("npx -y @example/{name}-mcp")},
+    });
+    if let (Some(dst), Some(src)) = (obj.as_object_mut(), extra.as_object()) {
+        for (k, v) in src {
+            dst.insert(k.clone(), v.clone());
+        }
+    }
+    obj
+}
+
+fn emit_conn_request(gateway: &FakeGateway, op_id: &str, seq: u64, targets: Vec<Value>) {
+    gateway.event(
+        Some(SLOW),
+        "connection.request",
+        json!({
+            "op_id": op_id,
+            "seq": seq,
+            "deadline_at": 9999999999.0,
+            "timeout_seconds": 600.0,
+            "targets": targets,
+        }),
+    );
+}
+
+fn emit_conn_update(
+    gateway: &FakeGateway,
+    op_id: &str,
+    seq: u64,
+    targets: Vec<Value>,
+    settled: bool,
+    settled_by: Option<&str>,
+) {
+    gateway.event(
+        Some(SLOW),
+        "connection.update",
+        json!({
+            "owner": {"type": "session", "session_id": SLOW},
+            "op_id": op_id,
+            "seq": seq,
+            "deadline_at": 9999999999.0,
+            "settled": settled,
+            "settled_by": settled_by,
+            "targets": targets,
+        }),
+    );
+}
+
+#[test]
+fn a_connection_card_flows_through_connecting_failed_retry_and_receipt() {
+    let gateway = FakeGateway::start(state(SLOW));
+    let harness = mid_turn(&gateway, SLOW);
+    let env_field =
+        json!([{"name": "LINEAR_API_KEY", "required": true, "secret": true, "default": ""}]);
+    emit_conn_request(
+        &gateway,
+        "op1",
+        0,
+        vec![mcp_target(
+            "linear",
+            "install",
+            "pending",
+            json!({"required_env": env_field}),
+        )],
+    );
+
+    let shown = card(&harness);
+    let Request::Connection {
+        id,
+        title,
+        target,
+        detail,
+        fields,
+        action,
+        phase,
+        attempt,
+        step,
+        ..
+    } = shown
+    else {
+        panic!("expected connection card, got {shown:?}");
+    };
+    assert_eq!(id, "op1/linear");
+    assert_eq!(title, "Alpha wants to add linear");
+    assert_eq!(target, "npx -y @example/linear-mcp");
+    assert_eq!(detail, "A tool server on the gateway. It gets this key.");
+    assert_eq!(action, "Add");
+    assert_eq!(phase, ConnectionPhase::Pending);
+    assert_eq!(attempt, 0);
+    assert_eq!(step, None);
+    assert_eq!(
+        fields,
+        vec![ConnectionField {
+            name: "LINEAR_API_KEY".into(),
+            required: true,
+            secret: true,
+            default: String::new(),
+        }]
+    );
+
+    // Counts in "Needs you".
+    assert!(
+        harness
+            .core
+            .roster()
+            .needs_you
+            .iter()
+            .any(|row| row.conversation_id == SLOW && row.asked == "Alpha wants to add linear")
+    );
+
+    // Empty required value is refused, and composer text is queued rather than answering the card.
+    assert!(
+        harness
+            .core
+            .answer_connection(SLOW.into(), id.clone(), HashMap::new())
+            .is_err()
+    );
+    harness
+        .core
+        .send(SLOW.into(), "Later.".into(), None)
+        .unwrap();
+    assert_eq!(gateway.called("prompt.submit")["queued"], true);
+    assert_eq!(gateway.calls("connection.respond"), 0);
+
+    // First answer with a wrong key -> Connecting, sends owner.session_id (no top-level session_id).
+    let wrong = "made-up-wrong-key";
+    harness
+        .core
+        .answer_connection(
+            SLOW.into(),
+            id.clone(),
+            HashMap::from([("LINEAR_API_KEY".into(), wrong.into())]),
+        )
+        .unwrap();
+    let call = gateway.called("connection.respond");
+    assert_eq!(
+        call.get("session_id"),
+        None,
+        "top-level session_id must be omitted"
+    );
+    assert_eq!(
+        call["owner"],
+        json!({"type": "session", "session_id": SLOW})
+    );
+    assert_eq!(call["op_id"], "op1");
+    assert_eq!(
+        call["result"]["targets"],
+        json!([{"name": "linear", "status": "approved", "env": {"LINEAR_API_KEY": wrong}}])
+    );
+
+    // Optimistic Connecting state: no fields, "Connecting…", no secret leaked.
+    let connecting = card(&harness);
+    assert!(matches!(
+        connecting,
+        Request::Connection {
+            phase: ConnectionPhase::Connecting,
+            ref detail,
+            ref fields,
+            ..
+        } if detail == "Connecting…" && fields.is_empty()
+    ));
+    assert!(
+        !format!(
+            "{:?}{:?}",
+            harness.conversation(SLOW),
+            harness.core.roster()
+        )
+        .contains(wrong)
+    );
+
+    // Gateway sends initiated (seq 1), then failed (seq 2).
+    emit_conn_update(
+        &gateway,
+        "op1",
+        1,
+        vec![mcp_target(
+            "linear",
+            "install",
+            "initiated",
+            json!({"required_env": env_field}),
+        )],
+        false,
+        None,
+    );
+    emit_conn_update(
+        &gateway,
+        "op1",
+        2,
+        vec![mcp_target(
+            "linear",
+            "install",
+            "failed",
+            json!({"required_env": env_field, "detail": "401 Unauthorized"}),
+        )],
+        false,
+        None,
+    );
+    wait_for("failed phase", || {
+        matches!(
+            request(&harness),
+            Some(Request::Connection {
+                phase: ConnectionPhase::Failed,
+                ..
+            })
+        )
+    });
+    let failed = card(&harness);
+    let Request::Connection {
+        detail,
+        fields,
+        action,
+        attempt,
+        ..
+    } = failed
+    else {
+        panic!("expected failed card");
+    };
+    assert_eq!(detail, "It did not connect: 401 Unauthorized.");
+    assert_eq!(action, "Try again");
+    assert_eq!(attempt, 1);
+    assert_eq!(fields.len(), 1);
+
+    // Stale seq 1 after seq 2 must be ignored.
+    emit_conn_update(
+        &gateway,
+        "op1",
+        1,
+        vec![mcp_target(
+            "linear",
+            "install",
+            "initiated",
+            json!({"required_env": env_field}),
+        )],
+        false,
+        None,
+    );
+    assert!(matches!(
+        card(&harness),
+        Request::Connection {
+            phase: ConnectionPhase::Failed,
+            ..
+        }
+    ));
+
+    // Retry with the good key -> connected -> receipt without secret!
+    let good = "made-up-good-key-99";
+    harness
+        .core
+        .answer_connection(
+            SLOW.into(),
+            id,
+            HashMap::from([("LINEAR_API_KEY".into(), good.into())]),
+        )
+        .unwrap();
+    emit_conn_update(
+        &gateway,
+        "op1",
+        3,
+        vec![mcp_target(
+            "linear",
+            "install",
+            "connected",
+            json!({"required_env": env_field, "tools": ["list_issues", "get_issue"]}),
+        )],
+        true,
+        Some("all_resolved"),
+    );
+    gone(&harness);
+    assert_eq!(
+        last_line(&harness),
+        "receipt: Key sent · linear added, 2 tools"
+    );
+    let dumped = format!(
+        "{:?}{:?}",
+        harness.conversation(SLOW),
+        harness.core.roster()
+    );
+    assert!(!dumped.contains(wrong) && !dumped.contains(good));
+}
+
+#[test]
+fn connection_card_covers_all_mcp_actions_scope_and_deadline() {
+    let gateway = FakeGateway::start(state(SLOW));
+    let harness = mid_turn(&gateway, SLOW);
+
+    // 1. Update with previous_target and two fields (one optional with default).
+    let two_env = json!([
+        {"name": "WEATHER_API_KEY", "required": true, "secret": true, "default": ""},
+        {"name": "WEATHER_UNITS", "required": false, "secret": false, "default": "metric"},
+    ]);
+    emit_conn_request(
+        &gateway,
+        "op-upd",
+        0,
+        vec![mcp_target(
+            "weather",
+            "install",
+            "pending",
+            json!({
+                "update": true,
+                "required_env": two_env,
+                "launch": {
+                    "kind": "stdio",
+                    "target": "uvx example-weather-mcp@2",
+                    "previous_target": "uvx example-weather-mcp@1",
+                }
+            }),
+        )],
+    );
+    let Request::Connection {
+        id,
+        title,
+        target,
+        detail,
+        fields,
+        action,
+        ..
+    } = card(&harness)
+    else {
+        panic!("expected update card");
+    };
+    assert_eq!(title, "Alpha wants to update weather");
+    assert_eq!(
+        target,
+        "uvx example-weather-mcp@1\n→ uvx example-weather-mcp@2"
+    );
+    assert_eq!(
+        detail,
+        "A tool server on the gateway. It gets these values."
+    );
+    assert_eq!(action, "Update");
+    assert_eq!(fields[1].default, "metric");
+    assert!(!fields[1].required && !fields[1].secret);
+    // Optional field omitted is allowed!
+    harness
+        .core
+        .answer_connection(
+            SLOW.into(),
+            id,
+            HashMap::from([("WEATHER_API_KEY".into(), "made-up-w".into())]),
+        )
+        .unwrap();
+    emit_conn_update(
+        &gateway,
+        "op-upd",
+        1,
+        vec![mcp_target(
+            "weather",
+            "install",
+            "connected",
+            json!({"update": true, "required_env": two_env}),
+        )],
+        true,
+        Some("all_resolved"),
+    );
+    gone(&harness);
+    assert_eq!(last_line(&harness), "receipt: Key sent · weather updated");
+
+    // 2. Replace key (authorize with required_env).
+    let rot_env =
+        json!([{"name": "LINEAR_API_KEY", "required": true, "secret": true, "default": ""}]);
+    emit_conn_request(
+        &gateway,
+        "op-rot",
+        0,
+        vec![mcp_target(
+            "linear",
+            "authorize",
+            "pending",
+            json!({"required_env": rot_env}),
+        )],
+    );
+    let Request::Connection {
+        id,
+        title,
+        detail,
+        action,
+        ..
+    } = card(&harness)
+    else {
+        panic!("expected rotate card");
+    };
+    assert_eq!(title, "Alpha wants to replace the key of linear");
+    assert_eq!(detail, "Its settings stay. The old key goes.");
+    assert_eq!(action, "Replace");
+    harness
+        .core
+        .answer_connection(
+            SLOW.into(),
+            id,
+            HashMap::from([("LINEAR_API_KEY".into(), "made-up-new".into())]),
+        )
+        .unwrap();
+    emit_conn_update(
+        &gateway,
+        "op-rot",
+        1,
+        vec![mcp_target(
+            "linear",
+            "authorize",
+            "connected",
+            json!({"required_env": rot_env, "tool_count": 1}),
+        )],
+        true,
+        Some("all_resolved"),
+    );
+    gone(&harness);
+    assert_eq!(
+        last_line(&harness),
+        "receipt: Key replaced · linear, 1 tool"
+    );
+
+    // 3. No-field steps: remove, disable, enable.
+    for (op, act, want_title, want_receipt) in [
+        (
+            "op-rm",
+            "remove",
+            "Alpha wants to remove linear",
+            "receipt: Removed linear",
+        ),
+        (
+            "op-off",
+            "disable",
+            "Alpha wants to turn off linear",
+            "receipt: Turned off linear",
+        ),
+        (
+            "op-on",
+            "enable",
+            "Alpha wants to turn on linear",
+            "receipt: Turned on linear, 3 tools",
+        ),
+    ] {
+        emit_conn_request(
+            &gateway,
+            op,
+            0,
+            vec![mcp_target("linear", act, "pending", json!({}))],
+        );
+        let Request::Connection {
+            id,
+            title,
+            detail,
+            fields,
+            action,
+            ..
+        } = card(&harness)
+        else {
+            panic!("expected {act} card");
+        };
+        assert_eq!(title, want_title);
+        assert_eq!(detail, "");
+        assert!(fields.is_empty());
+        assert_eq!(action, "Allow");
+        harness
+            .core
+            .answer_connection(SLOW.into(), id, HashMap::new())
+            .unwrap();
+        let extra = if act == "enable" {
+            json!({"tool_count": 3})
+        } else {
+            json!({})
+        };
+        emit_conn_update(
+            &gateway,
+            op,
+            1,
+            vec![mcp_target("linear", act, "connected", extra)],
+            true,
+            Some("all_resolved"),
+        );
+        gone(&harness);
+        assert_eq!(last_line(&harness), want_receipt);
+    }
+
+    // 4. Out-of-scope operations stay Unsupported (connector, plugin, skill, OAuth, display, mixed).
+    for (op, payload) in [
+        (
+            "op-conn",
+            json!({"op_id": "op-conn", "seq": 0, "targets": [{"name": "gmail", "kind": "connector", "action": "connect", "state": "pending"}]}),
+        ),
+        (
+            "op-plug",
+            json!({"op_id": "op-plug", "seq": 0, "targets": [{"name": "p1", "kind": "plugin", "action": "install", "state": "pending"}]}),
+        ),
+        (
+            "op-oauth",
+            json!({"op_id": "op-oauth", "seq": 0, "targets": [mcp_target("notion", "authorize", "initiated", json!({"connect_url": "https://example.com/auth"}))]}),
+        ),
+        (
+            "op-disp",
+            json!({"op_id": "op-disp", "seq": 0, "targets": [], "display": {"suggested": ["linear"]}}),
+        ),
+        (
+            "op-mix",
+            json!({"op_id": "op-mix", "seq": 0, "targets": [
+                mcp_target("linear", "remove", "pending", json!({})),
+                {"name": "gmail", "kind": "connector", "action": "connect", "state": "pending"},
+            ]}),
+        ),
+    ] {
+        gateway.event(Some(SLOW), "connection.request", payload);
+        let shown = card(&harness);
+        assert_eq!(
+            words(&shown),
+            ("unsupported", vec!["Alpha is waiting for you"]),
+            "{op}"
+        );
+        emit_conn_update(&gateway, op, 1, vec![], true, Some("continue"));
+        gone(&harness);
+    }
+
+    // 5. Deadline timeout emits "Timed out".
+    emit_conn_request(
+        &gateway,
+        "op-dead",
+        0,
+        vec![mcp_target("linear", "remove", "pending", json!({}))],
+    );
+    card(&harness);
+    emit_conn_update(
+        &gateway,
+        "op-dead",
+        1,
+        vec![mcp_target("linear", "remove", "not_connected", json!({}))],
+        true,
+        Some("deadline"),
+    );
+    gone(&harness);
+    assert_eq!(last_line(&harness), "receipt: Timed out");
+}
+
+#[test]
+fn connection_card_multi_row_steps_and_skip_and_resume() {
+    let mut initial = state(SLOW);
+    let env_field =
+        json!([{"name": "LINEAR_API_KEY", "required": true, "secret": true, "default": ""}]);
+    initial.pending_connection = Some(json!({
+        "op_id": "op-pair",
+        "seq": 0,
+        "deadline_at": 9999999999.0,
+        "timeout_seconds": 600.0,
+        "targets": [
+            mcp_target("linear", "install", "pending", json!({"required_env": env_field})),
+            mcp_target("weather", "remove", "pending", json!({})),
+        ],
+    }));
+    // Gateway reports status == "working" (not "waiting") for an open connection operation.
+    initial.active.insert(
+        "alpha".into(),
+        vec![json!({"id": SLOW, "session_key": SLOW, "status": "working"})],
+    );
+    let gateway = FakeGateway::start(initial);
+    let harness = connect(&gateway);
+    wait_for("listed", || harness.core.conversation(SLOW.into()).is_ok());
+    harness.core.open_conversation(SLOW.into()).unwrap();
+
+    // Restored from `session.resume.pending_connection` as 1 of 2!
+    let Request::Connection { id, step, .. } = card(&harness) else {
+        panic!("expected restored connection card");
+    };
+    assert_eq!(id, "op-pair/linear");
+    assert_eq!(
+        step,
+        Some(QuestionStep {
+            number: 1,
+            count: 2
+        })
+    );
+
+    // Skipping row 1 advances immediately to row 2 (2 of 2).
+    harness.core.skip_request(SLOW.into(), id).unwrap();
+    let call = gateway.called("connection.respond");
+    assert_eq!(
+        call["result"]["targets"],
+        json!([{"name": "linear", "status": "skipped"}])
+    );
+    let Request::Connection {
+        id: id2,
+        step: step2,
+        title: title2,
+        ..
+    } = card(&harness)
+    else {
+        panic!("expected second row");
+    };
+    assert_eq!(id2, "op-pair/weather");
+    assert_eq!(title2, "Alpha wants to remove weather");
+    assert_eq!(
+        step2,
+        Some(QuestionStep {
+            number: 2,
+            count: 2
+        })
+    );
+    assert_eq!(last_line(&harness), "receipt: Skipped linear");
+
+    // Allow row 2 and settle.
+    harness
+        .core
+        .answer_connection(SLOW.into(), id2, HashMap::new())
+        .unwrap();
+    emit_conn_update(
+        &gateway,
+        "op-pair",
+        1,
+        vec![
+            mcp_target(
+                "linear",
+                "install",
+                "skipped",
+                json!({"required_env": env_field}),
+            ),
+            mcp_target("weather", "remove", "connected", json!({})),
+        ],
+        true,
+        Some("all_resolved"),
+    );
+    gone(&harness);
+    assert_eq!(last_line(&harness), "receipt: Removed weather");
+}
+
+#[test]
+fn fixture_connection_cards_cover_key_two_fail_swap_and_remove() {
+    let harness = crate::support::harness();
+    let id = harness
+        .roster()
+        .bots
+        .into_iter()
+        .find(|b| b.id == "civic")
+        .unwrap()
+        .chat
+        .conversation_id;
+    harness.core.open_conversation(id.clone()).unwrap();
+
+    // `ask connect fail`: fails on first submit, connects on retry.
+    harness
+        .core
+        .send(id.clone(), "ask connect fail".into(), None)
+        .unwrap();
+    let Request::Connection {
+        id: req_id, phase, ..
+    } = harness.conversation(&id).request.unwrap()
+    else {
+        panic!("expected connection card");
+    };
+    assert_eq!(phase, ConnectionPhase::Pending);
+    harness
+        .core
+        .answer_connection(
+            id.clone(),
+            req_id.clone(),
+            HashMap::from([("LINEAR_API_KEY".into(), "made-up-1".into())]),
+        )
+        .unwrap();
+    assert!(matches!(
+        harness.conversation(&id).request,
+        Some(Request::Connection {
+            phase: ConnectionPhase::Connecting,
+            ..
+        })
+    ));
+    harness.clock.advance(500);
+    harness.core.tick();
+    assert!(matches!(
+        harness.conversation(&id).request,
+        Some(Request::Connection {
+            phase: ConnectionPhase::Failed,
+            attempt: 1,
+            ..
+        })
+    ));
+    harness
+        .core
+        .answer_connection(
+            id.clone(),
+            req_id,
+            HashMap::from([("LINEAR_API_KEY".into(), "made-up-2".into())]),
+        )
+        .unwrap();
+    harness.clock.advance(500);
+    harness.core.tick();
+    assert!(harness.conversation(&id).request.is_none());
+    let lines = transcript(&harness.conversation(&id));
+    assert!(
+        lines
+            .iter()
+            .any(|l| l == "receipt: Key sent · linear added, 12 tools")
+    );
 }

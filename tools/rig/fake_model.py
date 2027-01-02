@@ -23,7 +23,7 @@ PAGES = {
               b"<input name=password type=password></form>",
     "/code": b"<!doctype html><title>Example code</title><form><input name=otp autocomplete=one-time-code></form>",
 }
-STEP = re.compile(r"\[\[(say|stream|tool|later|run|ask|pick|print|dm|echo|key|sudo|vault|page|write|background|delegate|together|fail)\b([^\]]*)\]\]")
+STEP = re.compile(r"\[\[(say|stream|tool|later|run|ask|pick|print|dm|echo|key|sudo|vault|page|write|background|delegate|together|fail|connect)\b([^\]]*)\]\]")
 ECHO_CHARS = 1500
 STEER_LEAD = "[OUT-OF-BAND USER MESSAGE"
 CHUNK_CHARS = 8
@@ -113,6 +113,8 @@ def plan(messages):
     if kind == "key":
         # A skill of the rig that lacks its key: opening it asks for the value.
         return {"chunks": [], "delay": 0.0, "tool": ("skill_view", {"name": f"rig-key-{int(args[0])}"})}
+    if kind == "connect":
+        return {"chunks": [], "delay": 0.0, "tool": ("manage_connections", connect_call(args))}
     if kind == "sudo":
         return {"chunks": [], "delay": 0.0, "tool": ("terminal", {"command": sudo_command(args[0])})}
     if kind == "vault":
@@ -175,6 +177,22 @@ def vault_call(action):
     if action == "preview":
         return {"action": "save_login", "target": "preview"}
     return {"action": action, "target": "browser"}
+
+
+def connect_call(args):
+    """`NAME | ENV ...` installs the rig's stdio MCP stand-in (`bin/mcp-rig`). `ACTION NAME` runs
+    `enable`, `disable`, `remove`, or `rotate` (`authorize`) on a configured MCP server."""
+    head = args[0].split()
+    steps = {"enable": "enable", "disable": "disable", "remove": "remove", "rotate": "authorize"}
+    if len(head) == 2 and head[0] in steps and len(args) == 1:
+        return {"action": steps[head[0]], "connectors": [{"name": head[1], "mcp": True}]}
+    name = args[0]
+    env_keys = [part for part in args[1:] if part]
+    target = {"name": name, "mcp": True, "command": "mcp-rig"}
+    if env_keys:
+        target["args"] = env_keys
+        target["env_keys"] = env_keys
+    return {"action": "install", "connectors": [target]}
 
 
 def split(text):

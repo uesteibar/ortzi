@@ -569,6 +569,20 @@ impl Kept {
         self.mark(after_row, usize::MAX, Some(turn.sent()), items);
     }
 
+    /// Keeps a receipt that came when no live turn was being received here (e.g. a chat opened
+    /// mid-turn via `session.resume`).
+    pub fn keep_receipt(&mut self, after_row: i64, receipt: Item) {
+        self.mark(after_row, usize::MAX, None, vec![receipt]);
+    }
+
+    /// Drops a receipt kept by `keep_receipt` if its answer failed to reach the gateway.
+    pub fn forget_receipt(&mut self, item_id: &str) {
+        self.marks.retain_mut(|mark| {
+            mark.items.retain(|item| item.id != item_id);
+            !mark.items.is_empty()
+        });
+    }
+
     /// The transcript was read anew: what is about rows that are no longer in it goes. A command's
     /// line that stood after `last`, the newest row until now, stands after the newest one:
     /// `/compress` writes the rows anew under its own line.

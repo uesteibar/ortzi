@@ -12,7 +12,9 @@ use serde_json::Value;
 
 use super::wire::{PendingPrompt, Question};
 use super::{ALLOW_ONCE, ALLOW_SESSION, DENY};
-use crate::view::{ApprovalDecision, QuestionStep, Request, SecretKind};
+use crate::view::{
+    ApprovalDecision, ConnectionField, ConnectionPhase, QuestionStep, Request, SecretKind,
+};
 
 /// The kind of a prompt that is a question. Every other one is an approval.
 const CLARIFY: &str = "clarify";
@@ -55,6 +57,402 @@ pub(crate) struct OpenRequest {
     pub params: Value,
 }
 
+/// One env var field an MCP connection row asks for.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
+#[serde(default)]
+pub(crate) struct ConnectionEnvField {
+    pub name: String,
+    pub required: Option<bool>,
+    pub secret: Option<bool>,
+    pub default: Option<String>,
+    pub prompt: Option<String>,
+}
+
+/// What an MCP row runs or contacts, scrubbed by the gateway.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
+#[serde(default)]
+pub(crate) struct ConnectionLaunch {
+    pub kind: Option<String>,
+    pub target: Option<String>,
+    pub previous_target: Option<String>,
+}
+
+/// One target row in `connection.request`, `connection.update` or `pending_connection`.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
+#[serde(default)]
+pub(crate) struct ConnectionTarget {
+    pub name: String,
+    pub kind: String,
+    pub action: String,
+    pub state: String,
+    pub resolved: Option<bool>,
+    pub detail: Option<String>,
+    pub connect_url: Option<String>,
+    pub required_env: Option<Vec<ConnectionEnvField>>,
+    pub launch: Option<ConnectionLaunch>,
+    pub tools: Option<Vec<String>>,
+    pub tool_count: Option<u32>,
+    pub update: Option<bool>,
+    pub disabled: Option<bool>,
+    pub removed: Option<bool>,
+}
+
+/// Full snapshot of a connection operation (`connection.request`, `connection.update`,
+/// or `pending_connection` on `session.resume`).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
+#[serde(default)]
+pub(crate) struct ConnectionSnapshot {
+    pub op_id: String,
+    pub seq: u64,
+    pub targets: Option<Vec<ConnectionTarget>>,
+    pub display: Option<Value>,
+    pub settled: Option<bool>,
+    pub settled_by: Option<String>,
+}
+
+/// In-core state of one open `manage_connections` operation.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct ConnectionOp {
+    pub op_id: String,
+    pub seq: u64,
+    pub targets: Vec<ConnectionTarget>,
+    pub display: bool,
+    /// Per-target attempt counter, incremented each time a target returns to Failed.
+    pub attempts: HashMap<String, u32>,
+    /// Targets optimistically marked Connecting before `connection.update` arrives.
+    pub connecting: HashSet<String>,
+    /// Targets optimistically skipped by this device.
+    pub local_skipped: HashSet<String>,
+    /// Targets for which a receipt has already been emitted.
+    pub receipted: HashSet<String>,
+    /// Saved `required_env` per target so retries always have the fields.
+    pub saved_env: HashMap<String, Vec<ConnectionEnvField>>,
+}
+
+impl ConnectionOp {
+    pub fn from_snapshot(snap: ConnectionSnapshot) -> Self {
+        let targets = snap.targets.unwrap_or_default();
+        let mut saved_env = HashMap::new();
+        let mut attempts = HashMap::new();
+        for t in &targets {
+            if let Some(env) = &t.required_env
+                && !env.is_empty()
+            {
+                saved_env.insert(t.name.clone(), env.clone());
+            }
+            if t.state == "failed" || t.state == "expired" {
+                attempts.insert(t.name.clone(), 1);
+            }
+        }
+        Self {
+            op_id: snap.op_id,
+            seq: snap.seq,
+            targets,
+            display: snap.display.is_some(),
+            attempts,
+            connecting: HashSet::new(),
+            local_skipped: HashSet::new(),
+            receipted: HashSet::new(),
+            saved_env,
+        }
+    }
+
+    fn env_of<'a>(&'a self, t: &'a ConnectionTarget) -> &'a [ConnectionEnvField] {
+        if let Some(env) = &t.required_env
+            && !env.is_empty()
+        {
+            return env.as_slice();
+        }
+        self.saved_env.get(&t.name).map_or(&[], Vec::as_slice)
+    }
+
+    /// Whether every row of this operation is an MCP step Ortzi handles. If any row is out of
+    /// scope (hosted connector, catalog plugin/skill, OAuth sign-in, display op), the whole
+    /// operation stays `Unsupported` so the official app can answer it.
+    pub fn in_scope(&self) -> bool {
+        if self.display || self.targets.is_empty() {
+            return false;
+        }
+        self.targets.iter().all(|t| {
+            if t.kind != "mcp" {
+                return false;
+            }
+            if !t.connect_url.as_deref().unwrap_or("").is_empty() {
+                return false;
+            }
+            match t.action.as_str() {
+                "install" | "enable" | "disable" | "remove" => true,
+                "authorize" => !self.env_of(t).is_empty(),
+                _ => false,
+            }
+        })
+    }
+
+    fn is_resolved(&self, t: &ConnectionTarget) -> bool {
+        self.local_skipped.contains(&t.name)
+            || t.resolved == Some(true)
+            || matches!(t.state.as_str(), "connected" | "skipped" | "not_connected")
+    }
+
+    pub fn card(&self, bot_name: &str, before: Option<&Request>, now_ms: i64) -> Option<Request> {
+        if !self.in_scope() {
+            let since_ms = before
+                .filter(|b| b.id() == self.op_id)
+                .map_or(now_ms, Request::since_ms);
+            return Some(Request::Unsupported {
+                id: self.op_id.clone(),
+                title: format!("{bot_name} is waiting for you"),
+                since_ms,
+            });
+        }
+        let index = self.targets.iter().position(|t| !self.is_resolved(t))?;
+        let t = &self.targets[index];
+        let id = format!("{}/{}", self.op_id, t.name);
+        let since_ms = before
+            .filter(|b| b.id() == id)
+            .map_or(now_ms, Request::since_ms);
+        let step = (self.targets.len() > 1).then_some(QuestionStep {
+            number: index as u32 + 1,
+            count: self.targets.len() as u32,
+        });
+        let phase = if self.connecting.contains(&t.name) || t.state == "initiated" {
+            ConnectionPhase::Connecting
+        } else if t.state == "failed" || t.state == "expired" {
+            ConnectionPhase::Failed
+        } else {
+            ConnectionPhase::Pending
+        };
+        let env = self.env_of(t);
+        let fields: Vec<ConnectionField> = if phase == ConnectionPhase::Connecting {
+            Vec::new()
+        } else {
+            env.iter()
+                .map(|f| ConnectionField {
+                    name: f.name.clone(),
+                    required: f.required.unwrap_or(true),
+                    secret: f.secret.unwrap_or(true),
+                    default: if f.secret.unwrap_or(true) {
+                        String::new()
+                    } else {
+                        f.default.clone().unwrap_or_default()
+                    },
+                })
+                .collect()
+        };
+        let title = connection_title(bot_name, t);
+        let target = connection_target(t);
+        let detail = connection_detail(t, phase, env);
+        let action = connection_action(t, phase, env).to_string();
+        let attempt = self.attempts.get(&t.name).copied().unwrap_or(0);
+        Some(Request::Connection {
+            id,
+            title,
+            target,
+            detail,
+            fields,
+            action,
+            phase,
+            attempt,
+            step,
+            since_ms,
+        })
+    }
+
+    /// Applies a `connection.update` (or newer `pending_connection`) if its `seq` is higher.
+    /// Returns any receipt texts to add to the transcript.
+    pub fn apply_update(&mut self, snap: ConnectionSnapshot) -> Vec<String> {
+        if snap.op_id != self.op_id || snap.seq <= self.seq {
+            return Vec::new();
+        }
+        self.seq = snap.seq;
+        let new_targets = snap.targets.unwrap_or_default();
+        for t in &new_targets {
+            if let Some(env) = &t.required_env
+                && !env.is_empty()
+            {
+                self.saved_env.insert(t.name.clone(), env.clone());
+            }
+            if t.state != "pending" {
+                self.connecting.remove(&t.name);
+            }
+        }
+        let was_in_scope = self.in_scope();
+        let mut receipts = Vec::new();
+        for new_t in &new_targets {
+            let old_t = self.targets.iter().find(|o| o.name == new_t.name);
+            if new_t.state == "failed" || new_t.state == "expired" {
+                let was_failed = old_t.is_some_and(|o| o.state == "failed" || o.state == "expired");
+                let detail_changed = old_t.is_some_and(|o| o.detail != new_t.detail);
+                if !was_failed || detail_changed {
+                    *self.attempts.entry(new_t.name.clone()).or_insert(0) += 1;
+                }
+            }
+            if new_t.state == "connected" && !self.receipted.contains(&new_t.name) {
+                self.receipted.insert(new_t.name.clone());
+                if was_in_scope {
+                    receipts.push(connected_receipt(new_t, self.env_of(new_t)));
+                }
+            } else if new_t.state == "skipped" {
+                self.receipted.insert(new_t.name.clone());
+            }
+        }
+        if !new_targets.is_empty() {
+            self.targets = new_targets;
+        }
+        if snap.settled == Some(true)
+            && snap.settled_by.as_deref() == Some("deadline")
+            && was_in_scope
+            && self
+                .targets
+                .iter()
+                .any(|t| !self.receipted.contains(&t.name))
+        {
+            receipts.push("Timed out".to_string());
+        }
+        receipts
+    }
+
+    pub fn mark_connecting(&mut self, target_name: &str) {
+        self.connecting.insert(target_name.to_string());
+    }
+
+    pub fn unmark_connecting(&mut self, target_name: &str) {
+        self.connecting.remove(target_name);
+    }
+
+    pub fn mark_skipped(&mut self, target_name: &str) {
+        self.connecting.remove(target_name);
+        self.local_skipped.insert(target_name.to_string());
+        self.receipted.insert(target_name.to_string());
+    }
+
+    pub fn unmark_skipped(&mut self, target_name: &str) {
+        self.local_skipped.remove(target_name);
+        self.receipted.remove(target_name);
+    }
+}
+
+fn connection_title(bot_name: &str, t: &ConnectionTarget) -> String {
+    let name = &t.name;
+    match t.action.as_str() {
+        "install" if t.update == Some(true) => format!("{bot_name} wants to update {name}"),
+        "install" => format!("{bot_name} wants to add {name}"),
+        "authorize" => format!("{bot_name} wants to replace the key of {name}"),
+        "enable" => format!("{bot_name} wants to turn on {name}"),
+        "disable" => format!("{bot_name} wants to turn off {name}"),
+        "remove" => format!("{bot_name} wants to remove {name}"),
+        _ => format!("{bot_name} is waiting for you"),
+    }
+}
+
+fn connection_target(t: &ConnectionTarget) -> String {
+    let Some(launch) = &t.launch else {
+        return String::new();
+    };
+    let current = launch.target.as_deref().unwrap_or("").trim();
+    let previous = launch
+        .previous_target
+        .as_deref()
+        .map(str::trim)
+        .filter(|p| !p.is_empty() && *p != current);
+    match (t.update == Some(true), previous) {
+        (true, Some(prev)) if !current.is_empty() => format!("{prev}\n→ {current}"),
+        _ => current.to_string(),
+    }
+}
+
+fn connection_detail(
+    t: &ConnectionTarget,
+    phase: ConnectionPhase,
+    env: &[ConnectionEnvField],
+) -> String {
+    match phase {
+        ConnectionPhase::Connecting => "Connecting…".to_string(),
+        ConnectionPhase::Failed => {
+            let reason = t.detail.as_deref().unwrap_or("").trim();
+            if reason.is_empty() {
+                "It did not connect.".to_string()
+            } else if reason.ends_with('.') {
+                format!("It did not connect: {reason}")
+            } else {
+                format!("It did not connect: {reason}.")
+            }
+        }
+        ConnectionPhase::Pending => {
+            if t.action == "authorize" {
+                "Its settings stay. The old key goes.".to_string()
+            } else if env.len() == 1 {
+                if env[0].secret.unwrap_or(true) {
+                    "A tool server on the gateway. It gets this key.".to_string()
+                } else {
+                    "A tool server on the gateway. It gets this value.".to_string()
+                }
+            } else if env.len() > 1 {
+                "A tool server on the gateway. It gets these values.".to_string()
+            } else {
+                String::new()
+            }
+        }
+    }
+}
+
+fn connection_action(
+    t: &ConnectionTarget,
+    phase: ConnectionPhase,
+    env: &[ConnectionEnvField],
+) -> &'static str {
+    match phase {
+        ConnectionPhase::Connecting => "",
+        ConnectionPhase::Failed => "Try again",
+        ConnectionPhase::Pending => {
+            if env.is_empty() {
+                "Allow"
+            } else if t.action == "authorize" {
+                "Replace"
+            } else if t.update == Some(true) {
+                "Update"
+            } else {
+                "Add"
+            }
+        }
+    }
+}
+
+fn connected_receipt(t: &ConnectionTarget, env: &[ConnectionEnvField]) -> String {
+    let count = t
+        .tool_count
+        .or_else(|| t.tools.as_ref().map(|tools| tools.len() as u32))
+        .filter(|&n| n > 0);
+    let suffix = match count {
+        Some(1) => ", 1 tool".to_string(),
+        Some(n) => format!(", {n} tools"),
+        None => String::new(),
+    };
+    let name = &t.name;
+    match t.action.as_str() {
+        "install" => {
+            let is_update = t.update == Some(true);
+            if !env.is_empty() {
+                let lead = if env.iter().any(|f| f.secret.unwrap_or(true)) {
+                    "Key sent"
+                } else {
+                    "Values sent"
+                };
+                let verb = if is_update { "updated" } else { "added" };
+                format!("{lead} · {name} {verb}{suffix}")
+            } else {
+                let verb = if is_update { "Updated" } else { "Added" };
+                format!("{verb} {name}{suffix}")
+            }
+        }
+        "authorize" => format!("Key replaced · {name}{suffix}"),
+        "enable" => format!("Turned on {name}{suffix}"),
+        "disable" => format!("Turned off {name}"),
+        "remove" => format!("Removed {name}"),
+        _ => format!("Connected {name}{suffix}"),
+    }
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct Asked {
     pub id: String,
@@ -84,6 +482,7 @@ enum What {
     Login {
         site: String,
     },
+    Connection(Box<ConnectionOp>),
     Unsupported,
 }
 
@@ -222,6 +621,33 @@ impl Asked {
         }
     }
 
+    /// A `connection.request` event or `pending_connection` snapshot.
+    pub fn by_connection(snapshot: ConnectionSnapshot) -> Self {
+        let id = snapshot.op_id.clone();
+        Self {
+            id,
+            what: What::Connection(Box::new(ConnectionOp::from_snapshot(snapshot))),
+        }
+    }
+
+    pub fn is_connection(&self) -> bool {
+        matches!(self.what, What::Connection(_))
+    }
+
+    pub fn connection(&self) -> Option<&ConnectionOp> {
+        match &self.what {
+            What::Connection(op) => Some(op),
+            _ => None,
+        }
+    }
+
+    pub fn connection_mut(&mut self) -> Option<&mut ConnectionOp> {
+        match &mut self.what {
+            What::Connection(op) => Some(op),
+            _ => None,
+        }
+    }
+
     /// Something waits, and the gateway did not say what.
     pub fn unknown(id: String) -> Self {
         Self {
@@ -240,6 +666,9 @@ impl Asked {
     ) -> Option<Request> {
         if settled.contains(&self.id) {
             return None;
+        }
+        if let What::Connection(op) = &self.what {
+            return op.card(bot_name, before, now_ms);
         }
         let place = match &self.what {
             What::Questions(questions, answered) => {
@@ -312,6 +741,7 @@ impl Asked {
                 site: site.clone(),
                 since_ms,
             },
+            What::Connection(_) => unreachable!(),
             What::Unsupported => Request::Unsupported {
                 id: id.clone(),
                 title: format!("{bot_name} is waiting for you"),
@@ -337,7 +767,9 @@ impl Asked {
                     request_id: self.id.clone(),
                     question_id: question.qid.clone(),
                 }),
-            What::Secret { .. } | What::Login { .. } | What::Unsupported => Way::Response,
+            What::Secret { .. } | What::Login { .. } | What::Connection(_) | What::Unsupported => {
+                Way::Response
+            }
         }
     }
 }

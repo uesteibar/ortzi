@@ -10,7 +10,7 @@ import { chord } from '../keys';
 import { Mark } from '../Mark';
 import { FOLD_MS, T2_MS, grow, play, useLeave, type Leave } from '../motion';
 import { useNow } from '../useNow';
-import { LoginFields, SecretFields } from './RequestFields';
+import { ConnectionFields, LoginFields, SecretFields } from './RequestFields';
 
 type Of<T extends Request['type']> = { conversationId: string; request: Extract<Request, { type: T }> };
 
@@ -19,6 +19,7 @@ const NAME: Record<Request['type'], string> = {
   question: 'Question',
   secret: 'Request',
   login: 'Request',
+  connection: 'Request',
   unsupported: 'Request',
 };
 
@@ -211,6 +212,33 @@ function Card({ conversationId, request, folded, news, next }: CardProps) {
         </div>
       );
       answer = <LoginFields conversationId={conversationId} request={request} />;
+      break;
+    case 'connection':
+      if (request.step) step = `${request.step.number} of ${request.step.count} · `;
+      text = (request.target || request.detail) && (
+        <div className="req-sheet">
+          {request.target && <pre className="req-cmd">{request.target}</pre>}
+          {request.phase === 'connecting' ? (
+            <p className="req-why req-wait">
+              <span className="req-spin" aria-hidden="true" />
+              {request.detail}
+            </p>
+          ) : (
+            request.detail && (
+              <p className={request.phase === 'failed' ? 'req-why req-bad' : 'req-why'}>
+                {request.detail}
+              </p>
+            )
+          )}
+        </div>
+      );
+      answer = (
+        <ConnectionFields
+          key={`${request.id}:${request.attempt}`}
+          conversationId={conversationId}
+          request={request}
+        />
+      );
       break;
     case 'unsupported':
       text = (
