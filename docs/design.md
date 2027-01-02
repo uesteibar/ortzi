@@ -565,6 +565,7 @@ Only a release build checks for updates (at start, every six hours while open, a
 - Titles and text match the phone (`<bot> wants approval`, `<bot> asks`, `<bot> needs sudo`, `<bot> needs a secret`, `<bot> needs vault access`, or `<bot>` for a reply; one-line description/command or start of the reply).
 - A click brings the main window to front, unfolds its project if collapsed, and opens the conversation with the request card docked or the bot chat.
 - Permission is asked the first time a notice would show, or when "On this Mac" is turned on in Settings. Turning "On this Mac" off suppresses macOS notifications locally without changing the daemon.
+- **With the current Tauri notification plugin on macOS:** answered notifications stay in Notification Center until he clears them; silent updates for a conversation whose banner is already up are skipped so only one banner appears per conversation until it is answered; and the refused permission state cannot show (the plugin always reports granted). Native macOS notifications follow.
 - **Settings** (Mac, approved `checks.html` Mac tab): adds a **Notifications** section between Gateway and About with "On this Mac" (or `"macOS blocks Ortzi’s notifications"` + `"Open System Settings"` when refused), the two-column bot checkbox table (`Bot chat` and `Sessions`, 68 × 40 px cells, 22 px avatars, single-line ellipsised names, per-row grey error line on failed patch), the foot line, and the editable **Push address** field at the end.
 
 ## Keyboard

@@ -64,11 +64,19 @@ module (`desktop/app/src/notifications.rs`) wraps the plugin behind a testable `
 
 **Platform note on `tauri-plugin-notification = "=2.8.1"` on macOS:** in its 2.8.1 desktop
 implementation (`notify-rust` / `mac-notification-sys`), `permission_state()` and
-`request_permission()` currently return `Granted` unconditionally and `remove_active()` is a no-op
-on macOS (while working on Linux via D-Bus `CloseNotification`). All commands, permission states,
-refused UI, and removal calls are wired end-to-end and verified through stand-in tests; real macOS
-banner presentation, replacement, removal, and system permission prompts must be verified on a Mac
-build.
+`request_permission()` return `Granted` unconditionally, `show()` does not replace an existing
+banner in place, and `remove_active()` is a no-op on macOS (while working on Linux via D-Bus
+`CloseNotification`). Today on macOS with this plugin:
+
+- Answered notifications stay in Notification Center until he clears them.
+- `Backend::replaces_in_place()` returns `false` on macOS (`true` elsewhere), and `Notifications`
+  tracks which conversations currently have a banner up (cleared by `notification_remove`). On
+  macOS, a silent update (`alert: false`) for a conversation whose banner is already up posts
+  nothing so only one banner appears per conversation until it is answered; once removed, a new
+  request always posts even within 2 minutes of the earlier one.
+- The refused permission state cannot show on macOS because the plugin always reports `Granted`.
+
+Native macOS notifications (`UNUserNotificationCenter`) follow as separate work.
 
 ## 5. Settings UI and presence reporting in `desktop/ui`
 

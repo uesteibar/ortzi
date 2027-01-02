@@ -2,7 +2,7 @@
 //! stable numeric id per conversation so updates replace in place, removes closed notices, and
 //! brings the main window to front on click.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::{Mutex, PoisonError};
 
 use serde::Serialize;
@@ -38,6 +38,9 @@ impl From<PermissionState> for Permission {
 
 /// Platform notification operations, replaced by a stand-in in tests.
 pub trait Backend: Send + Sync {
+    /// Whether posting with the same id replaces an existing banner in place.
+    /// False on macOS with `tauri-plugin-notification` 2.8.1 (which would post a second banner).
+    fn replaces_in_place(&self) -> bool;
     fn permission(&self) -> Result<Permission, String>;
     fn request_permission(&self) -> Result<Permission, String>;
     fn show(&self, id: i32, title: &str, body: &str, alert: bool) -> Result<(), String>;
@@ -50,6 +53,9 @@ struct PluginBackend<R: Runtime> {
 }
 
 impl<R: Runtime> Backend for PluginBackend<R> {
+    fn replaces_in_place(&self) -> bool {
+        !cfg!(target_os = "macos")
+    }
     fn permission(&self) -> Result<Permission, String> {
         self.app
             .notification()
@@ -104,6 +110,8 @@ struct IdMap {
     next_id: i32,
     by_conv: HashMap<String, i32>,
     by_id: HashMap<i32, String>,
+    /// Conversations that currently have a notification up (shown and not removed since).
+    up: HashSet<String>,
 }
 
 pub struct Notifications {
@@ -142,6 +150,18 @@ impl Notifications {
 
     fn existing_id(&self, conversation_id: &str) -> Option<i32> {
         self.ids().by_conv.get(conversation_id).copied()
+    }
+
+    fn is_up(&self, conversation_id: &str) -> bool {
+        self.ids().up.contains(conversation_id)
+    }
+
+    fn mark_up(&self, conversation_id: &str) {
+        self.ids().up.insert(conversation_id.to_string());
+    }
+
+    fn mark_down(&self, conversation_id: &str) {
+        self.ids().up.remove(conversation_id);
     }
 
     pub fn conversation_for(&self, id: i32) -> Option<String> {
@@ -201,8 +221,13 @@ pub fn notification_show(
     body: String,
     alert: bool,
 ) -> Result<(), String> {
+    if !state.backend.replaces_in_place() && !alert && state.is_up(&conversation_id) {
+        return Ok(());
+    }
     let id = state.id_for(&conversation_id);
-    state.backend.show(id, &title, &body, alert)
+    state.backend.show(id, &title, &body, alert)?;
+    state.mark_up(&conversation_id);
+    Ok(())
 }
 
 #[tauri::command]
@@ -210,6 +235,7 @@ pub fn notification_remove(
     state: State<'_, Notifications>,
     conversation_id: String,
 ) -> Result<(), String> {
+    state.mark_down(&conversation_id);
     if let Some(id) = state.existing_id(&conversation_id) {
         state.backend.remove(id)?;
     }
@@ -246,13 +272,33 @@ mod tests {
         OpenSettings,
     }
 
-    #[derive(Clone, Default)]
+    #[derive(Clone)]
     struct FakeBackend {
+        replaces_in_place: bool,
         calls: Arc<Mutex<Vec<Call>>>,
         permission: Arc<Mutex<Permission>>,
     }
 
+    impl FakeBackend {
+        fn new(replaces_in_place: bool) -> Self {
+            Self {
+                replaces_in_place,
+                calls: Arc::new(Mutex::new(Vec::new())),
+                permission: Arc::new(Mutex::new(Permission::Granted)),
+            }
+        }
+    }
+
+    impl Default for FakeBackend {
+        fn default() -> Self {
+            Self::new(true)
+        }
+    }
+
     impl Backend for FakeBackend {
+        fn replaces_in_place(&self) -> bool {
+            self.replaces_in_place
+        }
         fn permission(&self) -> Result<Permission, String> {
             self.calls.lock().unwrap().push(Call::Permission);
             Ok(*self.permission.lock().unwrap())
@@ -355,6 +401,77 @@ mod tests {
                 },
                 Call::Remove(1),
                 Call::OpenSettings,
+            ]
+        );
+    }
+
+    #[test]
+    fn macos_suppresses_silent_update_while_up_and_posts_again_after_remove() {
+        let fake = FakeBackend::new(false);
+        let app = mock_builder().build(mock_context(noop_assets())).unwrap();
+        app.manage(Notifications::new(fake.clone()));
+
+        let state = app.state::<Notifications>();
+        // Initial alerting notice posts.
+        notification_show(
+            state.clone(),
+            "s_1".into(),
+            "Alpha wants approval".into(),
+            "rm -rf ./x".into(),
+            true,
+        )
+        .unwrap();
+        // Silent update while still up on macOS posts nothing (would be a second banner).
+        notification_show(
+            state.clone(),
+            "s_1".into(),
+            "Alpha wants approval (2)".into(),
+            "rm -rf ./y".into(),
+            false,
+        )
+        .unwrap();
+        // An alerting update (e.g. after 2 minutes) still posts with sound.
+        notification_show(
+            state.clone(),
+            "s_1".into(),
+            "Alpha needs sudo".into(),
+            "Password for sudo: apt update".into(),
+            true,
+        )
+        .unwrap();
+        // Removing clears the "up" state, so a subsequent silent notice for a new request posts.
+        notification_remove(state.clone(), "s_1".into()).unwrap();
+        notification_show(
+            state.clone(),
+            "s_1".into(),
+            "Alpha asks".into(),
+            "Which colour?".into(),
+            false,
+        )
+        .unwrap();
+
+        assert_eq!(
+            *fake.calls.lock().unwrap(),
+            vec![
+                Call::Show {
+                    id: 1,
+                    title: "Alpha wants approval".into(),
+                    body: "rm -rf ./x".into(),
+                    alert: true,
+                },
+                Call::Show {
+                    id: 1,
+                    title: "Alpha needs sudo".into(),
+                    body: "Password for sudo: apt update".into(),
+                    alert: true,
+                },
+                Call::Remove(1),
+                Call::Show {
+                    id: 1,
+                    title: "Alpha asks".into(),
+                    body: "Which colour?".into(),
+                    alert: false,
+                },
             ]
         );
     }
