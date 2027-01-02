@@ -35,4 +35,3 @@ OrtziVoiceTest.aMicrophoneThatCannotStart_theNoteIsRecordedByTheOldPath  # real 
 OrtziVoiceTest.realRecorder_recordsOneSecondAndSendsToFixtureCore  # happy case: a voice note
 PictureReaderTest.aHeicFromAnySourceGoesUpAsAnUprightJpeg  # real device: picture decoding, HEIC
 PictureReaderTest.aVeryLargePhotoGoesUpUprightAtItsSaneSize  # real device: picture decoding, very large pictures
-OrtziPlayersTest.aVideoAndASoundPlayInPlaceSeekAndOneStopsTheOther  # real device: the phone's media player decodes, plays and seeks
