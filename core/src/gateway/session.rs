@@ -1179,7 +1179,9 @@ impl Sessions {
                 .doing()
                 .unwrap_or_else(|| (status.started_at_ms, Vec::new()));
             status.started_at_ms = began_ms;
-            thread.watched.extend(steps.iter().map(|work| work.id().to_string()));
+            thread
+                .watched
+                .extend(steps.iter().map(|work| work.id().to_string()));
             status.steps = steps;
         }
         thread.commands.complete(&mut conv.tasks);

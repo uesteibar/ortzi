@@ -214,7 +214,9 @@ mod live_gateway {
         let changes = harness.patches(ID).into_iter().map(|patch| patch.change);
         let changes: Vec<_> = changes.map(|change| format!("{change:?}")).collect();
         let first = |what: &str| {
-            let found = changes.iter().position(|c| c.starts_with(what) && c.contains(&line));
+            let found = changes
+                .iter()
+                .position(|c| c.starts_with(what) && c.contains(&line));
             found.unwrap_or_else(|| panic!("no {what} of {line}: {changes:#?}"))
         };
         assert!(first("CameChanged") < first("Item"), "{changes:#?}");
