@@ -1826,8 +1826,9 @@ impl Engine {
             (Some(error), _) => self.refusal(&error),
             // The try that he asked for hangs: it says what it said before.
             (None, Some(before)) => before,
-            // Paused, nothing goes on being tried.
-            (None, None) if self.pause.on => self.offline(LOST),
+            // A connection was lost, or nothing goes on being tried: a try that hangs is no news.
+            (None, None) if self.listed || self.pause.on => self.offline(LOST),
+            // The first one of this run.
             (None, None) => Connection {
                 state: ConnectionState::Connecting,
                 message: None,

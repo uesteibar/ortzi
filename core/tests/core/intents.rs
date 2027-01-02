@@ -987,6 +987,145 @@ fn an_edit_and_a_removal_keep_the_queue_in_his_order() {
     assert_eq!(transcript(&harness.conversation("slow")), lines);
 }
 
+/// The gateway ends each message that leaves the queue unrun with a completion of its own: how
+/// it went, and no status.
+#[test]
+fn a_removed_message_does_not_end_the_turn_that_runs() {
+    let gateway = FakeGateway::start(state("slow"));
+    let harness = mid_turn(&gateway, "slow");
+    let core = &harness.core;
+    let runs = |call: &str, command: &str| {
+        let args = json!({"command": command});
+        let tool = json!({"name": "terminal", "tool_call_id": call, "args": args});
+        gateway.event(Some("slow"), "tool.start", tool.clone());
+        gateway.event(Some("slow"), "tool.complete", tool);
+    };
+    runs("c1", "make");
+    core.queue("slow".into(), "Never.".into()).unwrap();
+    let sent = gateway.called("prompt.submit");
+    let id = harness.conversation("slow").queue.messages[0].id.clone();
+
+    core.remove_queued("slow".into(), id).unwrap();
+    gateway.called("prompt.cancel");
+    let admission = format!("adm-{}", text(&sent, "submission_id"));
+    let end = json!({"text": "", "content": "", "admission_id": admission,
+        "outcome": "cancelled"});
+    gateway.event(Some("slow"), "message.complete", end);
+    runs("c2", "make test");
+
+    wait_for("the next step", || {
+        let line = harness.conversation("slow").status;
+        line.is_some_and(|line| line.steps.len() == 2)
+    });
+    let lines = ["user: Go.", "replying: First."];
+    assert_eq!(transcript(&harness.conversation("slow")), lines);
+}
+
+/// What the gateway says of a session where nothing runs, with the messages that wait.
+fn idle(gateway: &FakeGateway, waiting: &[(&str, &str)]) {
+    let pending: Vec<Value> = waiting
+        .iter()
+        .map(|(admission, input)| {
+            json!({"admission_id": admission, "input_id": input, "text": "Go.",
+                "status": "queued"})
+        })
+        .collect();
+    let info = json!({"running": false, "queue_held": false, "pending": pending});
+    gateway.event(Some("slow"), "session.info", info);
+}
+
+/// A message leaves the queue unrun: refused by the gateway, or removed by another device.
+fn cancelled(gateway: &FakeGateway, admission: &str) {
+    let end = json!({"text": "", "content": "", "admission_id": admission,
+        "outcome": "cancelled"});
+    gateway.event(Some("slow"), "message.complete", end);
+}
+
+/// The same frames as when another device removes his message while it waits.
+#[test]
+fn a_message_that_the_gateway_refuses_before_its_turn_leaves_no_status_line() {
+    let gateway = FakeGateway::start(state("slow"));
+    let harness = opened(&gateway, "slow");
+    harness
+        .core
+        .send("slow".into(), "Go.".into(), None)
+        .unwrap();
+    let sent = gateway.called("prompt.submit");
+    let input = text(&sent, "submission_id");
+    let admission = format!("adm-{input}");
+    idle(&gateway, &[(&admission, input)]);
+    assert!(status(&harness, "slow").is_some());
+
+    idle(&gateway, &[]);
+    cancelled(&gateway, &admission);
+
+    wait_for("no status line", || status(&harness, "slow").is_none());
+    assert_eq!(transcript(&harness.conversation("slow")), ["user: Go."]);
+}
+
+#[test]
+fn a_message_of_another_device_removed_before_its_turn_does_not_end_the_wait_for_his() {
+    let gateway = FakeGateway::start(state("slow"));
+    let harness = opened(&gateway, "slow");
+    harness
+        .core
+        .send("slow".into(), "Go.".into(), None)
+        .unwrap();
+    let sent = gateway.called("prompt.submit");
+    let input = text(&sent, "submission_id");
+    let admission = format!("adm-{input}");
+    idle(&gateway, &[(&admission, input), ("a2", "other")]);
+
+    idle(&gateway, &[(&admission, input)]);
+    cancelled(&gateway, "a2");
+    gateway.event(Some("slow"), "message.start", json!({"turn_id": "t1"}));
+    let delta = json!({"text": "First.", "turn_id": "t1", "segment": 0, "offset": 0});
+    gateway.event(Some("slow"), "message.delta", delta);
+
+    wait_for_lines(&harness, "slow", &["user: Go.", "replying: First."]);
+    assert!(status(&harness, "slow").is_some());
+}
+
+#[test]
+fn another_devices_message_removed_while_nothing_runs_leaves_no_status_line() {
+    let gateway = FakeGateway::start(state("slow"));
+    let harness = opened(&gateway, "slow");
+    harness
+        .core
+        .send("slow".into(), "Go.".into(), None)
+        .unwrap();
+    let sent = gateway.called("prompt.submit");
+    gateway.event(Some("slow"), "message.start", json!({"turn_id": "t1"}));
+    let waiting = json!({"admission_id": "a2", "input_id": "other", "text": "Also this.",
+        "status": "queued"});
+    let info = json!({"running": true, "queue_held": false, "pending": [waiting]});
+    gateway.event(Some("slow"), "session.info", info);
+    // The turn ends with its rows, so that the line that stays is about what waits.
+    let rows = json!([his_row(1, &sent), row(2, "assistant", "First.")]);
+    gateway
+        .state
+        .lock()
+        .unwrap()
+        .rows
+        .insert("slow".into(), rows);
+    let persisted = json!({"user_row_id": 1, "final_assistant_row_id": 2,
+        "submission_id": sent["submission_id"]});
+    let end = json!({"text": "First.", "status": "complete", "usage": {"total": 1},
+        "persisted_turn": persisted});
+    gateway.event(Some("slow"), "message.complete", end);
+    idle(&gateway, &[("a2", "other")]);
+    wait_for_lines(&harness, "slow", &["user: Go.", "reply: First."]);
+    assert!(status(&harness, "slow").is_some());
+
+    idle(&gateway, &[]);
+    cancelled(&gateway, "a2");
+
+    wait_for("no message and no status line", || {
+        let conversation = harness.conversation("slow");
+        conversation.queue.messages.is_empty() && conversation.status.is_none()
+    });
+}
+
 #[test]
 fn a_message_removed_while_its_edit_is_refused_is_still_taken_out_of_the_gateway() {
     let mut state = state("slow");

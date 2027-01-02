@@ -318,3 +318,30 @@ fn a_subagent_that_started_after_the_steer_stands_below_it() {
     expected.push("subagents: Count the boats Ended");
     reads(&harness, &expected);
 }
+
+/// Another device queued a message and removed it again, which the gateway ends with a
+/// completion of its own. The turn that this device opened the chat in runs on.
+#[test]
+fn a_message_that_another_device_removed_does_not_end_the_turn_opened_while_it_runs() {
+    let gateway = FakeGateway::start(state(ID));
+    let mut calling = said(2, "First.");
+    calling["tool_calls"] = json!([{"id": "c1",
+        "function": {"name": "terminal", "arguments": "{\"command\": \"make\"}"}}]);
+    let mut result = row(3, "tool", "done");
+    result["tool_call_id"] = json!("c1");
+    store(&gateway, &[asked(&json!(ASKED)), calling, result]);
+    let harness = opened_mid_turn(&gateway, lost());
+    let before = ["user: Go.", "reply: First."];
+    reads(&harness, &before);
+
+    let removed = json!({"text": "", "content": "", "admission_id": "a2",
+        "outcome": "cancelled"});
+    say(&gateway, &[event("message.complete", removed)]);
+    say(&gateway, &[delta(1, 0, "Second,")]);
+
+    reads(
+        &harness,
+        &["user: Go.", "reply: First.", "replying: Second,"],
+    );
+    assert_eq!(status(&harness, ID).as_deref(), Some("Writing the reply"));
+}

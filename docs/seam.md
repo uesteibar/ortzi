@@ -567,7 +567,9 @@ empty list draws no meter. A change of it is a new roster.
     tasks of a running turn too, and every intent is taken. What he does waits in the core, in his
     order, and goes out once when the gateway is back.
   - `offline`: no connection by the end of that time, with the reason. What waited fails then, as
-    it does while offline. `connecting` is said instead while no try has failed yet.
+    it does while offline. Before the gateway has listed its bots in this run, `connecting` is said
+    instead while no try has failed yet. After that a try that hangs is `offline` with
+    "Connection lost".
   - A refused credential is said at once, also in those 3 seconds.
   - What went out before the loss is not sent again: it fails when the loss is known.
 - `wake()` makes sure of the connection. Call it when he comes back to the app and when the network

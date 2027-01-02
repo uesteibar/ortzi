@@ -2,9 +2,10 @@
 
 use crate::support::fake_gateway::FakeGateway;
 use crate::support::scene::*;
-use crate::support::{Harness, transcript};
-use ortzi_core::ItemBody;
+use crate::support::{Harness, NOW, transcript};
+use ortzi_core::{ItemBody, ManualClock};
 use serde_json::{Value, json};
+use std::sync::Arc;
 
 const CHAT_ID: &str = "slow";
 /// What a provider says when it has no money left.
@@ -53,6 +54,13 @@ fn asked(id: u32, submission: &Value) -> Value {
     asked["display_metadata"] =
         json!({"gateway_input_owner": "owner", "submission_id": submission});
     asked
+}
+
+/// A message of another turn, sent from elsewhere.
+fn sent_later(id: u32, text: &str) -> Value {
+    let mut sent = asked(id, &json!(format!("other-{id}")));
+    sent["text"] = json!(text);
+    sent
 }
 
 fn store(gateway: &FakeGateway, rows: &[Value]) {
@@ -348,4 +356,127 @@ fn the_line_comes_live_on_the_device_that_has_the_chat_open() {
     );
     let came = harness.conversation(CHAT_ID).came;
     assert!(came.contains(&id_of_the_failure(&harness)), "{came:?}");
+}
+
+#[test]
+fn the_status_line_of_the_queued_message_counts_from_the_failure_not_from_the_failed_turn() {
+    let gateway = FakeGateway::start(state(CHAT_ID));
+    let clock = Arc::new(ManualClock::new(NOW));
+    let harness = connect_with(&gateway, clock.clone(), FAST);
+    harness.core.wait_online(PATIENCE).expect("online");
+    open(&harness, CHAT_ID);
+    harness
+        .core
+        .send(CHAT_ID.into(), "Go.".into(), None)
+        .unwrap();
+    let submission = gateway.called("prompt.submit")["submission_id"].clone();
+    gateway.event(Some(CHAT_ID), "message.start", json!({"turn_id": "t1"}));
+    runs_a_command(&gateway);
+    let counts_from = || {
+        let status = harness.conversation(CHAT_ID).status;
+        status.map(|status| status.started_at_ms)
+    };
+    wait_for("the turn", || counts_from() == Some(NOW));
+    harness.core.queue(CHAT_ID.into(), "Then.".into()).unwrap();
+    assert_eq!(gateway.called("prompt.submit")["queued"], true);
+    hold_the_history(&gateway);
+    clock.advance(40_000);
+
+    completes_with_error(&gateway, &submission, surface("billing"), None);
+
+    let why = "failed: Anthropic has no quota left";
+    lines(&harness, &["user: Go.", "worked: 1", why]);
+    assert_eq!(counts_from(), Some(NOW + 40_000));
+    // What happens in the chat meanwhile does not move it.
+    clock.advance(5_000);
+    harness.core.queue(CHAT_ID.into(), "Later.".into()).unwrap();
+    wait_for("both queued", || {
+        harness.conversation(CHAT_ID).queue.messages.len() == 2
+    });
+    assert_eq!(counts_from(), Some(NOW + 40_000));
+}
+
+/// Hermes writes no row for a turn that the chat was too long for: only the device that saw it
+/// knows why there is no reply.
+#[test]
+fn the_line_stays_when_the_gateway_keeps_no_row_of_the_failure() {
+    let (gateway, harness, submission) = running();
+    let later = [
+        asked(1, &submission),
+        sent_later(2, "Elsewhere."),
+        row(3, "assistant", "Sure."),
+    ];
+    store(&gateway, &later);
+
+    fails(&gateway, &submission, surface("context_overflow"), Some(1));
+
+    let why = "failed: The chat is too long for the model";
+    let shown = ["user: Go.", why, "user: Elsewhere.", "reply: Sure."];
+    lines(&harness, &shown);
+    let live = id_of_the_failure(&harness);
+    harness.core.close_conversation(CHAT_ID.into()).unwrap();
+    open(&harness, CHAT_ID);
+    lines(&harness, &shown);
+    assert_eq!(id_of_the_failure(&harness), live);
+}
+
+#[test]
+fn a_line_with_no_row_of_its_own_follows_the_part_of_a_reply_that_was_stored() {
+    let (gateway, harness, submission) = running();
+    let stored = [
+        asked(1, &submission),
+        row(2, "assistant", "Looking."),
+        sent_later(3, "Elsewhere."),
+    ];
+    store(&gateway, &stored);
+
+    fails(&gateway, &submission, surface("context_overflow"), Some(1));
+
+    let why = "failed: The chat is too long for the model";
+    lines(
+        &harness,
+        &["user: Go.", "reply: Looking.", why, "user: Elsewhere."],
+    );
+}
+
+/// `/new` and `/reset`, from any device, leave a history without the turn: its line goes with it.
+#[test]
+fn the_line_goes_with_a_chat_that_is_started_anew() {
+    let (gateway, harness, submission) = running();
+    store(&gateway, &[asked(1, &submission), sent_later(2, "More.")]);
+    fails(&gateway, &submission, surface("context_overflow"), Some(1));
+    let why = "failed: The chat is too long for the model";
+    lines(&harness, &["user: Go.", why, "user: More."]);
+
+    store(&gateway, &[]);
+    harness.core.close_conversation(CHAT_ID.into()).unwrap();
+    open(&harness, CHAT_ID);
+
+    lines(&harness, &[]);
+}
+
+#[test]
+fn the_line_with_no_row_stands_above_a_command_that_he_sent_after_it() {
+    let (gateway, harness, submission) = running();
+    store(&gateway, &[asked(1, &submission)]);
+    fails(&gateway, &submission, surface("context_overflow"), Some(1));
+    let why = "failed: The chat is too long for the model";
+    lines(&harness, &["user: Go.", why]);
+    // The rows are read, and take the place of the turn.
+    harness.core.close_conversation(CHAT_ID.into()).unwrap();
+    open(&harness, CHAT_ID);
+
+    harness
+        .core
+        .send(CHAT_ID.into(), "/context".into(), None)
+        .unwrap();
+    gateway.event(Some(CHAT_ID), "message.start", json!({"turn_id": "t2"}));
+    let answer = json!({"text": "12 of 200 thousand tokens.", "status": "complete"});
+    gateway.event(Some(CHAT_ID), "message.complete", answer);
+
+    wait_for("the command below the line", || {
+        let read = transcript(&harness.conversation(CHAT_ID));
+        matches!(&read[..], [go, line, ran] if go == "user: Go."
+            && line == why && ran.starts_with("ran /context: "))
+    });
 }

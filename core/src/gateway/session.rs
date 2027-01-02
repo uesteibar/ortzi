@@ -283,6 +283,8 @@ struct Thread {
     subagents: Subagents,
     /// The turns that the rows do not stand for yet, oldest first.
     turns: Vec<Turn>,
+    /// The steps that the status line has shown, as long as the conversation is held.
+    watched: HashSet<String>,
     /// What this device saw of the finished turns and the rows do not say.
     kept: Kept,
     /// The submissions whose turns are over, so that late news does not bring them back.
@@ -831,6 +833,14 @@ impl Thread {
         self.subagents.follow(rows.chain(turns));
     }
 
+    /// Whether an item is the line of a turn whose steps the status line has shown.
+    fn watched_line(&self, item: &Item) -> bool {
+        let ItemBody::Worked { steps, .. } = &item.body else {
+            return false;
+        };
+        steps.iter().any(|step| self.watched.contains(&step.id))
+    }
+
     fn running(&self) -> Option<&Turn> {
         self.turns.iter().find(|t| t.live())
     }
@@ -919,6 +929,18 @@ impl Thread {
         let mut queue = std::mem::take(&mut self.queue);
         queue.update(&self.pending, held, self.busy, |id| self.known(id));
         self.queue = queue;
+    }
+
+    /// Closes the turn that waits for the message of this admission, which will not run. True
+    /// when there is one.
+    fn drop_waiting(&mut self, admission_id: &str) -> bool {
+        let admissions = &self.admissions;
+        let its = |turn: &&mut Turn| {
+            let admission = admissions.get(&turn.submission_id);
+            turn.receives() && !turn.started && admission.is_some_and(|id| id == admission_id)
+        };
+        let turn = self.turns.iter_mut().find(its);
+        turn.map(|turn| turn.over = true).is_some()
     }
 
     /// The gateway has started this input. Its turn comes before the ones that wait; one that
@@ -1157,12 +1179,23 @@ impl Sessions {
         let Some(conv) = world.conv_mut(id) else {
             return;
         };
+        // The line of what a turn did comes live where he saw the turn at work. Lines that a
+        // read of the rows brings are history.
+        let came: Vec<String> = items
+            .iter()
+            .filter(|item| conv.loaded && thread.watched_line(item))
+            .filter(|item| conv.items.iter().all(|old| old.id != item.id))
+            .map(|item| item.id.clone())
+            .collect();
         conv.items = items;
         if let Some(status) = &mut conv.status {
             let (began_ms, steps) = thread
                 .doing()
                 .unwrap_or_else(|| (status.started_at_ms, Vec::new()));
             status.started_at_ms = began_ms;
+            thread
+                .watched
+                .extend(steps.iter().map(|work| work.id().to_string()));
             status.steps = steps;
         }
         thread.commands.complete(&mut conv.tasks);
@@ -1170,6 +1203,9 @@ impl Sessions {
         conv.has_older = thread.older.is_some();
         conv.queue = thread.queue.view();
         conv.updated_ms = conv.updated_ms.max(last_ms(&conv.items).unwrap_or(0));
+        world
+            .came
+            .extend(came.into_iter().map(|line| (id.to_string(), line)));
     }
 
     /// Says, or stops saying, that the last turn of a conversation ran on another model than the
@@ -2393,6 +2429,7 @@ impl Sessions {
                     thread.open = None;
                 }
                 let mut line = failed::of(&end);
+                let failed = line.is_some();
                 let Complete {
                     text,
                     status,
@@ -2459,6 +2496,19 @@ impl Sessions {
                         thread.settled_row = thread.settled_row.max(final_row.unwrap_or(0));
                         read = true;
                     }
+                }
+                // A status line that stays over a failed turn is about what comes: it counts
+                // from here, unless a turn says when it began.
+                if failed && thread.at_work().is_none() && conv.status.is_some() {
+                    let mut status = Doing::since(now_ms);
+                    status.say(WORKING);
+                    conv.status = Some(status);
+                }
+            }
+            Signal::Unrun { admission_id } => {
+                let dropped = admission_id.is_some_and(|id| thread.drop_waiting(&id));
+                if dropped && !thread.busy && !thread.goes_on() && !settling {
+                    conv.status = None;
                 }
             }
             Signal::Info(info) => {
