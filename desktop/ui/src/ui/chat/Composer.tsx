@@ -86,7 +86,11 @@ export function Composer({ conversationId, editing, onEdited }: Props) {
   /** The card that asks for a value. */
   const asks = useCore((s) => {
     const request = s.conversation?.request;
-    return request?.type === 'secret' || request?.type === 'login' ? request.id : undefined;
+    if (request?.type === 'secret' || request?.type === 'login') return request.id;
+    if (request?.type === 'connection' && request.phase !== 'connecting' && request.fields.length > 0) {
+      return `${request.id}:${request.attempt}`;
+    }
+    return undefined;
   });
   const folded = useCore((s) => s.conversation?.requestFolded ?? false);
   const place = useCore((s) => s.draft?.place);
