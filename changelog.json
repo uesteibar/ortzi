@@ -1,6 +1,45 @@
 {
   "releases": [
     {
+      "version": "0.6.0",
+      "date": "2027-01-02",
+      "changes": [
+        {
+          "title": "A push when a bot needs you",
+          "text": "With Ortzi closed, the phone rings for an approval, a question or a bot's reply."
+        },
+        {
+          "title": "Notifications on the Mac",
+          "text": "While Ortzi is in the background, the Mac shows them too."
+        },
+        {
+          "title": "Choose per bot",
+          "text": "Settings → Notifications: its bot chat and its sessions, for each bot."
+        },
+        {
+          "title": "Steer from another device",
+          "text": "What you steer on one device shows on the other while the turn runs."
+        },
+        {
+          "title": "Failures say why",
+          "text": "A message or a turn that failed tells you what went wrong."
+        },
+        {
+          "title": "Tool servers that need a key",
+          "text": "A card asks for the key and connects the server."
+        },
+        {
+          "title": "Find a model faster",
+          "text": "Search shows models under their provider, and the composer shows its mark."
+        },
+        {
+          "title": "Quota at a glance",
+          "text": "The tally shows each bot's face, in colour when a limit is tight."
+        }
+      ],
+      "fixes": true
+    },
+    {
       "version": "0.5.0",
       "date": "2027-01-01",
       "changes": [
