@@ -380,6 +380,10 @@ class OrtziState(
     @Volatile
     private var hadUserInput: Boolean = false
 
+    /** Elapsed-realtime ms of the last presence input enqueue, to avoid flooding on touch bursts. */
+    @Volatile
+    private var lastInputReportedMs: Long = 0L
+
     val effectivePushAvailability: PushAvailability
         get() = if (sessionMode is SessionMode.Demo && !pushEnvOverriddenForTest) {
             PushAvailability.READY
@@ -680,10 +684,19 @@ class OrtziState(
         val activeCore = core
         val addrToUnregister = if (sessionMode is SessionMode.Gateway) pushAddress.trim() else ""
         val keyStore = pushKeyStore
-        // What was kept for the next start goes with the gateway, and push device leaves the daemon.
+        // What was kept for the next start goes with the gateway.
         if (activeCore != null) {
+            coreWorker.enqueue { safeCore { activeCore.forgetRoster() } }
+        }
+        if (activeCore != null && addrToUnregister.isNotEmpty()) {
+            // Detach activeCore so closeActiveCores() does not close it before unregister runs
+            // on pushWorker, keeping blocking push HTTP off coreWorker.
+            core = null
+            activeListener = null
+            val seeks = sought?.conversationId
             coreWorker.enqueue {
-                if (addrToUnregister.isNotEmpty()) {
+                if (seeks != null) safeCore { activeCore.closeConversation(seeks) }
+                pushWorker.enqueue {
                     val deviceId = try {
                         keyStore.load()?.deviceId
                     } catch (_: Throwable) {
@@ -692,8 +705,11 @@ class OrtziState(
                     if (!deviceId.isNullOrBlank()) {
                         safeCore { activeCore.unregisterPushDevice(addrToUnregister, deviceId) }
                     }
+                    try {
+                        activeCore.close()
+                    } catch (_: Throwable) {
+                    }
                 }
-                safeCore { activeCore.forgetRoster() }
             }
         }
         closeActiveCores()
@@ -803,7 +819,22 @@ class OrtziState(
                     if (roster.bots.none { it.id == allSessions?.botId }) closeAllSessions()
                     refreshActiveDraft()
                     if (pushSettings != null) {
-                        core?.let { active -> pushSettings = active.pushSettings() }
+                        val active = core
+                        if (active != null) {
+                            pushWorker.enqueue {
+                                if (generation != coreGeneration) return@enqueue
+                                val view = try {
+                                    active.pushSettings()
+                                } catch (_: Throwable) {
+                                    return@enqueue
+                                }
+                                postMain {
+                                    if (generation == coreGeneration && pushSettings != null) {
+                                        pushSettings = view
+                                    }
+                                }
+                            }
+                        }
                     }
                     tryOpenPendingPushConversation()
                 }
@@ -1515,18 +1546,21 @@ class OrtziState(
         conversation = null
         viewed = null
         sought = null
-        PushNotifications.clearConversation(appContext, conversationId)
         consumeShareInto(conversationId)
         if (snackbar?.undoConversationId == null) {
             snackbar = null
         }
         val gen = coreGeneration
+        pushWorker.enqueue {
+            if (gen != coreGeneration) return@enqueue
+            PushNotifications.clearConversation(appContext, conversationId)
+            safeCore { active.reportOpen(conversationId) }
+        }
         coreWorker.enqueue {
             if (gen != coreGeneration) return@enqueue
             if (previous != null && previous != conversationId) {
                 safeCore { active.closeConversation(previous) }
             }
-            safeCore { active.reportOpen(conversationId) }
             var refusedReason: String? = null
             val ok = try {
                 active.openConversation(conversationId)
@@ -1626,9 +1660,11 @@ class OrtziState(
         }
         val active = core ?: return
         val gen = coreGeneration
+        pushWorker.enqueue {
+            if (gen == coreGeneration) safeCore { active.reportOpen(null) }
+        }
         coreWorker.enqueue {
             if (gen == coreGeneration) {
-                safeCore { active.reportOpen(null) }
                 safeCore { active.closeConversation(current) }
             }
         }
@@ -2868,9 +2904,10 @@ class OrtziState(
 
     fun onActivityFront(inFront: Boolean) {
         activityInFront = inFront
+        if (inFront) lastInputReportedMs = 0L
         val active = core ?: return
         val gen = coreGeneration
-        coreWorker.enqueue {
+        pushWorker.enqueue {
             if (gen == coreGeneration) safeCore { active.reportFront(inFront) }
         }
     }
@@ -2878,8 +2915,18 @@ class OrtziState(
     fun onUserInput() {
         hadUserInput = true
         val active = core ?: return
+        val now = try {
+            SystemClock.elapsedRealtime()
+        } catch (_: Throwable) {
+            0L
+        }
+        val prev = lastInputReportedMs
+        if (prev != 0L && now >= prev && now - prev < INPUT_REPORT_THROTTLE_MS) {
+            return
+        }
+        lastInputReportedMs = now
         val gen = coreGeneration
-        coreWorker.enqueue {
+        pushWorker.enqueue {
             if (gen == coreGeneration) safeCore { active.reportInput() }
         }
     }
@@ -3381,5 +3428,6 @@ class OrtziState(
         private const val KEY_PUSH_ON_THIS_PHONE = "push_on_this_phone"
         private const val KEY_PUSH_PERMISSION_DISMISSED = "push_permission_dismissed"
         internal const val DEMO_PUSH_ADDRESS = "http://devbox.example.ts.net:8788"
+        private const val INPUT_REPORT_THROTTLE_MS = 1_000L
     }
 }

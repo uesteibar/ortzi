@@ -1,5 +1,6 @@
 package com.uesteibar.ortzi
 
+import android.os.Looper
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertIsOn
@@ -14,7 +15,11 @@ import androidx.compose.ui.test.performTextClearance
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -176,5 +181,63 @@ class OrtziPushSheetTest {
         rule.onNodeWithTag("push_permission_not_now").performClick()
         rule.waitForIdle()
         assertEquals(false, state().showPushPermissionCard)
+    }
+
+    @Test
+    fun presenceAndRosterPushSettingsNeverBlockMainThreadOrCoreWorker() {
+        rule.waitUntil(5_000) {
+            rule.onAllNodes(hasTestTag("home_list")).fetchSemanticsNodes().isNotEmpty()
+        }
+        val reportInputEntered = CountDownLatch(1)
+        val releaseReportInput = CountDownLatch(1)
+        val retryCompleted = CountDownLatch(1)
+        val pushSettingsCalledOnMain = AtomicBoolean(false)
+
+        rule.runOnUiThread {
+            state().wrapCoreForTest { delegate ->
+                object : CoreClient by delegate {
+                    override fun reportInput() {
+                        reportInputEntered.countDown()
+                        releaseReportInput.await(5, TimeUnit.SECONDS)
+                        delegate.reportInput()
+                    }
+
+                    override fun retryConnection() {
+                        delegate.retryConnection()
+                        retryCompleted.countDown()
+                    }
+
+                    override fun pushSettings(): PushSettingsView {
+                        if (Looper.myLooper() == Looper.getMainLooper()) {
+                            pushSettingsCalledOnMain.set(true)
+                        }
+                        return delegate.pushSettings()
+                    }
+                }
+            }
+            // Trigger presence input; it must run on pushWorker and never stall coreWorker.
+            state().onUserInput()
+        }
+
+        try {
+            assertTrue("reportInput should start on background worker", reportInputEntered.await(2, TimeUnit.SECONDS))
+            // While reportInput() is blocked, a coreWorker command must still run immediately.
+            rule.runOnUiThread { state().retryConnection() }
+            assertTrue(
+                "coreWorker must not be blocked behind presence reportInput()",
+                retryCompleted.await(1, TimeUnit.SECONDS),
+            )
+        } finally {
+            releaseReportInput.countDown()
+        }
+
+        // Roster updates while pushSettings is populated must not call core.pushSettings() on the main thread.
+        val roster = state().roster!!
+        rule.runOnUiThread { state().deliverRosterAsCoreForTest(roster) }
+        rule.waitForIdle()
+        assertFalse(
+            "rosterChanged must not call core.pushSettings() synchronously on the main thread",
+            pushSettingsCalledOnMain.get(),
+        )
     }
 }

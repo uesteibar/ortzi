@@ -1334,4 +1334,54 @@ mod tests {
             json!({"app": "phone", "active": true, "open": "c_alpha"})
         );
     }
+
+    #[test]
+    fn presence_reporting_never_waits_on_slow_daemon() {
+        use std::net::TcpListener as StdTcpListener;
+        use std::sync::atomic::{AtomicBool, Ordering};
+        use std::time::Instant;
+
+        // Stand-in daemon that accepts connections and never replies.
+        let listener = StdTcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = format!("http://{}", listener.local_addr().unwrap());
+        let accepted = Arc::new(AtomicBool::new(false));
+        let accepted_c = accepted.clone();
+        let _server = std::thread::spawn(move || {
+            let mut held = Vec::new();
+            for stream in listener.incoming().flatten() {
+                accepted_c.store(true, Ordering::SeqCst);
+                held.push(stream);
+                if held.len() >= 4 {
+                    break;
+                }
+            }
+            std::thread::sleep(Duration::from_secs(2));
+        });
+
+        let clock = Arc::new(ManualClock::new(1_000_000));
+        let controller = PushController::new(false, clock, Some(PushAuth::Token("tok".into())));
+        controller.configure(Some(addr), "dev-slow".into(), PushApp::Phone);
+
+        let start = Instant::now();
+        controller.report_front(true);
+        controller.report_input();
+        controller.report_open(Some("c_alpha".into()));
+        controller.report_front(false);
+        let elapsed = start.elapsed();
+
+        assert!(
+            elapsed < Duration::from_millis(200),
+            "presence calls must not wait on a slow daemon, took {elapsed:?}"
+        );
+
+        // Background worker still connects to the daemon asynchronously.
+        let deadline = Instant::now() + Duration::from_secs(2);
+        while !accepted.load(Ordering::SeqCst) && Instant::now() < deadline {
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        assert!(
+            accepted.load(Ordering::SeqCst),
+            "background worker should still attempt presence HTTP delivery"
+        );
+    }
 }

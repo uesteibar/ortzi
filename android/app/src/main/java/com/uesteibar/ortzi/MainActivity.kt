@@ -43,7 +43,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.focusProperties
+import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.testTag
@@ -318,14 +320,16 @@ fun OrtziRoot(state: OrtziState) {
                 awaitPointerEventScope {
                     while (true) {
                         val event = awaitPointerEvent(PointerEventPass.Initial)
-                        if (event.changes.any { it.pressed }) {
+                        if (event.changes.any { it.pressed && !it.previousPressed }) {
                             state.onUserInput()
                         }
                     }
                 }
             }
             .onPreviewKeyEvent {
-                state.onUserInput()
+                if (it.type == KeyEventType.KeyDown) {
+                    state.onUserInput()
+                }
                 false
             },
     ) {

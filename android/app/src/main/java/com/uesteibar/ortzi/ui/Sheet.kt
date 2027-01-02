@@ -8,7 +8,9 @@ import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
@@ -38,14 +40,16 @@ internal fun OrtziSheet(onDismiss: () -> Unit, content: @Composable ColumnScope.
                         awaitPointerEventScope {
                             while (true) {
                                 val event = awaitPointerEvent(PointerEventPass.Initial)
-                                if (event.changes.any { it.pressed }) {
+                                if (event.changes.any { it.pressed && !it.previousPressed }) {
                                     state.onUserInput()
                                 }
                             }
                         }
                     }
                     .onPreviewKeyEvent {
-                        state.onUserInput()
+                        if (it.type == KeyEventType.KeyDown) {
+                            state.onUserInput()
+                        }
                         false
                     }
             },
