@@ -17,6 +17,7 @@ mod gateway;
 mod handle;
 mod held;
 pub mod keep;
+pub mod locked;
 mod marks;
 mod math;
 mod notices;

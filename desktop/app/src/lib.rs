@@ -127,6 +127,7 @@ fn commands<R: Runtime>(builder: Builder<R>) -> Builder<R> {
         files::open_file,
         files::save_file,
         files::media_file,
+        files::widget_page,
         notifications::notification_permission,
         notifications::notification_request_permission,
         notifications::notification_show,
@@ -297,7 +298,7 @@ mod tests {
         }
 
         fn with(slow: Slow, marks: bool) -> Self {
-            let app = commands(mock_builder())
+            let app = commands(crate::files::add(mock_builder()))
                 .build(mock_context(noop_assets()))
                 .unwrap();
             let vault = Vault::new(folder(), Box::new(Fake::working()));
@@ -383,6 +384,36 @@ mod tests {
                 .and_then(|call| call.run(&core))
                 .map_err(|error| serde_json::to_value(error).unwrap())
         }
+    }
+
+    /// A frame of a bot's page has the origin of the app's `widget` protocol, which Tauri counts
+    /// as the app's own. What keeps it out is the key that Tauri gives the main frame only: a
+    /// call without it is dropped, unanswered.
+    #[test]
+    fn a_call_from_a_widgets_frame_without_the_apps_key_is_dropped() {
+        let window = Window::demo();
+        let from_a_frame = |key: &str| {
+            let mut request = Window::request("session_status", json!({}));
+            request.url = "widget://localhost/0a1b".parse().unwrap();
+            request.invoke_key = key.into();
+            let webview = window.webview.clone();
+            let (sent, answered) = channel();
+            // The test's own receiver panics when the call is dropped unanswered.
+            std::thread::spawn(move || {
+                let _ = sent.send(
+                    get_ipc_response(&webview, request)
+                        .map(drop)
+                        .map_err(|e| e.to_string()),
+                );
+            });
+            answered.recv_timeout(Duration::from_secs(2))
+        };
+        assert_eq!(
+            from_a_frame("a-guess"),
+            Err(std::sync::mpsc::RecvTimeoutError::Disconnected)
+        );
+        // With the key, the same call would be the app's own: the key is what keeps it out.
+        assert_eq!(from_a_frame(INVOKE_KEY), Ok(Ok(())));
     }
 
     #[test]

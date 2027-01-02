@@ -6,7 +6,8 @@ use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use ortzi_core::keep::{self, FileOf, Kept, Played};
+use ortzi_core::keep::{self, FileOf, Kept, Played, Widgets};
+use ortzi_core::locked::WidgetTheme;
 use ortzi_core::{OrtziCore, OrtziError};
 use tauri::http::{Request, Response, StatusCode, header};
 use tauri::path::PathResolver;
@@ -21,6 +22,11 @@ const PLAYED: &str = "played";
 /// The app's own protocol, by which a player asks for the bytes of a file that plays. Only the
 /// window's content policy lets a player use it.
 const MEDIA: &str = "media";
+/// The app's own protocol that serves a bot's HTML, locked, at an origin of its own. Only the
+/// window's content policy lets a frame load it.
+pub const WIDGET: &str = "widget";
+/// The locked pages, in that folder.
+const WIDGETS: &str = "widgets";
 
 const NOT_CONNECTED: &str = "Not connected";
 const NOT_THERE: &str = "It is not in this chat";
@@ -34,6 +40,7 @@ type Act = dyn Fn(&Path) -> io::Result<()> + Send + Sync;
 pub struct Files {
     kept: Kept,
     played: Played,
+    widgets: Widgets,
     downloads: PathBuf,
     /// Marks a file as one from outside, so that the system looks at it before it runs.
     mark: Box<Act>,
@@ -62,6 +69,7 @@ impl Files {
     ) -> Self {
         Self {
             played: Played::new(cache.join(PLAYED)),
+            widgets: Widgets::new(cache.join(WIDGETS)),
             kept: Kept::new(cache),
             downloads,
             mark: Box::new(mark),
@@ -203,12 +211,79 @@ pub async fn media_file<R: Runtime>(
     })
 }
 
-/// Adds the protocol by which a player asks for a piece of a file that plays.
-pub fn add<R: Runtime>(builder: Builder<R>) -> Builder<R> {
-    builder.register_asynchronous_uri_scheme_protocol(MEDIA, |context, request, responder| {
-        let app = context.app_handle().clone();
-        std::thread::spawn(move || responder.respond(answer(&app.state::<Files>(), &request)));
+/// Where a frame loads a bot's HTML: the file got anew and locked, with the hosts that he allowed
+/// for it. With it, a digest of the file: the same digest, the same file.
+#[derive(serde::Serialize)]
+pub struct WidgetAddress {
+    url: String,
+    digest: String,
+}
+
+#[tauri::command]
+pub async fn widget_page<R: Runtime>(
+    app: AppHandle<R>,
+    conversation_id: String,
+    item_id: String,
+    file_id: String,
+    theme: WidgetTheme,
+    allowed: Vec<String>,
+) -> Result<WidgetAddress, String> {
+    let of = FileOf {
+        conversation_id,
+        item_id,
+        file_id,
+    };
+    let (sender, got) = std::sync::mpsc::channel();
+    off_main(app, move |files, core| {
+        let shown = files
+            .widgets
+            .get(core, &of, theme, allowed)
+            .map_err(in_words)?;
+        let _ = sender.send(shown);
+        Ok(())
     })
+    .await?;
+    let shown = got.recv().map_err(|error| error.to_string())?;
+    Ok(WidgetAddress {
+        url: match cfg!(windows) {
+            true => format!("http://{WIDGET}.localhost/{}", shown.token),
+            false => format!("{WIDGET}://localhost/{}", shown.token),
+        },
+        digest: shown.digest,
+    })
+}
+
+/// Adds the protocol by which a player asks for a piece of a file that plays, and the one that
+/// serves a locked page.
+pub fn add<R: Runtime>(builder: Builder<R>) -> Builder<R> {
+    builder
+        .register_asynchronous_uri_scheme_protocol(MEDIA, |context, request, responder| {
+            let app = context.app_handle().clone();
+            std::thread::spawn(move || responder.respond(answer(&app.state::<Files>(), &request)));
+        })
+        .register_uri_scheme_protocol(WIDGET, |context, request| {
+            widget(&context.app_handle().state::<Files>(), &request)
+        })
+}
+
+/// A locked page, with the headers that lock it.
+fn widget(files: &Files, request: &Request<Vec<u8>>) -> Response<Vec<u8>> {
+    let token = request.uri().path().trim_start_matches('/');
+    let Some(page) = files.widgets.page(token) else {
+        let mut none = Response::new(Vec::new());
+        *none.status_mut() = StatusCode::NOT_FOUND;
+        return none;
+    };
+    Response::builder()
+        .header(header::CONTENT_TYPE, "text/html; charset=utf-8")
+        .header(header::CONTENT_SECURITY_POLICY, &page.policy)
+        .header("Permissions-Policy", &page.permissions)
+        .header(header::X_CONTENT_TYPE_OPTIONS, "nosniff")
+        .header(header::REFERRER_POLICY, "no-referrer")
+        .header(header::CACHE_CONTROL, "no-store")
+        .header("X-DNS-Prefetch-Control", "off")
+        .body(page.html.clone().into_bytes())
+        .unwrap_or_else(|_| Response::new(Vec::new()))
 }
 
 /// A piece of a file that plays, as the `Range` of the request asks for it.
@@ -316,6 +391,94 @@ mod tests {
             };
             self.acts.try_iter().map(named).collect()
         }
+    }
+
+    /// The demo's chat with a widget.
+    const SHAPED: &str = "s_ortzi_shape";
+
+    fn theme() -> Value {
+        json!({"foreground": "#111", "mutedForeground": "#666", "accent": "#35c", "border": "#ddd",
+            "card": "#fff", "font": "Inter, sans-serif", "dark": false})
+    }
+
+    /// What the window names the first widget of the chat by.
+    fn widget_of(window: &Window) -> Value {
+        let started = Instant::now();
+        loop {
+            let read = json!({"method": "conversation", "params": {"conversationId": SHAPED}});
+            let items = window.call(&read).unwrap()["items"].clone();
+            let found = items.as_array().unwrap().iter().find_map(|item| {
+                let parts = item["body"]["parts"].as_array()?;
+                let widget = parts.iter().find(|part| part["type"] == "widget")?;
+                Some(json!({"conversationId": SHAPED, "itemId": item["id"],
+                    "fileId": widget["file"]["id"]}))
+            });
+            if let Some(of) = found {
+                return of;
+            }
+            assert!(started.elapsed() < PATIENCE, "no widget");
+            std::thread::sleep(Duration::from_millis(20));
+        }
+    }
+
+    #[test]
+    fn a_bots_html_is_served_locked_at_an_address_without_a_path() {
+        let window = Window::demo();
+        let mut asked = widget_of(&window);
+        asked["theme"] = theme();
+        asked["allowed"] = json!(["cdn.jsdelivr.net", "*", "evil.example; script-src *"]);
+        let shown = window.invoke("widget_page", asked.clone()).unwrap();
+        let url = shown["url"].as_str().unwrap();
+        assert!(url.starts_with("widget://localhost/"), "{url}");
+        let request = Request::builder().uri(url).body(Vec::new()).unwrap();
+        let page = widget(&window.app.state::<Files>(), &request);
+        assert_eq!(page.status(), StatusCode::OK);
+        let policy = page.headers()[header::CONTENT_SECURITY_POLICY]
+            .to_str()
+            .unwrap();
+        assert!(policy.starts_with("default-src 'none';"), "{policy}");
+        assert!(
+            policy.contains("connect-src https://cdn.jsdelivr.net;"),
+            "{policy}"
+        );
+        assert!(policy.ends_with("sandbox allow-scripts"), "{policy}");
+        assert!(
+            !policy.contains('*') && !policy.contains("evil"),
+            "{policy}"
+        );
+        assert!(
+            page.headers()["permissions-policy"]
+                .to_str()
+                .unwrap()
+                .contains("camera=()")
+        );
+        let html = String::from_utf8(page.body().clone()).unwrap();
+        assert!(html.contains("--accent:#35c") && html.contains("Runs per day"));
+
+        // Asked again, the file is got again: a new address, the same digest.
+        let again = window.invoke("widget_page", asked).unwrap();
+        assert_ne!(again["url"], shown["url"]);
+        assert_eq!(again["digest"], shown["digest"]);
+        let gone = Request::builder()
+            .uri("widget://localhost/0123")
+            .body(Vec::new())
+            .unwrap();
+        assert_eq!(
+            widget(&window.app.state::<Files>(), &gone).status(),
+            StatusCode::NOT_FOUND
+        );
+    }
+
+    #[test]
+    fn what_is_not_a_page_is_not_served_as_one() {
+        let window = Window::demo();
+        let mut asked = window.file("monday-load.pdf");
+        asked["theme"] = theme();
+        asked["allowed"] = json!([]);
+        assert_eq!(
+            window.invoke("widget_page", asked),
+            Err(json!("It is not a page"))
+        );
     }
 
     #[test]

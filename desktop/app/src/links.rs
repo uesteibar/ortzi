@@ -6,6 +6,8 @@ use std::io;
 use tauri::plugin::{self, TauriPlugin};
 use tauri::{Manager, Runtime, State, Url};
 
+use crate::files;
+
 const NOT_A_WEB_PAGE: &str = "Only web pages open from a reply";
 /// The scheme of the app's own pages.
 const APP_SCHEME: &str = "tauri";
@@ -46,9 +48,17 @@ pub fn stay_in_the_app<R: Runtime>() -> TauriPlugin<R> {
 }
 
 /// `dev` is the address of the UI's development server, while the app runs from it.
+/// The app's own pages, and a bot's locked page in its frame. A frame that would go elsewhere,
+/// as a script of a widget may ask, stays where it is.
 fn is_own_page(url: &Url, dev: Option<&Url>) -> bool {
-    url.scheme() == APP_SCHEME || dev.is_some_and(|dev| dev.origin() == url.origin())
+    let widget = match cfg!(windows) {
+        true => url.scheme() == "http" && url.host_str() == Some(WIDGET_HOST),
+        false => url.scheme() == files::WIDGET,
+    };
+    url.scheme() == APP_SCHEME || widget || dev.is_some_and(|dev| dev.origin() == url.origin())
 }
+
+const WIDGET_HOST: &str = "widget.localhost";
 
 #[cfg(test)]
 mod tests {
@@ -72,5 +82,17 @@ mod tests {
             assert!(!is_own_page(&url(elsewhere), None), "{elsewhere}");
         }
         assert!(!is_own_page(&url("https://example.com/"), Some(&dev)));
+    }
+
+    #[test]
+    fn a_widget_loads_in_its_frame_and_goes_nowhere_else() {
+        assert!(is_own_page(&url("widget://localhost/0a1b"), None));
+        for elsewhere in [
+            "https://widget.example/",
+            "http://evil.example/?x=1",
+            "media://localhost/1",
+        ] {
+            assert!(!is_own_page(&url(elsewhere), None), "{elsewhere}");
+        }
     }
 }
