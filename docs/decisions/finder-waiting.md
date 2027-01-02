@@ -11,3 +11,6 @@ its row, and an unread session that was not among the five "Recent" did not show
   clears the mark when he leaves the chat, and its row in the sidebar keeps the sign until then.
 - With a query nothing changes. The place picker does not change.
 - The core decides it (`search` in `core/src/project.rs`), so both apps show the same.
+- On the phone the list is at its top when the group matters: with a query and again without one,
+  and when the group comes while he looks at the top. A lazy list would else keep its place on a
+  row and put the group above it.
