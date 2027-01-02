@@ -99,6 +99,8 @@ internal interface CoreClient : PictureSource {
     /** A message that did not go: it goes again, goes away, or goes back into the composer. */
     fun retry(conversationId: String, itemId: String)
     fun discard(conversationId: String, itemId: String)
+    /** What a widget of a reply asks the bot, in a turn with no bubble. */
+    fun widgetSend(conversationId: String, itemId: String, text: String)
     fun takeBack(conversationId: String, itemId: String, filesInComposer: UInt): TakenBack
 
     fun queue(conversationId: String, text: String)
@@ -205,6 +207,8 @@ internal class RealCoreClient(
 
     override fun retry(conversationId: String, itemId: String) = raw.retry(conversationId, itemId)
     override fun discard(conversationId: String, itemId: String) = raw.discard(conversationId, itemId)
+    override fun widgetSend(conversationId: String, itemId: String, text: String) =
+        raw.widgetSend(conversationId, itemId, text)
     override fun takeBack(conversationId: String, itemId: String, filesInComposer: UInt): TakenBack =
         raw.takeBack(conversationId, itemId, filesInComposer)
 

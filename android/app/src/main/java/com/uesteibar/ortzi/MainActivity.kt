@@ -58,6 +58,7 @@ import com.uesteibar.ortzi.theme.OrtziColors
 import com.uesteibar.ortzi.theme.OrtziMotion
 import com.uesteibar.ortzi.theme.OrtziTheme
 import com.uesteibar.ortzi.theme.OrtziWeights
+import com.uesteibar.ortzi.ui.PageViewer
 import com.uesteibar.ortzi.ui.snackLook
 import com.uesteibar.ortzi.ui.InAndOut
 import com.uesteibar.ortzi.ui.AllSessionsScreen
@@ -433,6 +434,10 @@ fun OrtziRoot(state: OrtziState) {
                     onClose = { state.viewed = null },
                 )
             }
+        }
+
+        state.paged?.let { shown ->
+            PageViewer(shown = shown, widgets = state.widgets, files = state.files, onClose = { state.paged = null })
         }
 
         val bottomOffset = when (currentScreen) {

@@ -122,6 +122,7 @@ names of the files in their place. Copy, read aloud and the finder take the text
 | `pictures { pictures: FileRef[] }` | one picture, or several with nothing between them. Without `image` one is on its way: hold its place |
 | `file { file: FileRef }` | a chip, or a player for a video or a sound that the shell plays |
 | `unloaded { id, label, reason, loads }` | a picture that is not there: of the web, or one that failed. `showPicture` reads it |
+| `widget { file: FileRef, reads }` | a bot's HTML on a `::preview` line, once the reply is whole and when it runs (2 MiB at most, not gone). `reads` changes when a turn ends: the shell gets the file again, and shows it again only if it changed |
 
 A `textAppended` adds its text to `markdown` **and** to the last part, if that is `markdown`.
 
@@ -172,6 +173,34 @@ cannot be had.
   file that cannot be marked is not handed over.
 - **Phone:** another app gets the right to read that one file, through the `FileProvider`. Photos
   and Downloads are written through the `MediaStore`, without a permission.
+
+**A bot's HTML** (see `docs/decisions/html-widgets.md`).
+
+- **A page** that the bot opened with `desktop_preview` (`action: "open"`) is an item `page { page: { label, kind } }`, with
+  the id `p:<call>`, where the bot called it: live by `tool.start` of that name or of `tool_call`,
+  from history by the tool row of either, `calls[].arguments` for the bridge. One item a page a turn.
+  `kind` is `html { file }`, `file { file }`, `web { address }` or `local { address }` (`localhost`,
+  `127.*`, `::1`, `0.0.0.0`). Its file is got as any file of the item. The step stays in the steps.
+- **`widgetSend(conversationId, itemId, text)`** asks the bot what a widget of that reply asks: a
+  `prompt.submit` with `display_kind: "hidden"`, in a turn that shows no bubble. Refused with the
+  words of why when the item has no widget, the text is empty or over 500 characters, one came less
+  than a second before, or the chat is not idle (a turn, a request, a queue, a held message). The
+  gateway does not run hidden text as a command. From history a hidden turn is an assistant row after
+  the last assistant row of a turn with a gap in the row ids, where its user row was; its reply has
+  the id `a:h:<row>` there and `a:h:<submission>` in the client that asked.
+- **`lockedPage(html, theme, allowed)`** gives `{ html, policy, permissions }`: the page with a head
+  that sets the theme, `hermes.send`, `data-hermes-send` and the door, and the values of the
+  `Content-Security-Policy` and `Permissions-Policy` headers to serve it with. Nothing loads but the
+  `https` addresses of the hosts in `allowed` (`isHost` says which may be). The shell serves it at an
+  origin of its own, and reads its door: `{ortzi:"size",height}`, `{ortzi:"send",id,text}` (answer
+  `{ortzi:"sent",id,ok,error}`), `{ortzi:"blocked",host,secure}`, and in a frame of the Mac
+  `{ortzi:"link",href}`. In Rust, `keep::Widgets` gets the file anew, at most 2 MiB, and names the
+  locked page by a random token, with a digest of the file.
+- **Mac:** the command `widget_page` (the item's file, `theme`, `allowed`) gives `{url, digest}`, an
+  address of the app's protocol `widget://localhost/<token>` (WebView2
+  `http://widget.localhost/<token>`), served with both headers. The window's content policy gains
+  only `frame-src widget: http://widget.localhost`. **Phone:** the web view answers its own origin
+  `https://widget.ortzi.invalid` with the page and both headers.
 
 ## Pictures
 
@@ -745,9 +774,11 @@ It refuses a browser whose page is not of this machine (`Origin` other than `loc
 every change, and snapshots and patches only for the conversations it opened (`createSession`
 opens one). A response and the pushes it caused are not ordered against each other.
 
-The bridge has two calls of its own for a page, in place of the commands of the desktop app:
+The bridge has calls of its own for a page, in place of the commands of the desktop app:
 `openFile` and `saveFile`, with the conversation, the item and the file. Nothing opens: both put
 the file in the folder of `serve --files <folder>`, or in one among the temporary ones.
+`mediaFile` gives `{url}` of a file that plays, and `widgetPage` (with `theme` and `allowed`) gives
+`{url, digest}` of a bot's locked HTML, both on a second local port.
 
 The method names and parameters are the table above (`core/bindings/ts/Call.ts`). The pushes are
 `core/bindings/ts/Push.ts`. A Tauri shell can use the same two types from the crate

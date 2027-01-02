@@ -305,7 +305,7 @@ When the model fails, one quiet line says so and why (decided by the owner).
 
 ## Files and pictures in a message
 
-What a bot says holds its pictures and files where the bot put them. The path is never seen: where a sentence names a file it says the name, and the file stands under that paragraph. It is the same in a reply, a message from another bot, the answer to a command and what a subagent found. A video and a sound play in the chat; nothing else runs or is previewed there (decisions: `docs/decisions/media-play.md`).
+What a bot says holds its pictures and files where the bot put them. The path is never seen: where a sentence names a file it says the name, and the file stands under that paragraph. It is the same in a reply, a message from another bot, the answer to a command and what a subagent found. A video and a sound play in the chat, and so does a bot's HTML widget (below); nothing else runs or is previewed there (decisions: `docs/decisions/media-play.md`).
 
 - **One picture** stands alone with a hairline edge, in its own proportions and never larger than it is. Mac: 480 px wide and 360 px high at most. Phone: as wide as the text and 360 dp high at most. A very narrow or flat one is cut, so that 40 stay of its short side.
 - **Several pictures in a row.** Mac: 150 px high, side by side, and they wrap. Phone: one row, 190 dp high, that moves sideways and goes to both edges of the screen.
@@ -331,6 +331,20 @@ What a bot says holds its pictures and files where the bot put them. The path is
 
 - **Mac:** Save and the close control are at the top right, and arrows stand at both sides. ← and → move, a press switches between all of it and large (its own size, or half as large again when it fits already), about the point that he pressed. Esc closes it before it does anything else, Tab stays inside, and the focus goes back to the picture. The window buttons stay in sight, and the strip at the top drags the window.
 - **Phone:** two fingers zoom, up to the picture's own pixels or four times; two taps switch between all of it and 2.5 times. A swipe goes to the next picture, and while it is large it moves the picture. Back, the close control and a drag down close it. Dots say the place, up to 12 pictures. Save puts it in Photos ("Saved to Photos") and Share hands it to another app.
+
+## A bot's HTML
+
+A bot shows HTML in two ways, and both run locked (decisions: `docs/decisions/html-widgets.md`).
+
+- **A widget** is an HTML file on a line `::preview{file="…"}`. It runs where the file stands in the reply, once the reply is whole: flush, with no box or edge of Ortzi's, as wide as the text and 960 px (dp) at most. Its height follows its content, between 120 and 1200. Before it comes, its place is empty and as high as it was last. It gets the chat's ink, grey, hairline and Sunk as `--foreground`, `--muted-foreground`, `--border`, `--card` (`--accent` is Ink 2), the font's name, no margin and a clear ground. While the reply streams, over 2 MB, gone or unreadable, it is a file chip.
+  - When a turn ends, a widget whose file changed shows the new one in its place. The chat does not move.
+  - Its buttons may ask the bot (`hermes.send`, `data-hermes-send`): the bot answers as any reply, and there is no bubble of his. Only right after his press in that widget, 500 characters at most, one a second, and only when the chat is idle. Otherwise one quiet grey line under the widget says why ("Press a button in it to ask", "The bot is busy. Ask again when it is done").
+  - **What wants the internet** loads nothing, and a quiet grey line says so: "Needs cdn.example.net · Allow", with Allow underlined in ink. Allow holds for that file and host until Ortzi starts again, for `https` only; a host of plain `http` says "not https" and has no Allow.
+  - A link that he presses opens in the system's browser. A script opens nothing.
+  - **Phone:** at most 3 widgets run at once. Another one keeps its place and height until one goes out of sight. A drag up or down in a widget moves the chat.
+- **A page** that the bot opened (`desktop_preview`) is a file chip where it opened it, live and from history: the window icon, its label or the file's name, "Page" in small grey text, and the save icon. It opened twice in one turn is one chip. The step stays in the steps. Nothing opens by itself.
+  - A press opens an HTML page over the whole window on the tray grey, locked as a widget, on a white sheet with a hairline and 14 px corners, 900 px wide at most. Its name and "Page" stand at the top left; Save (the word on the Mac) and the close control at the top right. Mac: Esc closes it, and the focus goes back to the chip. Phone: full screen; Back and the close control close it.
+  - Another file is an ordinary file chip. A web address is a chip with the globe icon and its host, and opens in the system's browser. A `localhost` address has the globe icon and "On the gateway's machine", and takes no press.
 
 ## Replies
 

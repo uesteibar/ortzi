@@ -36,7 +36,9 @@
     const at = event.target && event.target.closest ? event.target : null;
     const asks = at && at.closest("[data-hermes-send]");
     if (asks) { event.preventDefault(); send(asks.getAttribute("data-hermes-send") || ""); return; }
-    const link = at && at.closest("a[href]");
+    // In a frame, a link that he presses goes to the window, which opens it outside. A web view
+    // of its own (the phone) sees the press itself, and the link goes on.
+    const link = !host && at && at.closest("a[href]");
     if (link && /^https?:/i.test(link.href)) { event.preventDefault(); post({ ortzi: "link", href: link.href }); }
   }, true);
   document.addEventListener("securitypolicyviolation", (event) => {
