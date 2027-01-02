@@ -125,10 +125,13 @@ def plan(messages):
         return {"chunks": [], "delay": 0.0, "tool": ("browser_exec", {"code": code})}
     if kind == "delegate":
         # Sub-agents: `GOAL | SECONDS`, more of them parted by `||`. `fail` for the seconds makes one fail.
+        # A third part is what that one says before its seconds.
         tasks = []
         for part in rest.split("||"):
-            goal, seconds = [piece.strip() for piece in part.split("|")]
-            script = "[[fail]]" if seconds == "fail" else f"[[tool {float(seconds):g}]] [[say Checked. {goal}.]]"
+            goal, seconds, *first = [piece.strip() for piece in part.split("|")]
+            said = "".join(f" | {words}" for words in first)
+            script = ("[[fail]]" if seconds == "fail"
+                      else f"[[tool {float(seconds):g}{said}]] [[say Checked. {goal}.]]")
             tasks.append({"goal": goal, "context": script})
         return {"chunks": [], "delay": 0.0, "tool": ("delegate_task", {"tasks": tasks})}
     if kind == "together":

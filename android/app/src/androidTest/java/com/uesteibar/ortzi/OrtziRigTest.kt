@@ -1,6 +1,10 @@
 package com.uesteibar.ortzi
 
+import android.view.ViewTreeObserver
+import androidx.compose.ui.platform.ViewRootForTest
 import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getAllSemanticsNodes
+import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
@@ -299,18 +303,22 @@ class OrtziRigTest {
         rule.onNodeWithTag("composer_input").performTextInput(prompt)
         Espresso.closeSoftKeyboard()
 
-        var sawStatusLine = false
         val appState = (rule.activity.application as OrtziApp).ortziState
+        // The status line lives for a fraction of a second, and a read through the rule waits until
+        // Compose is idle, which can be after the turn. So look for it in every frame that is drawn.
+        var sawStatusLine = false
+        val root = rule.onNodeWithTag("composer_action").fetchSemanticsNode().root as ViewRootForTest
+        val look = ViewTreeObserver.OnPreDrawListener {
+            sawStatusLine = sawStatusLine || root.semanticsOwner
+                .getAllSemanticsNodes(mergingEnabled = false)
+                .any { it.config.getOrNull(SemanticsProperties.TestTag) == "status_line" }
+            true
+        }
+        rule.runOnUiThread { root.view.viewTreeObserver.addOnPreDrawListener(look) }
         rule.onNodeWithTag("composer_action").performClick()
 
-        // Check status line immediately and during turn execution
         waitUntilOrExplain(45_000, "reply 'Hello from the rig.' and status line cleared") {
             val conv = appState.conversation
-            if (conv?.status != null ||
-                rule.onAllNodes(hasTestTag("status_line")).fetchSemanticsNodes().isNotEmpty()
-            ) {
-                sawStatusLine = true
-            }
             val replyItem = conv?.items?.lastOrNull { item ->
                 val b = item.body
                 b is ItemBody.Reply && !b.streaming && b.markdown.contains("Hello from the rig.")
@@ -324,6 +332,7 @@ class OrtziRigTest {
         }
         rule.onNodeWithText(prompt).assertIsDisplayed()
         rule.onNodeWithText("Hello from the rig.").assertIsDisplayed()
+        rule.runOnUiThread { root.view.viewTreeObserver.removeOnPreDrawListener(look) }
         assertTrue("Expected status line during the turn", sawStatusLine)
 
         // Return home
