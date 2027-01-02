@@ -13,6 +13,7 @@
 - **What went out before the loss is never sent again.** A message whose answer was lost says "Not sent" until the transcript shows that it arrived, as before.
 - **The mark "read" of a conversation that runs is not kept over a loss.** The conversation is open, and is marked again when its turn ends.
 - **A refused token or password ends the gap at once.** Waiting does not make it right.
+- **A lost connection is "Offline" after the gap, also while a try hangs.** A gateway that takes a connection and says nothing gave "Connecting…" with no button for the 30 s of the try. Before the first list of a run it stays "Connecting…": nothing was lost yet. The reason is "Connection lost" until a try has failed.
 - **Known limit:** a sign-in with a password that hangs holds up the tries beside it. A `wake` drops it.
 
 ## The shells

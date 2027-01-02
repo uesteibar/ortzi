@@ -681,6 +681,21 @@ fn what_he_sends_after_a_pause_at_the_start_waits_for_the_roster() {
 }
 
 #[test]
+fn a_start_whose_first_try_hangs_goes_on_saying_connecting() {
+    let folder = Folder::new();
+    let gateway = FakeGateway::start(full());
+    a_run(&gateway, &folder, all_of_it);
+    set(&gateway, |state| state.hole = true);
+    let harness = start_with(&gateway.url, TOKEN, folder.path(), FAST);
+
+    wait_for("connecting", || {
+        connection(&harness.roster()) == ConnectionState::Connecting
+    });
+    let said = harness.roster().connection.expect("a connection");
+    assert_eq!(said.retry, None);
+}
+
+#[test]
 fn a_wake_over_a_kept_roster_that_is_offline_tries_as_a_return_does() {
     let folder = Folder::new();
     let gateway = FakeGateway::start(full());
