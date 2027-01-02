@@ -133,7 +133,8 @@ cannot be had.
 
 - **What is a file:** `MEDIA:` with an absolute path or one under `~/`, the line
   `::preview{file="…"}`, and a Markdown link or picture whose address is such a path or
-  `file:///…` (its words stay in the sentence). Not in code and not in a quotation. What does not
+  `file:///…` and ends in an ending that files have (its words stay in the sentence):
+  `[settings](/settings)` is a route of a web app, and stays text. Not in code and not in a quotation. What does not
   read as one stays as text. While a reply streams, no half path shows.
 - **Hints for another app:** `[[audio_as_voice]]` and `[[as_document]]` are in no words and no
   part, also not by halves while a reply streams. In code they stay.

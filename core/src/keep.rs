@@ -5,8 +5,8 @@ use std::collections::HashMap;
 use std::fs::{self, File};
 use std::io::{self, Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
-use std::sync::Mutex;
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, Mutex};
 
 use ring::rand::{SecureRandom, SystemRandom};
 
@@ -135,14 +135,16 @@ impl Kept {
 /// by a token that says nothing of it. The page asks for its bytes by the token, a piece at a time.
 pub struct Played {
     kept: Kept,
-    /// By the file of a message: its token, where it is, and its type.
-    got: Mutex<HashMap<(String, String, String), Got>>,
+    /// By the file of a message. An entry and its token come with the first ask, and stay.
+    got: Mutex<HashMap<(String, String, String), Arc<Got>>>,
 }
 
 struct Got {
     token: String,
-    path: PathBuf,
-    mime_type: String,
+    /// Held while the file is got: a second ask waits for the first.
+    getting: Mutex<()>,
+    /// Where it is, and its type, once it is got.
+    file: Mutex<Option<(PathBuf, String)>>,
 }
 
 impl Played {
@@ -153,36 +155,45 @@ impl Played {
         }
     }
 
-    /// Gets a file of a message, once, and gives its token.
+    /// Gets a file of a message, once, and gives its token: one token for one file, however
+    /// many ask at once.
     pub fn get(&self, core: &OrtziCore, of: &FileOf) -> Result<String, OrtziError> {
         let key = (
             of.conversation_id.clone(),
             of.item_id.clone(),
             of.file_id.clone(),
         );
-        if let Some(got) = self.got.lock().expect("the played files").get(&key)
-            && got.path.exists()
-        {
+        let got = {
+            let mut all = self.got.lock().expect("the played files");
+            match all.get(&key) {
+                Some(got) => got.clone(),
+                None => {
+                    let got = Arc::new(Got {
+                        token: token().ok_or_else(|| refused(NOT_WRITTEN))?,
+                        getting: Mutex::default(),
+                        file: Mutex::default(),
+                    });
+                    all.insert(key, got.clone());
+                    got
+                }
+            }
+        };
+        let _getting = got.getting.lock().expect("a played file");
+        let here = got.file.lock().expect("a played file").clone();
+        if here.is_some_and(|(path, _)| path.exists()) {
             return Ok(got.token.clone());
         }
         let mime_type = file(core, of)?.mime_type;
         let path = self.kept.get(core, of)?;
-        let token = token().ok_or_else(|| refused(NOT_WRITTEN))?;
-        let mut got = self.got.lock().expect("the played files");
-        let known = Got {
-            token: token.clone(),
-            path,
-            mime_type,
-        };
-        got.insert(key, known);
-        Ok(token)
+        *got.file.lock().expect("a played file") = Some((path, mime_type));
+        Ok(got.token.clone())
     }
 
     /// Where the file of a token is, and its type.
     pub fn file(&self, token: &str) -> Option<(PathBuf, String)> {
-        let got = self.got.lock().expect("the played files");
-        let got = got.values().find(|got| got.token == token)?;
-        Some((got.path.clone(), got.mime_type.clone()))
+        let all = self.got.lock().expect("the played files");
+        let got = all.values().find(|got| got.token == token)?;
+        got.file.lock().expect("a played file").clone()
     }
 }
 

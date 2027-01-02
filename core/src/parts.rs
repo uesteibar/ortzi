@@ -479,7 +479,9 @@ fn linked(at: usize, rest: &str, open: bool) -> Step {
         .iter()
         .find_map(|tag| address.strip_prefix(tag))
         .map(|path| path.trim().to_string())
-        .or_else(|| path_of(address));
+        // A link names a file only with an ending that files have: `/settings` is a route of a
+        // web app.
+        .or_else(|| path_of(address).filter(|path| files::is_known(path)));
     let (source, words, text) = if let Some(path) = path.filter(|path| root_of(path).is_some()) {
         let name = files::shown_name(&path);
         let text = match words.trim() {
@@ -896,6 +898,17 @@ mod tests {
             ],
         ),
         ("[the plan](/w/plan.pdf)", &["file /w/plan.pdf"]),
+        // A route of a web app is not a file: only an address with an ending that files have.
+        (
+            "Open [settings](/settings) or [API](/api/v1/users).",
+            &["text Open [settings](/settings) or [API](/api/v1/users)."],
+        ),
+        (
+            "[home](~/work) and [logs](file:///var/log/app/)",
+            &["text [home](~/work) and [logs](file:///var/log/app/)"],
+        ),
+        // A tag names a file, whatever its ending.
+        ("[the build](MEDIA:/w/build)", &["file /w/build"]),
         ("![plot](/w/plot.png)", &["file /w/plot.png"]),
         (
             "[docs](https://example.com/docs) and [x](//example.com/x)",

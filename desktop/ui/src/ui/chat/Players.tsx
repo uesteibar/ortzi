@@ -3,6 +3,7 @@
 // app's own protocol, at an address that names no path.
 import { ArrowDownToLine, Check, Maximize, Pause, Play } from 'lucide-react';
 import {
+  useCallback,
   useEffect,
   useRef,
   useState,
@@ -37,7 +38,7 @@ function usePlayable(itemId: string, file: FileRef) {
   const [getting, setGetting] = useState(false);
   const [failed, setFailed] = useState<string | null>(null);
   const asked = useRef(false);
-  const get = async () => {
+  const get = useCallback(async () => {
     if (asked.current) return;
     asked.current = true;
     setGetting(true);
@@ -49,7 +50,7 @@ function usePlayable(itemId: string, file: FileRef) {
       asked.current = false;
       setFailed(got.reason);
     }
-  };
+  }, [store, conversationId, itemId, file.id]);
   return { url, getting, failed, get };
 }
 
@@ -154,13 +155,20 @@ export function Video({ itemId, file }: Props) {
   const started = wanted && url !== null;
   const small = file.sizeBytes !== null && file.sizeBytes <= AT_ONCE_BYTES;
 
-  // In sight and small: its first frame and its length at once.
+  // In sight and small: its first frame and its length at once. It asks by itself once: after a
+  // failure only a press asks.
+  const askedAtSight = useRef(false);
   useEffect(() => {
-    if (!small || url || !box.current) return;
-    const seen = new IntersectionObserver(([entry]) => entry?.isIntersecting && void get());
+    if (!small || !box.current) return;
+    const seen = new IntersectionObserver(([entry]) => {
+      if (!entry?.isIntersecting || askedAtSight.current) return;
+      askedAtSight.current = true;
+      seen.disconnect();
+      void get();
+    });
     seen.observe(box.current);
     return () => seen.disconnect();
-  });
+  }, [small, get]);
   useEffect(() => {
     if (wanted && url) void video.current?.play().catch(() => {});
   }, [wanted, url]);

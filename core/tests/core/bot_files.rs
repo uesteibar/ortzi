@@ -10,6 +10,7 @@ use std::time::Duration;
 
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
+use ortzi_core::keep::{FileOf, Played};
 use ortzi_core::{FileRef, Item, ItemBody, OrtziError, Part, Push};
 use serde_json::{Value, json};
 
@@ -396,6 +397,41 @@ fn a_download_that_breaks_off_or_is_stopped_leaves_nothing() {
     // It is still there, and can be tried again.
     gateway.state.lock().unwrap().sending = Sending::Whole;
     get(&harness, &file, folder.at("c")).unwrap();
+}
+
+#[test]
+fn a_file_asked_twice_to_play_at_once_has_one_address() {
+    let mut state = said("MEDIA:/work/run.mp4");
+    put(&mut state, "/work/run.mp4", &vec![7; MEGABYTE]);
+    state.holding.push(DOWNLOAD.into());
+    let gateway = FakeGateway::start(state);
+    let harness = opened(&gateway, CHAT);
+    wait_shown(&harness, &["(run.mp4 1048576)"]);
+    let folder = Folder::new();
+    let played = Arc::new(Played::new(folder.0.clone()));
+    let of = FileOf {
+        conversation_id: CHAT.into(),
+        item_id: last(&harness).id,
+        file_id: files(&harness).remove(0).id,
+    };
+
+    let ask = || {
+        let (core, played, of) = (harness.core.clone(), played.clone(), of.clone());
+        thread::spawn(move || played.get(&core, &of))
+    };
+    let first = ask();
+    wait_for("the first download", || gateway.calls(DOWNLOAD) == 1);
+    let second = ask();
+    thread::sleep(Duration::from_millis(100));
+    gateway.release();
+    let (first, second) = (
+        first.join().unwrap().unwrap(),
+        second.join().unwrap().unwrap(),
+    );
+
+    assert_eq!(first, second);
+    let (path, _) = played.file(&first).expect("the first address answers");
+    assert_eq!(std::fs::read(path).unwrap().len(), MEGABYTE);
 }
 
 #[test]

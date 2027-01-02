@@ -4,16 +4,21 @@ import type { Page } from '@playwright/test';
 import { botRow, expect, test as base } from './harness';
 import { main } from './staged';
 
-/** What the page asked the bridge about files. */
-const test = base.extend<{ asked: { method: string; params: { fileId: string } }[] }>({
+type Asked = { id: number; method: string; params: { fileId: string } };
+
+/** What the page asked the bridge about files; with `mediaFails`, getting a file to play fails. */
+const test = base.extend<{ asked: Asked[]; mediaFails: boolean }>({
   asked: async ({}, use) => use([]),
-  page: async ({ page, core, asked }, use) => {
+  mediaFails: [false, { option: true }],
+  page: async ({ page, core, asked, mediaFails }, use) => {
     await page.routeWebSocket(core, (socket) => {
       const server = socket.connectToServer();
       socket.onMessage((message) => {
-        const call = JSON.parse(String(message)) as (typeof asked)[number];
+        const call = JSON.parse(String(message)) as Asked;
         if (call.method.endsWith('File')) asked.push(call);
-        server.send(message);
+        if (mediaFails && call.method === 'mediaFile')
+          socket.send(JSON.stringify({ id: call.id, error: 'The connection broke off' }));
+        else server.send(message);
       });
     });
     await use(page);
@@ -79,6 +84,27 @@ test('a video in sight shows its length at once, plays in place, seeks, and one 
   // Ortzi goes to the background: it stops.
   await app.evaluate(() => window.dispatchEvent(new Event('blur')));
   expect((await media(app, '.snd audio')).paused).toBe(true);
+});
+
+test.describe('when getting a video fails', () => {
+  test.use({ mediaFails: true });
+
+  test('a small video in sight asks by itself once, and after that only a press asks', async ({
+    app,
+    asked,
+  }) => {
+    await openFiled(app);
+    await video(app).scrollIntoViewIfNeeded();
+    await expect.poll(() => asked.length).toBe(1);
+    // Time for an asking loop to show itself.
+    await app.waitForTimeout(500);
+    expect(asked.map((call) => call.method)).toEqual(['mediaFile']);
+
+    await video(app).getByRole('button', { name: 'Play board-run.mp4' }).click();
+    await expect.poll(() => asked.length).toBe(2);
+    await app.waitForTimeout(500);
+    expect(asked).toHaveLength(2);
+  });
 });
 
 test('a format that does not play here stays a chip, and the hint for another app never shows', async ({

@@ -60,3 +60,8 @@ code, PDF and Office files open in the system's app as before.
 - `[[audio_as_voice]]` and `[[as_document]]` never show, also not by halves while streaming; in
   code they stay. A Markdown link to a file of the gateway (`/abs`, `~/`, `file:///abs`, with `%20`
   read in `file://` only) is a named file under its paragraph, as `MEDIA:` is.
+- A link (not a `MEDIA:` tag) is a file only when its address has an ending that files have (the
+  core's list of known endings, `files::is_known`). `[settings](/settings)` or
+  `[API](/api/v1/users)` is a route of a web app: it stays as the bot wrote it, and never shows as
+  "No longer on the gateway". A tag names a file whatever its ending. `.wmv` joined the known
+  endings (`video/x-ms-wmv`, opened in the system's app), so a bot's WMV is a file.
