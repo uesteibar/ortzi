@@ -44,7 +44,7 @@ class OrtziPlayersTest : BotFilesScreen() {
         rule.onNode(hasContentDescription("Play board-run.mp4")).performClick()
         rule.waitUntil(WAIT_MS) { (timeOn(video) ?: 0) >= 1 }
         shot("phone-video-playing")
-        rule.onNodeWithTag("video_seek").performTouchInput { click(Offset(width * 0.8f, centerY)) }
+        rule.onNodeWithTag("video_seek", useUnmergedTree = true).performTouchInput { click(Offset(width * 0.8f, centerY)) }
         rule.waitUntil(WAIT_MS) { (timeOn(video) ?: 0) >= 3 }
 
         scrollTo(sound)
@@ -55,7 +55,7 @@ class OrtziPlayersTest : BotFilesScreen() {
         rule.waitUntil(WAIT_MS) {
             rule.onAllNodes(hasContentDescription("Play board-run.mp4")).fetchSemanticsNodes().isNotEmpty()
         }
-        rule.onNodeWithTag("sound_seek").performTouchInput { click(Offset(width * 0.9f, centerY)) }
+        rule.onNodeWithTag("sound_seek", useUnmergedTree = true).performTouchInput { click(Offset(width * 0.9f, centerY)) }
         rule.waitUntil(WAIT_MS) { wordsOn(sound).any { it == "0:04" || it == "0:05" } }
 
         rule.onNodeWithTag("transcript_list").performScrollToNode(hasText("Warning"))
