@@ -52,6 +52,20 @@ pub(crate) fn starts_one(text: &str) -> bool {
     text.starts_with(SLASH)
 }
 
+/// `/compress` and its other name.
+const COMPRESS: [&str; 2] = ["/compress", "/compact"];
+/// With one of these it only says what it would do.
+const PREVIEW: [&str; 2] = ["--preview", "--dry-run"];
+
+/// Whether the text is the command that compresses the chat.
+pub(crate) fn compresses(text: &str) -> bool {
+    let mut words = text.split_whitespace();
+    let named = words
+        .next()
+        .is_some_and(|first| COMPRESS.iter().any(|name| first.eq_ignore_ascii_case(name)));
+    named && !words.any(|word| PREVIEW.contains(&word))
+}
+
 /// The quiet line of a command that was answered by itself.
 pub(crate) fn ran(typed: &str, answer: &str) -> ItemBody {
     ItemBody::Ran {

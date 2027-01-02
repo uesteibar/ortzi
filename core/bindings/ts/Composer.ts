@@ -6,6 +6,10 @@ import type { ProviderSign } from "./ProviderSign";
 
 export type Composer = { modelId: string, modelName: string, effort: Effort, turnRunning: boolean, 
 /**
+ * The running turn takes no steer: what he sends waits in the queue.
+ */
+waits: boolean, 
+/**
  * One sentence on the last choice of a model or a level that was not taken, until his next
  * choice or message in this conversation.
  */

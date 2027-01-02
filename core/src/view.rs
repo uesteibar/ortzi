@@ -984,6 +984,9 @@ pub struct Composer {
     pub model_name: String,
     pub effort: Effort,
     pub turn_running: bool,
+    /// The running turn takes no steer: what he sends waits in the queue.
+    #[uniffi(default = false)]
+    pub waits: bool,
     /// One sentence on the last choice of a model or a level that was not taken, until his next
     /// choice or message in this conversation.
     #[uniffi(default = None)]

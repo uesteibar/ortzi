@@ -179,6 +179,39 @@ class OrtziSlashTest : SlashScreen() {
         rule.awaitShown("ran_body_${item.id}")
     }
 
+    @Test
+    fun aCompressIsAQuietLineThatOpensOnlyOnceItIsAnswered() {
+        openById(IDLE)
+        tapField()
+        write("/compress")
+        rule.onNodeWithContentDescription("Send").performClick()
+        fun line() = state.conversation!!.items.firstOrNull { it.body is ItemBody.Ran }
+        rule.waitUntil(5_000) { line() != null }
+        val id = line()!!.id
+
+        rule.awaitShown("ran_toggle_$id")
+        rule.onNodeWithText("Compressing the chat", substring = true, useUnmergedTree = true)
+            .assertIsDisplayed()
+        rule.onNodeWithTag("ran_toggle_$id").performClick()
+        rule.waitForIdle()
+        assertFalse("an empty block opened", rule.shows("ran_body_$id"))
+        val unanswered = bounds("ran_toggle_$id").height
+
+        // What he types meanwhile waits, so Queue is the one way to send it.
+        write("And then?")
+        rule.onNodeWithText("Queue").assertIsDisplayed()
+        rule.onNodeWithContentDescription("Send as a steer").assertDoesNotExist()
+        write("")
+
+        rule.waitUntil(15_000) { (line()?.body as ItemBody.Ran).markdown.isNotEmpty() }
+        rule.waitForIdle()
+        assertEquals("the line is the same item", id, line()!!.id)
+        assertFalse(rule.shows("ran_body_$id"))
+        assertEquals(unanswered, bounds("ran_toggle_$id").height)
+        rule.onNodeWithTag("ran_toggle_$id").performClick()
+        rule.awaitShown("ran_body_$id")
+    }
+
     /** The name and the line of a row, with whether either is cut at its foot. */
     private fun assertNoRowIsCutInHeight() {
         assertTrue("no row", rows().isNotEmpty())

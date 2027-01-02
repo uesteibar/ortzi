@@ -17,7 +17,7 @@ use crate::backend::{
     Attached, Backend, Chunk, Command, Event, Stager, Stopper, Transcriber, Unsent,
 };
 use crate::said::{Hit, Words};
-use crate::slash::Scope;
+use crate::slash::{self, Scope};
 use crate::state::{Conv, World};
 use crate::steps::{STAYS_MS, WRITING};
 use crate::view::{
@@ -42,6 +42,8 @@ const RESETS_IN_MS: i64 = 3 * 60 * 60 * 1_000;
 
 const THINKING_MS: i64 = 500;
 const STEER_MS: i64 = 300;
+/// How long the fixture compresses: long enough to look at it.
+const COMPRESSING_MS: i64 = 5_000;
 const CHUNK_MS: i64 = 80;
 const END_MS: i64 = 300;
 const TASK_MS: i64 = 4_000;
@@ -407,6 +409,20 @@ impl Backend for FixtureBackend {
                         conv.end_turn(now_ms);
                     }
                     self.refuse(world, &conversation_id, item_id, text, attached);
+                    return Vec::new();
+                }
+                if slash::compresses(&text) {
+                    let answered = Event::Ran {
+                        conversation_id: conversation_id.clone(),
+                        item_id,
+                        answer: catalog::COMPRESSED.to_string(),
+                    };
+                    let over_ms = now_ms + COMPRESSING_MS;
+                    self.at(over_ms, &conversation_id, answered);
+                    let ended = Event::TurnEnded {
+                        conversation_id: conversation_id.clone(),
+                    };
+                    self.at(over_ms, &conversation_id, ended);
                     return Vec::new();
                 }
                 if text.split_whitespace().next() == Some(catalog::ANSWERED) {

@@ -7,6 +7,7 @@ use crate::view::{Item, ItemBody, StatusLine, Step};
 
 pub(crate) const WORKING: &str = "Working";
 pub(crate) const WRITING: &str = "Writing the reply";
+const COMPRESSING: &str = "Compressing the chat";
 /// How long the line goes on saying a step that is over, when no other one begins.
 pub(crate) const STAYS_MS: i64 = 3_000;
 
@@ -339,6 +340,10 @@ pub(crate) struct Doing {
     pub steps: Vec<Work>,
     /// The step that ended last, while the line still says it: between two steps nothing jumps.
     stays: Option<String>,
+    /// The gateway said that it compacts the context, and not yet that it is done.
+    pub compacting: bool,
+    /// The turn that runs is his command that compresses the chat, of which no status tells.
+    pub compresses: bool,
 }
 
 /// What the status line says: closed, whether that is a command, and open.
@@ -356,6 +361,8 @@ impl Doing {
             says: String::new(),
             steps: Vec::new(),
             stays: None,
+            compacting: false,
+            compresses: false,
         }
     }
 
@@ -377,7 +384,15 @@ impl Doing {
         self.stays = self.stays.take().filter(|stays| stays != step_id);
     }
 
+    /// While the chat compresses, nothing else that the turn does is said.
     pub fn said(&self) -> Said {
+        if self.compacting || self.compresses {
+            return Said {
+                text: COMPRESSING.to_string(),
+                command: false,
+                open_text: COMPRESSING.to_string(),
+            };
+        }
         let mut running = self.steps.iter().filter(|work| work.runs());
         if let Some(first) = running.next() {
             return match running.count() {

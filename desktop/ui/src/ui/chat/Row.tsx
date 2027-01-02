@@ -143,7 +143,8 @@ export const Row = memo(function Row({ item, opened, toggle, press }: Props) {
             type="button"
             className="peer-line"
             aria-expanded={open}
-            onClick={() => toggle(item.id)}
+            // With no answer yet there is nothing to open.
+            onClick={() => body.markdown && toggle(item.id)}
           >
             <span className="cut">
               <b className="ran">{body.command}</b> {body.line}

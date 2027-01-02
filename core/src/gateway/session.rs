@@ -1197,6 +1197,7 @@ impl Sessions {
                 .watched
                 .extend(steps.iter().map(|work| work.id().to_string()));
             status.steps = steps;
+            status.compresses = thread.at_work().is_some_and(Turn::compresses);
         }
         thread.commands.complete(&mut conv.tasks);
         // The gateway gives a cursor as long as there is a row before the ones it has given.
@@ -2441,6 +2442,10 @@ impl Sessions {
                 thread.free_ms = now_ms;
                 thread.ended = thread.ended.max(Some(at));
                 thread.subagents.turn_ended();
+                // The words of a compaction do not outlive the turn, whatever comes next.
+                if let Some(status) = &mut conv.status {
+                    status.compacting = false;
+                }
                 // The turn of a bot says what it used, or what it saved. Neither: no turn ran.
                 let alone = status.as_deref() == Some(COMPLETED)
                     && usage.is_none()
@@ -2550,6 +2555,11 @@ impl Sessions {
             Signal::FellBack(notice) => {
                 thread.holds = Some((notice.from.0.clone(), Some(notice.from.1.clone())));
                 thread.fell = Some(*notice);
+            }
+            Signal::Compacting(runs) => {
+                if let Some(status) = &mut conv.status {
+                    status.compacting = runs;
+                }
             }
             // The engine reads the tasks again. A switch was taken above.
             Signal::RosterChanged(_)
