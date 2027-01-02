@@ -162,7 +162,9 @@ function Frame({
 }: FrameProps) {
   const frame = useRef<HTMLIFrameElement>(null);
   const said = useRef({ ask, onSize, onBlocked, onAsked });
-  said.current = { ask, onSize, onBlocked, onAsked };
+  useLayoutEffect(() => {
+    said.current = { ask, onSize, onBlocked, onAsked };
+  });
   useEffect(() => {
     const heard = (event: MessageEvent) => {
       const node = frame.current;
