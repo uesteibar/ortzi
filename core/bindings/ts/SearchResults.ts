@@ -10,8 +10,8 @@ import type { Place } from "./Place";
 export type SearchResults = { 
 /**
  * "Waiting for you": the chats that need him, the longest waiting first, then the other
- * unread ones, the latest active first. Only without a query. A chat here is in no other
- * group.
+ * unread ones, the latest active first. An open chat that will be marked read when he
+ * leaves it is not among the unread. Only without a query. A chat here is in no other group.
  */
 waiting: Array<FoundConversation>, 
 /**

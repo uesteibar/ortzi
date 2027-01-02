@@ -657,7 +657,13 @@ fn commands(query: &Query, commands: &[SearchCommand]) -> Vec<String> {
     }))
 }
 
-pub(crate) fn search(world: &World, query: &str, offered: &[SearchCommand]) -> SearchResults {
+/// `read_on_leaving`: the conversation is open, and leaving it would mark it read.
+pub(crate) fn search(
+    world: &World,
+    query: &str,
+    offered: &[SearchCommand],
+    read_on_leaving: impl Fn(&Conv) -> bool,
+) -> SearchResults {
     let terms = Query::new(query);
     let empty = terms.is_empty();
     // Without a query, the bot chats and the archived keep their order.
@@ -682,12 +688,12 @@ pub(crate) fn search(world: &World, query: &str, offered: &[SearchCommand]) -> S
 
     let of_sessions = || of_kind(ConversationKind::Session);
     // Without a query what waits for him comes first: what needs him, then what is unread,
-    // also while it works. Then the chats of both kinds that were active last, of the rest. A
-    // session comes first of two of one time. A bot chat with no activity has no time. The
-    // sessions show only so.
+    // also while it works, but not what he is reading on screen. Then the chats of both kinds
+    // that were active last, of the rest. A session comes first of two of one time. A bot chat
+    // with no activity has no time. The sessions show only so.
     let all = || of_sessions().chain(of_kind(ConversationKind::BotChat));
     let mut unread: Vec<&Conv> = all()
-        .filter(|c| empty && c.unread && c.request.is_none())
+        .filter(|c| empty && c.unread && c.request.is_none() && !read_on_leaving(c))
         .collect();
     unread.sort_by_key(|c| Reverse(c.updated_ms));
     let asking = asking(world).into_iter().map(|(c, _)| c);
@@ -760,7 +766,8 @@ pub(crate) fn said(world: &World) -> FoundMessages {
     } = &world.said;
     let mut rows = Vec::new();
     if !hits.is_empty() {
-        let local = search(world, query, &[]);
+        // With a query nothing waits, so nothing open matters.
+        let local = search(world, query, &[], |_| false);
         let chats = local.bot_chats.into_iter().chain(local.sessions);
         let more = local.more.into_iter().filter_map(|m| m.conversation_id);
         let mut given: HashSet<String> = chats.map(|c| c.conversation_id).chain(more).collect();

@@ -112,6 +112,14 @@ struct Open {
     came: Vec<String>,
 }
 
+impl Open {
+    /// Leaving it now would mark it read.
+    fn reads(&self, conv: &Conv) -> bool {
+        // A kept chat that he leaves before it loads was not read.
+        !self.keep_unread && (conv.loaded || !conv.unsaid)
+    }
+}
+
 struct Inner {
     world: World,
     backend: Box<dyn Backend>,
@@ -1603,7 +1611,11 @@ impl OrtziCore {
         query: String,
         commands: Vec<SearchCommand>,
     ) -> SearchResults {
-        self.run(|inner, _| project::search(&inner.world, &query, &commands))
+        self.run(|inner, _| {
+            let read_on_leaving =
+                |conv: &Conv| inner.open.get(&conv.id).is_some_and(|o| o.reads(conv));
+            project::search(&inner.world, &query, &commands, read_on_leaving)
+        })
     }
 
     pub fn places(&self, query: String) -> Places {
@@ -1881,8 +1893,7 @@ impl OrtziCore {
             conv.first_new_item_id = None;
             // Told each time, not only when it was unread: the gateway's mark is what another
             // device, and the next start, go by.
-            // A kept chat that he leaves before it loads was not read.
-            if !open.keep_unread && (conv.loaded || !conv.unsaid) {
+            if open.reads(conv) {
                 conv.unread = false;
                 conv.seen_ms = Some(newest_ms(conv));
                 inner.command(

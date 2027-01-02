@@ -181,6 +181,43 @@ fn without_a_query_what_waits_for_him_stands_apart() {
 }
 
 #[test]
+fn the_unread_chat_on_screen_does_not_wait_unless_he_asked_for_it() {
+    let harness = harness();
+    harness.core.mark_unread("s_mer378".into()).unwrap();
+    // `c_juno` needs him. The other two are unread and are read when he leaves them.
+    for id in ["c_juno", "c_orbit", "s_mer378"] {
+        harness.open(id);
+    }
+
+    let results = harness.core.search(String::new());
+
+    assert_eq!(
+        ids(&results.waiting),
+        ["c_juno", "s_mer377", "s_ortzi_stack"]
+    );
+    // They stand as any other chat does.
+    assert_eq!(
+        ids(&results.recent),
+        [
+            "s_mer378",
+            "s_ortzi_audit",
+            "c_sentinel",
+            "s_gift",
+            "c_orbit"
+        ]
+    );
+
+    // Marked unread by him while it is open: it stays unread when he leaves it, so it waits.
+    harness.core.mark_unread("c_orbit".into()).unwrap();
+
+    let results = harness.core.search(String::new());
+    assert_eq!(
+        ids(&results.waiting),
+        ["c_juno", "s_mer377", "c_orbit", "s_ortzi_stack"]
+    );
+}
+
+#[test]
 fn every_unread_chat_waits_also_one_that_works() {
     let harness = harness();
     for id in ["s_mer378", "s_forms", "s_gift", "c_vesta", "s_parking"] {

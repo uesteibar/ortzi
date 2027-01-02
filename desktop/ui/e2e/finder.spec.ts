@@ -1,7 +1,32 @@
+import type { SearchResults } from '../../../core/bindings/ts/SearchResults';
 import { expect, test } from './harness';
 
 /** The groups with nothing typed, while something waits for him. */
 const HEADS = ['Waiting for you', 'Recent', 'Bot chats', 'Commands', 'More'];
+
+/** A second client of the core of the test: what it asks of it, the page sees too. */
+async function client(core: string) {
+  const socket = new WebSocket(core);
+  await new Promise((done, fail) => {
+    socket.onopen = done;
+    socket.onerror = () => fail(new Error('The core did not take another client'));
+  });
+  let last = 0;
+  const call = <T = null>(method: string, params: object) =>
+    new Promise<T>((done, fail) => {
+      const id = ++last;
+      const hear = ({ data }: MessageEvent) => {
+        const answer = JSON.parse(String(data));
+        if (answer.id !== id) return;
+        socket.removeEventListener('message', hear);
+        if (answer.error) fail(new Error(`${method}: ${JSON.stringify(answer.error)}`));
+        else done(answer.result);
+      };
+      socket.addEventListener('message', hear);
+      socket.send(JSON.stringify({ id, method, params }));
+    });
+  return { call, leave: () => socket.close() };
+}
 
 test('Ctrl+K opens the finder, typing filters, ↓ and ↵ open the second row, Esc closes', async ({
   app,
@@ -42,20 +67,15 @@ test('with nothing typed, what waits is first, then the five latest of the rest'
   await app.keyboard.press('Control+k');
 
   await expect(finder.locator('.f-h')).toHaveText(HEADS);
-  // What needs him, the longest waiting first, then what is unread, also the chat that is on
-  // screen and that he has not left. Then "Recent": sessions and bot chats, the latest first.
-  const waiting = [
-    'Juno',
-    'MER-377 · Workspace switch opens the last page',
-    'Orbit',
-    'UI stack research',
-  ];
+  // What needs him, the longest waiting first, then what is unread. Then "Recent": sessions
+  // and bot chats, the latest first. Orbit is unread too, but its chat is on screen.
+  const waiting = ['Juno', 'MER-377 · Workspace switch opens the last page', 'UI stack research'];
   const recent = [
     'MER-378 · Saved views: server',
     'Protocol audit',
     'Sentinel',
     'Gift ideas',
-    'Backup schedule',
+    'Orbit',
   ];
   for (const [at, title] of [...waiting, ...recent].entries()) {
     await expect(rows.nth(at).locator('.f-t')).toHaveText(title);
@@ -75,7 +95,7 @@ test('with nothing typed, what waits is first, then the five latest of the rest'
 test('a chat that he has read and left is not waiting any more', async ({ app }) => {
   const finder = app.getByRole('dialog', { name: 'Search' });
   const rows = finder.getByRole('option');
-  // The bot chat of Orbit is on screen: leaving it for the other unread one reads it.
+  // The other unread chat: leaving it reads it.
   await app.keyboard.press('Control+k');
   await rows.filter({ hasText: 'UI stack research' }).click();
   await app.keyboard.press('Control+k');
@@ -182,4 +202,42 @@ test('a command of the open chat is offered and runs, ⌃N and ⌃P move', async
   await app.keyboard.press('Enter');
   await expect(card).toBeHidden();
   await expect(app.getByRole('main').locator('.row.receipt').last()).toContainText('Denied');
+});
+
+test('when nothing needs him, Ctrl+K ↵ twice goes on to the next chat that waits', async ({
+  app,
+  core,
+}) => {
+  const first = app
+    .getByRole('dialog', { name: 'Search' })
+    .locator('.f-h:text("Waiting for you") + [role=option] .f-t');
+  const heading = app.getByRole('main').getByRole('heading', { level: 1 });
+
+  // Both requests are answered elsewhere. Their turns end off screen, so those chats are unread.
+  const other = await client(core);
+  await other.call('answerApproval', {
+    conversationId: 's_mer377',
+    requestId: 'r_mer377',
+    decision: 'deny',
+  });
+  await other.call('answerQuestion', {
+    conversationId: 'c_juno',
+    requestId: 'r_juno',
+    answer: 'Fri 8 Jan, 12:00',
+  });
+  let waiting: SearchResults['waiting'] = [];
+  await expect
+    .poll(async () => {
+      ({ waiting } = await other.call<SearchResults>('search', { query: '' }));
+      return waiting.map((row) => `${row.conversationId} ${row.mark}`).sort();
+    })
+    .toEqual(['c_juno unread', 's_mer377 unread', 's_ortzi_stack unread']);
+  other.leave();
+
+  for (const { title } of waiting.slice(0, 2)) {
+    await app.keyboard.press('Control+k');
+    await expect(first).toHaveText(title);
+    await app.keyboard.press('Enter');
+    await expect(heading).toHaveText(title);
+  }
 });
