@@ -2012,10 +2012,14 @@ impl Sessions {
             return false;
         };
         thread.reading_older = false;
-        // What is held was replaced meanwhile: these rows are not the ones before it.
-        let Some(page) = page.filter(|_| thread.older.as_deref() == Some(cursor)) else {
+        let Some(page) = page else {
             return false;
         };
+        // What is held was replaced meanwhile: these rows are not the ones before it. Those
+        // are read at once, as the top of the chat can be as it was, and no app asks again.
+        if thread.older.as_deref() != Some(cursor) {
+            return thread.older.is_some();
+        }
         thread.older = page.next_cursor.clone();
         let more = thread.older.is_some();
         page.calls().for_each(|call| thread.commands.learn(call));
