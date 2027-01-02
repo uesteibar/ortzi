@@ -3,6 +3,12 @@ package com.uesteibar.ortzi.ui
 import android.annotation.SuppressLint
 import android.content.Context
 import android.net.Uri
+import androidx.webkit.ProxyConfig
+import androidx.webkit.ProxyController
+import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlin.coroutines.resume
 import android.os.SystemClock
 import android.view.KeyEvent
 import android.view.MotionEvent
@@ -191,6 +197,11 @@ internal class Widgets(private val files: () -> ChatFiles, private val core: () 
     private val heights = mutableStateMapOf<String, Int>()
     internal val live = mutableStateListOf<String>()
 
+    /** Seals the web views, all but the hosts that he allowed (see [sealWebViews]). */
+    internal var seal: suspend (Set<String>) -> Unit = ::sealWebViews
+    private var sealed: Set<String>? = null
+    private val sealing = Mutex()
+
     fun allowed(file: String): List<String> = allowed[file].orEmpty()
 
     fun allow(file: String, host: String) {
@@ -208,6 +219,14 @@ internal class Widgets(private val files: () -> ChatFiles, private val core: () 
         val bytes = files().toShow(of, MOST_BYTES)
         val digest = MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it) }
         val page = withContext(Dispatchers.Default) { lockedPage(bytes.decodeToString(), theme(), hosts) }
+        sealing.withLock {
+            val open = allowed.values.flatten().toSet()
+            if (open != sealed) {
+                sealed = null
+                seal(open)
+                sealed = open
+            }
+        }
         return ShownPage(page, digest, hosts)
     }
 
@@ -223,6 +242,30 @@ internal class Widgets(private val files: () -> ChatFiles, private val core: () 
             } catch (_: OrtziException) {
                 NOT_A_WIDGET
             }
+        }
+    }
+}
+
+/** A proxy that leads nowhere: a closed port of the phone itself. */
+private const val NOWHERE = "127.0.0.1:1"
+
+internal const val NOT_SEALED = "This phone's web view cannot be locked"
+
+/**
+ * Every web view of the app reaches the network only through [NOWHERE], but for the hosts in
+ * [open]. Only a proxy stops what no request asks for: a preconnect link that a script added opened
+ * connections that shouldInterceptRequest, blockNetworkLoads and the policy never saw.
+ */
+internal suspend fun sealWebViews(open: Set<String>) {
+    if (!WebViewFeature.isFeatureSupported(WebViewFeature.PROXY_OVERRIDE)) throw PlayFailed(NOT_SEALED)
+    val config = ProxyConfig.Builder()
+        .addProxyRule(NOWHERE)
+        .apply { open.forEach(::addBypassRule) }
+        .removeImplicitRules()
+        .build()
+    withContext(Dispatchers.Main) {
+        suspendCancellableCoroutine { done ->
+            ProxyController.getInstance().setProxyOverride(config, { it.run() }) { done.resume(Unit) }
         }
     }
 }
@@ -327,7 +370,8 @@ internal fun LockedWebView.lock(openOutside: (Uri) -> Unit, heard: (Said, JavaSc
     }
     CookieManager.getInstance().setAcceptThirdPartyCookies(this, false)
     isVerticalScrollBarEnabled = false
-    setBackgroundColor(android.graphics.Color.TRANSPARENT)
+    // The chat's ground: a clear web view draws nothing on some phones.
+    setBackgroundColor(OrtziColors.Bg.toArgb())
     setDownloadListener { _, _, _, _, _ -> }
     webViewClient = object : WebViewClient() {
         override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest) =

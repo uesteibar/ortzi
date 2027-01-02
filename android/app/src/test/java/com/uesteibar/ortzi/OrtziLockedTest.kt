@@ -96,8 +96,33 @@ class OrtziLockedTest {
     }
 
     @Test
+    fun aWidgetRunsOnlyOnceTheWebViewsReachNothingButTheHostsThatHeAllowed() {
+        val state = app.ortziState
+        val sealed = mutableListOf<Set<String>>()
+        state.widgets.seal = { sealed += it }
+        instrumentation.runOnMainSync { state.openConversation(SHAPED) }
+        rule.waitUntil(WAIT_MS) { state.conversation?.id == SHAPED }
+        val (reply, widget) = state.conversation!!.items.firstNotNullOf { item ->
+            (item.body as? ItemBody.Reply)?.parts?.filterIsInstance<Part.Widget>()?.firstOrNull()?.let { item to it }
+        }
+        val of = FileOf(SHAPED, reply.id, widget.file)
+
+        runBlocking { state.widgets.show(of, emptyList()) }
+        assertEquals(emptySet<String>(), sealed.last())
+        state.widgets.allow("another file", "cdn.jsdelivr.net")
+        runBlocking { state.widgets.show(of, emptyList()) }
+        assertEquals(setOf("cdn.jsdelivr.net"), sealed.last())
+
+        // A web view that cannot be sealed runs nothing: the widget stays a file.
+        state.widgets.seal = { throw PlayFailed("not sealed") }
+        state.widgets.allow("another file", "cdn.example.net")
+        assertEquals("not sealed", runCatching { runBlocking { state.widgets.show(of, emptyList()) } }.exceptionOrNull()?.message)
+    }
+
+    @Test
     fun aWidgetRunsInItsReplyAPageIsACardAndTheWidgetAsksTheBotWithNoBubble() {
         val state = app.ortziState
+        state.widgets.seal = {}
         instrumentation.runOnMainSync { state.openConversation(SHAPED) }
         rule.waitUntil(WAIT_MS) { state.conversation?.id == SHAPED }
         val list = rule.onNodeWithTag("transcript_list")

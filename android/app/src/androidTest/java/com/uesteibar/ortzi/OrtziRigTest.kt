@@ -514,6 +514,7 @@ class OrtziRigTest {
                 is ItemBody.Subagents -> b.subagents.joinToString { it.goal }
                 is ItemBody.Worked -> b.line
                 is ItemBody.Failed -> b.reason
+                is ItemBody.Page -> b.page.label
             }
         }
         assertTrue("Expected Edited queued. in transcript:\n$allText", allText.contains("Edited queued."))
@@ -697,6 +698,7 @@ class OrtziRigTest {
                 is ItemBody.Subagents -> "Subagents(${b.subagents.joinToString { "${it.goal} ${it.state}" }})"
                 is ItemBody.Worked -> "Worked(${b.line})"
                 is ItemBody.Failed -> "Failed(${b.reason}, ${b.said.take(80)})"
+                is ItemBody.Page -> "Page(${b.page.label})"
             }
             "${item.id}:$bodyStr"
         }

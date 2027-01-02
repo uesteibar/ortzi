@@ -68,6 +68,13 @@ constructors, and each app removes them in every frame before any page script ru
   is `https` to a host that he allowed, and `blockNetworkLoads` is on until he allows one. No file
   or content access, no DOM storage, no window, no download, no geolocation; every permission is
   denied; a navigation goes nowhere, and a link that he pressed (`hasGesture`) opens outside.
+- **The seal.** Every web view of the app reaches the network only through a proxy that leads
+  nowhere (`127.0.0.1:1`, `ProxyController`, implicit loopback rules removed); the hosts that he
+  allowed are its only bypass. On the emulator a `<link rel="preconnect">` that a script added made
+  2 TLS connections to the counter, past `shouldInterceptRequest`, `blockNetworkLoads` and the
+  policy; sealed, it made none. A widget runs only once the seal holds; a web view without
+  `PROXY_OVERRIDE` shows the file chip. The bypass is the union of his allowed hosts, so a
+  preconnect of one widget may reach a host that he allowed for another file; nothing loads from it.
 - The door is `addWebMessageListener("ortzi", "*")`, read only from the main frame, with three
   messages: size, send and blocked. No `addJavascriptInterface`.
 - His press is a touch or a key that the web view itself got; a script cannot make one. One ask a
