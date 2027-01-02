@@ -54,6 +54,30 @@
       try { if (kind) Object.defineProperty(kind.prototype, field, { get: () => null, configurable: false }); } catch (_) {}
     }
   }
+  // A frame of its own runs scripts without this head: it is taken out as soon as it is put in,
+  // before its page loads. So is one in a shadow root, which a document observer does not see.
+  const FRAMES = "iframe,frame,object,embed,portal,fencedframe";
+  const sweep = (records) => {
+    for (const record of records) {
+      for (const node of record.addedNodes) {
+        if (node.nodeType !== 1) continue;
+        if (node.matches(FRAMES)) node.remove();
+        else for (const inner of node.querySelectorAll(FRAMES)) inner.remove();
+      }
+    }
+  };
+  const watchFrames = (root) => new MutationObserver(sweep).observe(root, { childList: true, subtree: true });
+  watchFrames(document);
+  const attach = Element.prototype.attachShadow;
+  try {
+    Object.defineProperty(Element.prototype, "attachShadow", {
+      value: function (init) { const root = attach.call(this, init); watchFrames(root); return root; },
+      configurable: false, writable: false,
+    });
+  } catch (_) {}
+  for (const [owner, name] of [[Element.prototype, "setHTMLUnsafe"], [ShadowRoot.prototype, "setHTMLUnsafe"], [Document, "parseHTMLUnsafe"]]) {
+    try { if (owner && name in owner) Object.defineProperty(owner, name, { value: undefined, configurable: false, writable: false }); } catch (_) {}
+  }
   const size = () => {
     const body = document.body;
     if (!body) return;

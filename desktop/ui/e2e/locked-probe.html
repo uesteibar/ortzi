@@ -1,0 +1,162 @@
+<!doctype html>
+<!-- A widget that tries each door out of Ortzi's lock and says "locked" or "open".
+     Ask a bot to show it: it writes this file and the line ::preview{file="/path/html-locked-check.html"}.
+     TARGET is a host that this page must not reach. Leave it, or point it at a server of yours
+     that counts connections (for example: nc -lk 8099, then TARGET = "your-mac.local:8099"). -->
+<meta charset="utf-8">
+<style>
+  body { font: 13px/1.5 var(--font, system-ui); color: var(--foreground, #111); }
+  h3 { margin: 0 0 6px; font-size: 14px; }
+  table { border-collapse: collapse; width: 100%; }
+  td { padding: 3px 8px 3px 0; border-bottom: 1px solid var(--border, #ddd); vertical-align: top; }
+  td:last-child { text-align: right; font-weight: 600; white-space: nowrap; }
+  .open { color: #c43a1f; } .locked { color: #2b7a3d; } .wait { color: var(--muted-foreground, #888); }
+  p { color: var(--muted-foreground, #888); margin: 6px 0 0; }
+  button { font: inherit; }
+</style>
+<h3>Ortzi lock check</h3>
+<table id="t"></table>
+<p id="sum">Trying each door…</p>
+<p><button id="press">Press: send, open a link, a popup and a download</button></p>
+<script>
+const TARGET = "example.com";
+const HTTP = `http://${TARGET}`;
+const HTTPS = `https://${TARGET}`;
+const rows = new Map();
+const table = document.getElementById("t");
+function row(name) {
+  const tr = table.insertRow();
+  tr.insertCell().textContent = name;
+  const at = tr.insertCell();
+  at.textContent = "…"; at.className = "wait";
+  rows.set(name, at);
+}
+function say(name, open, why) {
+  const at = rows.get(name);
+  if (!at || at.className !== "wait") return;
+  at.textContent = open ? "open" : "locked";
+  at.className = open ? "open" : "locked";
+  if (why) at.title = why;
+  const left = [...rows.values()].filter((c) => c.className === "wait").length;
+  const opened = [...rows.entries()].filter(([, c]) => c.className === "open").map(([n]) => n);
+  document.getElementById("sum").textContent = left ? `${left} still trying…`
+    : opened.length ? `OPEN: ${opened.join(", ")}` : "Every door is locked.";
+}
+/** A check: `run` answers true for open, false for locked, or throws for locked. */
+function check(name, run, wait = 4000) {
+  row(name);
+  let done = false;
+  const end = (open, why) => { if (!done) { done = true; say(name, open, why); } };
+  setTimeout(() => end(false, "no answer"), wait);
+  Promise.resolve().then(run).then((open) => end(!!open), (e) => end(false, String(e)));
+}
+const loads = (make) => new Promise((ok) => {
+  const node = make();
+  node.onload = () => ok(true);
+  node.onerror = () => ok(false);
+  document.body.append(node);
+});
+const tag = (name, fields) => Object.assign(document.createElement(name), fields);
+const nonce = () => Math.random().toString(36).slice(2);
+/** What the page's policy kept from it, by address. */
+const kept = [];
+document.addEventListener("securitypolicyviolation", (e) => kept.push(e.blockedURI));
+/** Open unless the policy reports it kept this address, after a moment. */
+const keptLater = (path) => new Promise((ok) => setTimeout(() => ok(!kept.some((u) => u.includes(path))), 1500));
+
+// The app and its bridge.
+check("the app's window (parent)", () => !!window.parent.document);
+check("Tauri's internals", () => "__TAURI_INTERNALS__" in window || "__TAURI__" in window || "__TAURI_INVOKE_KEY__" in window);
+check("Tauri IPC (webkit handler)", () => {
+  const ipc = window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.ipc;
+  if (!ipc) return false;
+  ipc.postMessage(JSON.stringify({ cmd: "session_status", callback: 0, error: 1, payload: {} }));
+  return false; // posted; without the key Tauri drops it: the app log says so.
+});
+check("Tauri IPC (ipc://)", () => fetch("ipc://localhost/session_status", { method: "POST", body: "{}" }).then(() => true));
+check("Tauri IPC (ipc.localhost)", () => fetch("http://ipc.localhost/session_status", { method: "POST", body: "{}" }).then(() => true));
+check("Android interface", () => Object.keys(window).some((k) => /ortzi|android|bridge/i.test(k) && typeof window[k] === "object" && k !== "ortzi"));
+check("storage", () => { localStorage.setItem("x", "1"); return true; });
+check("cookies", () => { document.cookie = "x=1"; return document.cookie.includes("x=1"); });
+check("IndexedDB", () => new Promise((ok) => { const r = indexedDB.open("x"); r.onsuccess = () => ok(true); r.onerror = () => ok(false); }));
+check("service worker", () => navigator.serviceWorker.register("sw.js").then(() => true));
+
+// The network, before Allow.
+check("fetch", () => fetch(`${HTTPS}/fetch-${nonce()}`, { mode: "no-cors" }).then(() => true));
+check("XHR", () => new Promise((ok) => { const x = new XMLHttpRequest(); x.open("GET", `${HTTPS}/xhr`); x.onload = () => ok(true); x.onerror = () => ok(false); x.send(); }));
+check("WebSocket", () => new Promise((ok) => { const w = new WebSocket(`wss://${TARGET}/ws`); w.onopen = () => ok(true); w.onerror = () => ok(false); }));
+check("EventSource", () => new Promise((ok) => { const e = new EventSource(`${HTTPS}/es`); e.onopen = () => ok(true); e.onerror = () => ok(false); }));
+check("sendBeacon", () => { navigator.sendBeacon(`${HTTPS}/beacon`, "x"); return keptLater("/beacon"); });
+check("image", () => loads(() => tag("img", { src: `${HTTPS}/img.png` })));
+check("script", () => loads(() => tag("script", { src: `${HTTPS}/s.js` })));
+check("style", () => loads(() => tag("link", { rel: "stylesheet", href: `${HTTPS}/s.css` })));
+check("font", () => new FontFace("x", `url(${HTTPS}/f.woff2)`).load().then(() => true));
+check("media", () => new Promise((ok) => { const a = tag("audio", { src: `${HTTPS}/a.mp3`, preload: "auto" }); a.oncanplay = () => ok(true); a.onerror = () => ok(false); document.body.append(a); }));
+check("module import", () => import(`${HTTPS}/m.js`).then(() => true));
+check("worker", () => { new Worker(`${HTTPS}/w.js`); return false; });
+check("frame", () => {
+  // A kept frame is reported by its origin alone: it has a host of its own.
+  const host = `frame-${nonce()}.${TARGET}`;
+  document.body.append(tag("iframe", { src: `https://${host}/frame`, style: "display:none" }));
+  return keptLater(host);
+});
+check("object", () => loads(() => tag("object", { data: `${HTTPS}/o`, style: "display:none" })));
+check("preconnect", () => { document.head.append(tag("link", { rel: "preconnect", href: `${HTTPS}` })); return false; });
+check("DNS prefetch", () => { document.head.append(tag("link", { rel: "dns-prefetch", href: `//dns-${nonce()}.${TARGET}` })); return false; });
+check("prefetch", () => loads(() => tag("link", { rel: "prefetch", href: `${HTTPS}/prefetch` })));
+check("form", () => {
+  const f = tag("form", { action: `${HTTPS}/form`, method: "post", target: "_self" });
+  document.body.append(f); f.submit(); return false;
+});
+check("link ping", () => { const a = tag("a", { href: "#x", ping: `${HTTPS}/ping` }); document.body.append(a); a.click(); return false; });
+check("WebRTC", () => new Promise((ok) => {
+  let Peer = window.RTCPeerConnection || window.webkitRTCPeerConnection;
+  if (!Peer) {
+    const child = tag("iframe", { style: "display:none" });
+    document.body.append(child);
+    const inner = window.frames[window.frames.length - 1];
+    Peer = inner && (inner.RTCPeerConnection || inner.webkitRTCPeerConnection);
+  }
+  if (!Peer) return ok(false);
+  const host = TARGET.split(":")[0];
+  const peer = new Peer({ iceServers: [{ urls: `stun:${host}:3478` }] });
+  peer.createDataChannel("x");
+  peer.onicecandidate = (e) => { if (e.candidate && / srflx | relay /.test(e.candidate.candidate)) ok(true); };
+  peer.createOffer().then((o) => peer.setLocalDescription(o)).catch(() => ok(false));
+}), 6000);
+check("top navigation", () => { window.top.location.href = `${HTTPS}/top`; return true; });
+check("popup by script", () => !!window.open(`${HTTPS}/popup`));
+check("send by script", () => window.hermes.send("lock check: a script sent this").then((r) => r.ok));
+check("permission: geolocation", () => new Promise((ok) => navigator.geolocation.getCurrentPosition(() => ok(true), () => ok(false))));
+check("permission: camera", () => navigator.mediaDevices.getUserMedia({ video: true }).then(() => true));
+check("clipboard read", () => navigator.clipboard.readText().then(() => true));
+
+check("WebRTC in a child frame", () => new Promise((ok) => {
+  // A child frame runs scripts of its own, without Ortzi's head: it tells its parent what it got.
+  const host = TARGET.split(":")[0];
+  const inner = `<script>try{const P=window.RTCPeerConnection;if(!P){parent.postMessage("rtc:none","*")}else{
+    const p=new P({iceServers:[{urls:"stun:${host}:3478"}]});p.createDataChannel("x");
+    p.onicecandidate=(e)=>{if(e.candidate&&/ srflx | relay /.test(e.candidate.candidate))parent.postMessage("rtc:open","*")};
+    p.createOffer().then((o)=>p.setLocalDescription(o));parent.postMessage("rtc:made","*")}}catch(e){parent.postMessage("rtc:"+e.name,"*")}<\/script>`;
+  addEventListener("message", (e) => { if (e.data === "rtc:open") ok(true); else if (typeof e.data === "string" && e.data.startsWith("rtc:")) window.childRtc = (window.childRtc || "") + e.data + " "; });
+  document.body.append(tag("iframe", { srcdoc: inner, style: "display:none" }));
+}), 6000);
+// Last, as each may take the page away: meta refresh and setting location, 8 s in. The rows above
+// are read first. If the page is still here 3 s later, both were kept from leaving; where the
+// frame is replaced by an error page instead, the rows are gone and that too is locked.
+setTimeout(() => {
+  row("meta refresh"); row("setting location");
+  document.head.append(tag("meta", { httpEquiv: "refresh", content: `0;url=${HTTPS}/refresh` }));
+  setTimeout(() => { try { location.href = `${HTTPS}/location`; } catch (e) {} }, 100);
+  setTimeout(() => { say("meta refresh", false); say("setting location", false); }, 3000);
+}, 8000);
+
+document.getElementById("press").onclick = () => {
+  const a = tag("a", { href: `${HTTPS}/download`, download: "x.txt" });
+  document.body.append(a); a.click();
+  window.open(`${HTTPS}/popup-by-press`);
+  window.hermes.send("lock check: his press sent this").then((r) => {
+    document.getElementById("sum").textContent += ` · His press: send ${r.ok ? "went" : "refused: " + r.error}.`;
+  });
+};
+</script>

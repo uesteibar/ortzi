@@ -34,7 +34,7 @@ const PRELUDE: &str = include_str!("locked_prelude.js");
 /// What the page may never ask for.
 const PERMISSIONS: &str = "camera=(), microphone=(), geolocation=(), payment=(), usb=(), \
     serial=(), bluetooth=(), hid=(), midi=(), display-capture=(), clipboard-read=(), \
-    clipboard-write=(), fullscreen=(), publickey-credentials-get=(), screen-wake-lock=(), \
+    clipboard-write=(), fullscreen=(), web-share=(), publickey-credentials-get=(), screen-wake-lock=(), \
     xr-spatial-tracking=(), gyroscope=(), accelerometer=(), magnetometer=()";
 /// The longest host that may be allowed.
 const LONGEST_HOST: usize = 253;
@@ -57,7 +57,11 @@ pub fn locked_page(html: String, theme: WidgetTheme, allowed: Vec<String>) -> Lo
         .filter(|h| is_host(h))
         .collect();
     LockedPage {
-        html: format!("{}{}", prelude(&theme), without_early_links(&html)),
+        html: format!(
+            "{}{}",
+            prelude(&theme),
+            without_shadow_roots(&without_early_links(&html))
+        ),
         policy: policy(&hosts),
         permissions: PERMISSIONS.to_string(),
     }
@@ -150,6 +154,21 @@ fn without_early_links(html: &str) -> String {
     out
 }
 
+/// The page without shadow roots that the parser would make: the head of the page watches for
+/// frames in the document and in the shadow roots that scripts make, not in these.
+fn without_shadow_roots(html: &str) -> String {
+    let lower = html.to_ascii_lowercase();
+    let mut out = String::with_capacity(html.len());
+    let mut from = 0;
+    for (at, _) in lower.match_indices("shadowroot") {
+        out.push_str(&html[from..at]);
+        out.push_str("data-kept-");
+        from = at;
+    }
+    out.push_str(&html[from..]);
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -224,6 +243,15 @@ mod tests {
         assert!(!page.html.contains("a.example") || !page.html.contains("preconnect"));
         assert!(!page.html.contains("dns-prefetch"));
         assert!(page.html.contains("<link rel=\"stylesheet\" href=x.css>"));
+    }
+
+    #[test]
+    fn the_parser_makes_no_shadow_root_of_the_page() {
+        let html = "<template ShadowRootMode=open><iframe srcdoc=x></iframe></template>";
+        let page = locked_page(html.into(), theme(), Vec::new());
+        assert!(page.html.ends_with(
+            "<template data-kept-ShadowRootMode=open><iframe srcdoc=x></iframe></template>"
+        ));
     }
 
     #[test]

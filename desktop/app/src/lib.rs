@@ -8,6 +8,7 @@ pub mod frame;
 pub mod links;
 pub mod menu;
 pub mod notifications;
+pub mod peers;
 pub mod session;
 pub mod updates;
 pub mod vault;
@@ -155,6 +156,7 @@ pub fn run() -> tauri::Result<()> {
     let builder = updates::add(builder);
     builder
         .plugin(links::stay_in_the_app())
+        .plugin(peers::none())
         .manage(Browser::system())
         .setup(|app| {
             frame::hold_minimum(app)?;
