@@ -2,6 +2,7 @@ package com.uesteibar.ortzi
 
 import android.accessibilityservice.AccessibilityServiceInfo
 import android.app.UiAutomation
+import android.graphics.Rect
 import android.view.accessibility.AccessibilityNodeInfo
 import androidx.compose.ui.test.junit4.ComposeTestRule
 import androidx.test.platform.app.InstrumentationRegistry
@@ -15,6 +16,10 @@ fun ComposeTestRule.pressSystemAction(label: String) {
     waitUntil(5_000) { systemActions(label).any { it.performAction(AccessibilityNodeInfo.ACTION_CLICK) } }
     waitUntil(5_000) { systemActions(label).isEmpty() }
 }
+
+/** Where on the screen the system offers [label]; null while it does not. */
+fun placeOfSystemAction(label: String): Rect? =
+    systemActions(label).firstOrNull()?.let { Rect().also(it::getBoundsInScreen) }
 
 /** The test's view of the screen, with every window of the system in it. */
 internal fun automationOfAllWindows(): UiAutomation =

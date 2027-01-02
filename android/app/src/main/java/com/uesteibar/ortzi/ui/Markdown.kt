@@ -169,7 +169,7 @@ private fun BodyText(text: AnnotatedString, color: Color, modifier: Modifier = M
         lineHeight = bodyLineHeight,
         color = color,
         onTextLayout = marked.onLayout,
-        modifier = modifier.then(marked.modifier),
+        modifier = modifier.then(marked.modifier).offersCopyMessage(),
     )
 }
 
@@ -189,7 +189,7 @@ private fun HeadingText(heading: MdBlock.Heading, color: Color) {
         lineHeight = size * 1.4f,
         color = color,
         onTextLayout = marked.onLayout,
-        modifier = Modifier.semantics { heading() }.then(marked.modifier),
+        modifier = Modifier.semantics { heading() }.then(marked.modifier).offersCopyMessage(),
     )
 }
 
@@ -264,6 +264,7 @@ private fun Callout(callout: MdBlock.Callout, surface: Color, color: Color) {
             fontSize = 15.sp,
             lineHeight = 21.sp,
             color = color,
+            modifier = Modifier.offersCopyMessage(),
         )
         MarkdownBlocks(callout.blocks, surface, color, spacing = 8.dp)
     }
@@ -288,7 +289,7 @@ internal const val COPIED_LABEL = "Copied"
 private const val COPIED_MS = 1500L
 
 /** Puts [code] on the clipboard. False when the system refuses it. */
-private fun copyToClipboard(context: Context, code: String): Boolean = runCatching {
+internal fun copyToClipboard(context: Context, code: String): Boolean = runCatching {
     context.getSystemService(ClipboardManager::class.java)
         .setPrimaryClip(ClipData.newPlainText(null, code))
 }.isSuccess
@@ -334,7 +335,7 @@ internal fun CodeBlockView(
                 color = OrtziColors.Ink,
                 softWrap = false,
                 onTextLayout = marked.onLayout,
-                modifier = marked.modifier,
+                modifier = marked.modifier.offersCopyMessage(),
             )
         }
         DisableSelection {
