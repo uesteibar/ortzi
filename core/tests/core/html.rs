@@ -142,7 +142,8 @@ fn a_page_is_a_card_where_the_bot_opened_it_once_a_turn_live_and_from_the_histor
     wait_for_lines(&harness, ID, &over);
     let fresh = attached(&gateway);
     wait_for_lines(&fresh, ID, &over);
-    assert_eq!(items(&harness), items(&fresh));
+    // Each asks the gateway the size of the file in its own time.
+    wait_for("the same items", || items(&harness) == items(&fresh));
     let page = items(&fresh).into_iter().find_map(|item| match item.body {
         ItemBody::Page { page } => Some((item.id, page)),
         _ => None,
@@ -298,7 +299,7 @@ fn a_widget_asks_in_a_turn_with_no_bubble_only_when_the_chat_is_idle_and_reads_t
         }
         items
     };
-    assert_eq!(same(&harness), same(&fresh));
+    wait_for("the same items", || same(&harness) == same(&fresh));
 
     // A second one within the second is refused; after it, it goes.
     let asked_at = harness
