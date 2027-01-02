@@ -13,6 +13,8 @@ import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
+import uniffi.ortzi_core.ApprovalDecision
+import uniffi.ortzi_core.Mark
 
 /** The finder with nothing typed. In the fixture two chats need him and two are unread. */
 @RunWith(AndroidJUnit4::class)
@@ -63,5 +65,35 @@ class OrtziFinderTest {
         rule.onNodeWithTag("search_clear").performClick()
         rule.waitForIdle()
         rule.onNodeWithText("Waiting for you").assertIsDisplayed()
+    }
+
+    @Test
+    fun aGroupThatComesWhileHeLooksAtTheTopIsInSight() {
+        answerAndReadAll()
+        rule.onNodeWithTag("home_search").performClick()
+        await("search_list")
+        rule.onAllNodes(hasText("Waiting for you")).assertCountEquals(0)
+
+        appState().toggleUnread("s_gift", false)
+        await("search_conv_s_gift")
+        rule.waitUntil(5_000) { appState().search("").waiting.isNotEmpty() }
+        rule.waitForIdle()
+        rule.onNodeWithText("Waiting for you").assertIsDisplayed()
+    }
+
+    /** Leaves nothing that waits for him: both requests answered, and every chat read. */
+    private fun answerAndReadAll() {
+        rule.waitUntil(5_000) { appState().search("").waiting.isNotEmpty() }
+        appState().answerQuestion("c_juno", "r_juno", "Fri 8 Jan, 12:00")
+        appState().answerApproval("s_mer377", "r_mer377", ApprovalDecision.DENY)
+        // A turn that ends in a chat that is not open leaves it unread
+        val answered = setOf("c_juno", "s_mer377")
+        rule.waitUntil(30_000) {
+            val results = appState().search("")
+            results.waiting.filter { it.mark == Mark.UNREAD }
+                .forEach { appState().toggleUnread(it.conversationId, true) }
+            results.waiting.isEmpty() &&
+                results.recent.count { it.conversationId in answered && it.mark == Mark.NONE } == 2
+        }
     }
 }

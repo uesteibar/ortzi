@@ -29,6 +29,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
@@ -96,6 +97,10 @@ fun SearchScreen(
     // The list starts at its top with a query and again without one: kept on a row that both
     // have, it would leave what waits for him above what he sees
     val listState = remember(query.isBlank()) { LazyListState() }
+    // And one at its top stays there: a group that comes would else go above the row it is kept on
+    SideEffect {
+        if (!listState.canScrollBackward && !listState.isScrollInProgress) listState.requestScrollToItem(0)
+    }
     val hasAny = saidRows.isNotEmpty() ||
         results.waiting.isNotEmpty() ||
         results.recent.isNotEmpty() ||
