@@ -305,7 +305,7 @@ When the model fails, one quiet line says so and why (decided by the owner).
 
 ## Files and pictures in a message
 
-What a bot says holds its pictures and files where the bot put them. The path is never seen: where a sentence names a file it says the name, and the file stands under that paragraph. It is the same in a reply, a message from another bot, the answer to a command and what a subagent found. Nothing plays, runs or is previewed in the chat.
+What a bot says holds its pictures and files where the bot put them. The path is never seen: where a sentence names a file it says the name, and the file stands under that paragraph. It is the same in a reply, a message from another bot, the answer to a command and what a subagent found. A video and a sound play in the chat; nothing else runs or is previewed there (decisions: `docs/decisions/media-play.md`).
 
 - **One picture** stands alone with a hairline edge, in its own proportions and never larger than it is. Mac: 480 px wide and 360 px high at most. Phone: as wide as the text and 360 dp high at most. A very narrow or flat one is cut, so that 40 stay of its short side.
 - **Several pictures in a row.** Mac: 150 px high, side by side, and they wrap. Phone: one row, 190 dp high, that moves sideways and goes to both edges of the screen.
@@ -317,6 +317,13 @@ What a bot says holds its pictures and files where the bot put them. The path is
   - Saved: a check in place of the save icon, and "Saved to Downloads" in the small text, for 2.5 seconds.
   - It failed: the small text says why ("It did not load", "No app here opens it"), and a press tries again.
   - Gone: an outline without a fill, grey, "No longer on the gateway". It takes no press.
+- **A video** (his or a bot's) is a rounded box with a hairline, 16 by 9, with a play button in a dark circle in its middle and its length at the bottom right. Mac: as wide as a file chip can be (440 px); phone: as wide as the text. The video fits inside the box, on Sunk, so the chat never moves when its size comes.
+  - Up to 20 MB, one in sight gets its first frame and length at once. A larger one, or one whose size is not known, shows its name and size at the top left until the press. Nothing else is fetched before a press.
+  - A press plays it in place. While it plays, a dark gradient at its foot holds pause, the time, a bar to seek (a press or a drag; ← → on the Mac, 5 seconds), the length and full screen.
+  - Save: a small dark square at its top right (on hover on the Mac), as the save icon of a chip.
+- **A sound** is one row on Sunk, 44 px (48 dp) high: an ink play button, 34 bars of one shape that fill in ink as it plays (a press on them seeks), the time in small grey text (its size before the first press), and the save icon.
+- **One thing plays at a time.** Leaving the chat stops it, and so does sending Ortzi to the background.
+- **A format that the app does not play** stays a chip and opens as any file. One that fails when it plays says why in small grey text ("The video did not play. Its format does not play here.") over its chip.
 - **A picture from the web** is a chip, "Picture from <host>" with "Show". Nothing is asked of that host before he presses it. The host is never cut. A picture that did not load is the same chip, with the reason.
 - **His own pictures and files** open and save in the same way. On the Mac his chips stay dark.
 
@@ -324,6 +331,16 @@ What a bot says holds its pictures and files where the bot put them. The path is
 
 - **Mac:** Save and the close control are at the top right, and arrows stand at both sides. ← and → move, a press switches between all of it and large (its own size, or half as large again when it fits already), about the point that he pressed. Esc closes it before it does anything else, Tab stays inside, and the focus goes back to the picture. The window buttons stay in sight, and the strip at the top drags the window.
 - **Phone:** two fingers zoom, up to the picture's own pixels or four times; two taps switch between all of it and 2.5 times. A swipe goes to the next picture, and while it is large it moves the picture. Back, the close control and a drag down close it. Dots say the place, up to 12 pictures. Save puts it in Photos ("Saved to Photos") and Share hands it to another app.
+
+## Replies
+
+What a bot says is Markdown, and a reply, a message from another bot, a command's answer and a subagent's finding draw it alike, live and from history.
+
+- **Task lists:** a 14 px (16 dp) box with 4 px corners in place of the bullet: a hairline in Ink 4 when not done, filled with ink and a white tick when done. Read only. A screen reader says "Done" or "Not done".
+- **Callouts** (`> [!NOTE]`, `TIP`, `IMPORTANT`, `WARNING`, `CAUTION`): a 2 px bar in ink at the left, the word in semibold at a smaller size ("Warning"), then the text. No colour, no icon.
+- **Formulas:** `$…$` in a line and `$$…$$` on lines of their own. Money, paths and code stay text. A formula that does not parse stays as written. Mac: the system's MathML. Phone: the app's own drawing of a part of TeX; a fraction in a line reads `a/b`.
+- **Code colour** in a fenced block: weight and grey only, never a hue. Keywords and keys bold, strings and numbers Ink 2, comments Ink 3. Copy gives the plain code.
+- Find in chat, selection, copy and read aloud keep working. Copy and read aloud take what the bot wrote.
 
 ## Requests
 

@@ -34,6 +34,9 @@ internal fun softEdge(blocks: List<MdBlock>, edge: Int, past: Int): List<MdBlock
             is MdBlock.Heading -> block.copy(text = soft(block.text, color))
             is MdBlock.Items -> block.copy(items = newestFirst(block.items) { of(it, color) })
             is MdBlock.Quote -> block.copy(blocks = of(block.blocks, OrtziColors.Ink2))
+            is MdBlock.Callout -> block.copy(blocks = of(block.blocks, color))
+            // A formula is drawn whole.
+            is MdBlock.Formula -> block
             is MdBlock.Code -> block.copy(drawn = soft(block.drawn, OrtziColors.Ink))
             is MdBlock.Table -> {
                 val rows = newestFirst(block.rows) { row -> newestFirst(row) { soft(it, color) } }

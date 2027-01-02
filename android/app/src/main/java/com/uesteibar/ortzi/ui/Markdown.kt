@@ -5,6 +5,7 @@ import android.content.ClipboardManager
 import android.content.Context
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -140,6 +141,10 @@ private fun MarkdownBlocks(blocks: List<MdBlock>, surface: Color, color: Color, 
                 is MdBlock.Heading -> HeadingText(block, color)
                 is MdBlock.Items -> ListItems(block, surface, color)
                 is MdBlock.Quote -> Quote(block, surface)
+                is MdBlock.Callout -> Callout(block, surface, color)
+                is MdBlock.Formula -> Box(
+                    Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(vertical = 4.dp),
+                ) { FormulaView(block.tex, color, 18.sp) }
                 is MdBlock.Code -> CodeBlockView(
                     code = block.code,
                     drawn = block.drawn,
@@ -193,7 +198,14 @@ private fun ListItems(list: MdBlock.Items, surface: Color, color: Color) {
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
         list.items.forEachIndexed { index, blocks ->
             Row(modifier = Modifier.fillMaxWidth()) {
-                if (list.start == null) {
+                val tick = list.ticks.getOrNull(index)
+                if (tick != null) {
+                    // As tall as a line of text, however large the system draws it.
+                    Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(end = 10.dp)) {
+                        BodyText(AnnotatedString(" "), color, Modifier.width(0.dp))
+                        TaskBox(tick)
+                    }
+                } else if (list.start == null) {
                     // As tall as a line of text, however large the system draws it.
                     Box(
                         contentAlignment = Alignment.Center,
@@ -216,6 +228,44 @@ private fun ListItems(list: MdBlock.Items, surface: Color, color: Color) {
                 }
             }
         }
+    }
+}
+
+/** A task, read only: a box, filled with a tick when it is done. */
+@Composable
+private fun TaskBox(done: Boolean) {
+    val shape = RoundedCornerShape(4.dp)
+    Box(
+        contentAlignment = Alignment.Center,
+        modifier = Modifier
+            .size(16.dp)
+            .clip(shape)
+            .then(if (done) Modifier.background(OrtziColors.Ink) else Modifier.border(1.5.dp, OrtziColors.Ink4, shape))
+            .semantics { contentDescription = if (done) "Done" else "Not done" },
+    ) {
+        if (done) OrtziIcon(resId = R.drawable.ic_check, contentDescription = null, size = 12.dp, tint = OrtziColors.Bg)
+    }
+}
+
+/** `> [!WARNING]`: a bar in ink, the word, and what it says. */
+@Composable
+private fun Callout(callout: MdBlock.Callout, surface: Color, color: Color) {
+    Column(
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+        modifier = Modifier
+            .fillMaxWidth()
+            .drawBehind { drawRect(OrtziColors.Ink, size = Size(2.dp.toPx(), size.height)) }
+            .padding(start = 14.dp, top = 2.dp, bottom = 2.dp),
+    ) {
+        Text(
+            text = callout.word,
+            fontFamily = AlloChatFontFamily,
+            fontWeight = OrtziWeights.SemiBold,
+            fontSize = 15.sp,
+            lineHeight = 21.sp,
+            color = color,
+        )
+        MarkdownBlocks(callout.blocks, surface, color, spacing = 8.dp)
     }
 }
 
