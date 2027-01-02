@@ -5,7 +5,7 @@ import { applyPatch } from './patch';
 import { createPictureCache } from './pictureCache';
 import { changedBy, createReveals } from './reveals';
 import { share } from './share';
-import type { CoreTransport, FileAct, FileOf } from './transport';
+import type { CoreTransport, FileAct, FileOf, Locked, WidgetTheme } from './transport';
 import type {
   Approval,
   Call,
@@ -360,6 +360,14 @@ export function createCoreStore(
         (url) => ({ url }),
         (error) => ({ reason: inWords(error) }),
       ),
+
+    /** Where a frame loads a bot's HTML, locked, or why it can not. */
+    widget: (
+      of: FileOf,
+      theme: WidgetTheme,
+      allowed: readonly string[],
+    ): Promise<Locked | { reason: string }> =>
+      transport.widget(of, theme, allowed).catch((error) => ({ reason: inWords(error) })),
 
     open,
     tellPins,

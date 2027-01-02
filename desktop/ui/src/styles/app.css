@@ -1008,3 +1008,14 @@ button.updateline:not(.ib) { height: 26px; padding: 0 8px; border-radius: var(--
 .slash-l mark { background: none; color: inherit; font-weight: 700; }
 .slash-l span { min-width: 0; flex: 1; color: var(--ink3); }
 .slash-l button[aria-selected=true] { background: var(--sel); }
+
+/* A bot's HTML: a widget flush in its reply, and a page over the window. docs/design.md, "A bot's HTML". */
+.wgl { width: 100%; max-width: 960px; }
+.wgl-f { display: block; width: 100%; border: 0; background: transparent; color-scheme: normal; }
+.wgl-l { display: flex; align-items: center; gap: 4px; margin: 6px 0 0; color: var(--ink3); font-size: 12.5px; }
+.wgl-l:empty { display: none; }
+.wgl-l button { color: var(--ink); text-decoration: underline; text-underline-offset: 3px; }
+.dv-s { position: relative; flex: 1; min-height: 0; padding: 0 16px 16px; display: flex; flex-direction: column; align-items: center; }
+.dv-doc { flex: 1; width: min(100%, 900px); min-height: 0; border: 0; background: var(--bg); border-radius: var(--r3); box-shadow: 0 0 0 1px rgba(15, 15, 15, .07); }
+.dv-l { width: min(100%, 900px); }
+a.bf-m { color: inherit; text-decoration: none; }

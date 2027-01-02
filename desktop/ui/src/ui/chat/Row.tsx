@@ -7,6 +7,7 @@ import { clock, duration } from '../format';
 import { splitAddresses } from './address';
 import { Failed } from './Failed';
 import { MessageFiles } from './FileViews';
+import { PageCard } from './Locked';
 import { NotSent } from './NotSent';
 import { PacedSaid, Said } from './Parts';
 import { type Press, Worked } from './Steps';
@@ -148,6 +149,16 @@ export const Row = memo(function Row({ item, opened, toggle, press }: Props) {
           <Fold open={open} className="peer-body">
             <Said itemId={item.id} body={body} />
           </Fold>
+        </div>
+      );
+    case 'page':
+      return (
+        <div className="row bot">
+          <Speaker name={botName} />
+          <div className="parts">
+            <PageCard itemId={item.id} page={body.page} />
+          </div>
+          {at}
         </div>
       );
     case 'subagents':

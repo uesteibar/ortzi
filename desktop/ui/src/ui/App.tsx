@@ -16,6 +16,7 @@ import { usePush } from './usePush';
 import { useShortcuts } from './useShortcuts';
 import { useWake } from './useWake';
 import { Viewer } from './Viewer';
+import { PageViewer } from './chat/Locked';
 
 /** Puts a conversation on screen at the start, and remembers which one it is. */
 function useOpenConversation() {
@@ -72,6 +73,7 @@ export function App() {
       <Toast />
       <SettingsPanel />
       <Viewer />
+      <PageViewer />
     </>
   );
 }

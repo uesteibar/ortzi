@@ -140,6 +140,12 @@ pub enum Call {
         conversation_id: String,
         item_id: String,
     },
+    /// What a widget of a reply asks the bot, in a turn that shows no bubble.
+    WidgetSend {
+        conversation_id: String,
+        item_id: String,
+        text: String,
+    },
     /// Its answer is what goes back into the composer.
     TakeBack {
         conversation_id: String,
@@ -531,6 +537,11 @@ impl Call {
                 conversation_id,
                 item_id,
             } => done(core.discard(conversation_id, item_id)),
+            Call::WidgetSend {
+                conversation_id,
+                item_id,
+                text,
+            } => done(core.widget_send(conversation_id, item_id, text)),
             Call::TakeBack {
                 conversation_id,
                 item_id,

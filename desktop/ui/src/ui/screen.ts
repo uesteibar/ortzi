@@ -1,5 +1,6 @@
 // What is open over the screen. It is gone after a reload.
 import { useEffect, useSyncExternalStore } from 'react';
+import type { FileOf } from '../core/transport';
 import type { FileRef } from '../core/types';
 import type { GroupId } from './keymap';
 
@@ -69,6 +70,17 @@ export interface Viewed {
 }
 
 export const viewer = value<Viewed | null>(null);
+
+/** A page that a bot opened, over the whole window. */
+export interface PageShown {
+  of: FileOf;
+  label: string;
+  file: FileRef;
+  /** What he pressed. It gets the focus back. */
+  from: HTMLElement;
+}
+
+export const pageViewer = value<PageShown | null>(null);
 
 /** The session row whose title is being written. */
 export const renamingRow = value<string | null>(null);

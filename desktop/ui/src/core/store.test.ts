@@ -31,6 +31,7 @@ function fakeCore(pins?: () => readonly string[], models?: ModelStore) {
     },
     file: () => Promise.resolve(),
     media: () => Promise.resolve(''),
+    widget: () => Promise.resolve({ url: '', digest: '' }),
   };
   const store = createCoreStore(transport, pins, models);
   return {

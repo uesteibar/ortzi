@@ -19,6 +19,7 @@ import { useCore, useCoreStore } from '../core';
 import { useReducedMotion } from '../motion';
 import { viewer } from '../screen';
 import { FileChip, Ring } from './FileChip';
+import { Widget } from './Locked';
 import { playsAs } from './playing';
 import { Sound, Video } from './Players';
 import { shownEnd, type Words as Text } from './markdown';
@@ -160,6 +161,8 @@ function Parts({ itemId, parts, reveal }: PartsProps) {
           }
           case 'unloaded':
             return <Unloaded key={i} itemId={itemId} part={part} />;
+          case 'widget':
+            return <Widget key={i} itemId={itemId} file={part.file} reads={part.reads} />;
         }
       })}
     </div>

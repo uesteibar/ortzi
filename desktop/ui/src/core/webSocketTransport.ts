@@ -7,16 +7,21 @@ import {
   type Failure,
   type FileAct,
   type FileOf,
+  type Locked,
+  type WidgetTheme,
 } from './transport';
 import type { Call, Push } from './types';
 
 /** The bridge stands in for the desktop app: see `cli/src/serve.rs`. */
 const FILE_METHODS = { open: 'openFile', save: 'saveFile' } as const;
-type FileCall = {
-  method: (typeof FILE_METHODS)[FileAct] | typeof MEDIA_METHOD;
-  params: FileOf;
-};
+type FileCall =
+  | { method: (typeof FILE_METHODS)[FileAct] | typeof MEDIA_METHOD; params: FileOf }
+  | {
+      method: typeof WIDGET_METHOD;
+      params: FileOf & { theme: WidgetTheme; allowed: readonly string[] };
+    };
 const MEDIA_METHOD = 'mediaFile';
+const WIDGET_METHOD = 'widgetPage';
 
 const RETRY_MS = 1000;
 const OFFLINE = 'No connection to the core';
@@ -72,5 +77,7 @@ export function webSocketTransport(url: string): CoreTransport {
     call: ask,
     file: async (act, params) => void (await ask({ method: FILE_METHODS[act], params })),
     media: async (params) => ((await ask({ method: MEDIA_METHOD, params })) as { url: string }).url,
+    widget: async (of, theme, allowed) =>
+      (await ask({ method: WIDGET_METHOD, params: { ...of, theme, allowed } })) as Locked,
   };
 }

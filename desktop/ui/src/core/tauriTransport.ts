@@ -2,7 +2,7 @@
 // calls and one event for the pushes.
 import { invoke } from '@tauri-apps/api/core';
 import { listen, type UnlistenFn } from '@tauri-apps/api/event';
-import { CoreError, reasonOf, type CoreTransport, type Failure, type FileAct } from './transport';
+import { CoreError, reasonOf, type CoreTransport, type Failure, type FileAct, type Locked } from './transport';
 import type { Call, Push } from './types';
 
 /** The names in `desktop/app`. */
@@ -10,6 +10,7 @@ const CALL_COMMAND = 'core_call';
 const FILE_COMMANDS: Record<FileAct, string> = { open: 'open_file', save: 'save_file' };
 const PUSH_EVENT = 'core-push';
 const MEDIA_COMMAND = 'media_file';
+const WIDGET_COMMAND = 'widget_page';
 
 export function tauriTransport(): CoreTransport & { stop(): Promise<void> } {
   let listening: Promise<UnlistenFn> | null = null;
@@ -27,6 +28,8 @@ export function tauriTransport(): CoreTransport & { stop(): Promise<void> } {
     call,
     file: async (act, of) => void (await ask(FILE_COMMANDS[act], { ...of })),
     media: async (of) => (await ask(MEDIA_COMMAND, { ...of })) as string,
+    widget: async (of, theme, allowed) =>
+      (await ask(WIDGET_COMMAND, { ...of, theme, allowed })) as Locked,
     start(handlers) {
       listening = listen<Push>(PUSH_EVENT, (event) => handlers.push(event.payload));
       void listening.then(async () => {
