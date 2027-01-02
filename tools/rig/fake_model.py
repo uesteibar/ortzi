@@ -23,7 +23,7 @@ PAGES = {
               b"<input name=password type=password></form>",
     "/code": b"<!doctype html><title>Example code</title><form><input name=otp autocomplete=one-time-code></form>",
 }
-STEP = re.compile(r"\[\[(say|stream|tool|later|run|ask|pick|print|dm|echo|key|sudo|vault|page|write|background|delegate|together|fail|connect)\b([^\]]*)\]\]")
+STEP = re.compile(r"\[\[(say|stream|tool|later|run|ask|pick|print|dm|echo|key|sudo|vault|page|write|background|delegate|together|fail|connect|preview)\b([^\]]*)\]\]")
 ECHO_CHARS = 1500
 STEER_LEAD = "[OUT-OF-BAND USER MESSAGE"
 CHUNK_CHARS = 8
@@ -144,6 +144,13 @@ def plan(messages):
         status, said, wait = (args + ["", ""])[:3]
         refusal = (int(status or 400), said or "rig: refused", int(wait or 0))
         return {"chunks": [], "delay": 0.0, "refuse": refusal}
+    if kind == "preview":
+        # Opens a page in the client: `URL | LABEL`. Hermes defers `desktop_preview` behind `tool_call`.
+        opened = {"action": "open", "url": args[0]}
+        if len(args) > 1 and args[1]:
+            opened["label"] = args[1]
+        call = {"calls": [{"name": "desktop_preview", "arguments": opened}]}
+        return {"chunks": [], "delay": 0.0, "tool": ("tool_call", call)}
     if kind == "write":
         call = {"path": args[0], "content": args[1] if len(args) > 1 else "rig\n"}
         return {"chunks": [], "delay": 0.0, "tool": ("write_file", call)}

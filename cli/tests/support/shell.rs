@@ -8,8 +8,8 @@ use std::time::Duration;
 
 use futures_util::{SinkExt, StreamExt};
 use ortzi_core::{
-    BotRow, ConnectionState, Conversation, FoundMessages, Item, ItemBody, Mark, Push, Roster,
-    Subagent,
+    BotRow, ConnectionState, Conversation, FoundMessages, Item, ItemBody, Mark, PageKind, Push,
+    Roster, Subagent,
 };
 use serde_json::{Value, json};
 use tokio::net::TcpStream;
@@ -244,8 +244,18 @@ pub fn lines(conversation: &Conversation) -> Vec<String> {
             format!("subagents: {}", all.join(", "))
         }
         ItemBody::Worked { steps, .. } => format!("worked: {}", steps.len()),
+        ItemBody::Page { page } => format!("page {}: {}", page_kind(&page.kind), page.label),
     };
     conversation.items.iter().map(|i| line(&i.body)).collect()
+}
+
+fn page_kind(kind: &PageKind) -> &'static str {
+    match kind {
+        PageKind::Html { .. } => "html",
+        PageKind::File { .. } => "file",
+        PageKind::Web { .. } => "web",
+        PageKind::Local { .. } => "local",
+    }
 }
 
 /// The items as a history tells them: its rows do not say when a step began, nor that it failed.

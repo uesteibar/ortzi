@@ -145,6 +145,7 @@ markers run in order.
 | `[[page login]] [[vault save_login]]` | Opens a page and asks for a login to save. |
 | `[[page code]] [[vault enter_code]]` | Opens a page and asks for a one-time code. |
 | `[[vault preview]]` | Asks for a login in the window of the desktop app of Hermes, which only that app has. |
+| `[[preview URL \| LABEL]]` | Opens a page in the client with `desktop_preview` through `tool_call`, as Hermes defers it: a file path, a web or a `localhost` address. The label is optional. |
 | `[[write PATH \| TEXT]]` | Writes a file. `AGENTS.md` is guarded, so Hermes asks for approval of the edit. |
 | `[[delegate GOAL \| SECONDS \|\| GOAL \| fail]]` | Calls `delegate_task` with a task for each part. A subagent works for `SECONDS` (at most 60) and says `Checked. GOAL.`; with `fail` for the seconds, its model call is refused. A third part, `GOAL \| SECONDS \| WORDS`, is what that subagent says before its seconds. |
 | `[[together read PATH \|\| search WORDS \|\| run COMMAND]]` | Makes several calls in one answer: `read_file`, `search_files` and `terminal`. The gateway runs reads and searches at once, and commands one after the other. One part alone is one call. |
