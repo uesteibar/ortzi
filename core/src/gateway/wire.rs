@@ -256,6 +256,11 @@ pub(crate) enum Signal {
     /// Somebody settled it, or the gateway gave up waiting.
     Settled(String),
     Complete(Complete),
+    /// A message left the queue and will have no turn of its own: removed, refused, or taken as
+    /// a steer.
+    Unrun {
+        admission_id: Option<String>,
+    },
     /// The state of the session: whether it runs, and what it has taken in.
     Info(Info),
     /// The session has a new title, which somebody gave it.
@@ -519,13 +524,15 @@ impl Event {
             }
             "message.delta" => Signal::Delta(read(&self.payload)),
             "message.interim" => Signal::Interim(read(&self.payload)),
-            // A message that leaves the queue unrun, cancelled or taken as a steer, says how it
-            // went and no status. No turn ends.
+            // A message that leaves the queue unrun says how it went and no status. No turn ends.
             "message.complete"
                 if self.payload.get("outcome").is_some()
                     && self.payload.get("status").is_none() =>
             {
-                Signal::Other
+                let admission_id = self.payload.get("admission_id").and_then(Value::as_str);
+                Signal::Unrun {
+                    admission_id: admission_id.map(str::to_string),
+                }
             }
             "message.complete" => Signal::Complete(read(&self.payload)),
             "agent.step" => Signal::Stepped,

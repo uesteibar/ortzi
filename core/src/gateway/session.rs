@@ -929,6 +929,18 @@ impl Thread {
         self.queue = queue;
     }
 
+    /// Closes the turn that waits for the message of this admission, which will not run. True
+    /// when there is one.
+    fn drop_waiting(&mut self, admission_id: &str) -> bool {
+        let admissions = &self.admissions;
+        let its = |turn: &&mut Turn| {
+            let admission = admissions.get(&turn.submission_id);
+            turn.receives() && !turn.started && admission.is_some_and(|id| id == admission_id)
+        };
+        let turn = self.turns.iter_mut().find(its);
+        turn.map(|turn| turn.over = true).is_some()
+    }
+
     /// The gateway has started this input. Its turn comes before the ones that wait; one that
     /// this core did not send as a turn is taken up.
     fn start(&mut self, input: &PendingInput, now_ms: i64) {
@@ -2379,6 +2391,12 @@ impl Sessions {
                     let mut status = Doing::since(now_ms);
                     status.say(WORKING);
                     conv.status = Some(status);
+                }
+            }
+            Signal::Unrun { admission_id } => {
+                let dropped = admission_id.is_some_and(|id| thread.drop_waiting(&id));
+                if dropped && !thread.busy && !thread.goes_on() && !settling {
+                    conv.status = None;
                 }
             }
             Signal::Info(info) => {
