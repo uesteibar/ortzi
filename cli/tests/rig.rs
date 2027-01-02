@@ -623,6 +623,12 @@ async fn a_subagent_of_a_rig_gateway_is_stopped_from_the_chat() {
 
 #[tokio::test(flavor = "multi_thread")]
 #[ignore = "needs a rig: just core-rig-test"]
+async fn a_stopped_subagent_of_a_rig_gateway_keeps_what_it_said() {
+    support::subagents::a_stopped_one_keeps_what_it_said(&Rig::up()).await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "needs a rig: just core-rig-test"]
 async fn a_subagent_of_a_rig_gateway_is_over_after_a_restart() {
     let name = std::env::var("ORTZI_RIG").expect("run this with: just core-rig-test");
     support::subagents::none_runs_after_a_restart(&Rig::up(), &name).await;

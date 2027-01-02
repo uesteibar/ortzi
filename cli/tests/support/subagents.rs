@@ -192,12 +192,45 @@ pub async fn he_stops_one(rig: &Rig) {
         .await;
 
     let live = shell.conversation(&id).clone();
-    let (line, ..) = group(&live).expect("the group");
-    println!("over: {line:?}");
+    let (line, _, subagents) = group(&live).expect("the group");
+    println!("over: {line:?}, {subagents:?}");
     assert_eq!(
         line.as_deref(),
         Some("1 of 2 subagents finished, 1 stopped")
     );
+    // It said nothing, and what the gateway writes in the place of that is for the model.
+    assert_eq!(subagents[0].found, None);
+    assert_eq!(told(&rig.conversation(&id)), told(&live));
+}
+
+/// He stops one that had said something: its row opens to that, and to nothing of the gateway's.
+pub async fn a_stopped_one_keeps_what_it_said(rig: &Rig) {
+    use SubagentState::Stopped;
+    const HALF: &str = "Half of the tides are read.";
+    let mut shell = Shell::start(&rig.url, &rig.token).await;
+    let text = format!(
+        "[[tool 0.1 | I ask one.]] [[delegate {TIDES} | 60 | {HALF}]] [[say It is off.]]"
+    );
+    let id = starts(&mut shell, &text).await;
+    shell
+        .until("it as a task", |s| s.conversation(&id).tasks.len() == 1)
+        .await;
+    let task = shell.conversation(&id).tasks[0].id.clone();
+
+    shell.intent("stopTask", &id, json!({"taskId": task})).await;
+    shell
+        .until("the stop, and the answer to the note", |s| {
+            let conversation = s.conversation(&id);
+            states(conversation) == [Stopped]
+                && conversation.items.len() == FIRST_TURN + 1
+                && over(conversation)
+        })
+        .await;
+
+    let live = shell.conversation(&id).clone();
+    let (line, _, subagents) = group(&live).expect("the group");
+    println!("over: {line:?}, {subagents:?}");
+    assert_eq!(subagents[0].found.as_deref(), Some(HALF));
     assert_eq!(told(&rig.conversation(&id)), told(&live));
 }
 
