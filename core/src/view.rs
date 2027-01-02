@@ -1260,10 +1260,15 @@ pub struct ModelList {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS, uniffi::Record)]
 #[serde(rename_all = "camelCase")]
 pub struct SearchResults {
+    /// "Waiting for you": the chats that need him, the longest waiting first, then the other
+    /// unread ones, the latest active first. Only without a query. A chat here is in no other
+    /// group.
+    pub waiting: Vec<FoundConversation>,
     /// The five chats that were active last, sessions and bot chats of all bots together, the
-    /// latest first. A bot chat with no activity is not one. Only without a query.
+    /// latest first, without those in `waiting`. A bot chat with no activity is not one. Only
+    /// without a query.
     pub recent: Vec<FoundConversation>,
-    /// With a query, the bot chats that match. Without one, those that are not in `recent`.
+    /// With a query, the bot chats that match. Without one, those in neither group above.
     pub bot_chats: Vec<FoundConversation>,
     /// The sessions that match. Empty without a query.
     pub sessions: Vec<FoundConversation>,

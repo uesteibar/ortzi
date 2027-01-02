@@ -149,31 +149,76 @@ fn bot_chats_follow_the_same_rule() {
     assert_eq!(ids, ["beta", "alpha"]);
 }
 
+fn ids(rows: &[FoundConversation]) -> Vec<String> {
+    rows.iter().map(|r| r.conversation_id.clone()).collect()
+}
+
 #[test]
-fn without_a_query_the_five_chats_active_last_are_recent() {
+fn without_a_query_what_waits_for_him_stands_apart() {
     let results = harness().core.search(String::new());
 
-    let ids = |rows: &[FoundConversation]| -> Vec<String> {
-        rows.iter().map(|r| r.conversation_id.clone()).collect()
-    };
+    // First what needs him, the longest waiting first: `s_mer377` was active later than
+    // `c_juno`. Then what is unread, the latest active first.
+    assert_eq!(
+        ids(&results.waiting),
+        ["c_juno", "s_mer377", "c_orbit", "s_ortzi_stack"]
+    );
     assert_eq!(
         ids(&results.recent),
         [
             "s_mer378",
             "s_ortzi_audit",
             "c_sentinel",
-            "s_mer377",
-            "c_juno"
+            "s_gift",
+            "s_backup"
         ]
     );
-    // A chat that is recent is not among the bot chats too. The others keep their order.
     assert_eq!(
         ids(&results.bot_chats),
-        [
-            "c_orbit", "c_civic", "c_ledger", "c_mirren", "c_vesta", "c_tinker"
-        ]
+        ["c_civic", "c_ledger", "c_mirren", "c_vesta", "c_tinker"]
     );
     assert!(results.sessions.is_empty());
+}
+
+#[test]
+fn every_unread_chat_waits_also_one_that_works() {
+    let harness = harness();
+    for id in ["s_mer378", "s_forms", "s_gift", "c_vesta", "s_parking"] {
+        harness.core.mark_unread(id.into()).unwrap();
+    }
+
+    let results = harness.core.search(String::new());
+
+    // No limit, and the latest active first.
+    assert_eq!(
+        ids(&results.waiting),
+        [
+            "c_juno",
+            "s_mer377",
+            "s_mer378",
+            "s_gift",
+            "c_orbit",
+            "s_ortzi_stack",
+            "s_parking",
+            "c_vesta",
+            "s_forms"
+        ]
+    );
+    let working = &results.waiting[2];
+    assert_eq!(working.conversation_id, "s_mer378");
+    assert_eq!(working.mark, Mark::Working);
+    assert_eq!(results.recent.len(), 5);
+}
+
+#[test]
+fn an_archived_chat_does_not_wait() {
+    let harness = harness();
+    harness.core.mark_unread("s_forms".into()).unwrap();
+    harness.core.archive("s_forms".into()).unwrap();
+
+    let results = harness.core.search(String::new());
+
+    assert!(!ids(&results.waiting).contains(&"s_forms".to_string()));
 }
 
 #[test]
@@ -188,6 +233,8 @@ fn a_bot_chat_without_activity_is_not_recent() {
 
     let recent: Vec<&str> = results.recent.iter().map(|r| r.bot_id.as_str()).collect();
     assert_eq!(recent, ["beta", "alpha"]);
+    // Nothing waits: there is no group.
+    assert!(results.waiting.is_empty());
     assert_eq!(results.recent[1].conversation_id, "kept");
     let chats: Vec<&str> = results
         .bot_chats
@@ -198,8 +245,10 @@ fn a_bot_chat_without_activity_is_not_recent() {
 }
 
 #[test]
-fn with_a_query_there_is_no_recent_group() {
-    assert!(harness().core.search("saved".into()).recent.is_empty());
+fn with_a_query_there_is_no_recent_or_waiting_group() {
+    let results = harness().core.search("orbit".into());
+    assert!(results.recent.is_empty());
+    assert!(results.waiting.is_empty());
 }
 
 #[test]

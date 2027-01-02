@@ -265,16 +265,23 @@ fn ordered(world: &World) -> Vec<&Bot> {
     bots
 }
 
+/// The chats that need him, the longest waiting first. Archived ones never.
+fn asking(world: &World) -> Vec<(&Conv, &Request)> {
+    let live = world.convs.iter().filter(|c| !c.archived);
+    let mut asking: Vec<(&Conv, &Request)> = live
+        .filter_map(|c| Some((c, c.request.as_ref()?)))
+        .collect();
+    asking.sort_by_key(|(_, request)| request.since_ms());
+    asking
+}
+
 /// The roster with revision 0. The core numbers it when it publishes.
 pub(crate) fn roster(world: &World, now_ms: i64) -> Roster {
-    let mut needs_you: Vec<NeedsYouRow> = world
-        .convs
-        .iter()
-        .filter(|c| !c.archived)
-        .filter_map(|c| {
-            let request = c.request.as_ref()?;
+    let needs_you: Vec<NeedsYouRow> = asking(world)
+        .into_iter()
+        .map(|(c, request)| {
             let bot = bot_of(world, c);
-            Some(NeedsYouRow {
+            NeedsYouRow {
                 conversation_id: c.id.clone(),
                 bot_id: bot.id.clone(),
                 face: bot.face.clone(),
@@ -282,10 +289,9 @@ pub(crate) fn roster(world: &World, now_ms: i64) -> Roster {
                 place: path(world, bot, c.project_id.as_deref()),
                 conversation_title: c.title.clone(),
                 since_ms: request.since_ms(),
-            })
+            }
         })
         .collect();
-    needs_you.sort_by_key(|n| n.since_ms);
     let bots: Vec<BotRow> = ordered(world)
         .into_iter()
         .map(|b| bot_row(world, b, now_ms))
@@ -675,14 +681,25 @@ pub(crate) fn search(world: &World, query: &str, offered: &[SearchCommand]) -> S
     };
 
     let of_sessions = || of_kind(ConversationKind::Session);
-    // Without a query the chats of both kinds that were active last are the recent ones, a
-    // session first of two of one time. A bot chat with no activity has no time. The sessions
-    // show only so.
-    let active = of_kind(ConversationKind::BotChat).filter(|c| c.updated_ms > 0);
-    let mut recent: Vec<&Conv> = of_sessions().chain(active).filter(|_| empty).collect();
+    // Without a query what waits for him comes first: what needs him, then what is unread,
+    // also while it works. Then the chats of both kinds that were active last, of the rest. A
+    // session comes first of two of one time. A bot chat with no activity has no time. The
+    // sessions show only so.
+    let all = || of_sessions().chain(of_kind(ConversationKind::BotChat));
+    let mut unread: Vec<&Conv> = all()
+        .filter(|c| empty && c.unread && c.request.is_none())
+        .collect();
+    unread.sort_by_key(|c| Reverse(c.updated_ms));
+    let asking = asking(world).into_iter().map(|(c, _)| c);
+    let waiting: Vec<&Conv> = asking.filter(|_| empty).chain(unread).collect();
+    let mut shown: HashSet<&str> = waiting.iter().map(|c| c.id.as_str()).collect();
+    let mut recent: Vec<&Conv> = all()
+        .filter(|c| empty && !shown.contains(c.id.as_str()))
+        .filter(|c| c.kind == ConversationKind::Session || c.updated_ms > 0)
+        .collect();
     recent.sort_by_key(|c| Reverse(c.updated_ms));
     recent.truncate(RECENT_IN_FINDER);
-    let shown: HashSet<&str> = recent.iter().map(|c| c.id.as_str()).collect();
+    shown.extend(recent.iter().map(|c| c.id.as_str()));
     let bot_chats = ranked(
         of_kind(ConversationKind::BotChat)
             .filter(|c| !shown.contains(c.id.as_str()))
@@ -722,6 +739,7 @@ pub(crate) fn search(world: &World, query: &str, offered: &[SearchCommand]) -> S
     new_session.truncate(PLACES_IN_SEARCH);
 
     SearchResults {
+        waiting: waiting.into_iter().map(|c| found(world, c)).collect(),
         recent: recent.into_iter().map(|c| found(world, c)).collect(),
         bot_chats,
         sessions: sessions.into_iter().map(|c| found(world, c)).collect(),
