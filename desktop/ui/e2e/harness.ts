@@ -135,6 +135,17 @@ const composer = (page: Page) => page.getByRole('main').getByRole('textbox', { n
 const inChat = (page: Page, name: string) =>
   page.getByRole('main').getByRole('button', { name, exact: true });
 
+/**
+ * The running reply of MER-378 streams, so it comes in from its start when its chat opens, and the
+ * transcript grows and shifts with it. Read or measure that chat only after this.
+ */
+export async function runningReplyIn(page: Page) {
+  const reply = page.getByRole('main').locator('.row.bot').last();
+  await expect(reply).toContainText('compares the rows of both paths.');
+  // The soft edge goes last.
+  await expect(reply.locator('span[style]')).toHaveCount(0);
+}
+
 /** A card asks for him, and the composer under it does not: no steer wording and no Stop. */
 export async function expectCalm(page: Page, placeholder: string) {
   const field = composer(page);
