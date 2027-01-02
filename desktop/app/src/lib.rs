@@ -7,6 +7,7 @@ pub mod files;
 pub mod frame;
 pub mod links;
 pub mod menu;
+pub mod notifications;
 pub mod session;
 pub mod updates;
 pub mod vault;
@@ -125,6 +126,11 @@ fn commands<R: Runtime>(builder: Builder<R>) -> Builder<R> {
         links::open_link,
         files::open_file,
         files::save_file,
+        notifications::notification_permission,
+        notifications::notification_request_permission,
+        notifications::notification_show,
+        notifications::notification_remove,
+        notifications::notification_open_settings,
         updates::app_about,
         #[cfg(feature = "updater")]
         updates::release::update_check,
@@ -141,7 +147,7 @@ fn commands<R: Runtime>(builder: Builder<R>) -> Builder<R> {
 }
 
 pub fn run() -> tauri::Result<()> {
-    let builder = frame::add(menu::add(commands(Builder::default())));
+    let builder = notifications::add(frame::add(menu::add(commands(Builder::default()))));
     #[cfg(feature = "updater")]
     let builder = updates::add(builder);
     builder
@@ -149,6 +155,7 @@ pub fn run() -> tauri::Result<()> {
         .manage(Browser::system())
         .setup(|app| {
             frame::hold_minimum(app)?;
+            notifications::setup(app)?;
             app.manage(files::Files::system(app.path())?);
             let folder = app.path().app_config_dir()?;
             let vault = Vault::new(folder, Box::new(Keychain));
