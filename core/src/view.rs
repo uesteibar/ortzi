@@ -1260,9 +1260,10 @@ pub struct ModelList {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS, uniffi::Record)]
 #[serde(rename_all = "camelCase")]
 pub struct SearchResults {
-    /// The five sessions that were active last, over all bots, the latest first. Only without a
-    /// query.
+    /// The five chats that were active last, sessions and bot chats of all bots together, the
+    /// latest first. A bot chat with no activity is not one. Only without a query.
     pub recent: Vec<FoundConversation>,
+    /// With a query, the bot chats that match. Without one, those that are not in `recent`.
     pub bot_chats: Vec<FoundConversation>,
     /// The sessions that match. Empty without a query.
     pub sessions: Vec<FoundConversation>,

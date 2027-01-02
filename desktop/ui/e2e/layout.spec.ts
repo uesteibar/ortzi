@@ -1,5 +1,5 @@
 import type { Page } from '@playwright/test';
-import { botRow, expect, test } from './harness';
+import { botRow, expect, runningReplyIn, test } from './harness';
 
 /** Nothing is wider than its place: not the page, and no scrolling area in it. */
 function tooWide(app: Page) {
@@ -28,6 +28,9 @@ for (const size of [
       await expect(app.getByRole('main').locator('.row').first()).toBeVisible();
       expect(await tooWide(app)).toEqual([]);
     }
+    // The reply of MER-378, now open, comes in: measure again with its code block there.
+    await runningReplyIn(app);
+    expect(await tooWide(app)).toEqual([]);
     await app.getByRole('button', { name: 'Show the bots as a list' }).click();
     // The column widens in 180 ms.
     await expect.poll(() => tooWide(app)).toEqual([]);
@@ -59,6 +62,8 @@ for (const size of [
     await app.keyboard.press('Escape');
 
     await app.keyboard.press('Alt+n');
+    // The chat that is still open has a `.chead` too, and a drop-down that the draft replaces.
+    await expect(app.getByRole('main').getByRole('heading', { level: 1 })).toHaveText('New session');
     await inside('.chead');
     await app.getByTitle('Model, effort and approvals', { exact: true }).click();
     await inside('.pop');
