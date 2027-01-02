@@ -1,5 +1,5 @@
 import type { Page } from '@playwright/test';
-import { botRow, expect, test } from './harness';
+import { botRow, expect, runningReplyIn, test } from './harness';
 
 /** s_mer378: a turn runs, with a steer and a queued message. */
 async function openRunning(app: Page) {
@@ -9,6 +9,7 @@ async function openRunning(app: Page) {
     .getByRole('button', { name: /MER-378/ })
     .click();
   await expect(app.getByRole('group', { name: 'Queued messages' })).toBeVisible();
+  await runningReplyIn(app);
 }
 
 const main = (app: Page) => app.getByRole('main');

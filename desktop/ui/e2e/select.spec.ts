@@ -1,6 +1,6 @@
 // The words of a conversation can be selected and copied. Controls cannot.
 import type { Locator, Page } from '@playwright/test';
-import { botRow, expect, test } from './harness';
+import { botRow, expect, runningReplyIn, test } from './harness';
 
 const main = (app: Page) => app.getByRole('main');
 const field = (app: Page) => main(app).getByRole('textbox', { name: 'Message' });
@@ -36,9 +36,7 @@ test('a selection runs over several messages, and the system shortcut copies it'
   const mine = main(app).locator('.bubble', { hasText: 'Keep the old filter parameters' });
   const reply = main(app).locator('.body', { hasText: 'Understood. The old parameters stay' });
   await expect(reply).toBeInViewport();
-  // It streams, so it comes in from its start: all in, before he drags over it.
-  await expect(reply).toContainText('compares the rows of both paths.');
-  await expect(reply.locator('span[style]')).toHaveCount(0);
+  await runningReplyIn(app);
 
   const copied = await copy(app, mine, reply.locator('p').last());
 
@@ -50,6 +48,7 @@ test('a selection runs over several messages, and the system shortcut copies it'
 test('every kind of message can be selected', async ({ app }) => {
   await botRow(app, 'Orbit').click();
   await session(app, 'MER-378').click();
+  await runningReplyIn(app);
   const transcript = main(app).locator('.scroll');
   await selects(app, transcript, 'Keep the old filter parameters working');
   await selects(app, transcript, 'GET /api/issues?view=v_41');
@@ -79,7 +78,7 @@ test('every kind of message can be selected', async ({ app }) => {
 test('select all takes the words and leaves the controls out', async ({ app }) => {
   await botRow(app, 'Orbit').click();
   await session(app, 'MER-378').click();
-  await expect(main(app).getByText('I added a test that compares')).toBeVisible();
+  await runningReplyIn(app);
 
   await app.keyboard.press('Control+a');
   const all = await selected(app);
