@@ -207,6 +207,7 @@ A centred panel like the update panel, titled "Settings". Esc and a press outsid
 
 - **Layout:** "Sidebar" (Left, Right) and "Text size" (−, the size, +).
 - **Gateway:** the address and "Disconnect", or for the demo "Leave the demo". A failure is said there. A browser and the Connect screen have no such section.
+- **Notifications:** "On this Mac" (local checkbox, or the refused state with "Open System Settings"), the bots in two checkbox columns ("Bot chat" and "Sessions", 68 × 40 px cells, 22 px avatars, single-line ellipsised names), the foot line, and the editable "Push address" field at the end. Hidden in a browser and on the Connect screen.
 - **About:** "Ortzi" with the version, "What's new", "Check for updates". Only in a release build. Both open over Settings and return to it.
 
 ## Chat
@@ -556,6 +557,15 @@ Only a release build checks for updates (at start, every six hours while open, a
   - Under a hairline, every bot in two checkbox columns ("Bot chat" and "Sessions", 72 dp cells, 28 dp avatars, single-line ellipsised names). A press patches one switch on the daemon; a failed patch keeps the old value and says why in one grey line under that row.
   - The foot note explaining both columns ("The same on every device."), and the **Push address** field at the end of the sheet.
 - Quick actions on notifications (Deny, Allow once, Reply) remain a stretch goal.
+
+## Push on the Mac
+
+- No push reaches the Mac (`docs/push.md`, section 6). While Ortzi runs and its window is not active (and no other device is active), the core drives macOS notifications from its own gateway connection using the same rules as the push daemon: a new request in any conversation, or a finished reply in a bot chat (a reply in a session, a failed turn, a stopped turn and `[SILENT]` open nothing), filtered by the per-bot switches read from `GET /v1/settings`.
+- One notification per conversation, replaced in place on changes and removed when the request is answered anywhere, when the conversation is opened on the Mac, or when another device reads the bot chat. One alerting notice per conversation in 2 minutes; later changes replace silently.
+- Titles and text match the phone (`<bot> wants approval`, `<bot> asks`, `<bot> needs sudo`, `<bot> needs a secret`, `<bot> needs vault access`, or `<bot>` for a reply; one-line description/command or start of the reply).
+- A click brings the main window to front, unfolds its project if collapsed, and opens the conversation with the request card docked or the bot chat.
+- Permission is asked the first time a notice would show, or when "On this Mac" is turned on in Settings. Turning "On this Mac" off suppresses macOS notifications locally without changing the daemon.
+- **Settings** (Mac, approved `checks.html` Mac tab): adds a **Notifications** section between Gateway and About with "On this Mac" (or `"macOS blocks Ortzi’s notifications"` + `"Open System Settings"` when refused), the two-column bot checkbox table (`Bot chat` and `Sessions`, 68 × 40 px cells, 22 px avatars, single-line ellipsised names, per-row grey error line on failed patch), the foot line, and the editable **Push address** field at the end.
 
 ## Keyboard
 
