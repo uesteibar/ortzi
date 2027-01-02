@@ -26,7 +26,7 @@ just -f tools/rig/rig.just rig-prove                # two rigs share nothing
 
 Once the root `justfile` imports `rig.just`, drop the `-f tools/rig/rig.just`.
 
-- `ref` is a tag or a commit. The default is `d8778557d325` (1.1.2), the latest stable release.
+- `ref` is a tag or a commit. The default is `2973acab88a1` (1.1.3), the latest stable release.
   It is a constant in `tools/rig/rig.py`; the rig does not look at the live install.
 - Rig tests run on the default only. Do not repeat a suite on a second version.
 - `just drift [ref]` runs the live suites on rigs at a newer release and compares its contract with the pin: `docs/upgrade.md`.
@@ -72,6 +72,10 @@ have speech-to-text turned off. No model and no network are needed.
   `sudo` could not work there. The fake model sends no command with `sudo` unless both hold.
 - **The password manager** is `tools/rig/bin/bw`. Any master password unlocks it, and it holds nothing.
   An unlock leaves the empty file `rig-vault-unlocked` in the gateway's `HOME`.
+- **The MCP tool server stand-in** is `tools/rig/bin/mcp-rig`, first on the `PATH` of the gateway.
+  It checks each named environment variable before serving two made-up tools (`rig_ping`, `rig_echo`)
+  over stdio JSON-RPC. Missing values or values starting with `wrong` or `bad` fail with `401 Unauthorized`
+  so tests prove both the failed + Try again path and the connected path. It never prints a value.
 - **A browser** is there only when `ORTZI_RIG_BROWSER` names a Chromium when the rig starts. The gateway
   runs it headless, for the pages `/login` and `/code` of the fake model. A login to save and a one-time
   code need it. `just core-rig-test` and `just desktop-rig-e2e` set it to the Chromium of the desktop
@@ -135,13 +139,14 @@ markers run in order.
 | `[[ask FIRST \| A \| B \|\| SECOND]]` | The same with several questions. A client gets them in one request when it sent the prompt with `clarify_batch`. |
 | `[[pick QUESTION \| A \| B]]` | The same as `ask`, and he can pick more than one. |
 | `[[key N]]` | Opens the skill `rig-key-N`, so the gateway asks for its key. |
+| `[[connect NAME \| ENV …]]` | Calls `manage_connections` to install the stdio stand-in `mcp-rig` as `NAME` asking for each `ENV` (omit `\| ENV` for a no-key install). `[[connect enable\|disable\|remove\|rotate NAME]]` runs those MCP steps on `NAME`. |
 | `[[sudo NAME]]` | Runs `sudo cat /etc/rig-NAME.conf` with the stand-in, so the gateway asks for the password. Without `NAME` it says which `sudo` the bot finds. |
 | `[[vault unlock]]` | Asks for the master password of the stand-in. |
 | `[[page login]] [[vault save_login]]` | Opens a page and asks for a login to save. |
 | `[[page code]] [[vault enter_code]]` | Opens a page and asks for a one-time code. |
 | `[[vault preview]]` | Asks for a login in the window of the desktop app of Hermes, which only that app has. |
 | `[[write PATH \| TEXT]]` | Writes a file. `AGENTS.md` is guarded, so Hermes asks for approval of the edit. |
-| `[[delegate GOAL \| SECONDS \|\| GOAL \| fail]]` | Calls `delegate_task` with a task for each part. A subagent works for `SECONDS` (at most 60) and says `Checked. GOAL.`; with `fail` for the seconds, its model call is refused. |
+| `[[delegate GOAL \| SECONDS \|\| GOAL \| fail]]` | Calls `delegate_task` with a task for each part. A subagent works for `SECONDS` (at most 60) and says `Checked. GOAL.`; with `fail` for the seconds, its model call is refused. A third part, `GOAL \| SECONDS \| WORDS`, is what that subagent says before its seconds. |
 | `[[together read PATH \|\| search WORDS \|\| run COMMAND]]` | Makes several calls in one answer: `read_file`, `search_files` and `terminal`. The gateway runs reads and searches at once, and commands one after the other. One part alone is one call. |
 | `[[fail STATUS \| MESSAGE \| SECONDS]]` | Refuses the model call with that HTTP status (400 without one) and that message. With `SECONDS` it sends them as `Retry-After`. `[[fail]]` alone is a 400. |
 | `[[dm BOT \| TEXT]]` | Calls `message_agent` to send `TEXT` to the bot `BOT`. Only a bot chat has this tool. |

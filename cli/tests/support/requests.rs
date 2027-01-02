@@ -5,7 +5,7 @@
 use std::time::Duration;
 
 use futures_util::{SinkExt, StreamExt};
-use ortzi_core::{ApprovalDecision, Request, SecretKind};
+use ortzi_core::{ApprovalDecision, ConnectionPhase, Request, SecretKind};
 use serde_json::{Value, json};
 use tokio::net::TcpStream;
 use tokio::time::{Instant, timeout};
@@ -269,5 +269,206 @@ pub async fn every_request(rig: &Rig) {
     several_choices(shell, place).await;
     a_guarded_file(shell, place).await;
     questions_of_another_client(shell, rig, place).await;
+    assert!(shell.roster().needs_you.is_empty(), "nothing still waits");
+}
+
+/// Connection card against a real Hermes v1.1.3+ gateway: install with wrong key -> failed ->
+/// Try again with good key -> connected + receipt; replace key; remove; skip; and resume via
+/// `pending_connection` on a second shell.
+pub async fn connection_card(rig: &Rig) {
+    let shell = &mut Shell::start(&rig.url, &rig.token).await;
+    let place = &json!({"botId": "alpha", "projectId": null});
+    let id = a_session(shell, place).await;
+
+    let wrong = "wrong-made-up-3c1a";
+    let good = "good-made-up-9f2c";
+    let rotated = "good-rotated-4a1b";
+
+    // 1. Add MCP server with wrong key -> Failed -> Try again with good key -> Connected.
+    let card = asked(shell, &id, "[[connect rigbox | RIG_BOX_API_KEY]]").await;
+    println!("connect card -> {card:?}");
+    let Request::Connection {
+        id: req_id,
+        title,
+        target,
+        fields,
+        action,
+        phase,
+        ..
+    } = card
+    else {
+        panic!("expected connection card, got {card:?}");
+    };
+    assert_eq!(title, "Alpha wants to add rigbox");
+    assert!(target.contains("mcp-rig"), "target: {target}");
+    assert_eq!(action, "Add");
+    assert_eq!(phase, ConnectionPhase::Pending);
+    assert_eq!(fields.len(), 1);
+    assert_eq!(fields[0].name, "RIG_BOX_API_KEY");
+    assert!(fields[0].required && fields[0].secret);
+
+    shell
+        .intent(
+            "answerConnection",
+            &id,
+            json!({"requestId": req_id, "values": {"RIG_BOX_API_KEY": wrong}}),
+        )
+        .await;
+    shell
+        .until("failed connection state", |s| {
+            matches!(
+                request(s, &id),
+                Some(Request::Connection {
+                    phase: ConnectionPhase::Failed,
+                    ..
+                })
+            )
+        })
+        .await;
+    let failed = request(shell, &id).unwrap();
+    println!("failed card -> {failed:?}");
+    let Request::Connection {
+        detail,
+        action,
+        attempt,
+        fields,
+        ..
+    } = failed
+    else {
+        panic!("expected failed card");
+    };
+    assert!(detail.starts_with("It did not connect:"), "{detail}");
+    assert_eq!(action, "Try again");
+    assert!(attempt >= 1);
+    assert_eq!(fields.len(), 1);
+
+    // Retry with a good key.
+    shell
+        .intent(
+            "answerConnection",
+            &id,
+            json!({"requestId": req_id, "values": {"RIG_BOX_API_KEY": good}}),
+        )
+        .await;
+    request_goes(shell, &id).await;
+    ends(shell, &id, "reply: rig: done.").await;
+
+    let lines = shell.lines(&id);
+    println!("after add: {lines:?}");
+    assert!(
+        lines
+            .iter()
+            .any(|l| l == "receipt: Key sent · rigbox added, 2 tools"),
+        "expected connected receipt with 2 tools in {lines:?}"
+    );
+    let env_text =
+        std::fs::read_to_string(rig.home.join("profiles/alpha/.env")).unwrap_or_default();
+    assert!(
+        env_text
+            .lines()
+            .any(|l| l == format!("RIG_BOX_API_KEY={good}")),
+        "expected good key stored in profile .env"
+    );
+
+    // 2. Replace key (`authorize` with `required_env`).
+    let card = asked(shell, &id, "[[connect rotate rigbox]]").await;
+    println!("rotate card -> {card:?}");
+    let Request::Connection {
+        id: rot_id,
+        title,
+        detail,
+        action,
+        ..
+    } = card
+    else {
+        panic!("expected rotate card, got {card:?}");
+    };
+    assert_eq!(title, "Alpha wants to replace the key of rigbox");
+    assert_eq!(detail, "Its settings stay. The old key goes.");
+    assert_eq!(action, "Replace");
+    shell
+        .intent(
+            "answerConnection",
+            &id,
+            json!({"requestId": rot_id, "values": {"RIG_BOX_API_KEY": rotated}}),
+        )
+        .await;
+    request_goes(shell, &id).await;
+    ends(shell, &id, "reply: rig: done.").await;
+    let lines = shell.lines(&id);
+    println!("after rotate: {lines:?}");
+    assert!(
+        lines
+            .iter()
+            .any(|l| l.starts_with("receipt: Key replaced · rigbox")),
+        "expected replace receipt in {lines:?}"
+    );
+
+    // 3. Remove (no-field MCP step).
+    let card = asked(shell, &id, "[[connect remove rigbox]]").await;
+    println!("remove card -> {card:?}");
+    let Request::Connection {
+        id: rm_id,
+        title,
+        fields,
+        action,
+        ..
+    } = card
+    else {
+        panic!("expected remove card, got {card:?}");
+    };
+    assert_eq!(title, "Alpha wants to remove rigbox");
+    assert!(fields.is_empty());
+    assert_eq!(action, "Allow");
+    shell
+        .intent(
+            "answerConnection",
+            &id,
+            json!({"requestId": rm_id, "values": {}}),
+        )
+        .await;
+    request_goes(shell, &id).await;
+    ends(shell, &id, "reply: rig: done.").await;
+    assert!(
+        shell
+            .lines(&id)
+            .iter()
+            .any(|l| l == "receipt: Removed rigbox"),
+        "expected remove receipt in {:?}",
+        shell.lines(&id)
+    );
+
+    // 4. Resume from `pending_connection` on a second shell, then skip.
+    let card = asked(shell, &id, "[[connect later | RIG_LATER_KEY]]").await;
+    let later_id = card.id().to_string();
+    let mut second = Shell::start(&rig.url, &rig.token).await;
+    second.open(&id).await;
+    second
+        .until("pending_connection restored on second shell", |s| {
+            request(s, &id).is_some_and(|r| r.id() == later_id)
+        })
+        .await;
+    second
+        .intent("skipRequest", &id, json!({"requestId": later_id}))
+        .await;
+    request_goes(&mut second, &id).await;
+    request_goes(shell, &id).await;
+    ends(shell, &id, "reply: rig: done.").await;
+    assert!(
+        second.lines(&id).iter().any(|l| l == "receipt: Skipped"),
+        "expected Skipped receipt on skipping shell: {:?}",
+        second.lines(&id)
+    );
+
+    // None of the typed secret values may appear in view models or receipts.
+    let shown = format!(
+        "{:?}{:?}{:?}",
+        shell.conversation(&id),
+        shell.roster(),
+        second.conversation(&id)
+    );
+    for secret in [wrong, good, rotated] {
+        assert!(!shown.contains(secret), "secret leaked into view model");
+    }
     assert!(shell.roster().needs_you.is_empty(), "nothing still waits");
 }

@@ -118,3 +118,159 @@ fn the_line_of_a_turn_that_fails_while_open_comes_live() {
     );
     assert!(ended.came.contains(&failed.id), "{:?}", ended.came);
 }
+
+/// The line of what a turn did, on a gateway: it can show at the end of the turn, or only once the
+/// stored rows take the place of the live turn.
+mod live_gateway {
+    use ortzi_core::Conversation;
+    use serde_json::{Value, json};
+
+    use super::worked;
+    use crate::support::fake_gateway::FakeGateway;
+    use crate::support::scene::*;
+    use crate::support::{Harness, transcript};
+
+    const ID: &str = "slow";
+
+    fn step(gateway: &FakeGateway, call: &str) {
+        let call = json!({"name": "terminal", "tool_call_id": call, "args": {"command": "make"}});
+        gateway.event(Some(ID), "tool.start", call.clone());
+        gateway.event(Some(ID), "tool.complete", call);
+    }
+
+    /// An earlier turn with a step, as the gateway stores it.
+    fn history() -> Vec<Value> {
+        vec![
+            row(1, "user", "Earlier."),
+            ran("old", "terminal", &json!({"command": "ls"})),
+            row(2, "assistant", "Listed."),
+        ]
+    }
+
+    fn store(gateway: &FakeGateway, rows: &[Value]) {
+        let mut state = gateway.state.lock().unwrap();
+        state.rows.insert(ID.into(), json!(rows));
+    }
+
+    /// A chat with that history, open, and a turn that runs in it with one step.
+    fn running() -> (FakeGateway, Harness, Value) {
+        let mut state = state(ID);
+        state.rows.insert(ID.into(), json!(history()));
+        let gateway = FakeGateway::start(state);
+        let harness = opened(&gateway, ID);
+        harness.core.send(ID.into(), "Go.".into(), None).unwrap();
+        let submission = gateway.called("prompt.submit")["submission_id"].clone();
+        gateway.event(Some(ID), "message.start", json!({"turn_id": "t1"}));
+        step(&gateway, "c1");
+        wait_for("the step", || {
+            let status = harness.conversation(ID).status;
+            status.is_some_and(|status| !status.steps.is_empty())
+        });
+        (gateway, harness, submission)
+    }
+
+    /// The rows of that turn are stored, and it ends.
+    fn ends(gateway: &FakeGateway, submission: &Value) {
+        let mut rows = history();
+        let mut asked = row(3, "user", "Go.");
+        asked["display_metadata"] = json!({"submission_id": submission});
+        rows.push(asked);
+        rows.push(ran("c1", "terminal", &json!({"command": "make"})));
+        rows.push(row(4, "assistant", "Made."));
+        store(gateway, &rows);
+        let persisted = json!({"submission_id": submission, "user_row_id": 3,
+            "final_assistant_row_id": 4});
+        let end = json!({"text": "Made.", "status": "complete", "usage": {},
+            "persisted_turn": persisted});
+        gateway.event(Some(ID), "message.complete", end);
+        let idle = json!({"running": false, "pending": []});
+        gateway.event(Some(ID), "session.info", idle);
+    }
+
+    /// Once both lines are there and the turn is over.
+    fn ended(harness: &Harness) -> Conversation {
+        wait_for("the line of the turn", || {
+            let conversation = harness.conversation(ID);
+            conversation.status.is_none() && worked(&conversation).len() == 2
+        });
+        harness.caught_up(ID)
+    }
+
+    #[test]
+    fn the_worked_line_of_a_turn_that_ends_comes_live_and_is_named_before_it_comes() {
+        let (gateway, harness, submission) = running();
+
+        ends(&gateway, &submission);
+
+        let ended = ended(&harness);
+        let line = worked(&ended).remove(1);
+        assert!(
+            ended.came.contains(&line),
+            "{:?} {:?}",
+            ended.came,
+            transcript(&ended)
+        );
+        assert!(!ended.came.contains(&worked(&ended)[0]), "{:?}", ended.came);
+        let changes = harness.patches(ID).into_iter().map(|patch| patch.change);
+        let changes: Vec<_> = changes.map(|change| format!("{change:?}")).collect();
+        let first = |what: &str| {
+            let found = changes
+                .iter()
+                .position(|c| c.starts_with(what) && c.contains(&line));
+            found.unwrap_or_else(|| panic!("no {what} of {line}: {changes:#?}"))
+        };
+        assert!(first("CameChanged") < first("Item"), "{changes:#?}");
+    }
+
+    #[test]
+    fn the_line_of_a_turn_of_another_device_that_ends_while_open_comes_live() {
+        let mut state = state(ID);
+        state.rows.insert(ID.into(), json!(history()));
+        let gateway = FakeGateway::start(state);
+        let harness = opened(&gateway, ID);
+        let theirs = json!({"input_id": "theirs", "admission_id": "a1", "status": "started",
+            "kind": "user", "text": "Go."});
+        let busy = json!({"running": true, "pending": [theirs]});
+        gateway.event(Some(ID), "session.info", busy);
+        gateway.event(
+            Some(ID),
+            "message.start",
+            json!({"turn_id": "t1", "admission_id": "a1"}),
+        );
+        step(&gateway, "c1");
+
+        ends(&gateway, &json!("theirs"));
+
+        let ended = ended(&harness);
+        let line = worked(&ended).remove(1);
+        assert!(
+            ended.came.contains(&line),
+            "{:?} {:?}",
+            ended.came,
+            transcript(&ended)
+        );
+        assert!(!ended.came.contains(&worked(&ended)[0]), "{:?}", ended.came);
+    }
+
+    #[test]
+    fn the_lines_of_the_stored_history_are_not_named() {
+        let (gateway, harness, submission) = running();
+        ends(&gateway, &submission);
+        let line = worked(&ended(&harness)).remove(1);
+        harness.core.close_conversation(ID.into()).unwrap();
+
+        open(&harness, ID);
+        wait_for_listing(&gateway);
+
+        let again = harness.caught_up(ID);
+        assert_eq!(worked(&again).len(), 2, "{:?}", transcript(&again));
+        assert!(!again.came.contains(&line), "{:?}", again.came);
+        assert!(again.came.is_empty(), "{:?}", again.came);
+
+        let fresh = opened(&gateway, ID);
+        wait_for_listing(&gateway);
+        let first = fresh.caught_up(ID);
+        assert_eq!(worked(&first).len(), 2, "{:?}", transcript(&first));
+        assert!(first.came.is_empty(), "{:?}", first.came);
+    }
+}

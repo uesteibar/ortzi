@@ -626,6 +626,12 @@ async fn a_subagent_of_a_rig_gateway_is_stopped_from_the_chat() {
 
 #[tokio::test(flavor = "multi_thread")]
 #[ignore = "needs a rig: just core-rig-test"]
+async fn a_stopped_subagent_of_a_rig_gateway_keeps_what_it_said() {
+    support::subagents::a_stopped_one_keeps_what_it_said(&Rig::up()).await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "needs a rig: just core-rig-test"]
 async fn a_subagent_of_a_rig_gateway_is_over_after_a_restart() {
     let name = std::env::var("ORTZI_RIG").expect("run this with: just core-rig-test");
     support::subagents::none_runs_after_a_restart(&Rig::up(), &name).await;
@@ -1084,6 +1090,13 @@ async fn the_cli_reads_and_talks_to_a_rig_gateway() {
 async fn every_request_of_a_rig_gateway_is_shown_and_answered() {
     let rig = Rig::up();
     support::requests::every_request(&rig).await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "needs a rig: just core-rig-test v1.1.3"]
+async fn a_connection_card_of_a_rig_gateway_connects_retries_and_settles() {
+    let rig = Rig::up();
+    support::requests::connection_card(&rig).await;
 }
 
 /// What the two tests of a model add to a profile's config stays in a rig of its own.

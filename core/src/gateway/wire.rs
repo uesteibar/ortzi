@@ -6,7 +6,7 @@ use std::collections::{HashMap, HashSet};
 use serde::{Deserialize, Deserializer};
 use serde_json::{Value, json};
 
-use super::asked::{Asked, OpenRequest};
+use super::asked::{Asked, ConnectionSnapshot, OpenRequest};
 use super::dm;
 use super::engine::roster::Bots;
 use super::map::millis;
@@ -41,6 +41,7 @@ pub(crate) enum Method {
     ApprovalRespond,
     ClarifyRespond,
     ClarifyLock,
+    ConnectionRespond,
     Create,
     Mutate,
     ModelOptions,
@@ -58,7 +59,7 @@ pub(crate) enum Method {
 
 impl Method {
     #[cfg(test)]
-    pub const ALL: [Method; 30] = [
+    pub const ALL: [Method; 31] = [
         Method::Hello,
         Method::Capabilities,
         Method::Profiles,
@@ -76,6 +77,7 @@ impl Method {
         Method::ApprovalRespond,
         Method::ClarifyRespond,
         Method::ClarifyLock,
+        Method::ConnectionRespond,
         Method::Create,
         Method::Mutate,
         Method::ModelOptions,
@@ -110,6 +112,7 @@ impl Method {
             Method::ApprovalRespond => "approval.respond",
             Method::ClarifyRespond => "clarify.respond",
             Method::ClarifyLock => "clarify.lock",
+            Method::ConnectionRespond => "connection.respond",
             Method::Create => "session.create",
             Method::Mutate => "session.mutate",
             Method::ModelOptions => "model.options",
@@ -253,9 +256,16 @@ pub(crate) enum Signal {
     Subagent(Box<News>),
     /// The turn waits for him.
     Asked(Box<Asked>),
+    /// One transition or the settlement of an open connection operation.
+    ConnectionUpdate(Box<ConnectionSnapshot>),
     /// Somebody settled it, or the gateway gave up waiting.
     Settled(String),
     Complete(Complete),
+    /// A message left the queue and will have no turn of its own: removed, refused, or taken as
+    /// a steer.
+    Unrun {
+        admission_id: Option<String>,
+    },
     /// The state of the session: whether it runs, and what it has taken in.
     Info(Info),
     /// The session has a new title, which somebody gave it.
@@ -519,6 +529,16 @@ impl Event {
             }
             "message.delta" => Signal::Delta(read(&self.payload)),
             "message.interim" => Signal::Interim(read(&self.payload)),
+            // A message that leaves the queue unrun says how it went and no status. No turn ends.
+            "message.complete"
+                if self.payload.get("outcome").is_some()
+                    && self.payload.get("status").is_none() =>
+            {
+                let admission_id = self.payload.get("admission_id").and_then(Value::as_str);
+                Signal::Unrun {
+                    admission_id: admission_id.map(str::to_string),
+                }
+            }
             "message.complete" => Signal::Complete(read(&self.payload)),
             "agent.step" => Signal::Stepped,
             "tool.generating" => Signal::ToolComing,
@@ -560,6 +580,10 @@ impl Event {
             "approval.request" | "clarify.request" => {
                 Signal::Asked(Box::new(Asked::by_prompt(read(&self.payload))))
             }
+            "connection.request" => {
+                Signal::Asked(Box::new(Asked::by_connection(read(&self.payload))))
+            }
+            "connection.update" => Signal::ConnectionUpdate(Box::new(read(&self.payload))),
             REQUEST => Signal::Asked(Box::new(Asked::by_request(read(&self.payload)))),
             "request.cancel" => Signal::Settled(read::<OpenRequest>(&self.payload).id),
             "approval.settled" | "clarify.settled" => {
@@ -655,6 +679,9 @@ pub(crate) struct Resumed {
     pub prompts: Vec<PendingPrompt>,
     #[serde(default)]
     pub open_requests: Vec<OpenRequest>,
+    /// Open `manage_connections` operation, restored when opening a chat or reconnecting.
+    #[serde(default)]
+    pub pending_connection: Option<ConnectionSnapshot>,
     pub info: Option<SessionInfo>,
     /// The epoch of the event numbers. It changes when the gateway starts anew.
     pub replay_epoch: Option<String>,
@@ -684,8 +711,16 @@ impl Resumed {
     pub fn asked(&mut self) -> Vec<Asked> {
         let prompts = std::mem::take(&mut self.prompts).into_iter();
         let requests = std::mem::take(&mut self.open_requests).into_iter();
+        let connection = self
+            .pending_connection
+            .take()
+            .filter(|c| !c.op_id.is_empty() && c.settled != Some(true))
+            .map(Asked::by_connection);
         let prompts = prompts.map(Asked::by_prompt);
-        prompts.chain(requests.map(Asked::by_request)).collect()
+        prompts
+            .chain(requests.map(Asked::by_request))
+            .chain(connection)
+            .collect()
     }
 
     /// The state of the session, with what the answer says about it in `info`.

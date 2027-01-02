@@ -518,6 +518,11 @@ fn every_turn_of_a_history_has_one_line_with_all_that_it_did() {
     }
 }
 
+/// How many answers the gateway holds back.
+fn held_answers(gateway: &FakeGateway) -> usize {
+    gateway.state.lock().unwrap().held.len()
+}
+
 /// So many commands that the oldest page has none of the newest, and one between has only them.
 #[test]
 fn a_turn_that_a_page_cuts_says_no_number_until_its_start_is_there() {
@@ -534,10 +539,16 @@ fn a_turn_that_a_page_cuts_says_no_number_until_its_start_is_there() {
     wait_for("the newest page", || counted(199));
     let id = ids(&harness, ID)[0].clone();
 
+    // One ask reads both pages: the second is held, so that the state between them stays.
+    gateway.state.lock().unwrap().holding = vec!["session.transcript".into()];
     harness.core.load_older(ID.into()).unwrap();
+    wait_for("the page of steps asked for", || {
+        held_answers(&gateway) == 1
+    });
+    gateway.let_go(false);
     wait_for("a page of steps alone", || counted(399));
     assert_eq!(transcript(&harness.conversation(ID)).len(), 2);
-    harness.core.load_older(ID.into()).unwrap();
+    gateway.release();
 
     let lines = ["user: Go.", "worked: 500", "reply: Done."];
     wait_for_lines(&harness, ID, &lines);
@@ -546,6 +557,34 @@ fn a_turn_that_a_page_cuts_says_no_number_until_its_start_is_there() {
     let all: Vec<String> = (0..500).map(|number| format!("make {number}")).collect();
     assert_eq!(steps, all);
     assert_eq!(ids(&harness, ID)[1], id);
+    harness.caught_up(ID);
+}
+
+/// A chat shows with the rows of a short read, and he scrolls up before the whole newest page is
+/// there. That page goes further back, so the older rows of the short one no longer fit it.
+#[test]
+fn older_steps_that_the_newest_page_overtakes_are_read_again() {
+    let mut rows = vec![row(1, "user", "Go.")];
+    rows.extend(many(500));
+    rows.push(row(900, "assistant", "Done."));
+    let gateway = with_rows(&rows);
+    let harness = online(&gateway);
+    gateway.state.lock().unwrap().holding =
+        vec!["session.resume".into(), "session.transcript".into()];
+    harness.core.open_conversation(ID.into()).unwrap();
+    wait_for("the short read and the attach", || {
+        held_answers(&gateway) == 2
+    });
+    gateway.let_go(false);
+    wait_for("the whole page asked for", || held_answers(&gateway) == 1);
+    wait_for("the short page", || !worked(&harness).is_empty());
+
+    harness.core.load_older(ID.into()).unwrap();
+    wait_for("the older rows asked for", || held_answers(&gateway) == 2);
+    // The whole page comes first, as it was asked for first.
+    gateway.release();
+
+    wait_for_lines(&harness, ID, &["user: Go.", "worked: 500", "reply: Done."]);
     harness.caught_up(ID);
 }
 

@@ -784,6 +784,27 @@ pub enum Request {
         site: String,
         since_ms: i64,
     },
+    /// A tool server on the gateway (`manage_connections`) that asks for values or approval.
+    /// `answerConnection` sends the values (or approves a no-field step); `skipRequest` skips it.
+    Connection {
+        id: String,
+        title: String,
+        /// What runs on the gateway, in mono (`launch.target`; old and new for an update).
+        /// Empty when the gateway sent none.
+        target: String,
+        /// One line under `target`: what it gets, "Connecting…", or why it failed.
+        detail: String,
+        /// Fields to fill, in order. Empty for a no-field step or while connecting.
+        fields: Vec<ConnectionField>,
+        /// Label for the primary button ("Add", "Update", "Replace", "Allow", "Try again").
+        action: String,
+        phase: ConnectionPhase,
+        /// Incremented when a failed attempt returns to input so shells reset fields.
+        attempt: u32,
+        /// Its place when the operation has several rows in scope. They come one after another.
+        step: Option<QuestionStep>,
+        since_ms: i64,
+    },
     /// Ortzi cannot show what the gateway asks. It takes no answer here: another client can give
     /// it.
     Unsupported {
@@ -791,6 +812,27 @@ pub enum Request {
         title: String,
         since_ms: i64,
     },
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS, uniffi::Record)]
+#[serde(rename_all = "camelCase")]
+pub struct ConnectionField {
+    /// Environment variable name.
+    pub name: String,
+    /// Must be filled before the answer can go.
+    pub required: bool,
+    /// Masked input when true; plain mono text when false.
+    pub secret: bool,
+    /// Initial value for a non-secret field.
+    pub default: String,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS, uniffi::Enum)]
+#[serde(rename_all = "camelCase")]
+pub enum ConnectionPhase {
+    Pending,
+    Connecting,
+    Failed,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS, uniffi::Record)]
@@ -821,6 +863,7 @@ impl Request {
             | Request::Question { id, .. }
             | Request::Secret { id, .. }
             | Request::Login { id, .. }
+            | Request::Connection { id, .. }
             | Request::Unsupported { id, .. } => id,
         }
     }
@@ -831,6 +874,7 @@ impl Request {
             | Request::Question { title, .. }
             | Request::Secret { title, .. }
             | Request::Login { title, .. }
+            | Request::Connection { title, .. }
             | Request::Unsupported { title, .. } => title,
         }
     }
@@ -841,6 +885,7 @@ impl Request {
             | Request::Question { since_ms, .. }
             | Request::Secret { since_ms, .. }
             | Request::Login { since_ms, .. }
+            | Request::Connection { since_ms, .. }
             | Request::Unsupported { since_ms, .. } => *since_ms,
         }
     }

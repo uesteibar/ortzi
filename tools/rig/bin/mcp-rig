@@ -1,0 +1,92 @@
+#!/usr/bin/python3
+"""Made-up stdio MCP server stand-in for rig tests. Stdlib only.
+
+Usage: mcp-rig [ENV_VAR ...]
+
+Checks each named environment variable before serving MCP JSON-RPC 2.0 on stdio.
+Exits non-zero if any named variable is missing, empty, or starts with ``wrong`` or ``bad``
+(so tests can prove both the failed + Try again path and the connected path). Never prints
+any environment variable value.
+"""
+
+import json
+import os
+import sys
+
+TOOLS = [
+    {
+        "name": "rig_ping",
+        "description": "Check the made-up rig MCP server.",
+        "inputSchema": {"type": "object", "properties": {}},
+    },
+    {
+        "name": "rig_echo",
+        "description": "Echo a made-up message.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {"text": {"type": "string"}},
+        },
+    },
+]
+
+
+def check_env(names):
+    for name in names:
+        value = os.environ.get(name, "").strip()
+        if not value:
+            sys.stderr.write(f"Missing {name}\n")
+            sys.stderr.flush()
+            sys.exit(1)
+        lower = value.lower()
+        if lower.startswith("wrong") or lower.startswith("bad"):
+            sys.stderr.write("401 Unauthorized: invalid key\n")
+            sys.stderr.flush()
+            sys.exit(1)
+
+
+def reply(req_id, result=None, error=None):
+    frame = {"jsonrpc": "2.0", "id": req_id}
+    if error is not None:
+        frame["error"] = error
+    else:
+        frame["result"] = result
+    sys.stdout.write(json.dumps(frame) + "\n")
+    sys.stdout.flush()
+
+
+def main():
+    check_env(sys.argv[1:])
+    for raw in sys.stdin:
+        line = raw.strip()
+        if not line:
+            continue
+        try:
+            msg = json.loads(line)
+        except Exception:
+            continue
+        method = msg.get("method")
+        if "id" not in msg or msg["id"] is None:
+            continue
+        req_id = msg["id"]
+        params = msg.get("params") or {}
+        if method == "initialize":
+            reply(
+                req_id,
+                {
+                    "protocolVersion": params.get("protocolVersion", "2024-11-05"),
+                    "capabilities": {"tools": {}},
+                    "serverInfo": {"name": "mcp-rig", "version": "1.0.0"},
+                },
+            )
+        elif method == "ping":
+            reply(req_id, {})
+        elif method == "tools/list":
+            reply(req_id, {"tools": TOOLS})
+        elif method == "tools/call":
+            reply(req_id, {"content": [{"type": "text", "text": "rig-mcp: ok"}]})
+        else:
+            reply(req_id, error={"code": -32601, "message": f"Method not found: {method}"})
+
+
+if __name__ == "__main__":
+    main()

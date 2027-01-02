@@ -48,6 +48,8 @@ pub struct State {
     pub prompts: Vec<Value>,
     /// The requests of the gateway's own that wait for an answer: `{id, method, params}`.
     pub open_requests: Vec<Value>,
+    /// Open `manage_connections` operation returned on `session.resume`.
+    pub pending_connection: Option<Value>,
     /// Session id → transcript rows.
     pub rows: HashMap<String, Value>,
     /// Session id → the subagents that run for it, as `subagent.list` gives them.
@@ -988,10 +990,12 @@ fn answer(state: &State, method: &str, params: &Value) -> Value {
             "session_id": session,
             "prompts": state.prompts,
             "open_requests": state.open_requests,
+            "pending_connection": state.pending_connection,
             "revision": 1,
             "execution_generation": 1,
             "info": runs(state, session),
         }),
+        "connection.respond" => json!({"status": "ok", "settled": false}),
         "model.options" => model_options(state, params),
         "config.get" => config(state, params),
         "session.create" => json!({
