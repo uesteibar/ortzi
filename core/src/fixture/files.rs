@@ -54,6 +54,36 @@ The status page shows the four slow Mondays:
 
 ![Uptime in the last 30 days](https://status.example.com/uptime.png)";
 
+pub(super) const RECORDED: &str = "The recording of the new board, and the summary read out:
+
+MEDIA:/srv/board/board-run.mp4
+
+[[audio_as_voice]]
+MEDIA:/srv/board/summary.ogg
+
+The same recording for the old player of the meeting room is \
+    [board-run.wmv](/srv/board/board-run.wmv).";
+
+pub(super) const RETRIES: &str = "> [!WARNING]
+> The retry job has no limit.
+
+- [x] Find the noisy job
+- [ ] Give it a retry limit
+
+Of $102$ runs on Thursday, $24$ were retries, so
+
+$$
+rate = \\frac{retries}{runs} = \\frac{24}{102} \\approx 0.24
+$$
+
+The old plan cost $5 a day and the new one $10.
+
+```yaml
+retry:
+  limit: 3   # was: none
+  backoff: \"30s\"
+```";
+
 const SCRIPT: &str = "#!/bin/sh
 # Removes the exports that are older than two months.
 find /srv/board -name 'orders-*.csv' -mtime +60 -delete
@@ -78,6 +108,9 @@ fn content(source: &Source) -> Option<Vec<u8>> {
         "/srv/board/board-after.png" => include_bytes!("board/after.png"),
         "/srv/board/board-phone.png" => include_bytes!("board/phone.png"),
         "/srv/board/clean-exports.sh" => SCRIPT.as_bytes(),
+        "/srv/board/board-run.mp4" => include_bytes!("board/board-run.mp4"),
+        "/srv/board/summary.ogg" => include_bytes!("board/summary.ogg"),
+        "/srv/board/board-run.wmv" => include_bytes!("board/board-run.wmv"),
         "/srv/board/monday-load.pdf" => return Some(report()),
         "/srv/board/reorders.csv" => return Some(orders(ROWS)),
         BREAKS_OFF => return Some(orders(ROWS / 6)),

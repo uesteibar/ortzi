@@ -51,6 +51,7 @@ function app() {
       } as unknown as Draft);
     },
     file: () => Promise.resolve(),
+    media: () => Promise.resolve(''),
   };
   const store = createCoreStore(transport, undefined, undefined, (key) => written.has(key));
   const tell = (bots: BotRow[]) =>

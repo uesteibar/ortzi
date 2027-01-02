@@ -120,7 +120,7 @@ names of the files in their place. Copy, read aloud and the finder take the text
 |---|---|
 | `markdown { text }` | whole Markdown |
 | `pictures { pictures: FileRef[] }` | one picture, or several with nothing between them. Without `image` one is on its way: hold its place |
-| `file { file: FileRef }` | a chip |
+| `file { file: FileRef }` | a chip, or a player for a video or a sound that the shell plays |
 | `unloaded { id, label, reason, loads }` | a picture that is not there: of the web, or one that failed. `showPicture` reads it |
 
 A `textAppended` adds its text to `markdown` **and** to the last part, if that is `markdown`.
@@ -131,9 +131,18 @@ null (see "Pictures"): there is one for a PNG, JPEG, GIF or WebP of 8 MiB at mos
 its size. `sizeBytes` is null until the gateway has said it. `gone` has the words for a file that
 cannot be had.
 
-- **What is a file:** `MEDIA:` with an absolute path or one under `~/`, and the line
-  `::preview{file="…"}`. Not in code and not in a quotation. What does not read as one stays as
-  text. While a reply streams, no half path shows.
+- **What is a file:** `MEDIA:` with an absolute path or one under `~/`, the line
+  `::preview{file="…"}`, and a Markdown link or picture whose address is such a path or
+  `file:///…` and ends in an ending that files have (its words stay in the sentence):
+  `[settings](/settings)` is a route of a web app, and stays text. Not in code and not in a quotation. What does not
+  read as one stays as text. While a reply streams, no half path shows.
+- **Hints for another app:** `[[audio_as_voice]]` and `[[as_document]]` are in no words and no
+  part, also not by halves while a reply streams. In code they stay.
+- **Formulas:** see `docs/decisions/media-play.md` for the rule. In a `markdown` part a formula in
+  a line is inline code whose text begins with U+E000, and a formula on lines of its own is a fenced
+  block of the language `math`. The item's text keeps the formula as the bot wrote it, so a reply
+  with a formula has parts even without a file. A shell that shows a reply at its pace never cuts
+  inside such code.
 - **When it is asked for:** only for a conversation that is open, once. The gateway says the size
   (`GET /api/fs/stat`) and gives a picture (`GET /api/fs/read-data-url`), each with the `profile`
   of the bot. 404 and 403 are `gone`. Any other failure is asked again with the next reading.
@@ -153,6 +162,12 @@ cannot be had.
   it never takes the place of a file: "report (1).pdf". In Rust, `keep::Kept` and `keep::put` do
   both.
 - What it opened is in a folder of the app's cache, which it empties at its start.
+- **A video or a sound that plays** is got once into that folder, as any file. Mac: the command
+  `media_file` gives the page an address of the app's own protocol, `media://localhost/<token>`
+  (WebView2: `http://media.localhost/<token>`), with a random token that names no path; the
+  protocol answers `Range` requests, at most 1 MiB each (`keep::Played`, `keep::piece_of`). The dev
+  bridge does the same with `mediaFile`, whose result is `{url}` on a second local port. Phone:
+  `MediaPlayer` plays the file.
 - **Mac:** the commands `open_file` and `save_file` mark each file with `com.apple.quarantine`. A
   file that cannot be marked is not handed over.
 - **Phone:** another app gets the right to read that one file, through the `FileProvider`. Photos

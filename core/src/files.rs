@@ -26,7 +26,7 @@ const UNKNOWN_TYPE: &str = "application/octet-stream";
 
 /// The files that the system's app may open, by their ending: documents, pictures, sound, video,
 /// plain data, archives and pages. None of them runs when it is opened.
-const OPENS: [(&str, &str); 67] = [
+const OPENS: [(&str, &str); 68] = [
     ("pdf", "application/pdf"),
     ("doc", "application/msword"),
     (
@@ -80,6 +80,7 @@ const OPENS: [(&str, &str); 67] = [
     ("mkv", "video/x-matroska"),
     ("webm", "video/webm"),
     ("3gp", "video/3gpp"),
+    ("wmv", "video/x-ms-wmv"),
     ("txt", "text/plain"),
     ("log", "text/plain"),
     ("md", "text/markdown"),

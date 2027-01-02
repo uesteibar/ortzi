@@ -15,7 +15,9 @@ import androidx.compose.runtime.mutableStateMapOf
 import androidx.core.content.FileProvider
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
@@ -117,6 +119,34 @@ internal class ChatFiles(private val host: FileHost, private val core: () -> Cor
         }
     }
 
+    /** The files that play in the chat, got once into the cache. */
+    private val played = mutableMapOf<Key, File>()
+    private val gettingToPlay = mutableMapOf<Key, Deferred<File>>()
+
+    /**
+     * Gets a file that plays in the chat into the cache, once, and says where it is. On the main
+     * thread. Throws [PlayFailed] with the words of why not.
+     */
+    suspend fun toPlay(of: FileOf): File {
+        played[of.key]?.takeIf { it.exists() }?.let { return it }
+        val core = core() ?: throw PlayFailed(NOT_CONNECTED)
+        val got = gettingToPlay.getOrPut(of.key) {
+            scope.async {
+                before.join()
+                withContext(Dispatchers.IO) { get(core, of) }
+            }
+        }
+        return try {
+            got.await().also { played[of.key] = it }
+        } catch (e: OrtziException) {
+            throw PlayFailed((e as? OrtziException.Refused)?.reason ?: NOT_HERE)
+        } catch (_: IOException) {
+            throw PlayFailed(NOT_LOADED)
+        } finally {
+            gettingToPlay.remove(of.key)
+        }
+    }
+
     fun close() = scope.cancel()
 
     /** Gets a file into a folder of its own, so that it keeps its name. */
@@ -157,8 +187,13 @@ internal class ChatFiles(private val host: FileHost, private val core: () -> Cor
         const val NOT_HERE = "It is not in this chat"
         const val NOT_SAVED = "It could not be saved"
         const val NO_APP = "No app here opens it"
+        const val NOT_CONNECTED = "Not connected"
+        const val NOT_LOADED = "It did not load"
     }
 }
+
+/** A file that plays could not be got. [reason] can be shown. */
+internal class PlayFailed(val reason: String) : Exception(reason)
 
 /** The type that goes with the ending of a file, as other apps read it, or else what the core says. */
 private fun typeOf(file: FileRef): String {

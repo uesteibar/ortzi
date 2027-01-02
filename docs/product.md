@@ -60,6 +60,7 @@ He builds it even if the official apps fix their bugs. His navigation, noise lev
 - Quota tally: how much is used of each AI provider's quota and when it resets. (Decided by the owner on 2026-12-31.)
 - Skills by name: `/` in the composer lists the bot's skills. (Decided by the owner on 2026-12-31.)
 - Pictures and files from a bot show in the chat, and open or save. (Decided by the owner on 2027-01-01.)
+- Video and sound play in the chat. Replies show task ticks, callouts, math and code colour. (Decided by the owner on 2027-01-02.)
 
 **After the review of the proof of concept**
 - Push on the phone, through Ortzi's own relay: approvals and questions in any conversation, and replies in a bot chat.

@@ -121,7 +121,8 @@ private fun gapOver(parts: List<Part>, at: Int): Dp = when {
 private fun heightOf(parts: List<Part>, at: Int, room: Dp): Dp = gapOver(parts, at) + when (val part = parts[at]) {
     is Part.Markdown -> 0.dp
     is Part.Pictures -> if (part.pictures.size > 1) ROW_HEIGHT else alone(part.pictures[0].image, room).height
-    is Part.File, is Part.Unloaded -> CHIP_HEIGHT
+    is Part.File -> playerHeight(part.file, room) ?: CHIP_HEIGHT
+    is Part.Unloaded -> CHIP_HEIGHT
 }
 
 /** Where the parts of a message stand, for what he reads to stay when one gets another height. */
@@ -175,7 +176,7 @@ private fun Words(text: String, from: Int, reveal: Reveal?, surface: Color) {
         MarkdownReply(markdown = text, surface = surface)
     } else {
         MarkdownReply(
-            markdown = text.take(reveal.shown - from),
+            markdown = text.take(shownEnd(text, (reveal.shown - from).coerceIn(0, text.length))),
             surface = surface,
             coming = SoftEdge(reveal.shown - reveal.solid, (reveal.shown - from - text.length).coerceAtLeast(0)),
         )
@@ -316,7 +317,13 @@ private fun UnloadedChip(part: Part.Unloaded, onShow: () -> Unit) = Chip(
  * may not open. docs/design.md, "Files and pictures in a message".
  */
 @Composable
-internal fun FileChip(itemId: String, file: FileRef, modifier: Modifier = Modifier) {
+internal fun FileChip(itemId: String, file: FileRef, modifier: Modifier = Modifier, plays: Boolean = true) {
+    // A video or a sound plays in place; one that did not play is a chip again.
+    when (playsAs(file).takeIf { plays }) {
+        Plays.VIDEO -> return VideoPart(itemId, file, modifier)
+        Plays.SOUND -> return SoundPart(itemId, file, modifier)
+        null -> {}
+    }
     val gone = file.gone
     val tagged = modifier.testTag("file_${file.name}")
     if (gone != null) {

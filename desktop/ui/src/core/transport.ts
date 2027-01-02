@@ -14,6 +14,9 @@ export interface CoreTransport {
   call(call: Call): Promise<unknown>;
   /** What the app itself does with a file, whole when this ends. Rejects as `call` does. */
   file(act: FileAct, of: FileOf): Promise<void>;
+  /** Gets a file that plays in the chat, and gives the address at which its player asks for it. The
+   *  address is the app's own and names no path. Rejects as `call` does. */
+  media(of: FileOf): Promise<string>;
 }
 
 /** Shows it in the system's app, or puts it in Downloads. */

@@ -789,6 +789,9 @@ async fn http(
             ("200 OK", String::new(), json!({"models": rows}))
         } else if request.starts_with("get /api/fs/") {
             let (status, body, bytes) = file(&state, &head, seen);
+            if bytes.is_some() && state.holding.iter().any(|held| held == DOWNLOAD) {
+                slow = Some(state.releases);
+            }
             raw = bytes;
             (status, String::new(), body)
         } else if request.starts_with("get /api/media/proxy") {

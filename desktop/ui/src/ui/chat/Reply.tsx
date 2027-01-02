@@ -65,7 +65,10 @@ export const Reply = memo(function Reply({ body, edge = 0, past = 0 }: Props) {
 /** Makes the words of the last `edge` characters lighter: full ink at the oldest, none at the
  *  newest. `past`: how many of those characters stand after this text. */
 function softEdge(root: Node, edge: number, past: number) {
-  const walk = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+  // A formula is drawn whole: MathML holds no span.
+  const walk = document.createTreeWalker(root, NodeFilter.SHOW_TEXT, (node) =>
+    node.parentElement?.closest('math') ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT,
+  );
   const texts: Text[] = [];
   while (walk.nextNode()) texts.push(walk.currentNode as Text);
   /** How far from the newest character the one at hand is. */

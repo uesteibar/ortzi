@@ -9,6 +9,7 @@ import type { Call, Push } from './types';
 const CALL_COMMAND = 'core_call';
 const FILE_COMMANDS: Record<FileAct, string> = { open: 'open_file', save: 'save_file' };
 const PUSH_EVENT = 'core-push';
+const MEDIA_COMMAND = 'media_file';
 
 export function tauriTransport(): CoreTransport & { stop(): Promise<void> } {
   let listening: Promise<UnlistenFn> | null = null;
@@ -25,6 +26,7 @@ export function tauriTransport(): CoreTransport & { stop(): Promise<void> } {
   return {
     call,
     file: async (act, of) => void (await ask(FILE_COMMANDS[act], { ...of })),
+    media: async (of) => (await ask(MEDIA_COMMAND, { ...of })) as string,
     start(handlers) {
       listening = listen<Push>(PUSH_EVENT, (event) => handlers.push(event.payload));
       void listening.then(async () => {

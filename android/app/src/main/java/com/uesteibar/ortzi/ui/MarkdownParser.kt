@@ -21,6 +21,8 @@ import org.commonmark.ext.gfm.tables.TableCell
 import org.commonmark.ext.gfm.tables.TableHead
 import org.commonmark.ext.gfm.tables.TableRow
 import org.commonmark.ext.gfm.tables.TablesExtension
+import org.commonmark.ext.task.list.items.TaskListItemMarker
+import org.commonmark.ext.task.list.items.TaskListItemsExtension
 import org.commonmark.node.BlockQuote
 import org.commonmark.node.BulletList
 import org.commonmark.node.Code
@@ -53,9 +55,22 @@ internal sealed interface MdBlock {
     data class Paragraph(val text: AnnotatedString) : MdBlock
     data class Heading(val level: Int, val text: AnnotatedString) : MdBlock
 
-    /** A list. [start] is the first number of a numbered one, and null for bullets. */
-    data class Items(val start: Int?, val items: List<List<MdBlock>>) : MdBlock
+    /**
+     * A list. [start] is the first number of a numbered one, and null for bullets. [ticks] says of
+     * each item of a task list whether it is done, and is null for any other item.
+     */
+    data class Items(
+        val start: Int?,
+        val items: List<List<MdBlock>>,
+        val ticks: List<Boolean?> = emptyList(),
+    ) : MdBlock
     data class Quote(val blocks: List<MdBlock>) : MdBlock
+
+    /** `> [!WARNING]`: a bar and its [word]. */
+    data class Callout(val word: String, val blocks: List<MdBlock>) : MdBlock
+
+    /** A formula on lines of its own. */
+    data class Formula(val tex: Tex) : MdBlock
     /** [drawn] is [code] as it shows: lighter at its end while it comes in. */
     data class Code(val code: String, val drawn: AnnotatedString = AnnotatedString(code)) : MdBlock
     data class Table(
@@ -168,7 +183,7 @@ private object PlainAddresses : InlineContentParserFactory {
 }
 
 private val parser: Parser = Parser.builder()
-    .extensions(listOf(TablesExtension.create(), StrikethroughExtension.create()))
+    .extensions(listOf(TablesExtension.create(), StrikethroughExtension.create(), TaskListItemsExtension.create()))
     // Without the HTML block, raw HTML is read as words and shows as text.
     .enabledBlockTypes(
         setOf(
@@ -195,14 +210,58 @@ private fun blocksOf(parent: Node): List<MdBlock> = parent.children().mapNotNull
 private fun blockOf(node: Node): MdBlock? = when (node) {
     is Paragraph -> MdBlock.Paragraph(inlineOf(node))
     is Heading -> MdBlock.Heading(node.level, inlineOf(node))
-    is BulletList -> MdBlock.Items(null, node.children().map(::blocksOf).toList())
-    is OrderedList -> MdBlock.Items(node.markerStartNumber ?: 1, node.children().map(::blocksOf).toList())
-    is BlockQuote -> MdBlock.Quote(blocksOf(node))
-    is FencedCodeBlock -> MdBlock.Code(codeOf(node))
+    is BulletList -> MdBlock.Items(null, node.children().map(::blocksOf).toList(), ticksOf(node))
+    is OrderedList -> MdBlock.Items(node.markerStartNumber ?: 1, node.children().map(::blocksOf).toList(), ticksOf(node))
+    is BlockQuote -> calloutOf(node) ?: MdBlock.Quote(blocksOf(node))
+    is FencedCodeBlock -> formulaOf(node) ?: codeOf(node).let { MdBlock.Code(it, codeColour(it, languageOf(node))) }
     is IndentedCodeBlock -> MdBlock.Code(node.literal.removeSuffix("\n"))
     is ThematicBreak -> MdBlock.Rule
     is TableBlock -> tableOf(node)
     else -> null
+}
+
+/** What a formula in a line begins with, inside its code: the core writes it (core/src/math.rs). */
+internal const val FORMULA = '\uE000'
+/** A formula on lines of its own is a fenced block of this language. */
+private const val FORMULAS = "math"
+private val calloutMark = Regex("^\\[!(NOTE|TIP|IMPORTANT|WARNING|CAUTION)]\\s*", RegexOption.IGNORE_CASE)
+
+private fun languageOf(node: FencedCodeBlock): String = node.info.orEmpty().trim().substringBefore(' ')
+
+/** A formula that parses, or what the bot wrote when it does not. */
+private fun formulaOf(node: FencedCodeBlock): MdBlock? {
+    if (languageOf(node) != FORMULAS) return null
+    val tex = node.literal.trim()
+    return parseTex(tex)?.let { MdBlock.Formula(it) } ?: MdBlock.Paragraph(AnnotatedString("$$$tex$$"))
+}
+
+/** Each item of a list: done, not done, or no task. */
+private fun ticksOf(list: ListBlock): List<Boolean?> = list.children().map { item ->
+    val marker = item.firstChild as? TaskListItemMarker ?: item.firstChild?.firstChild as? TaskListItemMarker
+    marker?.isChecked
+}.toList()
+
+private fun calloutOf(quote: BlockQuote): MdBlock? {
+    val first = quote.firstChild as? Paragraph ?: return null
+    val head = StringBuilder()
+    val texts = ArrayList<Node>()
+    var node = first.firstChild
+    while (node is Text) {
+        head.append(node.literal)
+        texts.add(node)
+        node = node.next
+    }
+    val mark = calloutMark.find(head) ?: return null
+    val rest = head.substring(mark.range.last + 1)
+    texts.forEach { it.unlink() }
+    if (rest.isNotEmpty()) {
+        first.prependChild(Text(rest))
+    } else if (first.firstChild is SoftLineBreak || first.firstChild is HardLineBreak) {
+        first.firstChild.unlink()
+    }
+    if (first.firstChild == null) first.unlink()
+    val word = mark.groupValues[1].lowercase().replaceFirstChar { it.uppercase() }
+    return MdBlock.Callout(word, blocksOf(quote))
 }
 
 private fun codeOf(node: FencedCodeBlock): String {
@@ -249,7 +308,12 @@ private fun AnnotatedString.Builder.appendChildren(parent: Node, inLink: Boolean
         when (node) {
             is Text -> append(node.literal)
             is SoftLineBreak, is HardLineBreak -> append('\n')
-            is Code -> appendCode(node.literal, OrtziColors.Sunk)
+            is Code -> if (node.literal.startsWith(FORMULA)) {
+                appendFormula(node.literal.drop(1).trimEnd())
+            } else {
+                appendCode(node.literal, OrtziColors.Sunk)
+            }
+            is TaskListItemMarker -> {}
             is HtmlInline -> append(node.literal)
             is Emphasis -> withStyle(SpanStyle(fontStyle = FontStyle.Italic)) {
                 appendChildren(node, inLink, struck)
@@ -285,6 +349,28 @@ private fun AnnotatedString.Builder.appendLink(node: Node, address: String, inLi
         withLink(LinkAnnotation.Url(url = address, styles = styles)) { append(shown) }
     }
 }
+
+/** A formula in a line, or what the bot wrote when it does not parse here. */
+private fun AnnotatedString.Builder.appendFormula(tex: String) {
+    val parsed = parseTex(tex)
+    if (parsed == null) append("$$tex$") else appendTex(parsed)
+}
+
+/**
+ * Where a reply that shows at its pace may end, at [at] or before: not inside a formula, which would
+ * show as code by halves.
+ */
+internal fun shownEnd(markdown: String, at: Int): Int {
+    if (FORMULA !in markdown && "```$FORMULAS" !in markdown) return at
+    for (found in formulaSpans.findAll(markdown)) {
+        val start = found.range.first + (found.groups[2]?.value?.length ?: 0)
+        if (start >= at) break
+        if (at <= found.range.last) return start
+    }
+    return at
+}
+
+private val formulaSpans = Regex("(`+)\uE000[\\s\\S]*?\\1|(^|\n)[ \t]*(`{3,})math\n[\\s\\S]*?\n[ \t]*\\3")
 
 private fun AnnotatedString.Builder.appendCode(code: String, background: Color) {
     withStyle(

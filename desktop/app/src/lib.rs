@@ -126,6 +126,7 @@ fn commands<R: Runtime>(builder: Builder<R>) -> Builder<R> {
         links::open_link,
         files::open_file,
         files::save_file,
+        files::media_file,
         notifications::notification_permission,
         notifications::notification_request_permission,
         notifications::notification_show,
@@ -148,6 +149,7 @@ fn commands<R: Runtime>(builder: Builder<R>) -> Builder<R> {
 
 pub fn run() -> tauri::Result<()> {
     let builder = notifications::add(frame::add(menu::add(commands(Builder::default()))));
+    let builder = files::add(builder);
     #[cfg(feature = "updater")]
     let builder = updates::add(builder);
     builder
@@ -239,7 +241,7 @@ mod tests {
     }
 
     pub(crate) struct Window {
-        app: App<MockRuntime>,
+        pub(crate) app: App<MockRuntime>,
         webview: WebviewWindow<MockRuntime>,
         pushes: Receiver<Value>,
         /// The pages that the window asked the system's browser to show.

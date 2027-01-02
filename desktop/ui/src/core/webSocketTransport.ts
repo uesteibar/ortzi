@@ -12,7 +12,11 @@ import type { Call, Push } from './types';
 
 /** The bridge stands in for the desktop app: see `cli/src/serve.rs`. */
 const FILE_METHODS = { open: 'openFile', save: 'saveFile' } as const;
-type FileCall = { method: (typeof FILE_METHODS)[FileAct]; params: FileOf };
+type FileCall = {
+  method: (typeof FILE_METHODS)[FileAct] | typeof MEDIA_METHOD;
+  params: FileOf;
+};
+const MEDIA_METHOD = 'mediaFile';
 
 const RETRY_MS = 1000;
 const OFFLINE = 'No connection to the core';
@@ -67,5 +71,6 @@ export function webSocketTransport(url: string): CoreTransport {
     start: connect,
     call: ask,
     file: async (act, params) => void (await ask({ method: FILE_METHODS[act], params })),
+    media: async (params) => ((await ask({ method: MEDIA_METHOD, params })) as { url: string }).url,
   };
 }

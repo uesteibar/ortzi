@@ -6,15 +6,21 @@ use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use ortzi_core::keep::{self, FileOf, Kept};
+use ortzi_core::keep::{self, FileOf, Kept, Played};
 use ortzi_core::{OrtziCore, OrtziError};
+use tauri::http::{Request, Response, StatusCode, header};
 use tauri::path::PathResolver;
-use tauri::{AppHandle, Manager, Runtime};
+use tauri::{AppHandle, Builder, Manager, Runtime};
 
 use crate::session::Session;
 
 /// The folder in the app's cache. The app empties it when it starts.
 const OPENED: &str = "opened";
+/// The files that play in the chat, in that folder.
+const PLAYED: &str = "played";
+/// The app's own protocol, by which a player asks for the bytes of a file that plays. Only the
+/// window's content policy lets a player use it.
+const MEDIA: &str = "media";
 
 const NOT_CONNECTED: &str = "Not connected";
 const NOT_THERE: &str = "It is not in this chat";
@@ -27,6 +33,7 @@ type Act = dyn Fn(&Path) -> io::Result<()> + Send + Sync;
 /// Where files go, and what the system does with them, or a stand-in in a test.
 pub struct Files {
     kept: Kept,
+    played: Played,
     downloads: PathBuf,
     /// Marks a file as one from outside, so that the system looks at it before it runs.
     mark: Box<Act>,
@@ -54,6 +61,7 @@ impl Files {
         show: impl Fn(&Path) -> io::Result<()> + Send + Sync + 'static,
     ) -> Self {
         Self {
+            played: Played::new(cache.join(PLAYED)),
             kept: Kept::new(cache),
             downloads,
             mark: Box::new(mark),
@@ -166,6 +174,70 @@ pub async fn save_file<R: Runtime>(
     .await
 }
 
+/// Gets a file that plays in the chat into the cache, once, and gives the address at which its
+/// player asks for its bytes. The address names no path: a token that the app made.
+#[tauri::command]
+pub async fn media_file<R: Runtime>(
+    app: AppHandle<R>,
+    conversation_id: String,
+    item_id: String,
+    file_id: String,
+) -> Result<String, String> {
+    let of = FileOf {
+        conversation_id,
+        item_id,
+        file_id,
+    };
+    let (sender, got) = std::sync::mpsc::channel();
+    off_main(app, move |files, core| {
+        let token = files.played.get(core, &of).map_err(in_words)?;
+        let _ = sender.send(token);
+        Ok(())
+    })
+    .await?;
+    let token = got.recv().map_err(|error| error.to_string())?;
+    // WebKit reaches the app's protocols as such; WebView2 as a host of its own.
+    Ok(match cfg!(windows) {
+        true => format!("http://{MEDIA}.localhost/{token}"),
+        false => format!("{MEDIA}://localhost/{token}"),
+    })
+}
+
+/// Adds the protocol by which a player asks for a piece of a file that plays.
+pub fn add<R: Runtime>(builder: Builder<R>) -> Builder<R> {
+    builder.register_asynchronous_uri_scheme_protocol(MEDIA, |context, request, responder| {
+        let app = context.app_handle().clone();
+        std::thread::spawn(move || responder.respond(answer(&app.state::<Files>(), &request)));
+    })
+}
+
+/// A piece of a file that plays, as the `Range` of the request asks for it.
+fn answer(files: &Files, request: &Request<Vec<u8>>) -> Response<Vec<u8>> {
+    let token = request.uri().path().trim_start_matches('/');
+    let range = request.headers().get(header::RANGE);
+    let range = range.and_then(|range| range.to_str().ok());
+    let piece = files.played.file(token).and_then(|(path, mime_type)| {
+        let piece = keep::piece_of(&path, range).ok()?;
+        Some((piece, mime_type))
+    });
+    let Some((piece, mime_type)) = piece else {
+        let mut none = Response::new(Vec::new());
+        *none.status_mut() = StatusCode::NOT_FOUND;
+        return none;
+    };
+    let mut response = Response::builder()
+        .status(piece.status)
+        .header(header::CONTENT_TYPE, mime_type)
+        .header(header::ACCEPT_RANGES, "bytes")
+        .header(header::CACHE_CONTROL, "no-store");
+    if let Some(range) = piece.content_range {
+        response = response.header(header::CONTENT_RANGE, range);
+    }
+    response
+        .body(piece.body)
+        .unwrap_or_else(|_| Response::new(Vec::new()))
+}
+
 #[cfg(test)]
 mod tests {
     use std::time::{Duration, Instant};
@@ -263,6 +335,36 @@ mod tests {
         assert!(acts[1].1.starts_with(&window.cache), "{acts:?}");
         assert!(fs::read(&acts[1].1).unwrap().starts_with(b"%PDF"));
         assert_eq!(window.saved(), [""; 0]);
+    }
+
+    #[test]
+    fn a_video_is_got_once_and_its_player_gets_it_by_range_at_an_address_without_a_path() {
+        let window = Window::demo();
+        let of = window.file("board-run.mp4");
+
+        let url = window.invoke("media_file", of.clone()).unwrap();
+        let url = url.as_str().unwrap().to_string();
+        assert!(url.starts_with("media://localhost/"), "{url}");
+        assert!(!url.contains("board-run"), "{url}");
+        let again = window.invoke("media_file", of).unwrap();
+        assert_eq!(again.as_str(), Some(url.as_str()));
+
+        let request = Request::builder()
+            .uri(url.as_str())
+            .header(header::RANGE, "bytes=4-7")
+            .body(Vec::new())
+            .unwrap();
+        let files = window.app.state::<Files>();
+        let response = answer(&files, &request);
+        assert_eq!(response.status(), StatusCode::PARTIAL_CONTENT);
+        assert_eq!(response.headers()[header::CONTENT_TYPE], "video/mp4");
+        assert_eq!(response.body(), b"ftyp");
+
+        let other = Request::builder()
+            .uri("media://localhost/0123")
+            .body(Vec::new())
+            .unwrap();
+        assert_eq!(answer(&files, &other).status(), StatusCode::NOT_FOUND);
     }
 
     #[test]

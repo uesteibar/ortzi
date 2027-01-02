@@ -39,6 +39,10 @@ pub(crate) enum Piece {
 pub(crate) const TAGS: [&str; 3] = ["MEDIA:", "Media:", "media:"];
 /// A line that asks another app to run a page in the chat. Here it is a file.
 const PAGE: &str = "::preview{";
+/// Words that tell another app how to send a file. They never show.
+const HINTS: [&str; 2] = ["[[audio_as_voice]]", "[[as_document]]"];
+/// What a link to a file of the gateway may begin with besides its path.
+const FILE_ADDRESS: &str = "file://";
 const WEB: &str = "https://";
 /// The quotes and the emphasis that a tag may stand in, and how many of them.
 const MARKS: [char; 5] = ['`', '"', '\'', '*', '_'];
@@ -93,7 +97,8 @@ pub(crate) fn pieces(text: &str, streams: bool) -> Vec<Piece> {
 /// A file or a picture in a line.
 struct Found {
     range: Range<usize>,
-    source: Source,
+    /// `None`: words for another app, which say nothing here.
+    source: Option<Source>,
     words: String,
     /// What the sentence says in its place.
     text: String,
@@ -167,17 +172,20 @@ impl Reader {
                 None => in_line(text, here.clone(), &code, open),
             };
             let line = &line[..hold.unwrap_or(line.len())];
+            let files = found.iter().filter(|found| found.source.is_some()).count();
             if found.is_empty() {
                 self.raw(line);
             } else if !is_aside(line, &found) {
                 self.sentence(line, found);
-            } else if !open {
+            } else if !open && files > 0 {
                 self.close();
                 self.inset = found[0].range.start;
-                let named = found.into_iter().map(|found| Named {
-                    source: found.source,
-                    words: found.words,
-                    said: false,
+                let named = found.into_iter().filter_map(|found| {
+                    Some(Named {
+                        source: found.source?,
+                        words: found.words,
+                        said: false,
+                    })
                 });
                 self.pieces.extend(named.map(Piece::Named));
             }
@@ -195,8 +203,15 @@ impl Reader {
             said.push_str(&line[from..found.range.start]);
             said.push_str(&found.text);
             from = found.range.end;
+            let Some(source) = found.source else {
+                // The space before a hint goes with it.
+                if line[from..].starts_with(char::is_whitespace) || line[from..].is_empty() {
+                    said.truncate(said.trim_end_matches([' ', '\t']).len());
+                }
+                continue;
+            };
             self.named.push(Named {
-                source: found.source,
+                source,
                 words: found.words,
                 said: true,
             });
@@ -260,6 +275,7 @@ fn step(line: &str, from: usize, at: usize, open: bool) -> Step {
             )
         }
         '!' if open && rest == "!" && begins => Step::Open(at),
+        '[' if let Some(step) = hint(at, rest, open) => step,
         '!' | '[' => linked(at, rest, open),
         'M' | 'm' => tagged(line, from, at, open),
         // The end of an emphasis shows at once.
@@ -308,9 +324,23 @@ fn tagged(line: &str, from: usize, at: usize, open: bool) -> Step {
     Step::Found(Found {
         range,
         text: escaped(&words),
-        source: Source::File(path.to_string()),
+        source: Some(Source::File(path.to_string())),
         words,
     })
+}
+
+/// `[[audio_as_voice]]` and the like. `None`: it is none.
+fn hint(at: usize, rest: &str, open: bool) -> Option<Step> {
+    if let Some(hint) = HINTS.iter().find(|hint| rest.starts_with(**hint)) {
+        return Some(Step::Found(Found {
+            range: at..at + hint.len(),
+            source: None,
+            words: String::new(),
+            text: String::new(),
+        }));
+    }
+    let half = open && HINTS.iter().any(|hint| hint.starts_with(rest));
+    half.then_some(Step::Open(at))
 }
 
 enum Path<'a> {
@@ -425,6 +455,7 @@ fn linked(at: usize, rest: &str, open: bool) -> Step {
         let may = match address {
             Some(address) => {
                 begins_with_a_tag(address)
+                    || may_be_a_path(address)
                     || picture && (address.starts_with(WEB) || WEB.starts_with(address))
             }
             None => picture,
@@ -447,14 +478,17 @@ fn linked(at: usize, rest: &str, open: bool) -> Step {
     let path = TAGS
         .iter()
         .find_map(|tag| address.strip_prefix(tag))
-        .map(str::trim);
+        .map(|path| path.trim().to_string())
+        // A link names a file only with an ending that files have: `/settings` is a route of a
+        // web app.
+        .or_else(|| path_of(address).filter(|path| files::is_known(path)));
     let (source, words, text) = if let Some(path) = path.filter(|path| root_of(path).is_some()) {
-        let name = files::shown_name(path);
+        let name = files::shown_name(&path);
         let text = match words.trim() {
             "" => escaped(&name),
             words => words.to_string(),
         };
-        (Source::File(path.to_string()), name, text)
+        (Source::File(path), name, text)
     } else if picture && address.len() > WEB.len() && address.starts_with(WEB) {
         let words = words.trim().to_string();
         (Source::Web(address.to_string()), words.clone(), words)
@@ -463,10 +497,48 @@ fn linked(at: usize, rest: &str, open: bool) -> Step {
     };
     Step::Found(Found {
         range: at..at + bracket + length,
-        source,
+        source: Some(source),
         words,
         text,
     })
+}
+
+/// The path that the address of a link names on the gateway's machine: `/abs`, `~/` or
+/// `file:///abs`. `None`: it names none.
+fn path_of(address: &str) -> Option<String> {
+    let Some(url) = address.strip_prefix(FILE_ADDRESS) else {
+        return root_of(address).map(|_| address.to_string());
+    };
+    let path = url.strip_prefix("localhost").unwrap_or(url);
+    path.starts_with('/').then(|| unescaped(path))?
+}
+
+/// `%20` and the like as the letters that they stand for. `None`: they stand for none.
+fn unescaped(path: &str) -> Option<String> {
+    let mut bytes = Vec::with_capacity(path.len());
+    let mut rest = path.as_bytes();
+    while let Some((&byte, after)) = rest.split_first() {
+        let code = after.get(..2).and_then(|two| std::str::from_utf8(two).ok());
+        match code.map(|code| u8::from_str_radix(code, 16)) {
+            Some(Ok(letter)) if byte == b'%' => {
+                bytes.push(letter);
+                rest = &after[2..];
+            }
+            _ => {
+                bytes.push(byte);
+                rest = after;
+            }
+        }
+    }
+    String::from_utf8(bytes).ok()
+}
+
+/// Whether the start of an address may still become a path.
+fn may_be_a_path(address: &str) -> bool {
+    address.is_empty()
+        || address.starts_with(['/', '~'])
+        || address.starts_with(FILE_ADDRESS)
+        || FILE_ADDRESS.starts_with(address)
 }
 
 /// A line that is only `::preview{file="/path"}`. `None`: it is any other line.
@@ -491,7 +563,7 @@ fn page(line: &str, open: bool) -> Option<Step> {
     let start = line.len() - line.trim_start().len();
     Some(Step::Found(Found {
         range: start..start + bare.len(),
-        source: Source::File(path.to_string()),
+        source: Some(Source::File(path.to_string())),
         text: escaped(&words),
         words,
     }))
@@ -514,7 +586,7 @@ fn is_little(c: char) -> bool {
 }
 
 /// The text of an item of a list. `None`: it is none.
-fn without_bullet(line: &str) -> Option<&str> {
+pub(crate) fn without_bullet(line: &str) -> Option<&str> {
     let text = line.trim_start();
     let digits = text.chars().take_while(char::is_ascii_digit).count();
     let numbered = || {
@@ -531,7 +603,7 @@ fn without_bullet(line: &str) -> Option<&str> {
 }
 
 /// The code within a paragraph, and the first sign of code that nothing closes.
-fn code_in(text: &str) -> (Vec<Range<usize>>, Option<usize>) {
+pub(crate) fn code_in(text: &str) -> (Vec<Range<usize>>, Option<usize>) {
     let mut code = Vec::new();
     let mut loose = None;
     let mut at = 0;
@@ -576,7 +648,7 @@ fn begins_with_a_tag(text: &str) -> bool {
     tags.any(|tag| text.starts_with(tag) || !text.is_empty() && tag.starts_with(text))
 }
 
-fn fence_of(line: &str) -> Option<(char, usize)> {
+pub(crate) fn fence_of(line: &str) -> Option<(char, usize)> {
     let sign = ['`', '~']
         .into_iter()
         .find(|sign| run_of(line, *sign) >= 3)?;
@@ -585,7 +657,7 @@ fn fence_of(line: &str) -> Option<(char, usize)> {
     (!within).then_some((sign, length))
 }
 
-fn run_of(text: &str, sign: char) -> usize {
+pub(crate) fn run_of(text: &str, sign: char) -> usize {
     text.chars().take_while(|c| *c == sign).count()
 }
 
@@ -783,6 +855,69 @@ mod tests {
             "Write ::preview{file=\"/w/a.html\"} here.",
             &["text Write ::preview{file=\"/w/a.html\"} here."],
         ),
+        // Words for another app, which never show: not by themselves, not in a sentence.
+        (
+            "[[audio_as_voice]]\nMEDIA:/w/summary.ogg",
+            &["file /w/summary.ogg"],
+        ),
+        (
+            "[[audio_as_voice]] MEDIA:/w/summary.ogg",
+            &["file /w/summary.ogg"],
+        ),
+        (
+            "Read out:\n[[as_document]]\nMEDIA:/w/plot.png\nDone.",
+            &["text Read out:", "file /w/plot.png", "text Done."],
+        ),
+        (
+            "The summary [[audio_as_voice]] is read out.",
+            &["text The summary is read out."],
+        ),
+        ("Kept[[as_document]]. Then", &["text Kept. Then"]),
+        ("A\n[[as_document]]\nB", &["text A\nB"]),
+        (
+            "Write `[[audio_as_voice]]` first.",
+            &["text Write `[[audio_as_voice]]` first."],
+        ),
+        (
+            "```\n[[as_document]]\n```",
+            &["text ```\n[[as_document]]\n```"],
+        ),
+        ("[[other]] stays.", &["text [[other]] stays."]),
+        // A link to a file of the gateway is that file.
+        (
+            "See [the plan](/w/plan.pdf) for more.",
+            &["text See the plan for more.", "file /w/plan.pdf"],
+        ),
+        (
+            "Here: [notes](~/notes.md), [run](file:///w/run%20one.mp4).\n\nMore.",
+            &[
+                "text Here: notes, run.",
+                "file ~/notes.md",
+                "file /w/run one.mp4",
+                "text More.",
+            ],
+        ),
+        ("[the plan](/w/plan.pdf)", &["file /w/plan.pdf"]),
+        // A route of a web app is not a file: only an address with an ending that files have.
+        (
+            "Open [settings](/settings) or [API](/api/v1/users).",
+            &["text Open [settings](/settings) or [API](/api/v1/users)."],
+        ),
+        (
+            "[home](~/work) and [logs](file:///var/log/app/)",
+            &["text [home](~/work) and [logs](file:///var/log/app/)"],
+        ),
+        // A tag names a file, whatever its ending.
+        ("[the build](MEDIA:/w/build)", &["file /w/build"]),
+        ("![plot](/w/plot.png)", &["file /w/plot.png"]),
+        (
+            "[docs](https://example.com/docs) and [x](//example.com/x)",
+            &["text [docs](https://example.com/docs) and [x](//example.com/x)"],
+        ),
+        (
+            "`[the plan](/w/plan.pdf)`",
+            &["text `[the plan](/w/plan.pdf)`"],
+        ),
         // Pictures from the web.
         (
             "![Up](https://example.com/up.png)",
@@ -824,7 +959,15 @@ mod tests {
     }
 
     /// What may not show by halves.
-    const RAW: [&str; 5] = ["MEDIA:", "/w/", "::preview", "https:", "example.com"];
+    const RAW: [&str; 7] = [
+        "MEDIA:",
+        "/w/",
+        "::preview",
+        "https:",
+        "example.com",
+        "[[",
+        "file:",
+    ];
 
     /// Every case as it arrives, a letter at a time.
     #[test]

@@ -354,6 +354,13 @@ export function createCoreStore(
     file: (act: FileAct, of: FileOf): Promise<string | null> =>
       transport.file(act, of).then(() => null, inWords),
 
+    /** The address of a file that plays, or why there is none. */
+    media: (of: FileOf): Promise<{ url: string } | { reason: string }> =>
+      transport.media(of).then(
+        (url) => ({ url }),
+        (error) => ({ reason: inWords(error) }),
+      ),
+
     open,
     tellPins,
 
