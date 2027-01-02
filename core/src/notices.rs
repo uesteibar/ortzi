@@ -417,6 +417,7 @@ fn request_info(request: &Request) -> Option<(String, Kind, String)> {
                 .unwrap_or_else(|| "The password manager".to_string());
             Some((id.clone(), Kind::Vault, text))
         }
+        Request::Connection { .. } => None,
         Request::Unsupported { .. } => None,
     }
 }
@@ -466,7 +467,8 @@ mod tests {
     use crate::said::Search;
     use crate::state::Bot;
     use crate::view::{
-        ApprovalDecision, Connection, Effort, Face, FaceShape, Item, ModelPrefs, Queue,
+        ApprovalDecision, Connection, ConnectionPhase, Effort, Face, FaceShape, Item, ModelPrefs,
+        Queue,
     };
 
     const START: i64 = 1_800_000_000_000;
@@ -864,5 +866,27 @@ mod tests {
             .items
             .push(reply_item("r2", "Still allowed!", false));
         assert_eq!(notices.sync(&world, &off_sessions).len(), 1);
+    }
+
+    #[test]
+    fn connection_request_opens_no_notice() {
+        let clock = Arc::new(ManualClock::new(START));
+        let mut notices = MacNotices::new(clock);
+        let mut world = test_world();
+        assert!(notices.sync(&world, &snap_away()).is_empty());
+
+        world.conv_mut("s_1").unwrap().request = Some(Request::Connection {
+            id: "conn-1".into(),
+            title: "Add GitHub MCP".into(),
+            target: "npx -y @example/mcp".into(),
+            detail: "Needs an API token".into(),
+            fields: Vec::new(),
+            action: "Allow".into(),
+            phase: ConnectionPhase::Pending,
+            attempt: 0,
+            step: None,
+            since_ms: START,
+        });
+        assert!(notices.sync(&world, &snap_away()).is_empty());
     }
 }

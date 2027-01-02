@@ -25,8 +25,9 @@ moved to `core/src/push_rules.rs` and `daemon/src/rules.rs` re-exports it.
 `app: "mac"`. It snapshots the initial online roster as baseline so startup never replays old
 requests or replies, then tracks:
 
-- Request open/settle transitions on `conv.request` (ignoring `Request::Unsupported`, matching
-  the daemon).
+- Request open/settle transitions on `conv.request` (ignoring `Request::Connection` and
+  `Request::Unsupported`, matching the daemon's `Kind::of_prompt`; whether connection prompts
+  should ring on phone and Mac is a later decision).
 - Newly finished non-silent replies in loaded bot chats (`ConversationKind::BotChat`), suppressing
   failed turns (followed by `ItemBody::Failed`), stopped turns (`OrtziCore::stop`), and live-to-
   stored row retirements so a single reply never double-notifies.
