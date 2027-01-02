@@ -151,7 +151,11 @@ test.describe('in the app', () => {
     await start(page, site, core);
     await demo(page);
     await mark(page).click();
-    await expectRows(page, ['Layout', 'Demo'], [...LAYOUT_BUTTONS, 'Leave the demo']);
+    await expectRows(
+      page,
+      ['Layout', 'Demo', 'Notifications'],
+      [...LAYOUT_BUTTONS, 'Leave the demo'],
+    );
     await page.keyboard.press('Escape');
     await expect(settings(page)).toHaveCount(0);
     await expect(mark(page)).toBeFocused();
@@ -219,7 +223,7 @@ test.describe('in the app', () => {
     await mark(page).click();
     await expectRows(
       page,
-      ['Layout', 'Demo', 'About'],
+      ['Layout', 'Demo', 'Notifications', 'About'],
       [...LAYOUT_BUTTONS, 'Leave the demo', 'What’s new', 'Check for updates'],
     );
     await expect(settings(page)).toContainText('Ortzi 0.2.0');

@@ -15,6 +15,12 @@ export interface FakeApp {
   modelsLater?: boolean;
   /** A release build: its version, and the release that its updater finds. */
   release?: { version: string; offer?: FakeOffer };
+  /** Initial macOS notification permission state (default `'granted'`). */
+  notificationPermission?: 'granted' | 'denied' | 'prompt';
+  /** Start directly in demo or gateway mode instead of the Connect screen. */
+  startMode?: { mode: 'demo' | 'gateway'; address: string | null };
+  /** Optional bot display name overrides in PushSettingsView responses (e.g. long name test). */
+  renameBotInSettings?: Record<string, string>;
 }
 
 export interface FakeOffer {
@@ -27,7 +33,19 @@ export const SLOW_HOST = 'slow.gateway.test';
 
 export function installTauri(page: Page, app: FakeApp) {
   return page.addInitScript(
-    ({ bridge, token: accepted, user, keychain, noBrowser, modelsLater, release, slow }) => {
+    ({
+      bridge,
+      token: accepted,
+      user,
+      keychain,
+      noBrowser,
+      modelsLater,
+      release,
+      notificationPermission,
+      startMode,
+      renameBotInSettings,
+      slow,
+    }) => {
       const KEY = 'fake.session';
       interface Kept {
         mode: 'connect' | 'demo' | 'gateway';
@@ -37,7 +55,10 @@ export function installTauri(page: Page, app: FakeApp) {
       type Json = any; // eslint-disable-line @typescript-eslint/no-explicit-any
 
       const read = (): Kept =>
-        JSON.parse(sessionStorage.getItem(KEY) ?? '{"mode":"connect","address":null}') as Kept;
+        JSON.parse(
+          sessionStorage.getItem(KEY) ??
+            JSON.stringify(startMode ?? { mode: 'connect', address: null }),
+        ) as Kept;
       const become = (kept: Kept) => {
         sessionStorage.setItem(KEY, JSON.stringify(kept));
         return { ...kept, keychain };
@@ -67,12 +88,28 @@ export function installTauri(page: Page, app: FakeApp) {
       // The window goes into full screen or out of it, and says that its size changed.
       const resizers: number[] = [];
       let fullScreen = false;
+      const shownNotifications = new Set<string>();
+      const notifications = {
+        permission: (notificationPermission ?? 'granted') as 'granted' | 'denied' | 'prompt',
+        nextRequestPermission: 'granted' as 'granted' | 'denied',
+        calls: [] as Json[],
+        setPermission(next: 'granted' | 'denied' | 'prompt') {
+          notifications.permission = next;
+        },
+        click(conversationId: string) {
+          notifications.calls.push({ op: 'click', conversationId });
+          emit(conversationId, 'open-notification');
+        },
+      };
+      const coreCalls: { method: string; params: Json }[] = [];
       Object.assign(window, {
         listModels: () => {
           unlisted = false;
           emit(roster);
         },
         updater,
+        notifications,
+        coreCalls,
         publish: (offer: Json) => {
           updater.offer = offer;
         },
@@ -173,10 +210,55 @@ export function installTauri(page: Page, app: FakeApp) {
         // The dev bridge stands in for what the app does with a file.
         open_file: (of) => ask({ method: 'openFile', params: of }),
         save_file: (of) => ask({ method: 'saveFile', params: of }),
+        notification_permission: () => {
+          notifications.calls.push({ op: 'permission' });
+          return notifications.permission;
+        },
+        notification_request_permission: () => {
+          notifications.permission = notifications.nextRequestPermission;
+          notifications.calls.push({
+            op: 'requestPermission',
+            result: notifications.permission,
+          });
+          return notifications.permission;
+        },
+        notification_show: ({ conversationId, title, body, alert }) => {
+          const replace = shownNotifications.has(conversationId);
+          shownNotifications.add(conversationId);
+          notifications.calls.push({
+            op: replace ? 'replace' : 'show',
+            conversationId,
+            title,
+            body,
+            alert,
+          });
+          return null;
+        },
+        notification_remove: ({ conversationId }) => {
+          shownNotifications.delete(conversationId);
+          notifications.calls.push({ op: 'remove', conversationId });
+          return null;
+        },
+        notification_open_settings: () => {
+          notifications.calls.push({ op: 'openSettings' });
+          return null;
+        },
         core_call: async ({ call }) => {
+          coreCalls.push({ method: call.method, params: call.params });
           const result = await ask(call);
           if (unlisted && call.method === 'draft') {
             Object.assign(result.composer, { modelId: '', modelName: '' });
+          }
+          if (
+            renameBotInSettings &&
+            (call.method === 'pushSettings' ||
+              call.method === 'refreshPushSettings' ||
+              call.method === 'setBotPushSetting') &&
+            Array.isArray(result?.bots)
+          ) {
+            for (const bot of result.bots) {
+              if (renameBotInSettings[bot.botId]) bot.name = renameBotInSettings[bot.botId];
+            }
           }
           return result;
         },

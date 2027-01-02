@@ -780,7 +780,7 @@ button.updateline:not(.ib) { height: 26px; padding: 0 8px; border-radius: var(--
 .sheet-f progress { flex: 1 1 auto; height: 4px; accent-color: var(--ink); }
 .sheet-f .btn:disabled { background: var(--sunk2); color: var(--ink3); cursor: default; }
 /* Settings: the same sheet, a little wider, with its rows. */
-.settings { width: min(480px, calc(100vw - 48px)); outline: 0; }
+.settings { width: min(480px, calc(100vw - 48px)); max-height: min(620px, calc(100vh - 64px)); outline: 0; }
 .settings-in { overflow-y: auto; padding-bottom: 12px; }
 .settings h2 { padding-bottom: 0; }
 .set { padding: 0 20px; }
@@ -801,7 +801,7 @@ button.updateline:not(.ib) { height: 26px; padding: 0 8px; border-radius: var(--
 /* Notifications section in Settings (checks.html, Mac tab). */
 .notif-here { cursor: pointer; }
 .notif-refused { color: var(--ink2); }
-.cb-hit { flex: none; display: grid; place-items: center; width: 28px; height: 28px; margin-right: -6px; border-radius: 6px; }
+.cb-hit { flex: none; display: grid; place-items: center; width: 24px; height: 24px; border-radius: 6px; }
 .cb-hit:hover { background: var(--hov); }
 .cb { flex: none; width: 16px; height: 16px; border-radius: 5px; box-shadow: inset 0 0 0 1.5px var(--ink4); display: grid; place-items: center; }
 .cb[data-on] { background: var(--ink); box-shadow: none; }
@@ -813,7 +813,7 @@ button.updateline:not(.ib) { height: 26px; padding: 0 8px; border-radius: var(--
 .mb-wrap { border-bottom: 1px solid var(--line2); }
 .mb { display: flex; align-items: center; gap: 10px; min-height: 40px; }
 .mb .face { flex: none; }
-.mb .nm { flex: 1; font-size: 13.5px; }
+.mb .nm { flex: 1; color: var(--ink); font-size: 13.5px; }
 .mb-cols { flex: none; display: flex; align-items: center; }
 .mb .mc { flex: none; width: 68px; height: 40px; display: grid; place-items: center; border-radius: 8px; }
 .mb .mc:hover { background: var(--hov); }

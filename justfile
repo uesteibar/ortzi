@@ -140,7 +140,7 @@ desktop-release-compile version: desktop-deps
 desktop-rig-e2e ref="": desktop-deps
     #!/usr/bin/env bash
     set -euo pipefail
-    cargo build -p ortzi-cli --locked
+    cargo build -p ortzi-cli -p ortzi-daemon --locked
     (cd desktop/ui && npm run build -- --logLevel error)
     name="desktop-rig-$$"
     trap 'just rig-down "$name" >/dev/null 2>&1 || true' EXIT
@@ -154,7 +154,7 @@ desktop-rig-e2e ref="": desktop-deps
     }
     ORTZI_GATEWAY="$(field http_url)"
     ORTZI_TOKEN="$(field auth.token)"
-    export ORTZI_GATEWAY ORTZI_TOKEN ORTZI_RIG="$name"
+    export ORTZI_GATEWAY ORTZI_TOKEN ORTZI_RIG="$name" ORTZI_RIG_REF="{{ref}}"
     # The rig has no password sign-in, so that case is run by hand.
     (cd desktop/app && cargo test --locked -- --ignored --skip takes_a_password)
     (cd desktop/ui && npx playwright test -c playwright.rig.config.ts)
