@@ -18,11 +18,13 @@ mod handle;
 mod held;
 pub mod keep;
 mod marks;
+mod notices;
 mod parts;
 mod patch;
 mod picture;
 mod project;
 mod push;
+pub mod push_rules;
 mod quota;
 mod said;
 mod slash;
@@ -62,6 +64,8 @@ pub trait CoreListener: Send + Sync {
     fn model_prefs_changed(&self, prefs: ModelPrefs);
     /// More of the answer to the last `search_messages`, whole each time.
     fn messages_found(&self, found: FoundMessages);
+    /// A desktop notification to show, replace in place, or remove.
+    fn notice_changed(&self, notice: Notice);
 }
 
 /// A push as data, for a shell that receives JSON.
@@ -75,6 +79,7 @@ pub enum Push {
     Patch(ConversationPatch),
     ModelPrefsChanged(ModelPrefs),
     MessagesFound(FoundMessages),
+    Notice(Notice),
 }
 
 #[derive(

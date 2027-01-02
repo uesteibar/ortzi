@@ -158,7 +158,10 @@ impl Turn {
                 let state = self.state.as_mut().expect("a snapshot comes first");
                 assert!(state.apply(&patch), "a patch is missing or does not fit");
             }
-            Push::Roster(_) | Push::ModelPrefsChanged(_) | Push::MessagesFound(_) => {
+            Push::Roster(_)
+            | Push::ModelPrefsChanged(_)
+            | Push::MessagesFound(_)
+            | Push::Notice(_) => {
                 panic!("send prints one conversation")
             }
         }

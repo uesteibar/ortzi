@@ -131,6 +131,7 @@ impl Shell {
             }
             Push::ModelPrefsChanged(_) => {}
             Push::MessagesFound(found) => self.found = Some(found),
+            Push::Notice(_) => {}
         }
     }
 

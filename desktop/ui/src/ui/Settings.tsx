@@ -5,6 +5,7 @@ import { type CSSProperties, type ReactNode, useContext, useEffect, useRef, useS
 import { askForUpdate, showNews, updates } from '../update/store';
 import { chord } from './keys';
 import { LeavingContext } from './leaving';
+import { NotificationsSection } from './NotificationsSection';
 import { type Prefs, setPrefs, usePrefs } from './prefs';
 import { settings } from './screen';
 import { SIZES, stepText, textSize } from './textSize';
@@ -205,6 +206,7 @@ function Panel() {
         <div className="set">
           <Layout />
           <Gateway />
+          <NotificationsSection />
           <About />
         </div>
       </div>

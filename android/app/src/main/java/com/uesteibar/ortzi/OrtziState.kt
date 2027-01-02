@@ -859,6 +859,8 @@ class OrtziState(
             }
         }
 
+        override fun noticeChanged(notice: uniffi.ortzi_core.Notice) {}
+
         override fun conversationOpened(conversation: Conversation) {
             postMain {
                 if (generation != coreGeneration) return@postMain

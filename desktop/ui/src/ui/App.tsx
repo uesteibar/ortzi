@@ -12,6 +12,7 @@ import { BotColumn } from './rail/BotColumn';
 import { botOf } from './roster';
 import { SettingsPanel } from './Settings';
 import { Toast } from './Toast';
+import { usePush } from './usePush';
 import { useShortcuts } from './useShortcuts';
 import { useWake } from './useWake';
 import { Viewer } from './Viewer';
@@ -52,6 +53,7 @@ export function App() {
   useShortcuts();
   useNoStrayDrops();
   useWake();
+  usePush();
   // Drawn when there is something to draw, so that no column slides in at the start. A core that
   // is away from its gateway may have no bot yet, and that has to be said.
   const ready = useCore((s) => s.openId !== null || s.draft !== null || !!s.roster?.connection);

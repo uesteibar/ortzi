@@ -12,7 +12,7 @@ use futures_util::{SinkExt, StreamExt};
 use ortzi_core::bridge::Call;
 use ortzi_core::keep::{self, FileOf, Kept};
 use ortzi_core::{
-    Conversation, ConversationPatch, CoreListener, FoundMessages, ModelPrefs, OrtziCore,
+    Conversation, ConversationPatch, CoreListener, FoundMessages, ModelPrefs, Notice, OrtziCore,
     OrtziError, Push, Roster,
 };
 use serde::Deserialize;
@@ -128,6 +128,13 @@ impl CoreListener for Hub {
 
     fn messages_found(&self, found: FoundMessages) {
         let message = text(&Push::MessagesFound(found));
+        for client in self.clients().values() {
+            let _ = client.outbox.send(message.clone());
+        }
+    }
+
+    fn notice_changed(&self, notice: Notice) {
+        let message = text(&Push::Notice(notice));
         for client in self.clients().values() {
             let _ = client.outbox.send(message.clone());
         }

@@ -14,6 +14,7 @@ import type {
   Draft,
   FoundMessages,
   ModelPrefs,
+  Notice,
   PlaceRef,
   Push,
   Roster,
@@ -84,6 +85,7 @@ export function createCoreStore(
   const choices = new Map<string, Picks>();
   const listeners = new Set<() => void>();
   const refusals = new Set<(reason: string) => void>();
+  const noticeListeners = new Set<(notice: Notice) => void>();
   /** Opened from outside the lists, as an archived session is from the finder: still places. */
   const unlisted = new Set<string>();
   /** The bot in whose lists a conversation is. */
@@ -282,6 +284,9 @@ export function createCoreStore(
         return;
       case 'messagesFound':
         set({ said: push.payload });
+        return;
+      case 'notice':
+        for (const listener of noticeListeners) listener(push.payload);
     }
   }
 
@@ -333,6 +338,11 @@ export function createCoreStore(
     onRefused(listener: (reason: string) => void) {
       refusals.add(listener);
       return () => void refusals.delete(listener);
+    },
+    /** Hears desktop notification instructions from the core (show, replace, remove). */
+    onNotice(listener: (notice: Notice) => void) {
+      noticeListeners.add(listener);
+      return () => void noticeListeners.delete(listener);
     },
     ask,
     attempt,

@@ -597,4 +597,28 @@ describe('a new session', () => {
 
     expect(core.store.getState().draft!.composer.modelName).toBe('Model');
   });
+
+  it('delivers desktop notification pushes to onNotice subscribers', () => {
+    const { store, push } = fakeCore();
+    const received: unknown[] = [];
+    const off = store.onNotice((notice) => received.push(notice));
+    const show = {
+      type: 'show' as const,
+      conversationId: 's_1',
+      botId: 'alpha',
+      kind: 'approval' as const,
+      title: 'Alpha wants approval',
+      subtitle: 'Atlas',
+      text: 'rm -rf ./x',
+      count: 1,
+      alert: true,
+      replace: false,
+      atMs: 1,
+    };
+    push({ event: 'notice', payload: show });
+    push({ event: 'notice', payload: { type: 'remove', conversationId: 's_1' } });
+    off();
+    push({ event: 'notice', payload: { type: 'remove', conversationId: 's_2' } });
+    expect(received).toEqual([show, { type: 'remove', conversationId: 's_1' }]);
+  });
 });

@@ -3,9 +3,10 @@ import type { Conversation } from "./Conversation";
 import type { ConversationPatch } from "./ConversationPatch";
 import type { FoundMessages } from "./FoundMessages";
 import type { ModelPrefs } from "./ModelPrefs";
+import type { Notice } from "./Notice";
 import type { Roster } from "./Roster";
 
 /**
  * A push as data, for a shell that receives JSON.
  */
-export type Push = { "event": "roster", "payload": Roster } | { "event": "conversation", "payload": Conversation } | { "event": "patch", "payload": ConversationPatch } | { "event": "modelPrefsChanged", "payload": ModelPrefs } | { "event": "messagesFound", "payload": FoundMessages };
+export type Push = { "event": "roster", "payload": Roster } | { "event": "conversation", "payload": Conversation } | { "event": "patch", "payload": ConversationPatch } | { "event": "modelPrefsChanged", "payload": ModelPrefs } | { "event": "messagesFound", "payload": FoundMessages } | { "event": "notice", "payload": Notice };

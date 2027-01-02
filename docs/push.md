@@ -177,6 +177,24 @@ Where the contract leaves a choice, `ortzi-daemon` makes these (`docs/decisions/
 - Turning "On this phone" off in Notifications, or tapping "Disconnect" in Settings, calls
   `DELETE /v1/devices/<device id>`.
 
+### How the Mac reads the contract
+
+- The Mac shares the daemon's notification rule engine (`core/src/push_rules.rs`) inside
+  `ortzi-core` (`core/src/notices.rs`), so holding while active, 2-minute alert rate limiting,
+  per-bot switches and one-line truncation behave identically to the phone.
+- Because `PUT /v1/presence/<device id>` returns only `{"others_active": true|false}` and not
+  which conversation another device has open, the Mac closes a bot chat's reply notice when the
+  gateway's read mark clears `unread`, and closes any conversation's notice when that conversation
+  is opened on the Mac.
+- While a push daemon address is configured on the Mac, the core refreshes `PUT /v1/presence/<id>`
+  every 30 s even while inactive (sending `active: false, open: null`) so `others_active` stays
+  current when another device comes online or goes away without keeping the phone quiet.
+- Even without a daemon address configured, the Mac evaluates notifications locally with default
+  switches (`bot_chat: true`, `sessions: true`) and enforces the 3-minute idle window on its own
+  clock.
+- "On this Mac" in Settings is a local preference and does not change the daemon. The Mac never
+  registers a Web Push device (`PUT /v1/devices/<id>`).
+
 ## Setting up the daemon
 
 The daemon runs next to the gateway, as the user the gateway runs as or another one. It needs

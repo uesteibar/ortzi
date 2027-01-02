@@ -22,6 +22,12 @@ export interface Prefs {
   textSize?: number;
   /** What the core says to store of his models, whole. */
   models?: ModelPrefs;
+  /** Stable UUID identifying this Mac installation to the push daemon. */
+  pushDeviceId?: string;
+  /** Push daemon HTTP base URL (configuration, never in code). */
+  pushAddress?: string;
+  /** Whether macOS notifications are enabled on this Mac (local choice; default true). */
+  notificationsOnMac?: boolean;
 }
 
 export const foldKey = (botId: string, projectId: string | null) => `${botId}|${projectId ?? ''}`;
@@ -51,6 +57,18 @@ export function getPrefs(): Prefs {
 }
 
 export const pinnedBots = () => getPrefs().pinned;
+
+/** Returns this Mac's stable UUID device id, creating and persisting it once. */
+export function ensureDeviceId(): string {
+  const existing = getPrefs().pushDeviceId?.trim();
+  if (existing) return existing;
+  const fresh =
+    typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+      ? crypto.randomUUID()
+      : '00000000-0000-4000-8000-000000000000';
+  setPrefs(() => ({ pushDeviceId: fresh }));
+  return fresh;
+}
 
 export const modelStore: ModelStore = {
   stored: () => getPrefs().models,

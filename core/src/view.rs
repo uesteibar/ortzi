@@ -1405,3 +1405,33 @@ pub struct PushSettingsView {
     /// Why loading settings from the daemon failed, if any.
     pub error: Option<String>,
 }
+
+/// One desktop notification instruction from the core: show (or replace in place) or remove.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS, uniffi::Enum)]
+#[serde(
+    tag = "type",
+    rename_all = "camelCase",
+    rename_all_fields = "camelCase"
+)]
+pub enum Notice {
+    Show {
+        conversation_id: String,
+        bot_id: String,
+        kind: crate::PushKind,
+        /// e.g. "Alpha wants approval", "Alpha asks", or "Alpha" for a bot chat reply.
+        title: String,
+        /// Session title or "Bot chat" for prompts; null (or "N unread") for replies.
+        subtitle: Option<String>,
+        /// One line, at most 140 characters: what is asked or the start of the reply.
+        text: String,
+        count: u32,
+        /// True when this notice should alert; false for a silent replacement.
+        alert: bool,
+        /// True when a notification for this conversation is already shown and this replaces it.
+        replace: bool,
+        at_ms: i64,
+    },
+    Remove {
+        conversation_id: String,
+    },
+}

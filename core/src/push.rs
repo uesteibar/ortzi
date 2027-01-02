@@ -166,8 +166,41 @@ impl Presence {
         self.others_active
     }
 
-    pub fn set_others_active(&mut self, others_active: bool) {
+    pub fn set_others_active(&mut self, others_active: bool) -> bool {
+        let changed = self.others_active != others_active;
         self.others_active = others_active;
+        changed
+    }
+
+    pub fn in_front(&self) -> bool {
+        self.in_front
+    }
+
+    pub fn open(&self) -> Option<&str> {
+        self.open.as_deref()
+    }
+
+    /// Next epoch ms when the 3-minute idle transition is due (used by Mac even without a daemon).
+    pub fn idle_due_ms(&self, now_ms: i64) -> Option<i64> {
+        if !self.is_active(now_ms) {
+            return None;
+        }
+        Some(self.last_input_ms?.saturating_add(IDLE_MS))
+    }
+
+    /// Next epoch ms when the Mac should poll `PUT /v1/presence` to refresh `others_active`
+    /// while idle/away (`docs/push.md`, section 6).
+    pub fn mac_poll_due_ms(&self, now_ms: i64) -> i64 {
+        self.last_sent_ms
+            .map_or(now_ms, |at| at.saturating_add(BEAT_MS))
+    }
+
+    /// Forces a presence report for the Mac's periodic `others_active` poll while idle.
+    pub fn poll_now(&mut self, now_ms: i64) -> PresenceReport {
+        let report = self.current(now_ms);
+        self.last_sent = Some(report.clone());
+        self.last_sent_ms = Some(now_ms);
+        report
     }
 
     fn evaluate(&mut self, now_ms: i64) -> Option<PresenceReport> {
@@ -275,6 +308,10 @@ impl PushSettingsState {
             PushSwitch::Sessions => entry.sessions = enabled,
         }
         self.bot_errors.remove(bot_id);
+    }
+
+    pub fn all_switches(&self) -> BTreeMap<String, BotSwitches> {
+        self.bots.clone()
     }
 
     /// Joins the roster's bots (in display order, with name and face) with the daemon's settings.
@@ -573,6 +610,17 @@ pub fn register_push_relay(relay_origin: String, fcm_token: String) -> Result<St
         .map_err(refused)
 }
 
+/// Snapshot of presence and per-bot switches read by `MacNotices`.
+#[derive(Debug, Clone)]
+pub(crate) struct PushPresenceSnapshot {
+    pub is_mac: bool,
+    pub mac_active: bool,
+    pub quiet: bool,
+    pub in_front: bool,
+    pub open: Option<String>,
+    pub switches: BTreeMap<String, BotSwitches>,
+}
+
 #[derive(Clone, PartialEq, Eq)]
 struct PushConfig {
     daemon_url: String,
@@ -580,10 +628,14 @@ struct PushConfig {
     app: PushApp,
 }
 
+type OnChange = Arc<dyn Fn() + Send + Sync>;
+
 struct SharedPush {
+    app: Option<PushApp>,
     config: Option<PushConfig>,
     presence: Presence,
     settings: PushSettingsState,
+    on_change: Option<OnChange>,
 }
 
 enum WorkerMsg {
@@ -611,11 +663,35 @@ impl PushController {
             clock,
             client: auth.map(DaemonClient::new),
             shared: Arc::new(Mutex::new(SharedPush {
+                app: None,
                 config: None,
                 presence: Presence::default(),
                 settings: PushSettingsState::new(fixture),
+                on_change: None,
             })),
             worker: Mutex::new(None),
+        }
+    }
+
+    pub fn set_on_change(&self, cb: OnChange) {
+        lock(&self.shared).on_change = Some(cb);
+    }
+
+    pub fn is_mac(&self) -> bool {
+        lock(&self.shared).app == Some(PushApp::Mac)
+    }
+
+    pub fn snapshot(&self, now_ms: i64) -> PushPresenceSnapshot {
+        let s = lock(&self.shared);
+        let mac_active = s.presence.is_active(now_ms);
+        let others_active = s.presence.others_active();
+        PushPresenceSnapshot {
+            is_mac: s.app == Some(PushApp::Mac),
+            mac_active,
+            quiet: mac_active || others_active,
+            in_front: s.presence.in_front(),
+            open: s.presence.open().map(str::to_string),
+            switches: s.settings.all_switches(),
         }
     }
 
@@ -631,16 +707,18 @@ impl PushController {
             });
         let changed = {
             let mut shared = lock(&self.shared);
+            shared.app = Some(app);
             if shared.config == next {
                 false
             } else {
                 shared.config = next.clone();
                 shared.presence.reset_sent();
+                shared.presence.set_others_active(false);
                 shared.settings.reset();
                 true
             }
         };
-        if changed && next.is_some() {
+        if changed && (next.is_some() || app == PushApp::Mac) {
             self.notify_worker();
         }
     }
@@ -810,23 +888,23 @@ impl PushController {
     }
 
     fn send_presence_now(&self, report: PresenceReport) {
-        if self.client.is_none() || lock(&self.shared).config.is_none() {
-            return;
+        let has_daemon = self.client.is_some() && lock(&self.shared).config.is_some();
+        if has_daemon {
+            self.send_worker(WorkerMsg::Send(report));
+        } else if self.is_mac() && !self.fixture {
+            self.send_worker(WorkerMsg::Check);
         }
-        self.send_worker(WorkerMsg::Send(report));
     }
 
     fn notify_worker(&self) {
-        if self.client.is_none() || lock(&self.shared).config.is_none() {
-            return;
+        let has_daemon = self.client.is_some() && lock(&self.shared).config.is_some();
+        if has_daemon || (self.is_mac() && !self.fixture) {
+            self.send_worker(WorkerMsg::Check);
         }
-        self.send_worker(WorkerMsg::Check);
     }
 
     fn send_worker(&self, msg: WorkerMsg) {
-        let Some(client) = self.client.clone() else {
-            return;
-        };
+        let client = self.client.clone();
         let mut slot = lock(&self.worker);
         if slot.is_none() {
             let (tx, mut rx) = mpsc::unbounded_channel::<WorkerMsg>();
@@ -839,28 +917,47 @@ impl PushController {
                     .expect("a push worker runtime");
                 rt.block_on(async move {
                     let mut pending: Option<PresenceReport> = None;
+                    let mut was_mac_active = false;
                     loop {
-                        let (maybe_send, sleep_ms) = {
+                        let (maybe_send, sleep_ms, notify_cb) = {
                             let now_ms = clock.now_ms();
                             let mut s = lock(&shared);
+                            let is_mac = s.app == Some(PushApp::Mac);
                             let config = s.config.clone();
-                            let report = if config.is_some() {
-                                pending.take().or_else(|| s.presence.tick(now_ms))
+                            let mac_active = s.presence.is_active(now_ms);
+                            let mac_idled = is_mac && was_mac_active && !mac_active;
+                            was_mac_active = is_mac && mac_active;
+                            let report = if config.is_some() && client.is_some() {
+                                pending.take().or_else(|| {
+                                    s.presence.tick(now_ms).or_else(|| {
+                                        (is_mac && now_ms >= s.presence.mac_poll_due_ms(now_ms))
+                                            .then(|| s.presence.poll_now(now_ms))
+                                    })
+                                })
                             } else {
                                 pending = None;
                                 None
                             };
-                            let due = if config.is_some() {
-                                s.presence.next_due_ms(now_ms)
+                            let due = if config.is_some() && client.is_some() {
+                                s.presence
+                                    .next_due_ms(now_ms)
+                                    .or_else(|| is_mac.then(|| s.presence.mac_poll_due_ms(now_ms)))
+                            } else if is_mac {
+                                s.presence.idle_due_ms(now_ms)
                             } else {
                                 None
                             };
                             let wait = due.map(|d| d.saturating_sub(now_ms).max(50) as u64);
-                            (config.zip(report), wait)
+                            let cb = mac_idled.then(|| s.on_change.clone()).flatten();
+                            (config.zip(report), wait, cb)
                         };
 
-                        if let Some((config, report)) = maybe_send {
-                            let client = client.clone();
+                        if let Some(cb) = notify_cb {
+                            cb();
+                        }
+
+                        if let (Some(client), Some((config, report))) = (client.clone(), maybe_send)
+                        {
                             let shared = shared.clone();
                             tokio::spawn(async move {
                                 if let Ok(others) = client
@@ -872,7 +969,14 @@ impl PushController {
                                     )
                                     .await
                                 {
-                                    lock(&shared).presence.set_others_active(others);
+                                    let cb = {
+                                        let mut s = lock(&shared);
+                                        let changed = s.presence.set_others_active(others);
+                                        changed.then(|| s.on_change.clone()).flatten()
+                                    };
+                                    if let Some(cb) = cb {
+                                        cb();
+                                    }
                                 }
                             });
                         }
