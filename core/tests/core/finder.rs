@@ -150,26 +150,51 @@ fn bot_chats_follow_the_same_rule() {
 }
 
 #[test]
-fn without_a_query_the_five_sessions_active_last_are_recent() {
+fn without_a_query_the_five_chats_active_last_are_recent() {
     let results = harness().core.search(String::new());
 
-    let recent: Vec<(&str, &str)> = results
-        .recent
-        .iter()
-        .map(|r| (r.bot_id.as_str(), r.conversation_id.as_str()))
-        .collect();
+    let ids = |rows: &[FoundConversation]| -> Vec<String> {
+        rows.iter().map(|r| r.conversation_id.clone()).collect()
+    };
     assert_eq!(
-        recent,
+        ids(&results.recent),
         [
-            ("orbit", "s_mer378"),
-            ("orbit", "s_ortzi_audit"),
-            ("orbit", "s_mer377"),
-            ("juno", "s_gift"),
-            ("orbit", "s_ortzi_stack"),
+            "s_mer378",
+            "s_ortzi_audit",
+            "c_sentinel",
+            "s_mer377",
+            "c_juno"
+        ]
+    );
+    // A chat that is recent is not among the bot chats too. The others keep their order.
+    assert_eq!(
+        ids(&results.bot_chats),
+        [
+            "c_orbit", "c_civic", "c_ledger", "c_mirren", "c_vesta", "c_tinker"
         ]
     );
     assert!(results.sessions.is_empty());
-    assert!(!results.bot_chats.is_empty());
+}
+
+#[test]
+fn a_bot_chat_without_activity_is_not_recent() {
+    let gateway = FakeGateway::start(State {
+        profiles: vec![profile("alpha", None), profile("beta", Some("chat-beta"))],
+        sessions: vec![session("kept", "alpha", "Kept", 60.0)],
+        ..State::default()
+    });
+
+    let results = online(&gateway).core.search(String::new());
+
+    let recent: Vec<&str> = results.recent.iter().map(|r| r.bot_id.as_str()).collect();
+    assert_eq!(recent, ["beta", "alpha"]);
+    assert_eq!(results.recent[1].conversation_id, "kept");
+    let chats: Vec<&str> = results
+        .bot_chats
+        .iter()
+        .map(|r| r.bot_id.as_str())
+        .collect();
+    assert_eq!(chats, ["alpha"]);
 }
 
 #[test]

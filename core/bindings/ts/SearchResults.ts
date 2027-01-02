@@ -9,10 +9,14 @@ import type { Place } from "./Place";
  */
 export type SearchResults = { 
 /**
- * The five sessions that were active last, over all bots, the latest first. Only without a
- * query.
+ * The five chats that were active last, sessions and bot chats of all bots together, the
+ * latest first. A bot chat with no activity is not one. Only without a query.
  */
-recent: Array<FoundConversation>, botChats: Array<FoundConversation>, 
+recent: Array<FoundConversation>, 
+/**
+ * With a query, the bot chats that match. Without one, those that are not in `recent`.
+ */
+botChats: Array<FoundConversation>, 
 /**
  * The sessions that match. Empty without a query.
  */
