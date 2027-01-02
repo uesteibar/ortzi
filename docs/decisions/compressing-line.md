@@ -19,5 +19,7 @@ Limits, all of the stock gateway:
 
 - A viewer that opens the chat during a compaction reads no `compacting` until the next repeat, up
   to 60 s.
-- Stop does not end a `/compress` on 1.1.3: the gateway runs it to its answer.
+- Stop does not end a `/compress` on 1.1.3: the gateway runs it to its answer. Ortzi shows the
+  turn as stopped, so the words go at once. A message sent then waits at the gateway and runs
+  after the compression, and until it does nothing says that it waits.
 - The gateway stores neither `/compress` nor its answer, as with other commands.
