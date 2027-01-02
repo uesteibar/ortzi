@@ -281,6 +281,8 @@ struct Thread {
     subagents: Subagents,
     /// The turns that the rows do not stand for yet, oldest first.
     turns: Vec<Turn>,
+    /// The steps that the status line has shown, as long as the conversation is held.
+    watched: HashSet<String>,
     /// What this device saw of the finished turns and the rows do not say.
     kept: Kept,
     /// The submissions whose turns are over, so that late news does not bring them back.
@@ -829,6 +831,14 @@ impl Thread {
         self.subagents.follow(rows.chain(turns));
     }
 
+    /// Whether an item is the line of a turn whose steps the status line has shown.
+    fn watched_line(&self, item: &Item) -> bool {
+        let ItemBody::Worked { steps, .. } = &item.body else {
+            return false;
+        };
+        steps.iter().any(|step| self.watched.contains(&step.id))
+    }
+
     fn running(&self) -> Option<&Turn> {
         self.turns.iter().find(|t| t.live())
     }
@@ -1155,12 +1165,21 @@ impl Sessions {
         let Some(conv) = world.conv_mut(id) else {
             return;
         };
+        // The line of what a turn did comes live where he saw the turn at work. Lines that a
+        // read of the rows brings are history.
+        let came: Vec<String> = items
+            .iter()
+            .filter(|item| conv.loaded && thread.watched_line(item))
+            .filter(|item| conv.items.iter().all(|old| old.id != item.id))
+            .map(|item| item.id.clone())
+            .collect();
         conv.items = items;
         if let Some(status) = &mut conv.status {
             let (began_ms, steps) = thread
                 .doing()
                 .unwrap_or_else(|| (status.started_at_ms, Vec::new()));
             status.started_at_ms = began_ms;
+            thread.watched.extend(steps.iter().map(|work| work.id().to_string()));
             status.steps = steps;
         }
         thread.commands.complete(&mut conv.tasks);
@@ -1168,6 +1187,9 @@ impl Sessions {
         conv.has_older = thread.older.is_some();
         conv.queue = thread.queue.view();
         conv.updated_ms = conv.updated_ms.max(last_ms(&conv.items).unwrap_or(0));
+        world
+            .came
+            .extend(came.into_iter().map(|line| (id.to_string(), line)));
     }
 
     /// Says, or stops saying, that the last turn of a conversation ran on another model than the
