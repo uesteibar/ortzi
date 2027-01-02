@@ -51,6 +51,8 @@ const STOP_MS: i64 = 500;
 const SAID_MS: i64 = 350;
 /// How long a picture of the web takes.
 const PICTURE_MS: i64 = 900;
+/// How long a fixture connection card stays in "Connecting…".
+const CONNECT_MS: i64 = 400;
 
 const PROMPT_REPLY: &str = "Got it. This is a sample reply from the fixture backend, streamed in \
     small chunks so that the screens can be built against it.";
@@ -79,6 +81,8 @@ pub(crate) struct FixtureBackend {
     older: Vec<Item>,
     /// The questions that come after the one on screen, by conversation, the next one last.
     asks: HashMap<String, Vec<Request>>,
+    /// Fixture outcomes for `ask connect …` cards, by request id.
+    connections: HashMap<String, asks::ConnectionPlan>,
     files: files::Files,
     /// The messages that were not taken, by the id of their bubble.
     unsent: HashMap<String, Unsent>,
@@ -423,7 +427,10 @@ impl Backend for FixtureBackend {
                     return Vec::new();
                 }
                 let bot = world.bot_name(&conversation_id);
-                let mut asks = asks::asked_for(&text, &item_id, &bot, now_ms);
+                let (mut asks, plans) = asks::asked_for(&text, &item_id, &bot, now_ms);
+                for (req_id, plan) in plans {
+                    self.connections.insert(req_id, plan);
+                }
                 asks.reverse();
                 self.asks.insert(conversation_id.clone(), asks);
                 if self.ask_next(world, &conversation_id) {
@@ -559,6 +566,58 @@ impl Backend for FixtureBackend {
             | Command::AnswerSecret {
                 conversation_id, ..
             } => self.after_answer(conversation_id, now_ms, "Continuing", ANSWERED_REPLY),
+            Command::AnswerConnection {
+                conversation_id,
+                skip: true,
+                ..
+            } => {
+                self.cancel(&conversation_id);
+                if self.ask_next(world, &conversation_id) {
+                    Vec::new()
+                } else {
+                    self.after_answer(conversation_id, now_ms, "Continuing", ANSWERED_REPLY)
+                }
+            }
+            Command::AnswerConnection {
+                conversation_id,
+                request_id,
+                skip: false,
+                ..
+            } => {
+                self.cancel(&conversation_id);
+                let Some(plan) = self.connections.get_mut(&request_id) else {
+                    return Vec::new();
+                };
+                if let Some(failed) = plan.fail_once.take() {
+                    let event = Event::ConnectionChanged {
+                        conversation_id: conversation_id.clone(),
+                        request: Some(failed),
+                        receipt: None,
+                    };
+                    self.at(now_ms + CONNECT_MS, &conversation_id, event);
+                } else {
+                    let receipt = plan.receipt.clone();
+                    let next = self
+                        .asks
+                        .get_mut(&conversation_id)
+                        .and_then(Vec::pop);
+                    let done = next.is_none();
+                    let event = Event::ConnectionChanged {
+                        conversation_id: conversation_id.clone(),
+                        request: next,
+                        receipt: Some(receipt),
+                    };
+                    self.at(now_ms + CONNECT_MS, &conversation_id, event);
+                    if done {
+                        self.reply(
+                            &conversation_id,
+                            now_ms + CONNECT_MS + THINKING_MS,
+                            ANSWERED_REPLY,
+                        );
+                    }
+                }
+                Vec::new()
+            }
             Command::ShowPicture {
                 conversation_id,
                 file_id,
