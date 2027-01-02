@@ -266,6 +266,22 @@ button:disabled.gplus { cursor: default; }
 .body img { max-width: 100%; }
 .body blockquote { padding-left: 12px; border-left: 2px solid var(--line); color: var(--ink2); }
 .body hr { border: 0; border-top: 1px solid var(--line); }
+/* A callout: a bar and its word (docs/design.md, "Replies"). */
+.body .callout { padding: 2px 0 2px 12px; border-left: 2px solid var(--ink); }
+.body .callout > b { display: block; font-weight: 600; font-size: .92em; }
+.body .callout > * + * { margin-top: 4px; }
+/* Tasks, read only: a box, filled with a tick when done. */
+.body li:has(> .task, > p > .task) { list-style: none; margin-left: -20px; }
+.body .task { display: inline-grid; place-items: center; width: 14px; height: 14px; margin-right: 9px; border-radius: 4px; box-shadow: inset 0 0 0 1.5px var(--ink4); vertical-align: -2px; }
+.body .task.done { background: var(--ink); box-shadow: none; color: var(--bg); }
+.body .task svg { width: 11px; height: 11px; stroke-width: 3; }
+/* Formulas, drawn by the system's MathML. */
+.body .formula math { font-size: 1.1em; }
+.body div.formula { overflow-x: auto; }
+/* The colour of code: weight and grey, never a hue. */
+.body pre .k { font-weight: 700; }
+.body pre .s { color: var(--ink2); }
+.body pre .c { color: var(--ink3); }
 /* Hairlines between rows and no box around. A table that does not fit scrolls, and cuts no word. */
 .body .tablex { overflow-x: auto; }
 .body table { border-collapse: collapse; line-height: 1.5; overflow-wrap: normal; word-break: normal; }

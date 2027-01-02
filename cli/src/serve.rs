@@ -10,13 +10,14 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use futures_util::{SinkExt, StreamExt};
 use ortzi_core::bridge::Call;
-use ortzi_core::keep::{self, FileOf, Kept};
+use ortzi_core::keep::{self, FileOf, Kept, Played};
 use ortzi_core::{
     Conversation, ConversationPatch, CoreListener, FoundMessages, ModelPrefs, Notice, OrtziCore,
     OrtziError, Push, Roster,
 };
 use serde::Deserialize;
 use serde_json::{Value, json};
+use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
 use tokio::sync::mpsc::{UnboundedSender, unbounded_channel};
 use tokio_tungstenite::tungstenite::Message;
@@ -190,6 +191,9 @@ fn run(
 struct Desk {
     kept: Kept,
     saved: PathBuf,
+    played: Played,
+    /// Where the page asks for the bytes of a file that plays.
+    media: String,
 }
 
 /// The commands of the desktop app about files. They are not part of the seam.
@@ -198,20 +202,28 @@ struct Desk {
 enum FileCall {
     OpenFile(FileOf),
     SaveFile(FileOf),
+    /// Gets a file that plays in the chat, and says where the page asks for its bytes.
+    MediaFile(FileOf),
 }
 
 impl Desk {
-    fn new(saved: Option<PathBuf>) -> Self {
+    fn new(saved: Option<PathBuf>, media: String) -> Self {
         let own = std::env::temp_dir().join(format!("ortzi-serve-{}", std::process::id()));
         Self {
             kept: Kept::new(own.join("opened")),
             saved: saved.unwrap_or_else(|| own.join("saved")),
+            played: Played::new(own.join("played")),
+            media,
         }
     }
 
     fn run(&self, core: &OrtziCore, call: FileCall) -> Result<Value, OrtziError> {
         match call {
             FileCall::OpenFile(of) => self.kept.get_to_open(core, &of)?,
+            FileCall::MediaFile(of) => {
+                let token = self.played.get(core, &of)?;
+                return Ok(json!({"url": format!("{}/{token}", self.media)}));
+            }
             FileCall::SaveFile(of) => {
                 let got = self.kept.get(core, &of)?;
                 keep::put(&got, &self.saved).map_err(|error| OrtziError::Refused {
@@ -316,6 +328,58 @@ async fn client(stream: TcpStream, core: Arc<OrtziCore>, hub: Arc<Hub>, desk: Ar
     writer.abort();
 }
 
+/// The longest head of a request for the bytes of a file.
+const LONGEST_HEAD: usize = 8 * 1024;
+
+/// Answers a player's request for a piece of a file that plays: `GET /<token>`, with a `Range`.
+async fn media(mut stream: TcpStream, desk: Arc<Desk>) {
+    let mut head = Vec::new();
+    let mut buffer = [0u8; 1024];
+    while !head.windows(4).any(|end| end == b"\r\n\r\n") && head.len() < LONGEST_HEAD {
+        match stream.read(&mut buffer).await {
+            Ok(0) | Err(_) => return,
+            Ok(read) => head.extend_from_slice(&buffer[..read]),
+        }
+    }
+    let head = String::from_utf8_lossy(&head);
+    let mut lines = head.lines();
+    let mut asked = lines.next().unwrap_or_default().split_whitespace();
+    let (method, target) = (asked.next(), asked.next().unwrap_or_default());
+    let range = lines.find_map(|line| {
+        let (name, value) = line.split_once(':')?;
+        name.eq_ignore_ascii_case("range").then(|| value.trim().to_string())
+    });
+    let file = desk.played.file(target.trim_start_matches('/'));
+    let piece = match (method, file) {
+        (Some("GET"), Some((path, mime_type))) => tokio::task::spawn_blocking(move || {
+            keep::piece_of(&path, range.as_deref()).map(|piece| (piece, mime_type))
+        })
+        .await
+        .ok()
+        .and_then(Result::ok),
+        _ => None,
+    };
+    let answer = match piece {
+        Some((piece, mime_type)) => {
+            let mut head = format!(
+                "HTTP/1.1 {} {}\r\nContent-Type: {mime_type}\r\nContent-Length: {}\r\n\
+                Accept-Ranges: bytes\r\nCache-Control: no-store\r\nConnection: close\r\n",
+                piece.status,
+                if piece.status == 416 { "Range Not Satisfiable" } else { "OK" },
+                piece.body.len(),
+            );
+            if let Some(range) = &piece.content_range {
+                head.push_str(&format!("Content-Range: {range}\r\n"));
+            }
+            head.push_str("\r\n");
+            [head.into_bytes(), piece.body].concat()
+        }
+        None => b"HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n".to_vec(),
+    };
+    let _ = stream.write_all(&answer).await;
+    let _ = stream.shutdown().await;
+}
+
 /// Serves the core that `open` gives until the process ends.
 pub async fn serve(
     port: u16,
@@ -326,9 +390,19 @@ pub async fn serve(
     let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, port))
         .await
         .map_err(io)?;
+    let players = TcpListener::bind((Ipv4Addr::LOCALHOST, 0))
+        .await
+        .map_err(io)?;
     let hub = Arc::new(Hub::default());
     let core = open(hub.clone())?;
-    let desk = Arc::new(Desk::new(files));
+    let media_at = format!("http://{}", players.local_addr().map_err(io)?);
+    let desk = Arc::new(Desk::new(files, media_at));
+    let for_players = desk.clone();
+    tokio::spawn(async move {
+        while let Ok((stream, _)) = players.accept().await {
+            tokio::spawn(media(stream, for_players.clone()));
+        }
+    });
     println!("listening on ws://{}", listener.local_addr().map_err(io)?);
     loop {
         let (stream, _) = listener.accept().await.map_err(io)?;

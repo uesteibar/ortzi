@@ -1,10 +1,14 @@
 //! Where a shell puts the files that it gets. Their names come from outside: none of them leads to
 //! another folder, hides, or takes the place of a file that is there.
 
+use std::collections::HashMap;
 use std::fs::{self, File};
-use std::io;
+use std::io::{self, Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
+use std::sync::Mutex;
 use std::sync::atomic::{AtomicU64, Ordering};
+
+use ring::rand::{SecureRandom, SystemRandom};
 
 use serde::Deserialize;
 
@@ -127,6 +131,132 @@ impl Kept {
     }
 }
 
+/// The files that play in the chat. Each is got once into the shell's cache, and the page names it
+/// by a token that says nothing of it. The page asks for its bytes by the token, a piece at a time.
+pub struct Played {
+    kept: Kept,
+    /// By the file of a message: its token, where it is, and its type.
+    got: Mutex<HashMap<(String, String, String), Got>>,
+}
+
+struct Got {
+    token: String,
+    path: PathBuf,
+    mime_type: String,
+}
+
+impl Played {
+    pub fn new(folder: PathBuf) -> Self {
+        Self {
+            kept: Kept::new(folder),
+            got: Mutex::default(),
+        }
+    }
+
+    /// Gets a file of a message, once, and gives its token.
+    pub fn get(&self, core: &OrtziCore, of: &FileOf) -> Result<String, OrtziError> {
+        let key = (
+            of.conversation_id.clone(),
+            of.item_id.clone(),
+            of.file_id.clone(),
+        );
+        if let Some(got) = self.got.lock().expect("the played files").get(&key)
+            && got.path.exists()
+        {
+            return Ok(got.token.clone());
+        }
+        let mime_type = file(core, of)?.mime_type;
+        let path = self.kept.get(core, of)?;
+        let token = token().ok_or_else(|| refused(NOT_WRITTEN))?;
+        let mut got = self.got.lock().expect("the played files");
+        let known = Got {
+            token: token.clone(),
+            path,
+            mime_type,
+        };
+        got.insert(key, known);
+        Ok(token)
+    }
+
+    /// Where the file of a token is, and its type.
+    pub fn file(&self, token: &str) -> Option<(PathBuf, String)> {
+        let got = self.got.lock().expect("the played files");
+        let got = got.values().find(|got| got.token == token)?;
+        Some((got.path.clone(), got.mime_type.clone()))
+    }
+}
+
+fn token() -> Option<String> {
+    let mut bytes = [0u8; 16];
+    SystemRandom::new().fill(&mut bytes).ok()?;
+    Some(bytes.iter().map(|byte| format!("{byte:02x}")).collect())
+}
+
+/// The most bytes of one answer: a player asks for the next piece.
+const MOST_BYTES: u64 = 1024 * 1024;
+
+/// What a shell answers a player that asks for the bytes of a file.
+#[derive(Debug, PartialEq, Eq)]
+pub struct Piece {
+    /// 200, 206, or 416 for a range that the file does not have.
+    pub status: u16,
+    /// `bytes first-last/length`, or `bytes */length` with 416.
+    pub content_range: Option<String>,
+    pub body: Vec<u8>,
+}
+
+/// The bytes that a `Range` header asks of a file: at most a megabyte of them. Without the header,
+/// all of a small file, or the start of a large one as though the header asked for it.
+pub fn piece_of(path: &Path, range: Option<&str>) -> io::Result<Piece> {
+    let mut file = File::open(path)?;
+    let length = file.metadata()?.len();
+    let asked = match range {
+        Some(range) => asked_range(range, length),
+        None if length <= MOST_BYTES => {
+            let mut body = Vec::with_capacity(length as usize);
+            file.read_to_end(&mut body)?;
+            return Ok(Piece {
+                status: 200,
+                content_range: None,
+                body,
+            });
+        }
+        None => Some((0, length - 1)),
+    };
+    let Some((first, last)) = asked else {
+        return Ok(Piece {
+            status: 416,
+            content_range: Some(format!("bytes */{length}")),
+            body: Vec::new(),
+        });
+    };
+    let last = last.min(first + MOST_BYTES - 1);
+    file.seek(SeekFrom::Start(first))?;
+    let mut body = Vec::with_capacity((last - first + 1) as usize);
+    file.take(last - first + 1).read_to_end(&mut body)?;
+    Ok(Piece {
+        status: 206,
+        content_range: Some(format!("bytes {first}-{last}/{length}")),
+        body,
+    })
+}
+
+/// The first and the last byte that `bytes=a-b`, `bytes=a-` or `bytes=-n` asks for. Of several
+/// ranges the first. `None`: the file does not have them.
+fn asked_range(range: &str, length: u64) -> Option<(u64, u64)> {
+    let first = range.trim().strip_prefix("bytes=")?.split(',').next()?.trim();
+    let (from, to) = first.split_once('-')?;
+    let (from, to) = match (from.trim(), to.trim()) {
+        ("", suffix) => {
+            let suffix: u64 = suffix.parse().ok()?;
+            (length.checked_sub(suffix.min(length))?, length.checked_sub(1)?)
+        }
+        (from, "") => (from.parse().ok()?, length.checked_sub(1)?),
+        (from, to) => (from.parse().ok()?, to.parse::<u64>().ok()?.min(length.checked_sub(1)?)),
+    };
+    (from <= to && from < length).then_some((from, to))
+}
+
 /// The file that a page names, when a message has it.
 fn file(core: &OrtziCore, of: &FileOf) -> Result<FileRef, OrtziError> {
     core.file(&of.conversation_id, &of.item_id, &of.file_id)
@@ -135,6 +265,36 @@ fn file(core: &OrtziCore, of: &FileOf) -> Result<FileRef, OrtziError> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_player_gets_the_range_that_it_asks_for_and_no_more_than_a_megabyte() {
+        let folder = std::env::temp_dir().join(format!("ortzi-piece-{}", std::process::id()));
+        fs::create_dir_all(&folder).unwrap();
+        let small = folder.join("small.ogg");
+        fs::write(&small, b"0123456789").unwrap();
+        let piece = |range| piece_of(&small, range).unwrap();
+        let seen = |piece: Piece| (piece.status, piece.content_range, piece.body);
+
+        assert_eq!(seen(piece(None)), (200, None, b"0123456789".to_vec()));
+        let range = |text: &str| Some(text.to_string());
+        assert_eq!(seen(piece(Some("bytes=2-4"))), (206, range("bytes 2-4/10"), b"234".to_vec()));
+        assert_eq!(seen(piece(Some("bytes=7-"))), (206, range("bytes 7-9/10"), b"789".to_vec()));
+        assert_eq!(seen(piece(Some("bytes=-2"))), (206, range("bytes 8-9/10"), b"89".to_vec()));
+        assert_eq!(seen(piece(Some("bytes=8-99"))), (206, range("bytes 8-9/10"), b"89".to_vec()));
+        assert_eq!(seen(piece(Some("bytes=10-"))), (416, range("bytes */10"), Vec::new()));
+        assert_eq!(piece(Some("lines=1-2")).status, 416);
+
+        let large = folder.join("large.mp4");
+        fs::write(&large, vec![7u8; 3 * MOST_BYTES as usize]).unwrap();
+        let start = piece_of(&large, None).unwrap();
+        assert_eq!(start.status, 206);
+        assert_eq!(start.body.len() as u64, MOST_BYTES);
+        let all = piece_of(&large, Some("bytes=0-")).unwrap();
+        let last = MOST_BYTES - 1;
+        let total = 3 * MOST_BYTES;
+        assert_eq!(all.content_range, Some(format!("bytes 0-{last}/{total}")));
+        fs::remove_dir_all(&folder).unwrap();
+    }
 
     #[test]
     fn a_name_from_outside_stays_in_its_folder_and_in_sight() {

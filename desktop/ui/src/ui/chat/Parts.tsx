@@ -19,7 +19,7 @@ import { useCore, useCoreStore } from '../core';
 import { useReducedMotion } from '../motion';
 import { viewer } from '../screen';
 import { FileChip, Ring } from './FileChip';
-import type { Words as Text } from './markdown';
+import { shownEnd, type Words as Text } from './markdown';
 import { Reply } from './Reply';
 
 /** The place of a picture whose size is not known yet: that of most screens. */
@@ -92,7 +92,8 @@ function Unloaded({ itemId, part }: { itemId: string; part: Extract<Part, { type
 /** Words of a reply as far as its reveal has come. `from`: where they begin in all its words. */
 function Words({ body, reveal, from = 0 }: { body: Text; reveal: Reveal | null; from?: number }) {
   const text = 'markdown' in body ? body.markdown : body.text;
-  const shown = reveal ? Math.max(0, Math.min(text.length, reveal.shown - from)) : text.length;
+  const reached = reveal ? Math.max(0, Math.min(text.length, reveal.shown - from)) : text.length;
+  const shown = shownEnd(text, reached);
   const slice = text.slice(0, shown);
   // One object for one cut, so that it is parsed once.
   const cut = useMemo(() => ({ text: slice }), [slice]);

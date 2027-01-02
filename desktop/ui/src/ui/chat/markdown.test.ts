@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { marked } from 'marked';
 import { describe, expect, it, vi } from 'vitest';
-import { renderMarkdown, replyHtml } from './markdown';
+import { renderMarkdown, replyHtml, shownEnd } from './markdown';
 
 const dom = (markdown: string) => {
   const node = document.createElement('div');
@@ -67,5 +67,52 @@ describe('a reply as HTML', () => {
     const link = dom('[docs](https://example.test/a)').querySelector('a')!;
     expect(link.getAttribute('target')).toBe('_blank');
     expect(link.getAttribute('rel')).toBe('noopener noreferrer');
+  });
+});
+
+describe('the rich parts of a reply', () => {
+  it('shows tasks ticked and not, read only', () => {
+    const node = dom('- [x] Find the noisy job\n- [ ] Give it a retry limit');
+    const tasks = [...node.querySelectorAll('li .task')];
+    expect(tasks.map((task) => task.getAttribute('aria-label'))).toEqual(['Done', 'Not done']);
+    expect(node.querySelector('input')).toBeNull();
+    expect(node.querySelector('li')?.textContent).toBe('Find the noisy job');
+  });
+
+  it('shows a callout as its word and its text', () => {
+    const node = dom('> [!WARNING]\n> The retry job has no limit.');
+    const callout = node.querySelector('.callout');
+    expect(callout?.querySelector('b')?.textContent).toBe('Warning');
+    expect(callout?.querySelector('p')?.textContent).toBe('The retry job has no limit.');
+    expect(node.querySelector('blockquote')).toBeNull();
+    expect(dom('> [!OTHER] x').querySelector('blockquote')).not.toBeNull();
+  });
+
+  it('draws a formula that the core marked, and keeps one that does not parse as written', () => {
+    const node = dom('Rate `\uE000\\frac{a}{b}` and\n\n```math\nx^2\n```');
+    expect(node.querySelector('span.formula math')).not.toBeNull();
+    expect(node.querySelector('.formula math[display="block"]')).not.toBeNull();
+    expect(node.querySelector('code')).toBeNull();
+    expect(dom('Bad `\uE000\\frac{a`').textContent?.trim()).toBe('Bad $\\frac{a$');
+  });
+
+  it('colours code with weight and grey, and the code stays the text', () => {
+    const code = 'retry:\n  limit: 3   # was: none\n  name: "job"';
+    const node = dom('```yaml\n' + code + '\n```');
+    const pre = node.querySelector('pre')!;
+    expect(pre.textContent).toBe(code + '\n');
+    expect([...pre.querySelectorAll('.k')].map((k) => k.textContent)).toEqual(['retry', 'limit', 'name']);
+    expect([...pre.querySelectorAll('.s')].map((s) => s.textContent)).toEqual(['3', '"job"']);
+    expect(pre.querySelector('.c')?.textContent).toBe('# was: none');
+  });
+});
+
+describe('a reply that shows at its pace', () => {
+  it('ends before a formula, never inside it', () => {
+    const text = 'Rate `\uE000r^2` then\n\n```math\nx\n```\nend';
+    expect(shownEnd(text, 7)).toBe(5);
+    expect(shownEnd(text, 12)).toBe(12);
+    expect(shownEnd(text, 20)).toBe(18);
+    expect(shownEnd(text, text.length)).toBe(text.length);
   });
 });
