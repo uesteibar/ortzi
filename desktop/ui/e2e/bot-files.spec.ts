@@ -15,7 +15,8 @@ const test = base.extend<{ asked: { method: string; params: unknown }[]; web: st
       const server = socket.connectToServer();
       socket.onMessage((message) => {
         const { method, params } = JSON.parse(String(message)) as (typeof asked)[number];
-        if (/File$|^showPicture$/.test(method)) asked.push({ method, params });
+        // A video that plays asks for its file by itself: see media.spec.ts.
+        if (/^(open|save|stop)File$|^showPicture$/.test(method)) asked.push({ method, params });
         server.send(message);
       });
     });

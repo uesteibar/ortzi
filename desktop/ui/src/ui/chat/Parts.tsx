@@ -19,6 +19,8 @@ import { useCore, useCoreStore } from '../core';
 import { useReducedMotion } from '../motion';
 import { viewer } from '../screen';
 import { FileChip, Ring } from './FileChip';
+import { playsAs } from './playing';
+import { Sound, Video } from './Players';
 import { shownEnd, type Words as Text } from './markdown';
 import { Reply } from './Reply';
 
@@ -150,8 +152,12 @@ function Parts({ itemId, parts, reveal }: PartsProps) {
                 ))}
               </div>
             );
-          case 'file':
+          case 'file': {
+            const plays = playsAs(part.file);
+            if (plays === 'video') return <Video key={i} itemId={itemId} file={part.file} />;
+            if (plays === 'sound') return <Sound key={i} itemId={itemId} file={part.file} />;
             return <FileChip key={i} itemId={itemId} file={part.file} />;
+          }
           case 'unloaded':
             return <Unloaded key={i} itemId={itemId} part={part} />;
         }

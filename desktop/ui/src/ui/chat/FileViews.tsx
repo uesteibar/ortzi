@@ -5,6 +5,8 @@ import type { FileRef } from '../../core/types';
 import { useContent } from '../content';
 import { useCoreStore } from '../core';
 import type { Picked } from './attached';
+import { playsAs } from './playing';
+import { Sound, Video } from './Players';
 import { FileChip } from './FileChip';
 import { seen, useViewer } from './Parts';
 import { sizeText } from './size';
@@ -78,6 +80,13 @@ interface MessageFileProps {
 }
 
 function MessageFile({ itemId, file, show }: MessageFileProps) {
+  const plays = playsAs(file);
+  if (plays === 'video') return <Video itemId={itemId} file={file} />;
+  if (plays === 'sound') return <Sound itemId={itemId} file={file} />;
+  return <ShownFile itemId={itemId} file={file} show={show} />;
+}
+
+function ShownFile({ itemId, file, show }: MessageFileProps) {
   const { image } = file;
   const content = useContent(image?.id ?? null, file);
   const { pictures } = useCoreStore();

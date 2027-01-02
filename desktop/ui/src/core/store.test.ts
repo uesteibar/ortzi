@@ -30,6 +30,7 @@ function fakeCore(pins?: () => readonly string[], models?: ModelStore) {
       return Promise.resolve(answers[call.method] ?? null);
     },
     file: () => Promise.resolve(),
+    media: () => Promise.resolve(''),
   };
   const store = createCoreStore(transport, pins, models);
   return {

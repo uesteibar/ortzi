@@ -303,7 +303,10 @@ test.describe('a code block', () => {
     await block.evaluate((n) => void (n.scrollLeft = n.scrollWidth));
 
     const end = await block.evaluate((n) => {
-      const text = n.querySelector('code')!.firstChild!;
+      // Code has its words marked: the text that holds the end.
+      const walk = document.createTreeWalker(n, NodeFilter.SHOW_TEXT);
+      let text = walk.nextNode()!;
+      while (!text.textContent!.includes('end')) text = walk.nextNode()!;
       const range = document.createRange();
       range.setStart(text, text.textContent!.indexOf('end'));
       range.setEnd(text, text.textContent!.indexOf('end') + 3);
