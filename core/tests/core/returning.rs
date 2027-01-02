@@ -19,6 +19,7 @@ const SOON: Duration = Duration::from_millis(50);
 /// A silence that a busy machine does not bring about by itself.
 const QUIET: Duration = Duration::from_millis(400);
 pub(crate) const UNREACHABLE: &str = "The gateway cannot be reached";
+const LOST: &str = "Connection lost";
 
 /// Nothing ends the gap but a connection.
 const PATIENT: GatewayTiming = GatewayTiming { gap: NEVER, ..FAST };
@@ -140,7 +141,7 @@ fn a_loss_that_does_not_heal_ends_offline_with_its_reason() {
 }
 
 #[test]
-fn a_gap_that_ends_while_the_first_try_goes_on_says_connecting() {
+fn a_loss_with_a_try_that_hangs_ends_offline_with_retry() {
     let gateway = FakeGateway::start(state(SLOW));
     let timing = GatewayTiming {
         silence: QUIET,
@@ -151,10 +152,23 @@ fn a_gap_that_ends_while_the_first_try_goes_on_says_connecting() {
     // From here on every connection hangs: the open one, and each try to come back.
     set(&gateway, |state| state.hole = true);
 
-    wait_for("connecting", || said(&harness).len() >= 3);
-    let connecting = (ConnectionState::Connecting, None);
-    let first = came_back()[..2].to_vec();
-    assert_eq!(said(&harness), [first, vec![connecting]].concat());
+    wait_for("offline", || is(&harness, ConnectionState::Offline));
+    let offline = (ConnectionState::Offline, Some(LOST.to_string()));
+    let came = came_back()[..2].to_vec();
+    assert_eq!(
+        said(&harness),
+        [came.clone(), vec![offline.clone()]].concat()
+    );
+    let retry = || harness.roster().connection.expect("a connection").retry;
+    assert_eq!(retry(), Some(Retry::Offered));
+
+    // He comes back to it: the same again, after the time of the sign.
+    harness.core.wake();
+
+    wait_for("offline again", || said(&harness).len() >= 5);
+    let back = vec![came[1].clone(), offline];
+    assert_eq!(said(&harness)[3..], back);
+    assert_eq!(retry(), Some(Retry::Offered));
 }
 
 #[test]
