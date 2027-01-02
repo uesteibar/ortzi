@@ -51,6 +51,7 @@ fn fixture_core_serves_made_up_push_settings_and_updates_switches() {
 struct StandInDaemonState {
     settings: BTreeMap<String, (bool, bool)>,
     fail_patch: bool,
+    others_active: Option<bool>,
     presence: Vec<Value>,
     devices: Vec<(String, String)>,
 }
@@ -130,10 +131,12 @@ fn handle_conn(
         state.lock().unwrap().devices.push(("DELETE".into(), id));
         ("204 No Content", String::new())
     } else if method == "PUT" && path.starts_with("/v1/presence/") {
+        let mut guard = state.lock().unwrap();
         if let Ok(v) = serde_json::from_str::<Value>(body) {
-            state.lock().unwrap().presence.push(v);
+            guard.presence.push(v);
         }
-        ("200 OK", json!({"others_active": true}).to_string())
+        let others = guard.others_active.unwrap_or(true);
+        ("200 OK", json!({"others_active": others}).to_string())
     } else if method == "GET" && path == "/v1/settings" {
         let guard = state.lock().unwrap();
         let mut map = serde_json::Map::new();
@@ -302,5 +305,244 @@ fn gateway_core_talks_to_stand_in_daemon_and_handles_failed_patch() {
             "DELETE".into(),
             "11111111-1111-4111-8111-111111111111".into()
         ))
+    );
+}
+
+#[test]
+fn mac_notices_cover_requests_bot_chat_replies_idle_hold_switches_and_rate_limit_on_clock() {
+    let h = harness();
+    h.core.configure_push(
+        None,
+        "22222222-2222-4222-8222-222222222222".into(),
+        PushApp::Mac,
+    );
+    // Initial fixture requests do not fire at startup.
+    assert!(h.notices().is_empty());
+
+    // Create a session of juno, finish its first turn, then trigger an approval while Mac is active -> held.
+    let session_id = h
+        .core
+        .create_session(
+            PlaceRef {
+                bot_id: "juno".into(),
+                project_id: None,
+            },
+            "hello".into(),
+            None,
+            None,
+            None,
+        )
+        .unwrap();
+    h.settle();
+    h.core.report_front(true);
+    h.core.report_input();
+    h.core.report_open(Some("c_orbit".into()));
+
+    h.core
+        .send(session_id.clone(), "ask edit".into(), None)
+        .unwrap();
+    assert!(
+        h.notices().is_empty(),
+        "must hold notices while Mac is active: {:?}",
+        h.notices()
+    );
+
+    // 1 ms before 3-minute idle: still held.
+    h.advance(IDLE_MS - 1);
+    assert!(h.notices().is_empty());
+
+    // At 3-minute idle mark: held notice appears with alert=true.
+    h.advance(1);
+    let emitted = h.notices();
+    assert_eq!(emitted.len(), 1);
+    assert!(matches!(
+        &emitted[0],
+        Notice::Show {
+            conversation_id,
+            kind: PushKind::Approval,
+            title,
+            alert: true,
+            replace: false,
+            ..
+        } if conversation_id == &session_id && title == "Juno wants approval"
+    ));
+
+    // Answering the approval removes the notice.
+    let req_id = h
+        .conversation(&session_id)
+        .request
+        .unwrap()
+        .id()
+        .to_string();
+    h.core
+        .answer_approval(session_id.clone(), req_id, ApprovalDecision::AllowOnce)
+        .unwrap();
+    assert_eq!(
+        h.notices().last(),
+        Some(&Notice::Remove {
+            conversation_id: session_id.clone()
+        })
+    );
+
+    // Unfocused: a reply in a session opens nothing.
+    h.core.report_front(false);
+    let before = h.notices().len();
+    h.core
+        .send(session_id.clone(), "hello session".into(), None)
+        .unwrap();
+    h.settle();
+    assert_eq!(h.notices().len(), before);
+
+    // Unfocused: a finished reply in a bot chat opens an alerting notice.
+    h.core
+        .send("c_juno".into(), "hello bot chat".into(), None)
+        .unwrap();
+    h.settle();
+    let after_first = h.notices();
+    assert_eq!(after_first.len(), before + 1);
+    assert!(matches!(
+        after_first.last().unwrap(),
+        Notice::Show {
+            conversation_id,
+            kind: PushKind::Reply,
+            title,
+            alert: true,
+            replace: false,
+            ..
+        } if conversation_id == "c_juno" && title == "Juno"
+    ));
+
+    // Second bot chat reply within 2 minutes replaces silently.
+    h.core
+        .send("c_juno".into(), "second message".into(), None)
+        .unwrap();
+    h.settle();
+    let after_second = h.notices();
+    assert_eq!(after_second.len(), before + 2);
+    assert!(matches!(
+        after_second.last().unwrap(),
+        Notice::Show {
+            conversation_id,
+            kind: PushKind::Reply,
+            alert: false,
+            replace: true,
+            ..
+        } if conversation_id == "c_juno"
+    ));
+
+    // Opening that bot chat on the Mac removes the notice.
+    h.core.report_front(true);
+    h.core.report_open(Some("c_juno".into()));
+    assert_eq!(
+        h.notices().last(),
+        Some(&Notice::Remove {
+            conversation_id: "c_juno".into()
+        })
+    );
+
+    // Turning off juno's bot_chat switch suppresses subsequent bot chat replies.
+    h.core.report_front(false);
+    h.core
+        .set_bot_push_setting("juno".into(), PushSwitch::BotChat, false);
+    let before_muted = h.notices().len();
+    h.core
+        .send("c_juno".into(), "muted reply".into(), None)
+        .unwrap();
+    h.settle();
+    assert_eq!(h.notices().len(), before_muted);
+
+    // Re-enable bot_chat, send a message, and stop it mid-turn -> stopped turn opens nothing.
+    h.core
+        .set_bot_push_setting("juno".into(), PushSwitch::BotChat, true);
+    h.core
+        .send("c_juno".into(), "will stop".into(), None)
+        .unwrap();
+    h.advance(500);
+    h.core.stop("c_juno".into()).unwrap();
+    h.settle();
+    assert_eq!(h.notices().len(), before_muted);
+}
+
+#[test]
+fn mac_notices_hold_while_others_active_and_release_when_other_device_leaves() {
+    let gw = FakeGateway::start(State {
+        profiles: vec![json!({
+            "name": "alpha",
+            "display_name": "Alpha",
+            "canonical_session": {"id": "chat-alpha", "preview": "Hi.", "last_active": 1_798_490_000.0},
+        })],
+        ..State::default()
+    });
+    let daemon = StandInDaemon::start(TOKEN);
+    daemon.state.lock().unwrap().others_active = Some(true);
+
+    let recorder = Arc::new(Recorder::default());
+    let core =
+        OrtziCore::gateway(recorder.clone(), gw.url.clone(), TOKEN.into(), None).expect("core");
+    wait_for("roster online", || {
+        core.roster()
+            .connection
+            .is_some_and(|c| c.state == ConnectionState::Online)
+            && !core.roster().bots.is_empty()
+    });
+
+    core.configure_push(
+        Some(daemon.url.clone()),
+        "33333333-3333-4333-8333-333333333333".into(),
+        PushApp::Mac,
+    );
+    // Report unfocused -> Mac sends presence and learns others_active=true.
+    core.report_front(true);
+    core.report_input();
+    core.report_front(false);
+    wait_for("others_active becomes true", || core.others_active());
+
+    // Push a prompt on the fake gateway while others_active=true -> held on Mac.
+    {
+        let mut s = gw.state.lock().unwrap();
+        s.prompts.push(json!({
+            "kind": "approval",
+            "prompt_id": "p-mac-hold",
+            "command": "rm -rf ./tmp",
+            "description": "delete temp",
+            "choices": ["once", "deny"],
+        }));
+        s.wait("chat-alpha");
+    }
+    core.wake();
+    wait_for("request arrives in roster", || {
+        !core.roster().needs_you.is_empty()
+    });
+    let notices_while_held: Vec<_> = recorder
+        .pushes_snapshot()
+        .into_iter()
+        .filter(|p| matches!(p, Push::Notice(_)))
+        .collect();
+    assert!(
+        notices_while_held.is_empty(),
+        "must hold notice while others_active is true: {notices_while_held:?}"
+    );
+
+    // Other device goes inactive; Mac reports presence -> learns others_active=false -> held notice appears.
+    daemon.state.lock().unwrap().others_active = Some(false);
+    // Trigger an immediate presence update while unfocused (Mac stays inactive).
+    core.report_open(Some("other-conv".into()));
+    core.report_front(true);
+    core.report_front(false);
+    wait_for(
+        "held notice released when others_active becomes false",
+        || {
+            recorder.pushes_snapshot().iter().any(|p| {
+                matches!(
+                    p,
+                    Push::Notice(Notice::Show {
+                        conversation_id,
+                        kind: PushKind::Approval,
+                        alert: true,
+                        ..
+                    }) if conversation_id == "chat-alpha"
+                )
+            })
+        },
     );
 }

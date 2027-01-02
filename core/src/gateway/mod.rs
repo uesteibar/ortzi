@@ -20,7 +20,7 @@ pub(crate) mod reader;
 #[cfg(test)]
 mod recorded;
 mod session;
-mod silent;
+pub(crate) mod silent;
 mod subagents;
 mod tasks;
 mod turn;

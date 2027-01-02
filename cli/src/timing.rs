@@ -6,8 +6,8 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use ortzi_core::{
-    Change, Conversation, ConversationPatch, CoreListener, FoundMessages, ModelPrefs, OrtziCore,
-    OrtziError, Push, Roster,
+    Change, Conversation, ConversationPatch, CoreListener, FoundMessages, ModelPrefs, Notice,
+    OrtziCore, OrtziError, Push, Roster,
 };
 use serde_json::json;
 
@@ -55,6 +55,7 @@ impl CoreListener for Arrivals {
     fn roster_changed(&self, _: Roster) {}
     fn model_prefs_changed(&self, _: ModelPrefs) {}
     fn messages_found(&self, _: FoundMessages) {}
+    fn notice_changed(&self, _: Notice) {}
 
     fn conversation_opened(&self, conversation: Conversation) {
         self.arrived(Push::Conversation(conversation));
@@ -96,7 +97,10 @@ fn watch(
                         | Change::ItemsInserted { .. }
                 )),
             ),
-            Push::Roster(_) | Push::ModelPrefsChanged(_) | Push::MessagesFound(_) => continue,
+            Push::Roster(_)
+            | Push::ModelPrefsChanged(_)
+            | Push::MessagesFound(_)
+            | Push::Notice(_) => continue,
         };
         println!(
             "{}",

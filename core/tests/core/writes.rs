@@ -10,7 +10,7 @@ use crate::support::fake_gateway::{FakeGateway, State, TOKEN};
 use crate::support::scene::*;
 use ortzi_core::{
     Conversation, ConversationPatch, CoreListener, FoundMessages, GatewayTiming, ModelPrefs,
-    OrtziCore, OrtziError, Roster, SystemClock,
+    Notice, OrtziCore, OrtziError, Roster, SystemClock,
 };
 use serde_json::{Value, json};
 
@@ -297,6 +297,7 @@ impl CoreListener for Stall {
     fn conversation_changed(&self, _: ConversationPatch) {}
     fn model_prefs_changed(&self, _: ModelPrefs) {}
     fn messages_found(&self, _: FoundMessages) {}
+    fn notice_changed(&self, _: Notice) {}
 }
 
 #[test]

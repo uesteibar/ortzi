@@ -14,6 +14,7 @@ use serde_json::json;
 use crate::backend::{Attached, Backend, Command, Event, Secret, Stager, Transcriber, Unsent};
 use crate::clock::{Clock, ManualClock, SystemClock};
 use crate::fixture::FixtureBackend;
+use crate::notices::MacNotices;
 use crate::push::PushController;
 use crate::slash::Scope;
 use crate::state::{Conv, World, remember};
@@ -132,6 +133,7 @@ struct Inner {
     said: Option<FoundMessages>,
     seek: Option<find::Seek>,
     getting: Vec<get::Getting>,
+    notices: MacNotices,
     pushes: Vec<Push>,
 }
 
@@ -1110,7 +1112,7 @@ impl OrtziCore {
         let world = backend.load(now_ms);
         let roster = project::roster(&world, now_ms);
         let prefs = world.prefs.clone();
-        Arc::new(Self {
+        let core = Arc::new(Self {
             inner: Mutex::new(Inner {
                 world,
                 backend,
@@ -1125,6 +1127,7 @@ impl OrtziCore {
                 said: find::nothing_said(),
                 seek: None,
                 getting: Vec::new(),
+                notices: MacNotices::new(clock.clone()),
                 pushes: Vec::new(),
             }),
             turn: Condvar::new(),
@@ -1132,7 +1135,14 @@ impl OrtziCore {
             listener,
             clock,
             push,
-        })
+        });
+        let weak = Arc::downgrade(&core);
+        core.push.set_on_change(Arc::new(move || {
+            if let Some(core) = weak.upgrade() {
+                core.tick();
+            }
+        }));
+        core
     }
 
     /// The fixture backend on a clock that a test moves. Call `tick` after moving it.
@@ -1278,8 +1288,17 @@ impl OrtziCore {
             let result = intent(&mut inner, now_ms);
             inner.go_on_seeking(now_ms);
             inner.publish(now_ms);
+            let snap = self.push.snapshot(now_ms);
+            let Inner {
+                world,
+                notices,
+                pushes,
+                ..
+            } = &mut *inner;
+            let emitted = notices.sync(world, &snap);
+            pushes.extend(emitted.into_iter().map(Push::Notice));
             // Queued under the state lock, so pushes keep the order of the changes.
-            lock(&self.outbox).queue.extend(inner.pushes.drain(..));
+            lock(&self.outbox).queue.extend(pushes.drain(..));
             result
         };
         self.deliver();
@@ -1327,6 +1346,7 @@ impl OrtziCore {
                 Push::Patch(patch) => self.listener.conversation_changed(patch),
                 Push::ModelPrefsChanged(prefs) => self.listener.model_prefs_changed(prefs),
                 Push::MessagesFound(found) => self.listener.messages_found(found),
+                Push::Notice(notice) => self.listener.notice_changed(notice),
             }
         }
     }
@@ -1414,6 +1434,9 @@ impl OrtziCore {
     /// Pass `None` or an empty `daemon_url` to disable daemon calls.
     pub fn configure_push(&self, daemon_url: Option<String>, device_id: String, app: PushApp) {
         self.push.configure(daemon_url, device_id, app);
+        if app == PushApp::Mac {
+            self.tick();
+        }
     }
 
     /// Calls `GET /v1/status` on `daemon_url` with the gateway bearer. Waits on network I/O.
@@ -1447,16 +1470,25 @@ impl OrtziCore {
     /// Reports whether the app is currently in front (foreground with screen on / focused window).
     pub fn report_front(&self, in_front: bool) {
         self.push.report_front(in_front);
+        if self.push.is_mac() {
+            self.tick();
+        }
     }
 
     /// Reports that the user gave input (touch, key, click). Keeps the device active for 3 minutes.
     pub fn report_input(&self) {
         self.push.report_input();
+        if self.push.is_mac() {
+            self.tick();
+        }
     }
 
     /// Reports which conversation is currently on screen, or `None` when none is.
     pub fn report_open(&self, conversation_id: Option<String>) {
         self.push.report_open(conversation_id);
+        if self.push.is_mac() {
+            self.tick();
+        }
     }
 
     /// Whether another device was reported active by the push daemon's latest presence response.
@@ -1474,7 +1506,11 @@ impl OrtziCore {
     /// Waits on network I/O.
     pub fn refresh_push_settings(&self) -> PushSettingsView {
         let bots = lock(&self.inner).roster.bots.clone();
-        self.push.refresh_settings(&bots)
+        let view = self.push.refresh_settings(&bots);
+        if self.push.is_mac() {
+            self.tick();
+        }
+        view
     }
 
     /// Sends `PATCH /v1/settings/bots/<bot_id>` for one switch. On failure, keeps the old value
@@ -1486,7 +1522,11 @@ impl OrtziCore {
         enabled: bool,
     ) -> PushSettingsView {
         let bots = lock(&self.inner).roster.bots.clone();
-        self.push.set_bot_setting(&bots, &bot_id, switch, enabled)
+        let view = self.push.set_bot_setting(&bots, &bot_id, switch, enabled);
+        if self.push.is_mac() {
+            self.tick();
+        }
+        view
     }
 
     // ---- queries
@@ -1974,6 +2014,8 @@ impl OrtziCore {
             }
             let worked = conv.end_turn(now_ms);
             conv.queue.held = !conv.queue.messages.is_empty();
+            let Inner { world, notices, .. } = &mut *inner;
+            notices.note_stopped(world, &conversation_id);
             if let Some(worked) = worked {
                 inner.came(&conversation_id, &worked);
             }

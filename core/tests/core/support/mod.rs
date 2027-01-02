@@ -19,6 +19,12 @@ pub struct Recorder {
     pushes: Mutex<Vec<Push>>,
 }
 
+impl Recorder {
+    pub fn pushes_snapshot(&self) -> Vec<Push> {
+        self.pushes.lock().unwrap().clone()
+    }
+}
+
 impl CoreListener for Recorder {
     fn roster_changed(&self, roster: Roster) {
         self.pushes.lock().unwrap().push(Push::Roster(roster));
@@ -38,6 +44,9 @@ impl CoreListener for Recorder {
     }
     fn messages_found(&self, found: FoundMessages) {
         self.pushes.lock().unwrap().push(Push::MessagesFound(found));
+    }
+    fn notice_changed(&self, notice: Notice) {
+        self.pushes.lock().unwrap().push(Push::Notice(notice));
     }
 }
 
@@ -181,6 +190,20 @@ impl Harness {
     /// Everything that was pushed, in order.
     pub fn pushes(&self) -> Vec<Push> {
         self.recorder.pushes.lock().unwrap().clone()
+    }
+
+    /// Every desktop notification event that was pushed, in order.
+    pub fn notices(&self) -> Vec<Notice> {
+        self.recorder
+            .pushes
+            .lock()
+            .unwrap()
+            .iter()
+            .filter_map(|p| match p {
+                Push::Notice(notice) => Some(notice.clone()),
+                _ => None,
+            })
+            .collect()
     }
 
     pub fn roster_pushes(&self) -> usize {
