@@ -9,6 +9,7 @@ use reqwest::Url;
 use ring::digest::{SHA256, digest};
 
 use crate::files;
+use crate::math::with_math;
 use crate::parts::{Piece, Source, TAGS, pieces};
 use crate::picture::Picture;
 use crate::view::{FileKind, FileRef, ImageRef, Item, ItemBody, Part};
@@ -266,11 +267,21 @@ impl ChatFiles {
         }
         let mut words: Vec<String> = Vec::new();
         let mut bits = Vec::new();
-        for piece in pieces(text, streams) {
+        // The Markdown that is drawn says more than the words: a formula.
+        let mut drawn_apart = false;
+        let pieces = pieces(text, streams);
+        let count = pieces.len();
+        for (number, piece) in pieces.into_iter().enumerate() {
             match piece {
-                Piece::Text(text) => {
-                    words.push(text.clone());
-                    bits.push(Bit::Markdown(text));
+                Piece::Text(said) => {
+                    let more = streams && number + 1 == count;
+                    let drawn = match more && text.ends_with('\n') {
+                        true => with_math(&format!("{said}\n"), more).trim_end().to_string(),
+                        false => with_math(&said, more),
+                    };
+                    drawn_apart |= drawn != said;
+                    words.push(said);
+                    bits.push(Bit::Markdown(drawn));
                 }
                 Piece::Named(named) => {
                     let (key, may_show) = match &named.source {
@@ -289,7 +300,9 @@ impl ChatFiles {
                 }
             }
         }
-        if let [Bit::Markdown(_)] = &bits[..] {
+        if let [Bit::Markdown(_)] = &bits[..]
+            && !drawn_apart
+        {
             bits.clear();
         }
         (words.join("\n\n"), bits)
@@ -451,7 +464,7 @@ pub(crate) fn cut_in_words(text: &str, begun: bool) -> String {
 
 /// Whether a text can name a file or a picture at all. Most do not, and are not read.
 fn may_name(text: &str) -> bool {
-    ["EDIA:", "edia:", "::preview{", "]("]
+    ["EDIA:", "edia:", "::preview{", "](", "[[", "$"]
         .iter()
         .any(|sign| text.contains(sign))
 }
@@ -668,6 +681,35 @@ mod tests {
         assert_eq!(files.take_wanted().len(), 1);
         files.refresh(&mut items);
         assert_eq!(lines(&items), ["[a.png]"]);
+    }
+
+    #[test]
+    fn a_formula_is_drawn_apart_and_its_words_stay_as_the_bot_wrote_them() {
+        let mut files = ChatFiles::default();
+        let mut items = reply("The rate is $r$.\n\nIt costs $5 and $10.");
+        files.dress(&mut items);
+        let ItemBody::Reply { markdown, .. } = &items[0].body else {
+            panic!("a reply");
+        };
+        assert_eq!(markdown, "The rate is $r$.\n\nIt costs $5 and $10.");
+        let drawn = "The rate is `\u{E000}r`.\n\nIt costs $5 and $10.";
+        assert_eq!(lines(&items), [drawn]);
+
+        let mut money = reply("It costs $5 and $10.");
+        files.dress(&mut money);
+        assert!(lines(&money).is_empty());
+    }
+
+    #[test]
+    fn a_hint_for_another_app_is_in_no_words() {
+        let mut files = ChatFiles::default();
+        let mut items = reply("Read out:\n\n[[audio_as_voice]]\nMEDIA:/w/summary.ogg");
+        files.dress(&mut items);
+        let ItemBody::Reply { markdown, .. } = &items[0].body else {
+            panic!("a reply");
+        };
+        assert_eq!(markdown, "Read out:\n\nsummary.ogg");
+        assert_eq!(lines(&items), ["Read out:", "(summary.ogg)"]);
     }
 
     #[test]
