@@ -96,6 +96,10 @@ pub(super) const ANSWER: &str = "**Context** 12 000 of 200 000 tokens used (6%)\
     - This conversation: 2 400\n\n\
     The conversation is shortened by itself when it reaches 160 000 tokens.";
 
+/// What the fixture answers once it has compressed a chat.
+pub(super) const COMPRESSED: &str = "🗜️ Compressed: 128 → 22 messages\n\
+    Approx request size: ~96,000 → ~21,000 tokens";
+
 pub(super) fn catalog() -> Catalog {
     let skills = SKILLS.map(|(name, about, usage, bundled)| Skill {
         name: name.to_string(),

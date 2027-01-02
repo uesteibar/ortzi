@@ -286,3 +286,32 @@ test('a command that the gateway answers is one quiet line that opens', async ({
   await expect(line).toHaveAttribute('aria-expanded', 'true');
   await expect(main(app).getByText('System and tools')).toBeVisible();
 });
+
+test('a /compress is a quiet line that opens only once it is answered', async ({ app }) => {
+  await openCivic(app);
+  await field(app).fill('/compress');
+  await app.keyboard.press('Enter');
+
+  const line = main(app).getByRole('button', { name: /^\/compress/ });
+  await expect(main(app).getByText('Compressing the chat')).toBeVisible();
+  await expect(bubbles(app).filter({ hasText: '/compress' })).toHaveCount(0);
+  // The press waits until the line stands still.
+  await line.click();
+  const unanswered = (await line.boundingBox())!;
+
+  // What he types meanwhile waits, so the composer offers Queue alone.
+  await field(app).fill('And then?');
+  await expect(main(app).getByText('Waits for the turn to end')).toBeVisible();
+  await expect(main(app).getByRole('button', { name: 'Steer' })).toHaveCount(0);
+  await field(app).fill('');
+
+  await expect(line).toHaveAccessibleName(/Compressed: 128 → 22 messages/);
+  await expect(main(app).getByText('Compressing the chat')).toHaveCount(0);
+  // The press before the answer opened nothing, and the row is as high as it was.
+  await expect(line).toHaveAttribute('aria-expanded', 'false');
+  const answered = (await line.boundingBox())!;
+  expect(answered.height).toBe(unanswered.height);
+
+  await line.click();
+  await expect(main(app).getByText('Approx request size')).toBeVisible();
+});

@@ -1425,7 +1425,12 @@ private fun QuietLine(
             modifier = Modifier
                 .heightIn(min = 48.dp)
                 .clip(RoundedCornerShape(10.dp))
-                .clickable(role = Role.Button, onClick = { onToggle(item.id) })
+                // A command with no answer yet has nothing to open.
+                .clickable(
+                    enabled = markdown.isNotEmpty(),
+                    role = Role.Button,
+                    onClick = { onToggle(item.id) },
+                )
                 .padding(horizontal = 10.dp)
                 .semantics {
                     stateDescription = if (open) "Expanded" else "Collapsed"
@@ -2136,7 +2141,7 @@ internal fun ComposerBox(
         hasText = hasText,
         hasAttachments = hasAttachments,
         submitting = submitting,
-        waits = slash?.waits == true,
+        waits = slash?.waits == true || composer.waits,
     )
 
     // At rest it is one row. It opens for anything that he is doing with it.

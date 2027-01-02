@@ -484,6 +484,9 @@ started in one place: with one call, or with several and no message between them
 - An item `{ "type": "ran", "command", "line", "markdown" }` is a command that the gateway answered
   by itself. A shell shows one quiet line, `command` and `line`, that opens to `markdown`. It is no
   message of his and no reply.
+- A `/compress` is a `ran` item from the start, with `line` and `markdown` empty until the answer: a
+  press opens nothing. While it runs, `composer.waits` is true: a steer would be lost, so `send`
+  queues. Automatic compaction does not set it. In both, `status.text` is "Compressing the chat".
 - A `/plan` and a `/learn` are his message and the bot's reply. The row stores the gateway's own
   prompt, and the core gives back what he typed.
 
