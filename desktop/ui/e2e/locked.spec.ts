@@ -112,7 +112,7 @@ test("no door of a locked frame reaches the network, the app or its storage", as
   });
   const results = await probe
     .locator("#t tr")
-    .evaluateAll((rows) =>
+    .evaluateAll((rows: HTMLTableRowElement[]) =>
       rows.map(
         (row) => `${row.cells[0]!.textContent}: ${row.cells[1]!.textContent}`,
       ),
