@@ -29,6 +29,3 @@ Limits. For a steer they last while the turn runs, and its stored row gives its 
 ends. A receipt has no row, so where it is placed above a message, it stays there.
 
 - A message that began before the split, of which no delta was heard at all, shows below it.
-- The gateway stores a redirect that ends a reply as a plain user row, and the rows of the turn are
-  read only up to it. A device that was not there does not show a message from after it until it
-  hears it or the turn ends.

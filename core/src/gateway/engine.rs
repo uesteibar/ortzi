@@ -1953,6 +1953,7 @@ impl Engine {
         let signal = event.signal();
         self.mark(&conversation_id, &event);
         let ended = matches!(signal, Signal::Complete(_));
+        let stepped = matches!(signal, Signal::Stepped);
         let subagent = matches!(signal, Signal::Subagent(_));
         // The line goes on saying a step that ended for a moment. Paused, nobody reads it: it
         // rests at once, and no timer runs.
@@ -1998,7 +1999,8 @@ impl Engine {
             read
         });
         let asks = pause::Asks {
-            read,
+            // A step of a turn asks only for the newest rows.
+            read: read && (!stepped || self.pause.on),
             ended,
             subagents: subagent,
         };
@@ -2006,6 +2008,9 @@ impl Engine {
             self.pause.leave(conversation_id.clone(), asks);
         } else {
             self.follow_up(core, gateway, conversation_id.clone(), asks);
+            if stepped && read {
+                self.read_newer(gateway, conversation_id.clone());
+            }
         }
         self.change_again(core, gateway, &conversation_id);
     }
@@ -2685,6 +2690,15 @@ impl Engine {
         if let Some(profile) = profile {
             let gateway = gateway.clone();
             tokio::spawn(async move { gateway.read(&profile, &conversation_id).await });
+        }
+    }
+
+    /// Reads what is new after the held rows.
+    fn read_newer(&self, gateway: &Gateway, conversation_id: String) {
+        let held = self.sessions().newest_row(&conversation_id);
+        match held {
+            Some(held) => self.read_since(gateway, conversation_id, held),
+            None => self.read(gateway, conversation_id),
         }
     }
 
