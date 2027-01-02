@@ -701,6 +701,20 @@ mod tests {
     }
 
     #[test]
+    fn what_copy_takes_has_formulas_as_written_and_files_by_name() {
+        let mut files = ChatFiles::default();
+        let written = "**Rate** is $r$:\n\n$$\nr = \\frac{a}{b}\n$$\n\nMEDIA:/w/report.pdf";
+        let mut items = reply(written);
+        files.dress(&mut items);
+        let ItemBody::Reply { markdown, .. } = &items[0].body else {
+            panic!("a reply");
+        };
+        let copy = "**Rate** is $r$:\n\n$$\nr = \\frac{a}{b}\n$$\n\nreport.pdf";
+        assert_eq!(markdown, copy);
+        assert!(lines(&items)[0].contains("```math"), "{:?}", lines(&items));
+    }
+
+    #[test]
     fn a_hint_for_another_app_is_in_no_words() {
         let mut files = ChatFiles::default();
         let mut items = reply("Read out:\n\n[[audio_as_voice]]\nMEDIA:/w/summary.ogg");

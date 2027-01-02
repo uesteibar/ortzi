@@ -591,7 +591,8 @@ pub enum ItemBody {
     },
     /// The bot's reply.
     Reply {
-        /// All that it says. A file reads as its name.
+        /// All that it says, as the bot wrote it: formulas too, and a file reads as its name.
+        /// Copy takes this, and `parts` is what is drawn.
         markdown: String,
         /// The same in its pieces, when it has files or pictures. Empty: all of it is `markdown`.
         #[uniffi(default = [])]
