@@ -786,7 +786,13 @@ private fun CardField(
                     contentAlignment = Alignment.CenterStart,
                 ) {
                     if (value.isEmpty() && label.isNotEmpty()) {
-                        Text(text = label, fontSize = 16.sp, color = OrtziColors.Ink3)
+                        Text(
+                            text = label,
+                            fontSize = 16.sp,
+                            color = OrtziColors.Ink3,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
                     }
                     innerTextField()
                 }
