@@ -31,7 +31,7 @@ test('Ctrl+K opens the finder, typing filters, ↓ and ↵ open the second row, 
   await expect(finder).toBeHidden();
 });
 
-test('with nothing typed, the five sessions active last are first, above the bot chats', async ({
+test('with nothing typed, the five chats active last are first, each shown once', async ({
   app,
 }) => {
   const finder = app.getByRole('dialog', { name: 'Search' });
@@ -39,17 +39,21 @@ test('with nothing typed, the five sessions active last are first, above the bot
   await app.keyboard.press('Control+k');
 
   await expect(finder.locator('.f-h')).toHaveText(['Recent', 'Bot chats', 'Commands', 'More']);
-  // "Recent" is the five rows above the first bot chat, the latest first, of more than one bot.
-  await expect(rows.nth(5).locator('.f-p')).toHaveText('Bot chat');
+  // "Recent" is the first five rows: sessions and bot chats, the latest first, of more than one bot.
   const titles = [
     'MER-378 · Saved views: server',
     'Protocol audit',
+    'Sentinel',
     'MER-377 · Workspace switch opens the last page',
-    'Gift ideas',
-    'UI stack research',
+    'Juno',
   ];
   for (const [at, title] of titles.entries()) {
     await expect(rows.nth(at).locator('.f-t')).toHaveText(title);
+  }
+  // A bot chat up there is not under "Bot chats" too.
+  await expect(rows.nth(5).locator('.f-t')).toHaveText('Orbit');
+  for (const name of ['Sentinel', 'Juno']) {
+    await expect(rows.filter({ has: app.locator('.f-t', { hasText: name }) })).toHaveCount(1);
   }
 
   await expect(rows.first()).toHaveAttribute('aria-selected', 'true');

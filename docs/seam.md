@@ -410,8 +410,10 @@ started in one place: with one call, or with several and no message between them
 - **Bot chats, sessions and `more` are ordered by where they match, then by the latest activity,
   then by that score.** First the rows with every term in the title at the start of a word, then
   those with every term in the title, then those that need the place or the preview.
-- **Without a query `recent` holds the five sessions that were active last,** over all bots, the
-  latest first, none archived, and `sessions` is empty. A shell draws `recent` first.
+- **Without a query `recent` holds the five chats that were active last,** sessions and bot chats
+  of all bots together, the latest first, none archived; a bot chat with no activity is not one.
+  `botChats` holds the other bot chats, so that none shows twice, and `sessions` is empty. A shell
+  draws `recent` first.
 - A shell gives its own commands as `commands: { id, label, words? }[]`, where `words` are more
   words to match on. The result's `commands` holds the ids that match, the best first. Without a
   query it is empty.
