@@ -244,15 +244,26 @@ pub fn piece_of(path: &Path, range: Option<&str>) -> io::Result<Piece> {
 /// The first and the last byte that `bytes=a-b`, `bytes=a-` or `bytes=-n` asks for. Of several
 /// ranges the first. `None`: the file does not have them.
 fn asked_range(range: &str, length: u64) -> Option<(u64, u64)> {
-    let first = range.trim().strip_prefix("bytes=")?.split(',').next()?.trim();
+    let first = range
+        .trim()
+        .strip_prefix("bytes=")?
+        .split(',')
+        .next()?
+        .trim();
     let (from, to) = first.split_once('-')?;
     let (from, to) = match (from.trim(), to.trim()) {
         ("", suffix) => {
             let suffix: u64 = suffix.parse().ok()?;
-            (length.checked_sub(suffix.min(length))?, length.checked_sub(1)?)
+            (
+                length.checked_sub(suffix.min(length))?,
+                length.checked_sub(1)?,
+            )
         }
         (from, "") => (from.parse().ok()?, length.checked_sub(1)?),
-        (from, to) => (from.parse().ok()?, to.parse::<u64>().ok()?.min(length.checked_sub(1)?)),
+        (from, to) => (
+            from.parse().ok()?,
+            to.parse::<u64>().ok()?.min(length.checked_sub(1)?),
+        ),
     };
     (from <= to && from < length).then_some((from, to))
 }
@@ -277,11 +288,26 @@ mod tests {
 
         assert_eq!(seen(piece(None)), (200, None, b"0123456789".to_vec()));
         let range = |text: &str| Some(text.to_string());
-        assert_eq!(seen(piece(Some("bytes=2-4"))), (206, range("bytes 2-4/10"), b"234".to_vec()));
-        assert_eq!(seen(piece(Some("bytes=7-"))), (206, range("bytes 7-9/10"), b"789".to_vec()));
-        assert_eq!(seen(piece(Some("bytes=-2"))), (206, range("bytes 8-9/10"), b"89".to_vec()));
-        assert_eq!(seen(piece(Some("bytes=8-99"))), (206, range("bytes 8-9/10"), b"89".to_vec()));
-        assert_eq!(seen(piece(Some("bytes=10-"))), (416, range("bytes */10"), Vec::new()));
+        assert_eq!(
+            seen(piece(Some("bytes=2-4"))),
+            (206, range("bytes 2-4/10"), b"234".to_vec())
+        );
+        assert_eq!(
+            seen(piece(Some("bytes=7-"))),
+            (206, range("bytes 7-9/10"), b"789".to_vec())
+        );
+        assert_eq!(
+            seen(piece(Some("bytes=-2"))),
+            (206, range("bytes 8-9/10"), b"89".to_vec())
+        );
+        assert_eq!(
+            seen(piece(Some("bytes=8-99"))),
+            (206, range("bytes 8-9/10"), b"89".to_vec())
+        );
+        assert_eq!(
+            seen(piece(Some("bytes=10-"))),
+            (416, range("bytes */10"), Vec::new())
+        );
         assert_eq!(piece(Some("lines=1-2")).status, 416);
 
         let large = folder.join("large.mp4");

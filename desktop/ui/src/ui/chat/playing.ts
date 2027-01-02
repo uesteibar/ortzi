@@ -3,22 +3,25 @@
 import type { FileRef } from '../../core/types';
 
 let current: HTMLMediaElement | null = null;
+let heard = false;
+
+const stop = () => current?.pause();
 
 /** It began to play: what played before stops. */
 export function began(media: HTMLMediaElement) {
   if (current && current !== media) current.pause();
   current = media;
+  if (heard) return;
+  heard = true;
+  document.addEventListener('visibilitychange', () => document.hidden && stop());
+  // Another app came to the front.
+  window.addEventListener('blur', stop);
 }
 
 export function ended(media: HTMLMediaElement) {
   media.pause();
   if (current === media) current = null;
 }
-
-const stop = () => current?.pause();
-document.addEventListener('visibilitychange', () => document.hidden && stop());
-// Another app came to the front.
-window.addEventListener('blur', stop);
 
 /** The endings that this app tries to play. The web view says of each type whether it plays it:
  *  WebKit on the Mac plays MP4, QuickTime and MP3/AAC/WAV, and its answer for Ogg, Opus and WebM

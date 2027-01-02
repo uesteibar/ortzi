@@ -12,7 +12,7 @@ const test = base.extend<{ asked: { method: string; params: { fileId: string } }
       const server = socket.connectToServer();
       socket.onMessage((message) => {
         const call = JSON.parse(String(message)) as (typeof asked)[number];
-        if (/File$/.test(call.method)) asked.push(call);
+        if (call.method.endsWith('File')) asked.push(call);
         server.send(message);
       });
     });

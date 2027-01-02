@@ -214,7 +214,11 @@ impl<'a> Paragraph<'a> {
         };
         if sign == '\\' {
             let next = rest[1..].chars().next();
-            return Found::Past(1 + next.filter(char::is_ascii_punctuation).map_or(0, char::len_utf8));
+            return Found::Past(
+                1 + next
+                    .filter(char::is_ascii_punctuation)
+                    .map_or(0, char::len_utf8),
+            );
         }
         if sign != SIGN {
             return Found::Past(sign.len_utf8());
@@ -225,8 +229,7 @@ impl<'a> Paragraph<'a> {
             Found::Past(1)
         };
         let before = self.text[..at].chars().next_back();
-        if rest.starts_with(BLOCK) {
-            let inside = &rest[BLOCK.len()..];
+        if let Some(inside) = rest.strip_prefix(BLOCK) {
             return match inside.find(BLOCK) {
                 Some(close) if !inside[..close].trim().is_empty() => {
                     let range = at..at + BLOCK.len() + close + BLOCK.len();
@@ -337,16 +340,16 @@ mod tests {
         ("$a$ and $b$", "`§a` and `§b`"),
         ("(rate $r$)", "(rate `§r`)"),
         ("$$x^2$$ in a line", "`§x^2` in a line"),
-        ("$$\nrate = \\frac{24}{102}\n$$", "```math\nrate = \\frac{24}{102}\n```"),
+        (
+            "$$\nrate = \\frac{24}{102}\n$$",
+            "```math\nrate = \\frac{24}{102}\n```",
+        ),
         ("$$ e = mc^2 $$", "```math\ne = mc^2\n```"),
         (
             "Before:\n$$\na\nb\n$$\nAfter $c$.",
             "Before:\n```math\na\nb\n```\nAfter `§c`.",
         ),
-        (
-            "- item\n  $$\n  x\n  $$",
-            "- item\n  ```math\n  x\n  ```",
-        ),
+        ("- item\n  $$\n  x\n  $$", "- item\n  ```math\n  x\n  ```"),
         ("> [!NOTE]\n> Then $y$.", "> [!NOTE]\n> Then `§y`."),
         // Money, paths and variables of a shell.
         ("$5 and $10", "$5 and $10"),
@@ -395,7 +398,10 @@ mod tests {
     #[test]
     fn what_is_not_a_formula_shows_before_it_ends() {
         assert_eq!(with_math("It costs $5 and", true), "It costs ");
-        assert_eq!(with_math("It costs $5 and\nmore", true), "It costs $5 and\nmore");
+        assert_eq!(
+            with_math("It costs $5 and\nmore", true),
+            "It costs $5 and\nmore"
+        );
         assert_eq!(with_math("Then $x$ is", true), "Then `\u{E000}x` is");
         let long = format!("Pay ${} more", "9".repeat(LONGEST + 1));
         assert_eq!(with_math(&long, true), long);

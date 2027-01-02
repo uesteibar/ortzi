@@ -200,10 +200,13 @@ struct Desk {
 #[derive(Deserialize)]
 #[serde(tag = "method", content = "params", rename_all = "camelCase")]
 enum FileCall {
-    OpenFile(FileOf),
-    SaveFile(FileOf),
+    #[serde(rename = "openFile")]
+    Open(FileOf),
+    #[serde(rename = "saveFile")]
+    Save(FileOf),
     /// Gets a file that plays in the chat, and says where the page asks for its bytes.
-    MediaFile(FileOf),
+    #[serde(rename = "mediaFile")]
+    Media(FileOf),
 }
 
 impl Desk {
@@ -219,12 +222,12 @@ impl Desk {
 
     fn run(&self, core: &OrtziCore, call: FileCall) -> Result<Value, OrtziError> {
         match call {
-            FileCall::OpenFile(of) => self.kept.get_to_open(core, &of)?,
-            FileCall::MediaFile(of) => {
+            FileCall::Open(of) => self.kept.get_to_open(core, &of)?,
+            FileCall::Media(of) => {
                 let token = self.played.get(core, &of)?;
                 return Ok(json!({"url": format!("{}/{token}", self.media)}));
             }
-            FileCall::SaveFile(of) => {
+            FileCall::Save(of) => {
                 let got = self.kept.get(core, &of)?;
                 keep::put(&got, &self.saved).map_err(|error| OrtziError::Refused {
                     reason: error.to_string(),
@@ -347,7 +350,8 @@ async fn media(mut stream: TcpStream, desk: Arc<Desk>) {
     let (method, target) = (asked.next(), asked.next().unwrap_or_default());
     let range = lines.find_map(|line| {
         let (name, value) = line.split_once(':')?;
-        name.eq_ignore_ascii_case("range").then(|| value.trim().to_string())
+        name.eq_ignore_ascii_case("range")
+            .then(|| value.trim().to_string())
     });
     let file = desk.played.file(target.trim_start_matches('/'));
     let piece = match (method, file) {
@@ -365,7 +369,11 @@ async fn media(mut stream: TcpStream, desk: Arc<Desk>) {
                 "HTTP/1.1 {} {}\r\nContent-Type: {mime_type}\r\nContent-Length: {}\r\n\
                 Accept-Ranges: bytes\r\nCache-Control: no-store\r\nConnection: close\r\n",
                 piece.status,
-                if piece.status == 416 { "Range Not Satisfiable" } else { "OK" },
+                if piece.status == 416 {
+                    "Range Not Satisfiable"
+                } else {
+                    "OK"
+                },
                 piece.body.len(),
             );
             if let Some(range) = &piece.content_range {
@@ -374,7 +382,9 @@ async fn media(mut stream: TcpStream, desk: Arc<Desk>) {
             head.push_str("\r\n");
             [head.into_bytes(), piece.body].concat()
         }
-        None => b"HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n".to_vec(),
+        None => {
+            b"HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n".to_vec()
+        }
     };
     let _ = stream.write_all(&answer).await;
     let _ = stream.shutdown().await;
