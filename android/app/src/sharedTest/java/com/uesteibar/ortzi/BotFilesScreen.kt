@@ -68,6 +68,8 @@ abstract class BotFilesScreen {
             app.ortziState.useFileHostForTest(phone)
             app.ortziState.openConversation(CHAT)
         }
+        // Newer turns stand under the pictures: the list goes up to them.
+        rule.waitUntil(WAIT_MS) { runCatching { scrollTo("picture_${BOARD[0]}") }.isSuccess }
         awaitTag("picture_${BOARD[0]}")
     }
 

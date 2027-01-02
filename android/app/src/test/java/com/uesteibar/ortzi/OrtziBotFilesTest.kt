@@ -24,6 +24,7 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipeUp
 import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import org.junit.Assert.assertEquals
@@ -398,6 +399,10 @@ class OrtziBotFilesTest : BotFilesScreen() {
     @Test
     fun atTheEndOfTheChatTheEndStays() {
         apply(listOf(Change.ItemAdded(made(null)), Change.ItemAdded(reply("last", listOf(Part.Markdown(words))))))
+        rule.waitForIdle()
+        // The chat opened further up, at its pictures: back to its end.
+        rule.onNodeWithTag("transcript_list").performScrollToNode(hasTestTag("msg_last"))
+        rule.onNodeWithTag("transcript_list").performTouchInput { swipeUp() }
         rule.waitForIdle()
         val before = top("msg_last")
         apply(listOf(Change.ItemReplaced(made(tall))))
