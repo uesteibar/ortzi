@@ -17,7 +17,12 @@ fn say(gateway: &FakeGateway, kind: &str, payload: Value) {
 }
 
 fn store(gateway: &FakeGateway, rows: &[Value]) {
-    gateway.state.lock().unwrap().rows.insert(ID.into(), json!(rows));
+    gateway
+        .state
+        .lock()
+        .unwrap()
+        .rows
+        .insert(ID.into(), json!(rows));
 }
 
 fn opening(url: &str, label: &str) -> Value {
@@ -56,7 +61,11 @@ fn says(gateway: &FakeGateway, turn: &str, segment: u32, text: &str) {
 fn completes(gateway: &FakeGateway, turn: &str, persisted: Value, text: &str) {
     let end = json!({"text": text, "turn_id": turn, "persisted_turn": persisted});
     say(gateway, "message.complete", end);
-    say(gateway, "session.info", json!({"running": false, "pending": []}));
+    say(
+        gateway,
+        "session.info",
+        json!({"running": false, "pending": []}),
+    );
 }
 
 /// The items without their clocks: a live one has the time of this device.
@@ -146,9 +155,154 @@ fn a_page_is_a_card_where_the_bot_opened_it_once_a_turn_live_and_from_the_histor
     // Its file is got as any file of an item.
     let path = std::env::temp_dir().join(format!("ortzi-page-{}", std::process::id()));
     let _ = std::fs::remove_file(&path);
-    let got = fresh.core.get_file(ID.into(), item_id, file.id, path.display().to_string());
+    let got = fresh
+        .core
+        .get_file(ID.into(), item_id, file.id, path.display().to_string());
     let read = std::fs::read_to_string(&path);
     let _ = std::fs::remove_file(&path);
     got.unwrap();
     assert_eq!(read.unwrap(), "<h1>Runs</h1>");
+}
+
+const RUNS: &str = "/w/runs.html";
+
+/// A turn that is over, whose reply has a widget.
+fn with_a_widget() -> (FakeGateway, Vec<Value>) {
+    let gateway = FakeGateway::start(state(ID));
+    has(
+        &gateway,
+        RUNS,
+        "<button data-hermes-send=\"Why?\">Why?</button>",
+    );
+    let mut his = row(1, "user", "How did the runs go?");
+    his["display_metadata"] = json!({"submission_id": "s-1"});
+    let read = json!({"path": "runs.log"});
+    let rows = vec![
+        his,
+        row(2, "assistant", "Counting."),
+        json!({"role": "tool", "name": "read_file", "tool_call_id": "c0",
+            "timestamp": THEN - 10.0, "args": read}),
+        row(4, "assistant", "Here:\n\n::preview{file=\"/w/runs.html\"}"),
+    ];
+    store(&gateway, &rows);
+    (gateway, rows)
+}
+
+fn widget_item(harness: &Harness) -> (String, Part) {
+    let items = harness.conversation(ID).items;
+    let found = items.into_iter().find_map(|item| match item.body {
+        ItemBody::Reply { parts, .. } => {
+            let widget = parts
+                .into_iter()
+                .find(|p| matches!(p, Part::Widget { .. }))?;
+            Some((item.id, widget))
+        }
+        _ => None,
+    });
+    found.expect("a widget")
+}
+
+fn refusal(result: Result<(), OrtziError>) -> String {
+    match result {
+        Err(OrtziError::Refused { reason }) => reason,
+        other => panic!("not refused: {other:?}"),
+    }
+}
+
+#[test]
+fn a_widget_asks_in_a_turn_with_no_bubble_only_when_the_chat_is_idle_and_reads_the_same_again() {
+    let (gateway, mut rows) = with_a_widget();
+    let harness = attached(&gateway);
+    let before = [
+        "user: How did the runs go?",
+        "reply: Counting.",
+        "worked: 1",
+        "reply: Here:",
+    ];
+    wait_for_lines(&harness, ID, &before);
+    let (item_id, widget) = widget_item(&harness);
+    let Part::Widget { reads, .. } = widget else {
+        unreachable!()
+    };
+    let ask = |text: &str| {
+        harness
+            .core
+            .widget_send(ID.into(), item_id.clone(), text.into())
+    };
+
+    let long = "a".repeat(501);
+    assert_eq!(refusal(ask(&long)), "It is longer than 500 characters");
+    assert!(matches!(
+        harness
+            .core
+            .widget_send(ID.into(), "nothing".into(), "Why?".into()),
+        Err(OrtziError::NotFound { .. })
+    ));
+    ask("  Why was Thursday high?  ").unwrap();
+    let submitted = gateway.called("prompt.submit");
+    assert_eq!(submitted["display_kind"], "hidden");
+    assert_eq!(submitted["text"], "Why was Thursday high?");
+    let submission = submitted["submission_id"].clone();
+    // No bubble, and nothing else goes while the turn runs.
+    assert_eq!(transcript(&harness.conversation(ID)), before);
+    assert_eq!(
+        refusal(ask("Again?")),
+        "The bot is busy. Ask again when it is done"
+    );
+
+    say(&gateway, "message.start", json!({"turn_id": "t2"}));
+    says(&gateway, "t2", 0, "Looking.");
+    let args = json!({"command": "grep retry runs.log"});
+    let start = json!({"tool_id": "c1", "name": "terminal", "tool_call_id": "c1", "args": args});
+    say(&gateway, "tool.start", start);
+    let end = json!({"tool_id": "c1", "name": "terminal", "tool_call_id": "c1", "args": args,
+        "is_error": false, "result": "{}"});
+    say(&gateway, "tool.complete", end);
+    says(&gateway, "t2", 1, "Thursday had 24 retries.");
+    rows.push(row(6, "assistant", "Looking."));
+    rows.push(
+        json!({"role": "tool", "name": "terminal", "tool_call_id": "c1",
+        "timestamp": THEN - 10.0, "args": args}),
+    );
+    rows.push(row(8, "assistant", "Thursday had 24 retries."));
+    store(&gateway, &rows);
+    let persisted = json!({"submission_id": submission, "user_row_id": 5,
+        "final_assistant_row_id": 8});
+    completes(&gateway, "t2", persisted, "Thursday had 24 retries.");
+    let over = [
+        "user: How did the runs go?",
+        "reply: Counting.",
+        "worked: 1",
+        "reply: Here:",
+        "reply: Looking.",
+        "worked: 1",
+        "reply: Thursday had 24 retries.",
+    ];
+    wait_for_lines(&harness, ID, &over);
+    // The widget is read again: the bot may have written it anew.
+    let (_, widget) = widget_item(&harness);
+    assert!(matches!(widget, Part::Widget { reads: now, .. } if now != reads));
+
+    let fresh = attached(&gateway);
+    wait_for_lines(&fresh, ID, &over);
+    let same = |harness: &Harness| {
+        let mut items = items(harness);
+        for item in &mut items {
+            if let ItemBody::Reply { parts, .. } = &mut item.body {
+                parts.iter_mut().for_each(|part| {
+                    if let Part::Widget { reads, .. } = part {
+                        *reads = 0;
+                    }
+                });
+            }
+        }
+        items
+    };
+    assert_eq!(same(&harness), same(&fresh));
+
+    // A second one within the second is refused; after it, it goes.
+    let asked_at = harness
+        .core
+        .widget_send(ID.into(), item_id.clone(), "More?".into());
+    assert_eq!(refusal(asked_at), "One message a second");
 }

@@ -24,6 +24,7 @@ use crate::{CoreListener, OrtziError, Push, files, patch, project, slash};
 
 mod find;
 mod get;
+mod widget;
 
 const TICK: Duration = Duration::from_millis(20);
 const TITLE_CHARS: usize = 44;
@@ -143,6 +144,8 @@ struct Inner {
     getting: Vec<get::Getting>,
     notices: MacNotices,
     pushes: Vec<Push>,
+    /// When a widget last asked the bot something, by conversation.
+    widget_sent: HashMap<String, i64>,
 }
 
 /// Where what he sends takes effect.
@@ -1156,6 +1159,7 @@ impl OrtziCore {
                 getting: Vec::new(),
                 notices: MacNotices::new(clock.clone()),
                 pushes: Vec::new(),
+                widget_sent: HashMap::new(),
             }),
             turn: Condvar::new(),
             outbox: Mutex::default(),

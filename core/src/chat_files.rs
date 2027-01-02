@@ -12,9 +12,7 @@ use crate::files;
 use crate::math::with_math;
 use crate::parts::{Piece, Source, TAGS, pieces};
 use crate::picture::Picture;
-use crate::view::{
-    FileKind, FileRef, ImageRef, Item, ItemBody, PageKind, Part, WIDGET_MOST_BYTES,
-};
+use crate::view::{FileKind, FileRef, ImageRef, Item, ItemBody, PageKind, Part, WIDGET_MOST_BYTES};
 
 pub(crate) const GONE: &str = "No longer on the gateway";
 pub(crate) const KEPT_BACK: &str = "The gateway does not give it out";

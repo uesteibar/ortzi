@@ -154,9 +154,13 @@ fn an_approval_is_answered_and_its_receipt_stays_where_he_gave_it() {
 
             let complete = recording.event_at("message.complete", 0);
             let [own, about, last] = stored_rows(&recording, complete, [0, 1, 3]);
+            // The tool row has no id in a transcript, as the gateway gives it.
+            let ran = json!({"role": "tool", "name": "terminal", "tool_call_id": "call-rm",
+                "timestamp": THEN - 10.0, "args": {"command": command}});
             let rows = json!([
                 his_row(own, &sent),
                 row(about, "assistant", "About to clean."),
+                ran,
                 row(last, "assistant", "Finished."),
             ]);
             store(&gateway, &session, rows);
@@ -166,9 +170,17 @@ fn an_approval_is_answered_and_its_receipt_stays_where_he_gave_it() {
             });
             let ids_during = ids(&harness, &session);
             emit(&gateway, recording.events(complete..recording.end()));
-            let after = [answered[0], answered[1], answered[2], "reply: Finished."];
+            let after = [
+                answered[0],
+                answered[1],
+                answered[2],
+                "worked: 1",
+                "reply: Finished.",
+            ];
             wait_for_lines(&harness, &session, &after);
-            assert_eq!(ids(&harness, &session), ids_during, "{version}: no jumps");
+            let mut ids_after = ids(&harness, &session);
+            ids_after.retain(|id| !id.starts_with("w:"));
+            assert_eq!(ids_after, ids_during, "{version}: no jumps");
             wait_for("the end", || status(&harness, &session).is_none());
             read_again(&gateway, &harness, &session);
         }

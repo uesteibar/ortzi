@@ -156,6 +156,13 @@ pub(crate) enum Command {
         voice_seconds: Option<u32>,
         attached: Attached,
     },
+    /// A widget asks the bot something, in a turn that shows no bubble.
+    Hidden {
+        conversation_id: String,
+        /// What stands for his bubble, which no item has: the reply is named after it.
+        item_id: String,
+        text: String,
+    },
     Steer {
         conversation_id: String,
         item_id: String,

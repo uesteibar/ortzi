@@ -15,7 +15,7 @@ use crate::files;
 use crate::parts::Source;
 use crate::picture::Picture;
 use crate::state::World;
-use crate::view::{FileRef, ItemBody};
+use crate::view::{FileRef, ItemBody, PageKind};
 
 pub(super) const LAYOUT: &str = "/srv/uploads/layout.png";
 pub(super) const REQUIREMENTS: &str = "/srv/uploads/requirements.md";
@@ -63,6 +63,23 @@ MEDIA:/srv/board/summary.ogg
 
 The same recording for the old player of the meeting room is \
     [board-run.wmv](/srv/board/board-run.wmv).";
+
+/// The widget, the page and the widget that wants the web of a chat about the runs.
+pub(super) const RUNS_WIDGET: &str = "/srv/board/runs.html";
+pub(super) const MOCKUP: &str = "/srv/board/mockup.html";
+const RUNS_HTML: &str = include_str!("board/runs.html");
+/// What the bot says when the widget asks it about Thursday, and writes into the widget.
+const THURSDAY: &str = "Thursday: 31 runs, 24 of them were retries of one job.";
+
+pub(super) const RUNS: &str = "Quieter than it looks: one day does most of the work.
+
+::preview{file=\"/srv/board/runs.html\"}
+
+I made the dashboard mockup as a page:";
+
+pub(super) const CHARTED: &str = "The retries, drawn with a chart library from the web:
+
+::preview{file=\"/srv/board/chart.html\"}";
 
 pub(super) const RETRIES: &str = "> [!WARNING]
 > The retry job has no limit.
@@ -112,6 +129,9 @@ fn content(source: &Source) -> Option<Vec<u8>> {
         "/srv/board/summary.ogg" => include_bytes!("board/summary.ogg"),
         "/srv/board/board-run.wmv" => include_bytes!("board/board-run.wmv"),
         "/srv/board/monday-load.pdf" => return Some(report()),
+        RUNS_WIDGET => RUNS_HTML.as_bytes(),
+        "/srv/board/chart.html" => include_bytes!("board/chart.html"),
+        MOCKUP => include_bytes!("board/mockup.html"),
         "/srv/board/reorders.csv" => return Some(orders(ROWS)),
         BREAKS_OFF => return Some(orders(ROWS / 6)),
         REQUIREMENTS => {
@@ -183,6 +203,8 @@ pub(super) struct Files {
     /// The content of what he sends from here, by the id of the file.
     pub sent: Arc<Mutex<HashMap<String, Vec<u8>>>>,
     broke_off: HashSet<String>,
+    /// What the bot wrote into a file since the start, by its path.
+    written: HashMap<String, Vec<u8>>,
 }
 
 impl Files {
@@ -191,6 +213,14 @@ impl Files {
         let World { convs, held, .. } = world;
         for conv in convs {
             let chat = self.chats.entry(conv.id.clone()).or_default();
+            for item in &conv.items {
+                if let ItemBody::Page { page } = &item.body
+                    && let PageKind::Html { file } | PageKind::File { file } = &page.kind
+                    && id_of(MOCKUP) == file.id
+                {
+                    chat.page(&file.id, MOCKUP);
+                }
+            }
             chat.dress(&mut conv.items);
             let his = conv.items.iter().filter_map(|item| match &item.body {
                 ItemBody::User { files, .. } => Some(files),
@@ -244,8 +274,32 @@ impl Files {
 
     fn held(&self, id: &str, file_id: &str) -> Option<Vec<u8>> {
         let sent = self.sent.lock().expect("the sent files");
-        let sample = || content(self.chats.get(id)?.source(file_id)?);
-        sent.get(file_id).cloned().or_else(sample)
+        let source = self.chats.get(id).and_then(|chat| chat.source(file_id));
+        let written = || match source? {
+            Source::File(path) => self.written.get(path).cloned(),
+            Source::Web(_) => None,
+        };
+        let sample = || content(source?);
+        sent.get(file_id).cloned().or_else(written).or_else(sample)
+    }
+
+    /// A widget asked the bot something: it writes the answer into the widget, which is read
+    /// again once the turn is over. What the bot says.
+    pub fn widget_asked(&mut self, world: &mut World, id: &str, text: &str) -> String {
+        if !text.contains("Thursday") {
+            return format!("I got “{text}” from the widget.");
+        }
+        let asked = RUNS_HTML.replace(
+            r#"<span id="note">Thursday is the odd one out.</span><button class="wg-ask" data-hermes-send="Why was Thursday high?">Why was Thursday high?</button>"#,
+            &format!(r#"<span id="note">{THURSDAY}</span>"#),
+        );
+        self.written
+            .insert(RUNS_WIDGET.to_string(), asked.into_bytes());
+        if let (Some(chat), Some(conv)) = (self.chats.get_mut(id), world.conv_mut(id)) {
+            chat.turn_ended();
+            chat.refresh(&mut conv.items);
+        }
+        THURSDAY.to_string()
     }
 
     pub fn get(&mut self, id: &str, file_id: &str, chunks: Sender<Chunk>) {

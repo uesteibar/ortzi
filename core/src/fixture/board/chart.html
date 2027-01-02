@@ -1,0 +1,11 @@
+<!doctype html>
+<meta charset="utf-8">
+<script src="https://cdn.jsdelivr.net/npm/chart-lite@1/dist/chart-lite.min.js"></script>
+<style>
+  .wg { padding: 14px 16px; border: 1px solid var(--border); border-radius: 12px; background: var(--card); color: var(--foreground); font-size: 13px; }
+  .wg p { margin: 0; color: var(--muted-foreground); }
+</style>
+<div class="wg"><b>Retries over the week</b><p id="state">The chart is drawn by a library from the web.</p></div>
+<script>
+  document.getElementById('state').textContent = window.ChartLite ? 'Drawn.' : 'The chart library did not load.';
+</script>

@@ -33,13 +33,21 @@ pub(crate) fn opened(tool: &str, args: &Value) -> Option<Opened> {
         _ => return None,
     };
     // A small model writes the arguments as a text.
-    let read = args.as_str().and_then(|text| serde_json::from_str(text).ok());
+    let read = args
+        .as_str()
+        .and_then(|text| serde_json::from_str(text).ok());
     let args = read.as_ref().unwrap_or(args);
     if args["action"].as_str().unwrap_or(OPEN) != OPEN {
         return None;
     }
-    let url = args["url"].as_str().map(str::trim).filter(|url| !url.is_empty())?;
-    let label = args["label"].as_str().map(str::trim).filter(|l| !l.is_empty());
+    let url = args["url"]
+        .as_str()
+        .map(str::trim)
+        .filter(|url| !url.is_empty())?;
+    let label = args["label"]
+        .as_str()
+        .map(str::trim)
+        .filter(|l| !l.is_empty());
     page_of(url, label)
 }
 
@@ -121,8 +129,14 @@ mod tests {
     fn a_page_is_a_file_of_html_a_file_or_an_address() {
         let open = |url: &str| json!({"action": "open", "url": url});
         let cases = [
-            (open("/w/runs.html"), Some(("runs.html", "html", "runs.html"))),
-            (open("file:///w/my%20page.htm"), Some(("my page.htm", "html", "my page.htm"))),
+            (
+                open("/w/runs.html"),
+                Some(("runs.html", "html", "runs.html")),
+            ),
+            (
+                open("file:///w/my%20page.htm"),
+                Some(("my page.htm", "html", "my page.htm")),
+            ),
             (open("/w/runs.csv"), Some(("runs.csv", "file", "runs.csv"))),
             (
                 open("https://example.com/a?b=1"),

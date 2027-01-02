@@ -1305,6 +1305,25 @@ impl Sessions {
         thread.turns.push(turn);
     }
 
+    /// A widget asked something: a turn whose message does not show.
+    pub fn begin_hidden(&mut self, id: &str, submission_id: &str, now_ms: i64) {
+        let thread = self.threads.entry(id.to_string()).or_default();
+        thread.retire_the_over();
+        let stand_in = Item {
+            id: map::hidden_id(submission_id),
+            time_ms: now_ms,
+            body: ItemBody::Receipt {
+                text: String::new(),
+            },
+        };
+        let mut turn = Turn::new(stand_in, submission_id.to_string());
+        turn.mine = true;
+        turn.unsaid = true;
+        turn.hidden = true;
+        turn.after_row = thread.newest_held();
+        thread.turns.push(turn);
+    }
+
     /// Whether a new message is to wait in the queue: it is held, so that the message goes after
     /// what was held, or the gateway is between two queued turns.
     pub fn sends_to_queue(&self, id: &str) -> bool {
