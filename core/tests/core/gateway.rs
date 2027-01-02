@@ -341,6 +341,7 @@ fn a_plain_turn_streams_into_one_reply_and_ends_as_the_store_has_it() {
                     ItemBody::Peer { from, .. } => format!("message from {from}"),
                     ItemBody::Ran { command, .. } => command,
                     ItemBody::Subagents { .. } => "subagents".to_string(),
+                    ItemBody::Page { page } => page.label,
                     ItemBody::Worked { line, .. } => line,
                 },
                 Change::TextAppended { .. } => "more text".to_string(),

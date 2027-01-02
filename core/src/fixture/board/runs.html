@@ -1,0 +1,34 @@
+<!doctype html>
+<meta charset="utf-8">
+<style>
+  .wg { display: grid; gap: 10px; padding: 14px 16px; border: 1px solid var(--border); border-radius: 12px; background: var(--card); color: var(--foreground); font-size: 13px; }
+  .wg-h { display: flex; align-items: center; gap: 8px; }
+  .wg-h span { color: var(--muted-foreground); margin-right: auto; }
+  .wg-seg button, .wg-ask { font: inherit; color: inherit; background: transparent; border: 1px solid var(--border); border-radius: 8px; padding: 3px 9px; cursor: pointer; }
+  .wg-seg button[aria-pressed="true"] { background: var(--foreground); color: var(--card); border-color: var(--foreground); }
+  .wg-bars { display: grid; grid-template-columns: repeat(7, 1fr); align-items: end; gap: 8px; height: 110px; }
+  .wg-bars div { display: grid; justify-items: center; gap: 4px; color: var(--muted-foreground); font-size: 11px; }
+  .wg-bars i { display: block; width: 100%; border-radius: 4px 4px 0 0; background: var(--accent); }
+  .wg-d { display: grid; grid-template-columns: repeat(7, 1fr); gap: 8px; text-align: center; color: var(--muted-foreground); font-size: 11px; }
+  .wg-f { display: flex; align-items: center; gap: 10px; color: var(--muted-foreground); }
+  .wg-f span { margin-right: auto; }
+</style>
+<div class="wg">
+  <div class="wg-h"><b>Runs per day</b><span id="total"></span>
+    <div class="wg-seg"><button data-week="this" aria-pressed="true">This week</button><button data-week="last" aria-pressed="false">Last week</button></div>
+  </div>
+  <div class="wg-bars" id="bars"></div>
+  <div class="wg-d"><span>Mon</span><span>Tue</span><span>Wed</span><span>Thu</span><span>Fri</span><span>Sat</span><span>Sun</span></div>
+  <div class="wg-f"><span id="note">Thursday is the odd one out.</span><button class="wg-ask" data-hermes-send="Why was Thursday high?">Why was Thursday high?</button></div>
+</div>
+<script>
+  const weeks = { this: [12, 18, 9, 31, 22, 6, 4], last: [8, 11, 15, 14, 19, 5, 2] };
+  function draw(week) {
+    const runs = weeks[week], most = Math.max(...runs);
+    document.getElementById('total').textContent = runs.reduce((a, b) => a + b, 0) + ' runs';
+    document.getElementById('bars').innerHTML = runs.map((n) => `<div>${n}<i style="height:${Math.round(n / most * 90)}px"></i></div>`).join('');
+    document.querySelectorAll('[data-week]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.week === week)));
+  }
+  document.querySelectorAll('[data-week]').forEach((b) => b.addEventListener('click', () => draw(b.dataset.week)));
+  draw('this');
+</script>

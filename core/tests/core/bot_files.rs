@@ -90,6 +90,7 @@ fn shown(harness: &Harness) -> Vec<String> {
             )
         }
         Part::File { file } => format!("({})", named(file)),
+        Part::Widget { file, .. } => format!("<{}>", named(file)),
         Part::Unloaded {
             label,
             reason,

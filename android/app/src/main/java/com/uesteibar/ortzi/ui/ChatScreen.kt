@@ -390,6 +390,8 @@ fun ChatScreen(
             sendAgain = { state.sendAgain(conversation.id, it) },
             edit = { state.editUnsent(conversation.id, it) },
             discard = { state.discardUnsent(conversation.id, it) },
+            widgets = state.widgets,
+            showPage = { state.paged = it },
         )
     }
 
@@ -624,7 +626,7 @@ fun ChatScreen(
         is ItemBody.Receipt -> tailBody.text.length
         is ItemBody.Peer -> tailBody.markdown.length
         is ItemBody.Ran -> tailBody.markdown.length
-        is ItemBody.Subagents, is ItemBody.Worked, is ItemBody.Failed, null -> 0
+        is ItemBody.Subagents, is ItemBody.Worked, is ItemBody.Failed, is ItemBody.Page, null -> 0
     }
     var lastObservedTailId by remember(conversation.id) { mutableStateOf(tailItemId) }
     var lastObservedTailLength by remember(conversation.id) { mutableIntStateOf(tailTextLength) }
@@ -768,6 +770,7 @@ fun ChatScreen(
                                 is ItemBody.Subagents -> "subagents"
                                 is ItemBody.Worked -> "worked"
                                 is ItemBody.Failed -> "failed"
+                                is ItemBody.Page -> "page"
                             }
                         },
                     ) { idx ->
@@ -1170,6 +1173,16 @@ private fun TranscriptRow(
                 .inColumn(TRANSCRIPT_MARGIN)
                 .padding(start = TRANSCRIPT_MARGIN - SUBAGENT_PADDING, end = TRANSCRIPT_MARGIN, top = 20.dp),
         )
+
+        is ItemBody.Page -> Box(
+            modifier = Modifier
+                .inColumn(TRANSCRIPT_MARGIN)
+                .padding(horizontal = TRANSCRIPT_MARGIN)
+                .padding(top = 20.dp)
+                .testTag("msg_${item.id}"),
+        ) {
+            PageCard(item.id, body.page)
+        }
 
         is ItemBody.Receipt -> {
             Box(

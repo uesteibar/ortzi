@@ -80,6 +80,9 @@ internal class MessageActs(
     val sendAgain: (itemId: String) -> Unit = {},
     val edit: (itemId: String) -> Unit = {},
     val discard: (itemId: String) -> Unit = {},
+    /** The widgets of the chats, and a page that a bot opened, over the whole window. */
+    val widgets: Widgets = Widgets({ files }) { null },
+    val showPage: (PageShown) -> Unit = {},
 )
 
 internal val LocalMessageActs = staticCompositionLocalOf<MessageActs> { error("Not in a chat") }
@@ -118,11 +121,12 @@ private fun gapOver(parts: List<Part>, at: Int): Dp = when {
 }
 
 /** The height of a part with the gap over it. Words have 0: theirs does not change by a file. */
-private fun heightOf(parts: List<Part>, at: Int, room: Dp): Dp = gapOver(parts, at) + when (val part = parts[at]) {
+private fun heightOf(parts: List<Part>, at: Int, room: Dp, widget: (FileRef) -> Dp): Dp = gapOver(parts, at) + when (val part = parts[at]) {
     is Part.Markdown -> 0.dp
     is Part.Pictures -> if (part.pictures.size > 1) ROW_HEIGHT else alone(part.pictures[0].image, room).height
     is Part.File -> playerHeight(part.file, room) ?: CHIP_HEIGHT
     is Part.Unloaded -> CHIP_HEIGHT
+    is Part.Widget -> widget(part.file)
 }
 
 /** Where the parts of a message stand, for what he reads to stay when one gets another height. */
@@ -203,7 +207,13 @@ internal fun Said(
     }
     val acts = LocalMessageActs.current
     val places = remember { Places() }
-    places.Hold(coming = reveal != null) { room -> parts.indices.map { heightOf(parts, it, room) } }
+    // A widget that gets higher draws the reply again, so that what he reads over it stays.
+    val widgetHeights = parts.filterIsInstance<Part.Widget>().associate {
+        it.file.id to acts.widgets.heightOf("${acts.conversationId}\n${it.file.id}\n$itemId").dp
+    }
+    places.Hold(coming = reveal != null) { room ->
+        parts.indices.map { at -> heightOf(parts, at, room) { widgetHeights[it.id] ?: LOWEST.dp } }
+    }
     val spans = spansOf(parts)
     val pictures = parts.filterIsInstance<Part.Pictures>().flatMap { it.pictures }
     val show = { file: FileRef ->
@@ -234,6 +244,7 @@ internal fun Said(
                             }
                             is Part.File -> FileChip(itemId, part.file)
                             is Part.Unloaded -> UnloadedChip(part) { acts.load(itemId, part.id) }
+                            is Part.Widget -> WidgetPart(itemId, part.file, part.reads)
                         }
                     }
                 }

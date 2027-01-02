@@ -52,6 +52,7 @@ function app() {
     },
     file: () => Promise.resolve(),
     media: () => Promise.resolve(''),
+    widget: () => Promise.resolve({ url: '', digest: '' }),
   };
   const store = createCoreStore(transport, undefined, undefined, (key) => written.has(key));
   const tell = (bots: BotRow[]) =>

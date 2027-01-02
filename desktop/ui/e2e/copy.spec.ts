@@ -231,3 +231,62 @@ test('the help sheet has the key', async ({ app }) => {
   await app.keyboard.press('Control+/');
   await expect(app.getByRole('dialog').getByText('Copy the last reply')).toBeVisible();
 });
+
+test('a widget reply copies the bot’s words and a page card has no copy', async ({
+  page,
+  site,
+  core,
+  problems,
+}) => {
+  void problems;
+  const widgetFile = {
+    id: 'w1',
+    name: 'runs.html',
+    mimeType: 'text/html',
+    kind: 'file' as const,
+    sizeBytes: 42,
+    image: null,
+    gone: null,
+    opens: false,
+  };
+  const widgetReply: Item = {
+    id: 'wreply',
+    timeMs: 0,
+    body: {
+      type: 'reply',
+      markdown: 'The numbers:\n\nruns.html',
+      streaming: false,
+      to: null,
+      parts: [
+        { type: 'markdown', text: 'The numbers:' },
+        { type: 'widget', file: widgetFile, reads: 0 },
+      ],
+    },
+  };
+  const pageCard: Item = {
+    id: 'pcard',
+    timeMs: 0,
+    body: {
+      type: 'page',
+      page: {
+        label: 'Dashboard mockup',
+        kind: {
+          type: 'html',
+          file: { ...widgetFile, id: 'p1', name: 'mockup.html' },
+        },
+      },
+    },
+  };
+  await staged(page, site, core, [widgetReply, pageCard]);
+
+  // A page card has no copy button, and ⇧⌘C skips it for the last reply.
+  await expect(row(page, 'Dashboard mockup').getByRole('button', { name: 'Copy message' })).toHaveCount(0);
+  await row(page, 'The numbers:').hover();
+  await button(page, 'The numbers:').click();
+  await expect(checked(page)).toBeVisible();
+  expect(await clipboard(page)).toBe('The numbers:\n\nruns.html');
+
+  await page.evaluate(() => navigator.clipboard.writeText(''));
+  await page.keyboard.press('Control+Shift+C');
+  await expect.poll(() => clipboard(page)).toBe('The numbers:\n\nruns.html');
+});

@@ -58,6 +58,8 @@ const PHOTOGRAPHED: &str = "s_keys";
 const PICTURED_SESSION: &str = "s_ortzi_stack";
 /// The conversation in which the bot sends files and pictures of every sort.
 const FILED: &str = "s_mer366";
+/// The conversation with the bot's widgets and a page.
+const SHAPED: &str = "s_ortzi_shape";
 const PICTURE: &str = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAABgAAAAYCAIAAABvFaqvAAAAQUlEQVR42mPgK5lAFcQwahBFBn34+R8NkWwQphEEjWMg1RRcZtHMIGJMwWrWqEEDaNDgS0fUzCLUzLSjJSRNDAIAyBGVxhZS8IIAAAAASUVORK5CYII=";
 
 fn drawn(bot: &str) -> Vec<FacePath> {
@@ -768,6 +770,27 @@ fn reply(markdown: &str) -> ItemBody {
     }
 }
 
+/// A page of HTML that the bot opened.
+fn page(label: &str, path: &str) -> ItemBody {
+    let name = crate::files::shown_name(path);
+    let file = FileRef {
+        id: crate::chat_files::id_of(path),
+        mime_type: "text/html".to_string(),
+        kind: FileKind::File,
+        size_bytes: None,
+        image: None,
+        opens: true,
+        gone: None,
+        name,
+    };
+    ItemBody::Page {
+        page: Page {
+            label: label.to_string(),
+            kind: PageKind::Html { file },
+        },
+    }
+}
+
 /// A message that another bot sent.
 fn peer(from: &str, markdown: &str) -> ItemBody {
     ItemBody::Peer {
@@ -882,6 +905,10 @@ fn transcripts() -> Vec<(&'static str, i64, ItemBody)> {
         (FILED, 120, reply(files::FIXED)),
         (FILED, 60, user("Record a short run of the new board, and read the summary out.")),
         (FILED, 56, reply(files::RECORDED)),
+        (SHAPED, 64, user("How did the runs go this week? Send me the numbers and a mockup of the dashboard.")),
+        (SHAPED, 62, reply(files::RUNS)),
+        (SHAPED, 62, page("Dashboard mockup", files::MOCKUP)),
+        (SHAPED, 61, reply(files::CHARTED)),
         (FILED, 12, user("Why is the retry job so noisy?")),
         (FILED, 10, reply(files::RETRIES)),
         (PHOTOGRAPHED, 850, user_with_files("Who copies security keys around here?", vec![turned_photo()])),

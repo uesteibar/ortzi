@@ -12,8 +12,8 @@ use std::time::{Duration, Instant};
 
 use futures_util::{SinkExt, StreamExt};
 use ortzi_core::{
-    BotRow, Change, Conversation, FileRef, Item, ItemBody, Mark, ModelList, Part, ProjectRow, Push,
-    Roster, SessionRow, TaskKind,
+    BotRow, Change, Conversation, FileRef, Item, ItemBody, Mark, ModelList, PageKind, Part,
+    ProjectRow, Push, Roster, SessionRow, TaskKind,
 };
 use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
@@ -432,8 +432,9 @@ fn with_files(conversation: &Conversation) -> Option<(&str, &[Part])> {
     let known = |part: &Part| match part {
         Part::File { file } => file.size_bytes.is_some() || file.gone.is_some(),
         Part::Pictures { pictures } => pictures.iter().all(|f| f.image.is_some()),
-        Part::Markdown { .. } => true,
         Part::Unloaded { .. } => false,
+        Part::Widget { file, .. } => file.size_bytes.is_some(),
+        Part::Markdown { .. } => true,
     };
     conversation.items.iter().find_map(|item| match &item.body {
         ItemBody::Reply { parts, .. } if parts.iter().any(named) && parts.iter().all(known) => {
@@ -459,6 +460,7 @@ fn told(parts: &[Part]) -> Vec<String> {
         }
         Part::File { file: f } => format!("file: {}", file(f)),
         Part::Unloaded { label, .. } => format!("not there: {label}"),
+        Part::Widget { file: f, .. } => format!("widget: {}", file(f)),
     };
     parts.iter().map(line).collect()
 }
@@ -1853,6 +1855,17 @@ where
     }
 }
 
+/// The widget of a reply, as the chat names it.
+fn widget_of(conversation: &Conversation) -> Option<(String, String)> {
+    conversation.items.iter().find_map(|item| match &item.body {
+        ItemBody::Reply { parts, .. } => parts.iter().find_map(|part| match part {
+            Part::Widget { file, .. } => Some((item.id.clone(), file.id.clone())),
+            _ => None,
+        }),
+        _ => None,
+    })
+}
+
 /// What `just core-rig-test` stops: a rig whose `alpha` compacts once a prompt is `[[big]]`.
 const COMPACTION_RIG: &str = "-compaction";
 const COMPRESSING: &str = "Compressing the chat";
@@ -1887,6 +1900,96 @@ async fn long_session(shell: &mut Shell, prompts: &[&str]) -> String {
         shell.until(&reply, |s| replied(s, &id, &reply)).await;
     }
     id
+}
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "needs a rig: just core-rig-test"]
+async fn a_page_and_a_widget_of_a_rig_gateway_show_alike_live_and_from_history() {
+    let rig = Rig::up();
+    let made = rig.home.join("made");
+    std::fs::create_dir_all(&made).unwrap();
+    let button = "<button data-hermes-send=\"Why?\">Why?</button>";
+    std::fs::write(made.join("board.html"), format!("<p>Runs: 12</p>{button}")).unwrap();
+    std::fs::write(made.join("mock.html"), "<h1>Mockup</h1>").unwrap();
+    let at = made.to_str().unwrap();
+    // Opened twice in one turn, it is one card; a web address is a card too; the step stays.
+    let text = format!(
+        "[[preview {at}/mock.html | Dashboard mockup]] [[preview {at}/mock.html | Dashboard mockup]] \
+         [[preview https://example.com/docs]] \
+         [[say The numbers:\n\n::preview{{file=\"{at}/board.html\"}}\n\nDone.]]"
+    );
+    let mut live = Shell::start(&rig.url, &rig.token).await;
+    let place = json!({"botId": "alpha", "projectId": null});
+    let id = live.new_session(&place, &text).await;
+    live.until("the turn, live", |s| {
+        over(s.conversation(&id)) && widget_of(s.conversation(&id)).is_some()
+    })
+    .await;
+
+    // His press in the widget asks in a turn with no bubble of his.
+    let (item, _) = widget_of(live.conversation(&id)).unwrap();
+    let asked =
+        json!({"conversationId": id, "itemId": item, "text": "[[say Because of the retries.]]"});
+    live.ask("widgetSend", asked.clone()).await.expect("sent");
+    live.until("the hidden turn", |s| {
+        over(s.conversation(&id))
+            && s.lines(&id)
+                .iter()
+                .any(|l| l.contains("Because of the retries"))
+    })
+    .await;
+    let lines = live.lines(&id);
+    println!("live: {lines:#?}");
+    assert_eq!(
+        lines,
+        [
+            format!("user: {text}"),
+            "page html: Dashboard mockup".to_string(),
+            "page web: example.com".to_string(),
+            "worked: 3".to_string(),
+            "reply: The numbers:\n\nboard.html\n\nDone.".to_string(),
+            "reply: Because of the retries.".to_string(),
+        ]
+    );
+
+    let mut later = Shell::start(&rig.url, &rig.token).await;
+    later.open(&id).await;
+    later
+        .until("the same, from history", |s| {
+            s.lines(&id).len() == lines.len()
+        })
+        .await;
+    assert_eq!(later.lines(&id), lines);
+    // What each client asked the gateway, and when, is its own; and only the client that sent
+    // the hidden ask knows it by its submission, another one by its row.
+    let alike = |conversation: &Conversation| {
+        let mut items = as_history(conversation);
+        for item in &mut items {
+            if item.id.starts_with("a:h:") {
+                item.id = "a:h:".into();
+            }
+            match &mut item.body {
+                ItemBody::Page { page } => {
+                    if let PageKind::Html { file } = &mut page.kind {
+                        file.size_bytes = None;
+                    }
+                }
+                ItemBody::Reply { parts, .. } => {
+                    for part in parts {
+                        if let Part::Widget { file, reads } = part {
+                            (file.size_bytes, *reads) = (None, 0);
+                        }
+                    }
+                }
+                _ => {}
+            }
+        }
+        items
+    };
+    assert_eq!(
+        alike(later.conversation(&id)),
+        alike(live.conversation(&id))
+    );
 }
 
 #[tokio::test(flavor = "multi_thread")]

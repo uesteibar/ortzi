@@ -307,6 +307,15 @@ pub fn transcript(c: &Conversation) -> Vec<String> {
                 let all: Vec<String> = subagents.iter().map(one).collect();
                 format!("subagents: {}", all.join(", "))
             }
+            ItemBody::Page { page } => {
+                let kind = match &page.kind {
+                    PageKind::Html { .. } => "html",
+                    PageKind::File { .. } => "file",
+                    PageKind::Web { .. } => "web",
+                    PageKind::Local { .. } => "local",
+                };
+                format!("page {kind}: {}", page.label)
+            }
             ItemBody::Worked { steps, .. } => format!("worked: {}", steps.len()),
         })
         .collect()

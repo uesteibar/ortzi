@@ -17,6 +17,26 @@ export interface CoreTransport {
   /** Gets a file that plays in the chat, and gives the address at which its player asks for it. The
    *  address is the app's own and names no path. Rejects as `call` does. */
   media(of: FileOf): Promise<string>;
+  /** Gets a bot's HTML anew and locks it: the address of its own origin at which a frame loads it,
+   *  and a digest that is the same for the same file. Rejects as `call` does. */
+  widget(of: FileOf, theme: WidgetTheme, allowed: readonly string[]): Promise<Locked>;
+}
+
+/** How the chat looks, for a bot's HTML. */
+export interface WidgetTheme {
+  foreground: string;
+  mutedForeground: string;
+  accent: string;
+  border: string;
+  card: string;
+  font: string;
+  dark: boolean;
+}
+
+/** Where a frame loads a locked page. */
+export interface Locked {
+  url: string;
+  digest: string;
 }
 
 /** Shows it in the system's app, or puts it in Downloads. */

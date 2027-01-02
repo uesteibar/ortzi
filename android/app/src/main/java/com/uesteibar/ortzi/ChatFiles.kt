@@ -147,6 +147,30 @@ internal class ChatFiles(private val host: FileHost, private val core: () -> Cor
         }
     }
 
+    /**
+     * Gets a bot's HTML anew and reads it, no more than [most] bytes; nothing of it stays. On the
+     * main thread. Throws [PlayFailed] with the words of why not.
+     */
+    suspend fun toShow(of: FileOf, most: Long): ByteArray {
+        val core = core() ?: throw PlayFailed(NOT_CONNECTED)
+        return try {
+            before.join()
+            withContext(Dispatchers.IO) {
+                val file = get(core, of)
+                try {
+                    if (file.length() > most) throw PlayFailed(TOO_LARGE)
+                    file.readBytes()
+                } finally {
+                    file.parentFile?.deleteRecursively()
+                }
+            }
+        } catch (e: OrtziException) {
+            throw PlayFailed((e as? OrtziException.Refused)?.reason ?: NOT_HERE)
+        } catch (_: IOException) {
+            throw PlayFailed(NOT_LOADED)
+        }
+    }
+
     fun close() = scope.cancel()
 
     /** Gets a file into a folder of its own, so that it keeps its name. */
@@ -189,6 +213,7 @@ internal class ChatFiles(private val host: FileHost, private val core: () -> Cor
         const val NO_APP = "No app here opens it"
         const val NOT_CONNECTED = "Not connected"
         const val NOT_LOADED = "It did not load"
+        const val TOO_LARGE = "It is larger than 2 MB"
     }
 }
 

@@ -309,8 +309,24 @@ impl Backend for GatewayBackend {
                         submission_id,
                         text,
                         carried,
+                        hidden: false,
                     });
                 }
+            }
+            Command::Hidden {
+                conversation_id,
+                item_id,
+                text,
+            } => {
+                let submission_id = map::submission_of(&item_id).to_string();
+                lock(&self.sessions).begin_hidden(&conversation_id, &submission_id, now_ms);
+                let _ = self.orders.send(Order::Submit {
+                    conversation_id,
+                    submission_id,
+                    text,
+                    carried: crate::backend::Carried::default(),
+                    hidden: true,
+                });
             }
             Command::CreateSession {
                 conversation_id,
@@ -352,6 +368,7 @@ impl Backend for GatewayBackend {
                         submission_id,
                         text,
                         carried,
+                        hidden: false,
                     });
                 }
             }

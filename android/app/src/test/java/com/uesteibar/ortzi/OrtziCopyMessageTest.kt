@@ -11,9 +11,11 @@ import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollToNode
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -135,5 +137,38 @@ class OrtziCopyMessageTest : TranscriptScreen() {
         assertEquals(0, offersIn("peer_body_${peer.id}"))
         rule.onNodeWithTag("msg_files").assertExists()
         assertEquals(0, offersIn("msg_files"))
+    }
+
+    @Test
+    fun aWidgetReplyCopiesTheBotsWordsAndAPageCardDoesNotOfferCopy() {
+        val state = appState()
+        state.widgets.seal = {}
+        InstrumentationRegistry.getInstrumentation().runOnMainSync { state.openConversation("s_ortzi_shape") }
+        rule.waitUntil(10_000L) { state.conversation?.id == "s_ortzi_shape" }
+        val items = checkNotNull(state.conversation).items
+        val widgetReply = items.first { item ->
+            (item.body as? ItemBody.Reply)?.parts?.any { it is Part.Widget } == true
+        }
+        val pageItem = items.first { it.body is ItemBody.Page }
+        val expected = "Quieter than it looks: one day does most of the work.\n\nruns.html\n\nI made the dashboard mockup as a page:"
+        val list = rule.onNodeWithTag("transcript_list")
+
+        list.performScrollToNode(hasTestTag("msg_${widgetReply.id}"))
+        assertEquals(expected, copiedFrom(widgetReply.id, "Quieter than it looks"))
+
+        val clipboard = rule.activity.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+        clipboard.setPrimaryClip(ClipData.newPlainText(null, ""))
+        val widgetNode = rule.onNodeWithTag("widget_runs.html", useUnmergedTree = true).fetchSemanticsNode()
+        val action = widgetNode.config.getOrNull(SemanticsActions.CustomActions).orEmpty()
+            .single { it.label == "Copy message" }
+        rule.runOnUiThread { assertTrue(action.action()) }
+        val fromWidget = clipboard.primaryClip?.getItemAt(0)?.text?.toString().orEmpty()
+        assertEquals(expected, fromWidget)
+        assertFalse(fromWidget.contains("<"))
+        assertFalse(fromWidget.contains("/srv/"))
+
+        list.performScrollToNode(hasTestTag("msg_${pageItem.id}"))
+        rule.onNodeWithTag("msg_${pageItem.id}").assertExists()
+        assertEquals(0, offersIn("msg_${pageItem.id}"))
     }
 }

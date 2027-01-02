@@ -22,7 +22,9 @@ pub(super) const USER: &str = "user";
 const ASSISTANT: &str = "assistant";
 /// The row that the gateway keeps of a turn that did not end well.
 pub(super) const FAILED_TURN: &str = "failed_turn";
-const UNSHOWN_KINDS: [&str; 3] = ["hidden", "internal_notification", FAILED_TURN];
+/// A message that no app shows, such as one that a widget sent.
+pub(crate) const HIDDEN: &str = "hidden";
+const UNSHOWN_KINDS: [&str; 3] = [HIDDEN, "internal_notification", FAILED_TURN];
 
 /// What the quiet line says of a message to another bot that brought no answer.
 const NO_REPLY_FROM: &str = "No reply from ";
@@ -62,7 +64,9 @@ fn rows_of_turn<'a>(
     // A message of this gateway's turn says who sent it, also when its row is not held.
     let owned = rows.get(&own).is_none_or(has_owner);
     rows.range(own + 1..)
-        .take_while(move |(id, row)| !begins_turn(**id, row, owned, kept))
+        .take_while(move |(id, row)| {
+            !begins_turn(**id, row, owned, kept) || is_hidden_start(own, **id, row)
+        })
         .map(|(id, row)| (*id, row))
 }
 
@@ -173,9 +177,39 @@ fn has_owner(row: &Row) -> bool {
     data.is_some_and(|data| data.gateway_input_owner.is_some())
 }
 
+/// The row that stands for the message that began a turn whose message the rows do not show:
+/// the one before its first row. No held row has that id: the message was stored between them.
+fn hidden_message(first: i64) -> i64 {
+    first - 1
+}
+
+/// Whether `id` is the first row of the turn that the hidden message `own` began.
+fn is_hidden_start(own: i64, id: i64, row: &Row) -> bool {
+    row.starts_hidden && hidden_message(id) == own
+}
+
+/// The name of what a turn with a hidden message follows, by that message: the bubble that
+/// this device had for it, else one of its row.
+fn hidden_name(own: i64, kept: &Kept) -> String {
+    kept.answered
+        .get(&own)
+        .cloned()
+        .unwrap_or_else(|| format!("{HIDDEN_NAME}{own}"))
+}
+
+const HIDDEN_NAME: &str = "h:";
+
+/// The id that stands for the message of a turn that a widget began here.
+pub(crate) fn hidden_id(submission_id: &str) -> String {
+    format!("{HIDDEN_NAME}{submission_id}")
+}
+
 /// Whether a turn begins with this row. `owned`: see [`has_owner`], of the row that began the one
 /// before it.
 pub(crate) fn begins_turn(id: i64, row: &Row, owned: bool, kept: &Kept) -> bool {
+    if row.starts_hidden {
+        return true;
+    }
     let kind = row.display_kind.as_deref();
     if row.role != USER || kind == Some(STEER) || kept.names.contains_key(&id) {
         return false;
@@ -199,11 +233,17 @@ pub(crate) fn stored_steps(
     kept: &Kept,
 ) -> Vec<Work> {
     let first = own.and_then(|own| rows.get(&own));
+    let hidden = own.is_some_and(|own| {
+        let next = rows.get(&(own + 1));
+        next.is_some_and(|row| is_hidden_start(own, own + 1, row))
+    });
+    let before = if hidden { &[][..] } else { before };
     let mut steps = first.map_or(before, |row| &row.steps).to_vec();
     // A message of this gateway's turn says who sent it, also when its row is not held.
     let owned = first.map_or(own.is_some(), has_owner);
     for (id, row) in rows.range(own.map_or(i64::MIN, |own| own + 1)..) {
-        if begins_turn(*id, row, owned, kept) {
+        let starts_it = own.is_some_and(|own| is_hidden_start(own, *id, row));
+        if begins_turn(*id, row, owned, kept) && !starts_it {
             return if own.is_some() { steps } else { Vec::new() };
         }
         steps.extend_from_slice(&row.steps);
@@ -268,6 +308,7 @@ impl<'a> Current<'a> {
     }
 
     fn end(self, items: &mut Vec<Item>) {
+        one_card_a_page(items, self.from);
         let worked = Worked {
             steps: steps::as_seen(self.steps, self.seen),
             took_ms: self.began_ms.zip(self.last_ms).map(|(from, to)| to - from),
@@ -275,6 +316,23 @@ impl<'a> Current<'a> {
             replied: self.replied,
         };
         worked.put(items, self.from);
+    }
+}
+
+/// Leaves one card of a page that the items from `from` on, those of one turn, open again and
+/// again: the first.
+pub(crate) fn one_card_a_page(items: &mut Vec<Item>, from: usize) {
+    let mut seen = Vec::new();
+    let mut at = from;
+    while at < items.len() {
+        if let ItemBody::Page { page } = &items[at].body {
+            if seen.contains(&page.kind) {
+                items.remove(at);
+                continue;
+            }
+            seen.push(page.kind.clone());
+        }
+        at += 1;
     }
 }
 
@@ -299,7 +357,9 @@ pub(crate) fn reply_items(after: &str, parts: Vec<Part>) -> Vec<Item> {
                 });
                 number += 1;
             }
-            (Part::Called(call), Some(ItemBody::Subagents { subagents, .. })) => {
+            (Part::Called(call), Some(ItemBody::Subagents { subagents, .. }))
+                if call.opened.is_none() =>
+            {
                 subagents.extend(call.subagents());
             }
             (Part::Called(call), _) => items.push(call.item()),
@@ -363,11 +423,18 @@ pub(crate) struct Sent {
     pub submission_id: String,
     /// The words of a note of the gateway, which it stores under no submission id.
     pub note: Option<String>,
+    /// Set for a message that the gateway stores hidden, sent when this was the newest row.
+    pub hidden_after: Option<i64>,
 }
 
 /// The row of that message: the one under its submission id, else the newest one with the words
 /// of the note that no earlier turn was found for.
 pub(crate) fn message_row(rows: &BTreeMap<i64, Row>, sent: &Sent, kept: &Kept) -> Option<i64> {
+    if let Some(after) = sent.hidden_after {
+        let mut later = rows.range(after + 1..);
+        let first = later.find(|(_, row)| row.starts_hidden);
+        return first.map(|(id, _)| hidden_message(*id));
+    }
     let mut users = rows.iter().filter(|(_, row)| row.role == USER);
     let id = sent.submission_id.as_str();
     let named = users.clone().find(|(_, row)| submission(row) == Some(id));
@@ -644,7 +711,7 @@ impl Kept {
         };
         let held = rows.contains_key(&own);
         // What only stands for the message is no row to keep anything by.
-        if held || turn.row == Some(own) {
+        if held || turn.row == Some(own) || turn.hidden {
             if !turn.steps.is_empty() {
                 self.steps.insert(own, turn.steps.clone());
             }
@@ -919,6 +986,14 @@ pub(crate) fn items(
             did = &[];
             break;
         }
+        if row.starts_hidden {
+            // A turn whose message does not show: what the bot says now answers it.
+            close(&mut parts, &mut reply, &mut items);
+            let own = hidden_message(*row_id);
+            turn.next(Current::began(own, row, kept), &mut items);
+            answering = None;
+            last_user = Some(hidden_name(own, kept));
+        }
         let stored = row.text.as_deref().unwrap_or_default();
         let ruled = Instant::now();
         let typed = (row.role == USER).then(|| words(stored));
@@ -1158,6 +1233,7 @@ mod tests {
                 ItemBody::Peer { from, markdown, .. } => format!("peer {from}: {markdown}"),
                 ItemBody::Ran { command, line, .. } => format!("ran {command}: {line}"),
                 ItemBody::Subagents { subagents, .. } => format!("{} subagents", subagents.len()),
+                ItemBody::Page { page } => format!("page: {}", page.label),
                 ItemBody::Worked { line, .. } => format!("worked: {line}"),
             })
             .collect()
@@ -1222,6 +1298,7 @@ mod tests {
             called_before: Vec::new(),
             steps: Vec::new(),
             reports: Vec::new(),
+            starts_hidden: false,
         }
     }
 

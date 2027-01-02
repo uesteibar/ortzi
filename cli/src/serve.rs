@@ -10,7 +10,8 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use futures_util::{SinkExt, StreamExt};
 use ortzi_core::bridge::Call;
-use ortzi_core::keep::{self, FileOf, Kept, Played};
+use ortzi_core::keep::{self, FileOf, Kept, Played, Widgets};
+use ortzi_core::locked::WidgetTheme;
 use ortzi_core::{
     Conversation, ConversationPatch, CoreListener, FoundMessages, ModelPrefs, Notice, OrtziCore,
     OrtziError, Push, Roster,
@@ -192,9 +193,24 @@ struct Desk {
     kept: Kept,
     saved: PathBuf,
     played: Played,
-    /// Where the page asks for the bytes of a file that plays.
+    widgets: Widgets,
+    /// Where the page asks for the bytes of a file that plays, and for a locked page.
     media: String,
 }
+
+/// What a page asks a bot's HTML for: the file and how to show it.
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct WidgetOf {
+    #[serde(flatten)]
+    of: FileOf,
+    theme: WidgetTheme,
+    #[serde(default)]
+    allowed: Vec<String>,
+}
+
+/// Where a locked page is served, on the port of the players.
+const WIDGET_PATH: &str = "/w/";
 
 /// The commands of the desktop app about files. They are not part of the seam.
 #[derive(Deserialize)]
@@ -207,6 +223,9 @@ enum FileCall {
     /// Gets a file that plays in the chat, and says where the page asks for its bytes.
     #[serde(rename = "mediaFile")]
     Media(FileOf),
+    /// Gets a bot's HTML anew, locked, and says where a frame loads it.
+    #[serde(rename = "widgetPage")]
+    Widget(WidgetOf),
 }
 
 impl Desk {
@@ -216,6 +235,7 @@ impl Desk {
             kept: Kept::new(own.join("opened")),
             saved: saved.unwrap_or_else(|| own.join("saved")),
             played: Played::new(own.join("played")),
+            widgets: Widgets::new(own.join("widgets")),
             media,
         }
     }
@@ -226,6 +246,13 @@ impl Desk {
             FileCall::Media(of) => {
                 let token = self.played.get(core, &of)?;
                 return Ok(json!({"url": format!("{}/{token}", self.media)}));
+            }
+            FileCall::Widget(asked) => {
+                let shown = self
+                    .widgets
+                    .get(core, &asked.of, asked.theme, asked.allowed)?;
+                let url = format!("{}{WIDGET_PATH}{}", self.media, shown.token);
+                return Ok(json!({"url": url, "digest": shown.digest}));
             }
             FileCall::Save(of) => {
                 let got = self.kept.get(core, &of)?;
@@ -353,6 +380,29 @@ async fn media(mut stream: TcpStream, desk: Arc<Desk>) {
         name.eq_ignore_ascii_case("range")
             .then(|| value.trim().to_string())
     });
+    if let Some(token) = target.strip_prefix(WIDGET_PATH) {
+        let page = desk.widgets.page(token).filter(|_| method == Some("GET"));
+        let answer = match page {
+            Some(page) => {
+                let head = format!(
+                    "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\n\
+                    Content-Length: {}\r\nContent-Security-Policy: {}\r\nPermissions-Policy: {}\r\n\
+                    X-Content-Type-Options: nosniff\r\nReferrer-Policy: no-referrer\r\n\
+                    X-DNS-Prefetch-Control: off\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n",
+                    page.html.len(),
+                    page.policy,
+                    page.permissions,
+                );
+                [head.into_bytes(), page.html.clone().into_bytes()].concat()
+            }
+            None => {
+                b"HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n".to_vec()
+            }
+        };
+        let _ = stream.write_all(&answer).await;
+        let _ = stream.shutdown().await;
+        return;
+    }
     let file = desk.played.file(target.trim_start_matches('/'));
     let piece = match (method, file) {
         (Some("GET"), Some((path, mime_type))) => tokio::task::spawn_blocking(move || {

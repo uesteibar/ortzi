@@ -193,6 +193,7 @@ pub(crate) fn shown(item: &Item) -> Option<String> {
         | ItemBody::Failed { .. }
         | ItemBody::Ran { .. }
         | ItemBody::Subagents { .. }
+        | ItemBody::Page { .. }
         | ItemBody::Worked { .. } => None,
     }
 }

@@ -133,6 +133,14 @@ pub enum Part {
     File {
         file: FileRef,
     },
+    /// A bot's HTML file that runs where it stands in the reply. `getFile` reads it, not while the
+    /// reply streams: one over [`WIDGET_MOST_BYTES`] or that does not come is shown as `File`.
+    Widget {
+        file: FileRef,
+        /// It changes when a turn of the chat ends: the bot may have written the file anew. Read
+        /// it again, and draw it again only when it is not the same.
+        reads: u32,
+    },
     /// A picture that is not there. `showPicture` has it read.
     Unloaded {
         /// What `showPicture` names it by, with its item.
@@ -144,6 +152,37 @@ pub enum Part {
         /// It is being read.
         loads: bool,
     },
+}
+
+/// The most bytes of the HTML of a widget or a page that runs in the chat.
+pub const WIDGET_MOST_BYTES: u64 = 2 * 1024 * 1024;
+
+/// A page that a bot opened with its tool `desktop_preview`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS, uniffi::Record)]
+#[serde(rename_all = "camelCase")]
+pub struct Page {
+    /// What the bot calls it, else the name of the file or the host.
+    pub label: String,
+    pub kind: PageKind,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS, uniffi::Enum)]
+#[serde(
+    tag = "type",
+    rename_all = "camelCase",
+    rename_all_fields = "camelCase"
+)]
+pub enum PageKind {
+    /// An HTML file of the gateway: it opens in the app's viewer, locked as a widget is. One over
+    /// [`WIDGET_MOST_BYTES`] or `gone` is only a file.
+    Html { file: FileRef },
+    /// Any other file of the gateway: a file as any other.
+    File { file: FileRef },
+    /// An `http` or `https` address of the web: it opens in the system's browser when he asks.
+    Web { address: String },
+    /// An address of the gateway's own machine, such as `http://localhost:5173`: it does not open
+    /// here.
+    Local { address: String },
 }
 
 /// A picture of a message: what to ask `picture` for, and the size that it is drawn at, so that
@@ -642,6 +681,9 @@ pub enum ItemBody {
         took_ms: Option<i64>,
         subagents: Vec<Subagent>,
     },
+    /// A page that the bot opened, where it opened it. The same page opened again in one turn
+    /// has one item.
+    Page { page: Page },
     /// What the bot did in a turn that is over: one quiet line, which opens to the steps.
     Worked {
         /// "Worked for 2m 18s · 9 steps". Only "Worked" while older rows hold the rest of them.

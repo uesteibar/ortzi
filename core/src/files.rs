@@ -141,6 +141,11 @@ pub(crate) fn is_known(path: &str) -> bool {
     type_by_ending(path).is_some() || ending(path).is_some_and(known)
 }
 
+/// Whether a file is a page of HTML, which runs in the chat.
+pub(crate) fn is_html(path: &str) -> bool {
+    ending(path).is_some_and(|e| e.eq_ignore_ascii_case("html") || e.eq_ignore_ascii_case("htm"))
+}
+
 pub(crate) fn type_of(name: &str) -> &'static str {
     type_by_ending(name).unwrap_or(UNKNOWN_TYPE)
 }

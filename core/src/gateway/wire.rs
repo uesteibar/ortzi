@@ -20,6 +20,7 @@ use crate::steps::Work;
 const TOOL: &str = "tool";
 /// The role of the row of a message of his, and of a note of the gateway.
 const USER: &str = "user";
+const ASSISTANT: &str = "assistant";
 
 /// Every JSON-RPC method the core calls. `contract/` is checked against this list.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -1017,6 +1018,13 @@ impl Transcript {
                 .map_or(&mut first, |(_, row)| &mut row.called);
             calls.extend(called.flatten());
             if let Some(id) = row.row_id {
+                // The hidden message has a row of its own between them: the ids have a gap. A
+                // turn of several messages, or a marker after a reply, has none.
+                let last = rows.last();
+                let after_a_reply = last.is_some_and(|(last_id, last)| {
+                    last.role == ASSISTANT && last.ran_after.is_none() && id > last_id + 1
+                });
+                row.starts_hidden = row.role == ASSISTANT && after_a_reply;
                 row.called_before = std::mem::take(&mut first);
                 if row.role == USER {
                     row.reports = subagents::reports(row.text.as_deref().unwrap_or_default());
@@ -1059,6 +1067,11 @@ pub(crate) struct Row {
     /// Set by [`Transcript::into_rows`]: what a note of the gateway says of subagents.
     #[serde(skip)]
     pub reports: Vec<Report>,
+    /// Set by [`Transcript::into_rows`]: a message of the bot that follows one after which no
+    /// tool ran, with a row between them that the transcript does not show. A turn began with a
+    /// message that the gateway keeps hidden, such as one that a widget asked.
+    #[serde(skip)]
+    pub starts_hidden: bool,
 }
 
 impl Row {

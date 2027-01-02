@@ -25,6 +25,8 @@ export type { Mark } from '@bindings/Mark';
 export type { NeedsYouRow } from '@bindings/NeedsYouRow';
 export type { Notice } from '@bindings/Notice';
 export type { Part } from '@bindings/Part';
+export type { Page } from '@bindings/Page';
+export type { PageKind } from '@bindings/PageKind';
 export type { ProjectRow } from '@bindings/ProjectRow';
 export type { Push } from '@bindings/Push';
 export type { PushApp } from '@bindings/PushApp';

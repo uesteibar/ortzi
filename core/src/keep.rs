@@ -1,7 +1,7 @@
 //! Where a shell puts the files that it gets. Their names come from outside: none of them leads to
 //! another folder, hides, or takes the place of a file that is there.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, VecDeque};
 use std::fs::{self, File};
 use std::io::{self, Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
@@ -14,6 +14,8 @@ use serde::Deserialize;
 
 use crate::files::{self, ending};
 use crate::handle::refused;
+use crate::locked::{LockedPage, WidgetTheme, locked_page};
+use crate::view::WIDGET_MOST_BYTES;
 use crate::{FileRef, OrtziCore, OrtziError};
 
 const NOT_WRITTEN: &str = "It could not be written here";
@@ -194,6 +196,81 @@ impl Played {
         let all = self.got.lock().expect("the played files");
         let got = all.values().find(|got| got.token == token)?;
         got.file.lock().expect("a played file").clone()
+    }
+}
+
+/// The widgets and pages of bots that run in the chat, locked. Each ask gets the file anew, and
+/// the page names what it got by a token that says nothing of it.
+pub struct Widgets {
+    kept: Kept,
+    /// The newest last. Only so many are held: a page asks for its own at once.
+    pages: Mutex<VecDeque<(String, Arc<LockedPage>)>>,
+}
+
+/// What a widget is shown by.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Shown {
+    pub token: String,
+    /// The same for the same file: a widget is drawn again only when it changed.
+    pub digest: String,
+}
+
+/// How many locked pages are held.
+const MOST_PAGES: usize = 64;
+const NOT_A_PAGE: &str = "It is not a page";
+const TOO_LARGE: &str = "It is larger than 2 MB";
+
+impl Widgets {
+    pub fn new(folder: PathBuf) -> Self {
+        Self {
+            kept: Kept::new(folder),
+            pages: Mutex::default(),
+        }
+    }
+
+    /// Gets the HTML file of an item anew and locks it, with the hosts that he allowed for it.
+    pub fn get(
+        &self,
+        core: &OrtziCore,
+        of: &FileOf,
+        theme: WidgetTheme,
+        allowed: Vec<String>,
+    ) -> Result<Shown, OrtziError> {
+        let file = file(core, of)?;
+        if !files::is_html(&file.name) {
+            return Err(refused(NOT_A_PAGE));
+        }
+        if file.size_bytes.is_some_and(|size| size > WIDGET_MOST_BYTES) {
+            return Err(refused(TOO_LARGE));
+        }
+        let path = self.kept.get(core, of)?;
+        let read = fs::read(&path);
+        let _ = fs::remove_file(&path);
+        let bytes = read.map_err(|_| refused(NOT_WRITTEN))?;
+        if bytes.len() as u64 > WIDGET_MOST_BYTES {
+            return Err(refused(TOO_LARGE));
+        }
+        let digest = ring::digest::digest(&ring::digest::SHA256, &bytes);
+        let digest = digest.as_ref()[..12]
+            .iter()
+            .map(|b| format!("{b:02x}"))
+            .collect();
+        let html = String::from_utf8_lossy(&bytes).into_owned();
+        let page = Arc::new(locked_page(html, theme, allowed));
+        let token = token().ok_or_else(|| refused(NOT_WRITTEN))?;
+        let mut pages = self.pages.lock().expect("the locked pages");
+        pages.push_back((token.clone(), page));
+        while pages.len() > MOST_PAGES {
+            pages.pop_front();
+        }
+        Ok(Shown { token, digest })
+    }
+
+    /// The locked page of a token.
+    pub fn page(&self, token: &str) -> Option<Arc<LockedPage>> {
+        let pages = self.pages.lock().expect("the locked pages");
+        let found = pages.iter().find(|(held, _)| held == token);
+        found.map(|(_, page)| page.clone())
     }
 }
 

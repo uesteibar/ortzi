@@ -12,7 +12,7 @@ use crate::files;
 use crate::math::with_math;
 use crate::parts::{Piece, Source, TAGS, pieces};
 use crate::picture::Picture;
-use crate::view::{FileKind, FileRef, ImageRef, Item, ItemBody, Part};
+use crate::view::{FileKind, FileRef, ImageRef, Item, ItemBody, PageKind, Part, WIDGET_MOST_BYTES};
 
 pub(crate) const GONE: &str = "No longer on the gateway";
 pub(crate) const KEPT_BACK: &str = "The gateway does not give it out";
@@ -104,21 +104,31 @@ impl Known {
         }
     }
 
-    fn part(&self, id: &str) -> Part {
+    fn file(&self, id: &str, kind: FileKind) -> FileRef {
         let name = self.name();
-        let file = |kind: FileKind| FileRef {
+        FileRef {
             id: id.to_string(),
             mime_type: self
                 .mime_type
                 .unwrap_or_else(|| files::type_of(&name))
                 .to_string(),
             opens: files::opens(&name),
-            name: name.clone(),
+            name,
             kind,
             size_bytes: self.size_bytes,
             image: self.image.clone(),
             gone: self.gone.map(str::to_string),
-        };
+        }
+    }
+
+    /// Whether its HTML may run in the chat: it is there, and not too large.
+    fn runs(&self) -> bool {
+        self.gone.is_none() && self.size_bytes.is_none_or(|size| size <= WIDGET_MOST_BYTES)
+    }
+
+    fn part(&self, id: &str) -> Part {
+        let name = self.name();
+        let file = |kind: FileKind| self.file(id, kind);
         if self.gone.is_some() || !self.may_show {
             return Part::File {
                 file: file(FileKind::File),
@@ -147,6 +157,8 @@ enum Bit {
     Markdown(String),
     /// The id of a file or a picture.
     Named(String),
+    /// The id of an HTML file that runs where it stands.
+    Widget(String),
 }
 
 #[derive(Default)]
@@ -154,6 +166,8 @@ pub(crate) struct ChatFiles {
     known: HashMap<String, Known>,
     /// One of them may be to be asked for.
     wants: bool,
+    /// How many turns ended since the conversation was read: see [`Part::Widget`].
+    reads: u32,
 }
 
 impl ChatFiles {
@@ -180,6 +194,16 @@ impl ChatFiles {
     /// A file of his that a stored message names.
     pub fn his(&mut self, id: &str, path: &str, picture: bool) {
         self.know(id, Source::File(path.to_string()), picture);
+    }
+
+    /// The file of a page that the bot opened.
+    pub fn page(&mut self, id: &str, path: &str) {
+        self.know(id, Source::File(path.to_string()), false);
+    }
+
+    /// A turn ended: the bot may have written its widgets anew.
+    pub fn turn_ended(&mut self) {
+        self.reads = self.reads.wrapping_add(1);
     }
 
     /// A file that he just sent: what there is to know of it is known.
@@ -224,6 +248,7 @@ impl ChatFiles {
                     }
                 }
                 ItemBody::User { files, .. } => self.show_his(files),
+                ItemBody::Page { page } => self.show_page(&mut page.kind),
                 ItemBody::Receipt { .. } | ItemBody::Failed { .. } | ItemBody::Worked { .. } => {}
             }
             true
@@ -245,9 +270,26 @@ impl ChatFiles {
                     subagents.iter_mut().for_each(|one| again(&mut one.parts));
                 }
                 ItemBody::User { files, .. } => self.show_his(files),
+                ItemBody::Page { page } => self.show_page(&mut page.kind),
                 ItemBody::Receipt { .. } | ItemBody::Failed { .. } | ItemBody::Worked { .. } => {}
             }
         }
+    }
+
+    /// Shows the file of a page as it is known now. An HTML file that cannot run is a file.
+    fn show_page(&self, kind: &mut PageKind) {
+        let (PageKind::Html { file } | PageKind::File { file }) = kind else {
+            return;
+        };
+        let Some(known) = self.known.get(&file.id) else {
+            return;
+        };
+        let runs = matches!(kind, PageKind::Html { .. }) && known.runs();
+        let file = known.file(&file_id(kind), FileKind::File);
+        *kind = match runs {
+            true => PageKind::Html { file },
+            false => PageKind::File { file },
+        };
     }
 
     fn show_his(&self, files: &mut [FileRef]) {
@@ -296,7 +338,11 @@ impl ChatFiles {
                         });
                     }
                     self.know(&id, named.source, may_show);
-                    bits.push(Bit::Named(id));
+                    // While the reply streams, the file is not read yet.
+                    bits.push(match named.widget && !streams {
+                        true => Bit::Widget(id),
+                        false => Bit::Named(id),
+                    });
                 }
             }
         }
@@ -314,6 +360,14 @@ impl ChatFiles {
             let part = match bit {
                 Bit::Markdown(text) => Part::Markdown { text },
                 Bit::Named(id) => match self.known.get(&id) {
+                    Some(known) => known.part(&id),
+                    None => continue,
+                },
+                Bit::Widget(id) => match self.known.get(&id) {
+                    Some(known) if known.runs() => Part::Widget {
+                        file: known.file(&id, FileKind::File),
+                        reads: self.reads,
+                    },
                     Some(known) => known.part(&id),
                     None => continue,
                 },
@@ -436,7 +490,15 @@ fn bits_of(part: Part) -> Vec<Bit> {
         Part::Markdown { text } => vec![Bit::Markdown(text)],
         Part::Pictures { pictures } => pictures.into_iter().map(|p| Bit::Named(p.id)).collect(),
         Part::File { file } => vec![Bit::Named(file.id)],
+        Part::Widget { file, .. } => vec![Bit::Widget(file.id)],
         Part::Unloaded { id, .. } => vec![Bit::Named(id)],
+    }
+}
+
+fn file_id(kind: &PageKind) -> String {
+    match kind {
+        PageKind::Html { file } | PageKind::File { file } => file.id.clone(),
+        PageKind::Web { .. } | PageKind::Local { .. } => String::new(),
     }
 }
 
@@ -481,6 +543,7 @@ fn parts_of(item: &Item) -> Vec<&Part> {
         ItemBody::User { .. }
         | ItemBody::Receipt { .. }
         | ItemBody::Failed { .. }
+        | ItemBody::Page { .. }
         | ItemBody::Worked { .. } => Vec::new(),
     }
 }
@@ -489,11 +552,15 @@ fn parts_of(item: &Item) -> Vec<&Part> {
 fn files_of(item: &Item) -> impl Iterator<Item = &FileRef> {
     let his: &[FileRef] = match &item.body {
         ItemBody::User { files, .. } => files,
+        ItemBody::Page { page } => match &page.kind {
+            PageKind::Html { file } | PageKind::File { file } => std::slice::from_ref(file),
+            PageKind::Web { .. } | PageKind::Local { .. } => &[],
+        },
         _ => &[],
     };
     let shown = parts_of(item).into_iter().flat_map(|part| match part {
         Part::Pictures { pictures } => &pictures[..],
-        Part::File { file } => std::slice::from_ref(file),
+        Part::File { file } | Part::Widget { file, .. } => std::slice::from_ref(file),
         Part::Markdown { .. } | Part::Unloaded { .. } => &[],
     });
     his.iter().chain(shown)
@@ -563,6 +630,7 @@ mod tests {
                 format!("[{}]", names.join(", "))
             }
             Part::File { file } => format!("({})", named(file)),
+            Part::Widget { file, reads } => format!("<{} {reads}>", named(file)),
             Part::Unloaded {
                 label,
                 reason,
@@ -626,6 +694,33 @@ mod tests {
             web,
         ];
         assert_eq!(lines(&items), then);
+    }
+
+    #[test]
+    fn an_html_file_on_a_line_of_its_own_runs_once_the_reply_is_whole() {
+        let text = "Here:\n\n::preview{file=\"/w/runs.html\"}\n\nMEDIA:/w/runs.html";
+        let mut files = ChatFiles::default();
+        let mut streaming = reply(text);
+        if let ItemBody::Reply { streaming, .. } = &mut streaming[0].body {
+            *streaming = true;
+        }
+        files.dress(&mut streaming);
+        assert_eq!(lines(&streaming), ["Here:", "(runs.html)"]);
+
+        let mut items = reply(text);
+        files.dress(&mut items);
+        // A `MEDIA:` tag of the same file stays a file.
+        assert_eq!(lines(&items), ["Here:", "<runs.html 0>", "(runs.html)"]);
+        let wanted = files.take_wanted();
+        files.turn_ended();
+        files.refresh(&mut items);
+        assert_eq!(lines(&items), ["Here:", "<runs.html 1>", "(runs.html)"]);
+
+        // Too large to run, it is a file.
+        assert!(files.told(&wanted[0].id, &Told::File(WIDGET_MOST_BYTES + 1)));
+        files.refresh(&mut items);
+        let large = format!("(runs.html {})", WIDGET_MOST_BYTES + 1);
+        assert_eq!(lines(&items), ["Here:", large.as_str(), large.as_str()]);
     }
 
     #[test]
@@ -703,15 +798,16 @@ mod tests {
     #[test]
     fn what_copy_takes_has_formulas_as_written_and_files_by_name() {
         let mut files = ChatFiles::default();
-        let written = "**Rate** is $r$:\n\n$$\nr = \\frac{a}{b}\n$$\n\nMEDIA:/w/report.pdf";
+        let written = "**Rate** is $r$:\n\n$$\nr = \\frac{a}{b}\n$$\n\nMEDIA:/w/report.pdf\n\n::preview{file=\"/w/secret/runs.html\"}";
         let mut items = reply(written);
         files.dress(&mut items);
         let ItemBody::Reply { markdown, .. } = &items[0].body else {
             panic!("a reply");
         };
-        let copy = "**Rate** is $r$:\n\n$$\nr = \\frac{a}{b}\n$$\n\nreport.pdf";
+        let copy = "**Rate** is $r$:\n\n$$\nr = \\frac{a}{b}\n$$\n\nreport.pdf\n\nruns.html";
         assert_eq!(markdown, copy);
         assert!(lines(&items)[0].contains("```math"), "{:?}", lines(&items));
+        assert_eq!(lines(&items)[2], "<runs.html 0>");
     }
 
     #[test]

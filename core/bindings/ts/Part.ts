@@ -4,7 +4,12 @@ import type { FileRef } from "./FileRef";
 /**
  * A piece of what a bot says.
  */
-export type Part = { "type": "markdown", text: string, } | { "type": "pictures", pictures: Array<FileRef>, } | { "type": "file", file: FileRef, } | { "type": "unloaded", 
+export type Part = { "type": "markdown", text: string, } | { "type": "pictures", pictures: Array<FileRef>, } | { "type": "file", file: FileRef, } | { "type": "widget", file: FileRef, 
+/**
+ * It changes when a turn of the chat ends: the bot may have written the file anew. Read
+ * it again, and draw it again only when it is not the same.
+ */
+reads: number, } | { "type": "unloaded", 
 /**
  * What `showPicture` names it by, with its item.
  */

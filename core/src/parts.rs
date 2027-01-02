@@ -26,6 +26,8 @@ pub(crate) struct Named {
     pub words: String,
     /// The text before it has the words already.
     pub said: bool,
+    /// A line of its own asks for it to run in the chat: an HTML file.
+    pub widget: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -102,6 +104,8 @@ struct Found {
     words: String,
     /// What the sentence says in its place.
     text: String,
+    /// See [`Named::widget`].
+    widget: bool,
 }
 
 /// What a place in a line is.
@@ -185,6 +189,7 @@ impl Reader {
                         source: found.source?,
                         words: found.words,
                         said: false,
+                        widget: found.widget,
                     })
                 });
                 self.pieces.extend(named.map(Piece::Named));
@@ -214,6 +219,7 @@ impl Reader {
                 source,
                 words: found.words,
                 said: true,
+                widget: false,
             });
         }
         said.push_str(&line[from..]);
@@ -326,6 +332,7 @@ fn tagged(line: &str, from: usize, at: usize, open: bool) -> Step {
         text: escaped(&words),
         source: Some(Source::File(path.to_string())),
         words,
+        widget: false,
     })
 }
 
@@ -337,6 +344,7 @@ fn hint(at: usize, rest: &str, open: bool) -> Option<Step> {
             source: None,
             words: String::new(),
             text: String::new(),
+            widget: false,
         }));
     }
     let half = open && HINTS.iter().any(|hint| hint.starts_with(rest));
@@ -500,12 +508,13 @@ fn linked(at: usize, rest: &str, open: bool) -> Step {
         source: Some(source),
         words,
         text,
+        widget: false,
     })
 }
 
 /// The path that the address of a link names on the gateway's machine: `/abs`, `~/` or
 /// `file:///abs`. `None`: it names none.
-fn path_of(address: &str) -> Option<String> {
+pub(crate) fn path_of(address: &str) -> Option<String> {
     let Some(url) = address.strip_prefix(FILE_ADDRESS) else {
         return root_of(address).map(|_| address.to_string());
     };
@@ -566,6 +575,7 @@ fn page(line: &str, open: bool) -> Option<Step> {
         source: Some(Source::File(path.to_string())),
         text: escaped(&words),
         words,
+        widget: files::is_html(path),
     }))
 }
 

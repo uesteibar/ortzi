@@ -132,6 +132,8 @@ pub(crate) enum Order {
         submission_id: String,
         text: String,
         carried: Carried,
+        /// A widget asks it: the gateway stores no message that shows.
+        hidden: bool,
     },
     /// Take the files of one message to the gateway.
     Stage {
@@ -897,6 +899,7 @@ impl Gateway {
         Ok(over)
     }
 
+    #[allow(clippy::too_many_arguments)]
     async fn send(
         &self,
         profile: &str,
@@ -905,6 +908,7 @@ impl Gateway {
         text: &str,
         carried: &Carried,
         queued: bool,
+        hidden: bool,
     ) -> Result<bool, Failure> {
         let _turn = self.turnstile.lock().await;
         let live_id = self.attach(profile, id).await?.session_id;
@@ -914,6 +918,9 @@ impl Gateway {
         say(&mut params, text, carried);
         if queued {
             params["queued"] = json!(true);
+        }
+        if hidden {
+            params["display_kind"] = json!(map::HIDDEN);
         }
         let answer = self.rpc.call(Method::Submit, params).await?;
         self.accepted(id, submission_id, answer)
@@ -926,8 +933,9 @@ impl Gateway {
         submission_id: &str,
         text: &str,
         carried: &Carried,
+        hidden: bool,
     ) {
-        let sent = self.send(profile, id, submission_id, text, carried, false);
+        let sent = self.send(profile, id, submission_id, text, carried, false, hidden);
         match sent.await {
             Ok(false) => {}
             Ok(true) => self.ran_already(profile, id, submission_id).await,
@@ -947,7 +955,7 @@ impl Gateway {
         text: &str,
         carried: &Carried,
     ) {
-        let sent = self.send(profile, id, submission_id, text, carried, true);
+        let sent = self.send(profile, id, submission_id, text, carried, true, false);
         match sent.await {
             Ok(false) => {}
             Ok(true) => self.ran_already(profile, id, submission_id).await,
@@ -2303,12 +2311,20 @@ impl Engine {
                 submission_id,
                 text,
                 carried,
+                hidden,
             } => match self.reach(gateway, &conversation_id) {
                 (Some(gateway), Some(profile)) => {
                     let id = conversation_id.clone();
                     self.in_order(&id, false, async move {
                         gateway
-                            .submit(&profile, &conversation_id, &submission_id, &text, &carried)
+                            .submit(
+                                &profile,
+                                &conversation_id,
+                                &submission_id,
+                                &text,
+                                &carried,
+                                hidden,
+                            )
                             .await;
                     });
                 }
@@ -3342,6 +3358,7 @@ impl Engine {
                     submission_id,
                     text,
                     carried: Carried::default(),
+                    hidden: false,
                 };
                 self.order(core, Some(gateway), order);
             }

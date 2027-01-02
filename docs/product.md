@@ -30,7 +30,7 @@ He builds it even if the official apps fix their bugs. His navigation, noise lev
 
 1. **State belongs to the conversation.** A bot row shows the state of its bot chat only. Work in the bot's sessions never makes the bot chat look busy. Session work may show as a second, quieter mark that cannot be confused with the first.
 2. **Order is always correct.** The same bubbles show in the same order while a turn runs, after a reconnect and from stored history. A steer closes the reply above it, and the reply continues in a new bubble below.
-3. **Low noise.** The transcript shows his messages, the bot's replies, steers, voice notes, the subagents that a bot started and the receipt of an answered request. A running turn shows one status line: it says what runs now, and opens the steps of the turn. After the answer one small line stays, which opens them again. A turn that failed leaves one quiet line that says why. The transcript never shows what a tool printed, thinking, token counts or cost. (Changed by the owner on 2026-12-31. Before, the line left no trace.)
+3. **Low noise.** The transcript shows his messages, the bot's replies, steers, voice notes, the subagents that a bot started, a card for each page that a bot opened, where it opened it, and the receipt of an answered request. A running turn shows one status line: it says what runs now, and opens the steps of the turn. After the answer one small line stays, which opens them again. A turn that failed leaves one quiet line that says why. The transcript never shows what a tool printed, thinking, token counts or cost. (Changed by the owner on 2026-12-31. Before, the line left no trace.)
 4. **A request cannot be missed.** An approval or a question shows in "Needs you" wherever it is, stays docked above the composer, and reaches the phone as a push. The push part comes after the review of the proof of concept (`plan.md`, increment 7).
 5. **The place comes from where he is.** Nobody picks a bot and then a project to start a session.
 6. **Stock gateway only.** Ortzi uses the gateway's own protocol. It needs no Hermes plugin, and it works next to the official apps on the same sessions.
@@ -61,6 +61,7 @@ He builds it even if the official apps fix their bugs. His navigation, noise lev
 - Skills by name: `/` in the composer lists the bot's skills. (Decided by the owner on 2026-12-31.)
 - Pictures and files from a bot show in the chat, and open or save. (Decided by the owner on 2027-01-01.)
 - Video and sound play in the chat. Replies show task ticks, callouts, math and code colour. (Decided by the owner on 2027-01-02.)
+- A bot's HTML widgets run in the chat and its pages open in Ortzi, locked; the internet is asked first. (Decided by the owner on 2027-01-02.)
 
 **After the review of the proof of concept**
 - Push on the phone, through Ortzi's own relay: approvals and questions in any conversation, and replies in a bot chat.
@@ -69,7 +70,7 @@ He builds it even if the official apps fix their bugs. His navigation, noise lev
 - Auto-continue after a quota reset.
 
 **Not built (he opens the official app)**
-- Agent Screen, HTML UI in chat, the settings of Hermes, group chats, dark theme.
+- Agent Screen, the settings of Hermes, group chats, dark theme.
 
 ## Stop rules
 

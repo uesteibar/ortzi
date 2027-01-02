@@ -13,8 +13,10 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import kotlin.concurrent.thread
+import com.uesteibar.ortzi.ui.PageShown
 import com.uesteibar.ortzi.ui.PictureSource
 import com.uesteibar.ortzi.ui.Viewed
+import com.uesteibar.ortzi.ui.Widgets
 import com.uesteibar.ortzi.ui.sentKey
 import com.uesteibar.ortzi.ui.sentPictures
 import uniffi.ortzi_core.Approval
@@ -476,6 +478,10 @@ class OrtziState(
 
     /** The pictures of a message of the open chat that he looks at, over everything else. */
     internal var viewed: Viewed? by mutableStateOf(null)
+
+    /** A page that a bot opened, over the whole window. */
+    internal var paged: PageShown? by mutableStateOf(null)
+    internal val widgets = Widgets({ files }) { core }
     private var activeListener: CoreListener? = null
     private var pendingCore: CoreClient? = null
     private var pendingListener: CoreListener? = null

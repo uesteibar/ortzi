@@ -16,6 +16,7 @@ mod first_roster;
 mod gateway;
 mod guard;
 mod held;
+mod html;
 mod intents;
 mod kept_roster;
 mod late;

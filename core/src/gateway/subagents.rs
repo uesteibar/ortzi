@@ -18,6 +18,7 @@ use super::map::millis;
 use super::notes::FOOTER;
 use super::tasks;
 use super::wire::Row;
+use crate::pages::{self, Opened};
 use crate::project;
 use crate::view::{Item, ItemBody, Subagent, SubagentState};
 
@@ -130,6 +131,8 @@ pub(crate) struct Delegation {
     tasks: Vec<Given>,
     /// The finished subagent that this call gives its next task.
     continues: Option<String>,
+    /// Set for a call that opens a page and starts nobody.
+    pub opened: Option<Opened>,
 }
 
 /// What one subagent was given.
@@ -150,7 +153,19 @@ impl Given {
 
 impl Delegation {
     pub fn of(tool: &str, args: &Value, call_id: Option<&str>, at_ms: i64) -> Option<Delegation> {
-        let call_id = call_id.filter(|id| tool == DELEGATE && !id.is_empty())?;
+        let call_id = call_id.filter(|id| !id.is_empty())?;
+        if let Some(opened) = pages::opened(tool, args) {
+            return Some(Delegation {
+                call_id: call_id.to_string(),
+                at_ms,
+                tasks: Vec::new(),
+                continues: None,
+                opened: Some(opened),
+            });
+        }
+        if tool != DELEGATE {
+            return None;
+        }
         let action = args["action"].as_str().unwrap_or(SPAWN);
         let continues = (action == CONTINUE).then(|| args["subagent_id"].as_str());
         let tasks = match action {
@@ -175,6 +190,7 @@ impl Delegation {
             at_ms,
             tasks,
             continues: continues.flatten().map(str::to_string),
+            opened: None,
         })
     }
 
@@ -216,6 +232,15 @@ impl Delegation {
 
     /// The item of a place that begins with this call.
     pub fn item(&self) -> Item {
+        if let Some(opened) = &self.opened {
+            return Item {
+                id: format!("p:{}", self.call_id),
+                time_ms: self.at_ms,
+                body: ItemBody::Page {
+                    page: opened.page.clone(),
+                },
+            };
+        }
         Item {
             id: format!("d:{}", self.call_id),
             time_ms: self.at_ms,

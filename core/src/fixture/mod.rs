@@ -269,6 +269,12 @@ impl FixtureBackend {
     }
 
     /// The reply in word chunks from `start_ms`, then the end of the turn.
+    /// A widget asked something. The bot answers in the chat and by writing the widget anew.
+    fn widget_asked(&mut self, world: &mut World, conversation_id: &str, text: &str, now_ms: i64) {
+        let answer = self.files.widget_asked(world, conversation_id, text);
+        self.reply(conversation_id, now_ms + THINKING_MS, &answer);
+    }
+
     fn reply(&mut self, conversation_id: &str, start_ms: i64, text: &str) {
         let said_ms = self.say(conversation_id, start_ms, text);
         let ended = Event::TurnEnded {
@@ -462,6 +468,14 @@ impl Backend for FixtureBackend {
                     return Vec::new();
                 }
                 self.reply(&conversation_id, now_ms + THINKING_MS, PROMPT_REPLY);
+                Vec::new()
+            }
+            Command::Hidden {
+                conversation_id,
+                text,
+                ..
+            } => {
+                self.widget_asked(world, &conversation_id, &text, now_ms);
                 Vec::new()
             }
             Command::CreateSession {

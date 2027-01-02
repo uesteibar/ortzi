@@ -94,6 +94,9 @@ pub(super) struct Turn {
     pub bubble: Item,
     /// The gateway started it with a note of its own: its bubble only names the reply.
     pub unsaid: bool,
+    /// A widget asked it: the gateway stores its message hidden, and the bubble only names the
+    /// reply.
+    pub hidden: bool,
     /// He sent it from this device, or steered it here.
     pub mine: bool,
     pub submission_id: String,
@@ -162,6 +165,7 @@ impl Turn {
             heard_ms: bubble.time_ms,
             bubble,
             unsaid: false,
+            hidden: false,
             mine: false,
             submission_id,
             started: false,
@@ -233,6 +237,7 @@ impl Turn {
         map::Sent {
             submission_id: self.submission_id.clone(),
             note: note.map(str::to_string),
+            hidden_after: self.hidden.then_some(self.after_row),
         }
     }
 
@@ -637,6 +642,7 @@ impl Turn {
             said.push(Part::Said(self.heard_ms, line.clone()));
         }
         items.extend(map::reply_items(after, said));
+        map::one_card_a_page(&mut items, 0);
         items
     }
 
