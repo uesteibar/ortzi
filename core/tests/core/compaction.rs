@@ -154,6 +154,9 @@ fn a_typed_compress_is_a_quiet_line_from_the_start() {
         waits_for_status(&harness, SAYS);
         let (id, command) = unanswered(&harness);
         assert_eq!(command, typed);
+        // No view that a shell got drew it as a bubble of his, not even for one frame.
+        let shown = format!("{:?}", harness.patches(CHAT));
+        assert!(!shown.contains(&format!("text: \"{typed}\"")), "{shown}");
 
         answers(&gateway);
         waits_for_the_end(&harness);
@@ -206,6 +209,8 @@ fn a_message_sent_while_the_chat_compresses_waits_for_its_end() {
     let harness = opened(&gateway, CHAT);
     send(&gateway, &harness, "/compress");
     waits_for_status(&harness, SAYS);
+    // The composer says so before he sends it.
+    assert!(harness.conversation(CHAT).composer.waits);
 
     harness
         .core

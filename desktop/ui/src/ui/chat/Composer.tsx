@@ -74,6 +74,7 @@ export function Composer({ conversationId, editing, onEdited }: Props) {
   const turn = useCore(
     (s) => !s.conversation?.request && !!(s.draft ?? s.conversation)?.composer.turnRunning,
   );
+  const takesNoSteer = useCore((s) => !!s.conversation?.composer.waits);
   const model = useCore((s) => (s.draft ?? s.conversation)?.composer.modelName);
   const effort = useCore((s) => (s.draft ?? s.conversation)?.composer.effort ?? 'high');
   // Until the core has read the settings there is nothing to show.
@@ -321,7 +322,7 @@ export function Composer({ conversationId, editing, onEdited }: Props) {
     onSend: () => void submit(),
   });
   /** Under a card nothing waits for this: the turn does. */
-  const waits = turn && !editing && slash.waits;
+  const waits = turn && !editing && (slash.waits || (has && takesNoSteer));
   const queues = turn && (files.length > 0 || waits);
 
   const stops = turn && !has && !editing;

@@ -333,7 +333,10 @@ impl Inner {
                 let conv = self.world.conv_mut(&conversation_id);
                 let items = conv.into_iter().flat_map(|conv| &mut conv.items);
                 for item in items.filter(|item| item.id == item_id) {
-                    if let ItemBody::User { text, .. } = &item.body {
+                    // `/compress` shows as its line before its answer is there.
+                    if let ItemBody::User { text, .. } | ItemBody::Ran { command: text, .. } =
+                        &item.body
+                    {
                         item.body = slash::ran(text, &answer);
                     }
                 }
@@ -520,10 +523,21 @@ impl Inner {
         let Some(conv) = self.world.conv_mut(id) else {
             return item_id;
         };
+        // `/compress` is a command from the start: never a bubble of his, not even for one frame.
+        let compresses = said
+            .is_some_and(|said| said.attached.files.is_empty() && slash::compresses(&said.text));
         if let Some(said) = said {
-            conv.push_item(item_id.clone(), now_ms, said.body(false));
+            let body = if compresses {
+                slash::ran(&said.text, "")
+            } else {
+                said.body(false)
+            };
+            conv.push_item(item_id.clone(), now_ms, body);
         }
         conv.set_status(now_ms, "Starting");
+        if let Some(doing) = conv.status.as_mut() {
+            doing.compresses = compresses;
+        }
         if said.is_some() {
             self.came(id, &item_id);
         }
@@ -1812,6 +1826,7 @@ impl OrtziCore {
                     model_name,
                     effort: world.start_effort(model_id).unwrap_or(Effort::High),
                     turn_running: false,
+                    waits: false,
                     refused: None,
                     confirm: None,
                     fallback: None,
