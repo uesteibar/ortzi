@@ -2303,6 +2303,7 @@ impl Sessions {
             }
             Signal::Complete(end) => {
                 let mut line = failed::of(&end);
+                let failed = line.is_some();
                 let Complete {
                     text,
                     status,
@@ -2369,6 +2370,13 @@ impl Sessions {
                         thread.settled_row = thread.settled_row.max(final_row.unwrap_or(0));
                         read = true;
                     }
+                }
+                // A status line that stays over a failed turn is about what comes: it counts
+                // from here, unless a turn says when it began.
+                if failed && thread.at_work().is_none() && conv.status.is_some() {
+                    let mut status = Doing::since(now_ms);
+                    status.say(WORKING);
+                    conv.status = Some(status);
                 }
             }
             Signal::Info(info) => {

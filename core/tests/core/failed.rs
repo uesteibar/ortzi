@@ -2,9 +2,10 @@
 
 use crate::support::fake_gateway::FakeGateway;
 use crate::support::scene::*;
-use crate::support::{Harness, transcript};
-use ortzi_core::ItemBody;
+use crate::support::{Harness, NOW, transcript};
+use ortzi_core::{ItemBody, ManualClock};
 use serde_json::{Value, json};
+use std::sync::Arc;
 
 const CHAT_ID: &str = "slow";
 /// What a provider says when it has no money left.
@@ -348,4 +349,42 @@ fn the_line_comes_live_on_the_device_that_has_the_chat_open() {
     );
     let came = harness.conversation(CHAT_ID).came;
     assert!(came.contains(&id_of_the_failure(&harness)), "{came:?}");
+}
+
+#[test]
+fn the_status_line_of_the_queued_message_counts_from_the_failure_not_from_the_failed_turn() {
+    let gateway = FakeGateway::start(state(CHAT_ID));
+    let clock = Arc::new(ManualClock::new(NOW));
+    let harness = connect_with(&gateway, clock.clone(), FAST);
+    harness.core.wait_online(PATIENCE).expect("online");
+    open(&harness, CHAT_ID);
+    harness
+        .core
+        .send(CHAT_ID.into(), "Go.".into(), None)
+        .unwrap();
+    let submission = gateway.called("prompt.submit")["submission_id"].clone();
+    gateway.event(Some(CHAT_ID), "message.start", json!({"turn_id": "t1"}));
+    runs_a_command(&gateway);
+    let counts_from = || {
+        let status = harness.conversation(CHAT_ID).status;
+        status.map(|status| status.started_at_ms)
+    };
+    wait_for("the turn", || counts_from() == Some(NOW));
+    harness.core.queue(CHAT_ID.into(), "Then.".into()).unwrap();
+    assert_eq!(gateway.called("prompt.submit")["queued"], true);
+    hold_the_history(&gateway);
+    clock.advance(40_000);
+
+    completes_with_error(&gateway, &submission, surface("billing"), None);
+
+    let why = "failed: Anthropic has no quota left";
+    lines(&harness, &["user: Go.", "worked: 1", why]);
+    assert_eq!(counts_from(), Some(NOW + 40_000));
+    // What happens in the chat meanwhile does not move it.
+    clock.advance(5_000);
+    harness.core.queue(CHAT_ID.into(), "Later.".into()).unwrap();
+    wait_for("both queued", || {
+        harness.conversation(CHAT_ID).queue.messages.len() == 2
+    });
+    assert_eq!(counts_from(), Some(NOW + 40_000));
 }
