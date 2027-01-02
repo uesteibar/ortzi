@@ -2,7 +2,7 @@
 // is always online and refuses little, so the test stands between it and the page.
 import type { Locator, Page } from '@playwright/test';
 import type { Connection, Push, Roster } from '../src/core/types';
-import { botRow, bots, expect, test as base } from './harness';
+import { botRow, bots, expect, runningReplyIn, test as base } from './harness';
 import { installTauri } from './tauriFake';
 
 const REASON = 'Not built yet';
@@ -104,6 +104,7 @@ async function openRunning(page: Page) {
     .getByRole('button', { name: /MER-378/ })
     .click();
   await expect(page.getByRole('group', { name: 'Queued messages' })).toBeVisible();
+  await runningReplyIn(page);
 }
 
 test('a line on the chat says that the gateway is away, and the bots stay', async ({

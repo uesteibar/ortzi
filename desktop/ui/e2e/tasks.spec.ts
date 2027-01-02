@@ -283,6 +283,11 @@ test('selecting text in the open block, and pressing Stop, leave the row as it i
 
   const tests = rows(app).nth(0);
   await toggle(tests).click();
+  // It folds in, and until it has, the row below lies over part of its place, which `boundingBox`
+  // does not tell: a press there starts the selection outside the block.
+  await block(tests).evaluate((node) =>
+    Promise.all(node.parentElement!.getAnimations().map((one) => one.finished)),
+  );
   const box = (await block(tests).boundingBox())!;
   await app.mouse.move(box.x + 12, box.y + 16);
   await app.mouse.down();

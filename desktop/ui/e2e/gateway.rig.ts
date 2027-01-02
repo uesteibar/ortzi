@@ -152,6 +152,9 @@ test('the UI reads a rig gateway and talks to it', async ({ live: page }) => {
   const reply = said(page, 'Done with the tool.');
   await expect(reply).toBeVisible(TURN);
   await turnOver(page);
+  // A reply comes in at a pace of its own, and its HTML is written again until its soft edge has
+  // gone: the box of a paragraph that is replaced meanwhile is null.
+  await expect(main(page).locator('.body span[style]')).toHaveCount(0);
   expect((await steer.boundingBox())!.y).toBeLessThan((await reply.boundingBox())!.y);
 
   // The steps that he opened are still there, over one small line.
