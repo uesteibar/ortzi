@@ -23,6 +23,7 @@ import uniffi.ortzi_core.FileKind
 import uniffi.ortzi_core.FileRef
 import uniffi.ortzi_core.Item
 import uniffi.ortzi_core.ItemBody
+import uniffi.ortzi_core.Part
 
 /**
  * "Copy message" as TalkBack offers it. The selection menu and its entry are the system's,
@@ -55,10 +56,10 @@ class OrtziCopyMessageTest : TranscriptScreen() {
         hasText(words, substring = true) and hasAnyAncestor(hasTestTag("msg_$id"))
 
     /** Does what TalkBack does with the action, and answers what the clipboard then holds. */
-    private fun copiedFrom(id: String, words: String): String {
+    private fun copiedFrom(id: String, words: String, unmerged: Boolean = true): String {
         val clipboard = rule.activity.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
         clipboard.setPrimaryClip(ClipData.newPlainText(null, ""))
-        val node = rule.onNode(within(id, words), useUnmergedTree = true).fetchSemanticsNode()
+        val node = rule.onNode(within(id, words), useUnmergedTree = unmerged).fetchSemanticsNode()
         val action = node.config.getOrNull(SemanticsActions.CustomActions).orEmpty()
             .single { it.label == "Copy message" }
         rule.runOnUiThread { assertTrue(action.action()) }
@@ -81,6 +82,19 @@ class OrtziCopyMessageTest : TranscriptScreen() {
 
         assertEquals(markdown, copiedFrom("said", "Plan"))
         assertEquals(markdown, copiedFrom("said", "cheap"))
+    }
+
+    @Test
+    fun aReplyOfATableOrOnlyFilesOffersItToo() {
+        openBotChat("civic")
+        val table = "| City | Nights |\n| --- | --- |\n| Lyon | 2 |"
+        say("table", ItemBody.Reply(table, streaming = false, to = null))
+        val file = FileRef("f", "notes.txt", "", FileKind.FILE, 12u, null, false, null)
+        say("sent", ItemBody.Reply("notes.txt", parts = listOf(Part.File(file)), streaming = false, to = null))
+
+        assertEquals(table, copiedFrom("table", "Lyon"))
+        // A chip is one thing to TalkBack, so the action is on the chip and not on its name.
+        assertEquals("notes.txt", copiedFrom("sent", "notes.txt", unmerged = false))
     }
 
     @Test

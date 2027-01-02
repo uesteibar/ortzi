@@ -515,7 +515,7 @@ private fun TableCellView(
                 MdAlign.End -> TextAlign.End
             },
             onTextLayout = marked.onLayout,
-            modifier = Modifier.fillMaxWidth().then(marked.modifier),
+            modifier = Modifier.fillMaxWidth().then(marked.modifier).offersCopyMessage(),
         )
     }
 }
