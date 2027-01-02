@@ -202,6 +202,19 @@ impl Turn {
         command && self.started && !self.unsaid && self.segments.is_empty() && self.cuts.is_empty()
     }
 
+    /// Whether this is his `/compress` with no answer yet. The gateway sends no status for it,
+    /// and drops a steer that it takes meanwhile.
+    pub fn compresses(&self) -> bool {
+        let typed = matches!(&self.bubble.body, ItemBody::User { text, files, not_sent: None, .. }
+            if slash::compresses(text) && files.is_empty());
+        typed
+            && self.ran.is_none()
+            && self.failed.is_none()
+            && !self.unsaid
+            && self.segments.is_empty()
+            && self.cuts.is_empty()
+    }
+
     /// It runs, or waits for its rows.
     pub fn live(&self) -> bool {
         !self.over
@@ -558,7 +571,10 @@ impl Turn {
     /// `asked` and `bots`: see [`map::items`]. `stored`: what the rows hold of a turn of which
     /// something did not reach this device.
     pub fn items(&self, asked: &Asked, bots: &[Bot], stored: &[Stored]) -> Vec<Item> {
-        if let (Some(answer), Some(typed)) = (&self.ran, self.words()) {
+        // A `/compress` is the quiet line from the start, so that its answer moves nothing.
+        let answer = self.ran.as_deref();
+        let answer = answer.or_else(|| self.compresses().then_some(""));
+        if let (Some(answer), Some(typed)) = (answer, self.words()) {
             return vec![Item {
                 id: self.bubble.id.clone(),
                 time_ms: self.bubble.time_ms,

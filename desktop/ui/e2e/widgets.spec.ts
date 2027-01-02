@@ -39,6 +39,8 @@ async function openShaping(app: Page) {
 
 const runs = (app: Page) => main(app).frameLocator('iframe[title="runs.html"]');
 
+test.use({ permissions: ["clipboard-read", "clipboard-write"] });
+
 test("a widget runs flush in its reply, with the theme, and follows its height", async ({
   app,
 }) => {
@@ -65,6 +67,23 @@ test("a widget runs flush in its reply, with the theme, and follows its height",
     font: expect.stringContaining("Allo"),
     foreground: "#0f0f0f",
   });
+
+  // Copy on a live widget reply takes only the bot's words, never HTML or a path; a page card has none.
+  const widgetRow = main(app)
+    .locator(".row.bot")
+    .filter({ has: app.locator('iframe[title="runs.html"]') });
+  await widgetRow.hover();
+  await widgetRow.getByRole("button", { name: "Copy message" }).click();
+  const copied = await app.evaluate(() => navigator.clipboard.readText());
+  expect(copied).toBe(
+    "Quieter than it looks: one day does most of the work.\n\nruns.html\n\nI made the dashboard mockup as a page:",
+  );
+  const pageRow = main(app)
+    .locator(".row.bot")
+    .filter({ hasText: "Dashboard mockup" });
+  await expect(
+    pageRow.getByRole("button", { name: "Copy message" }),
+  ).toHaveCount(0);
 });
 
 test("a press on its button asks the bot with no bubble, and a script alone may not", async ({

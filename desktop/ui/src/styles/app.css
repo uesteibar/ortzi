@@ -314,7 +314,14 @@ button:disabled.gplus { cursor: default; }
 .body pre code, .bubble pre code { padding: 0; background: none; font-size: inherit; }
 .at { flex: none; padding-top: 4px; color: var(--ink3); font-size: 11.5px; white-space: nowrap; opacity: 0; transition: opacity var(--t1); }
 .row.me .at { padding-top: 0; }
-.row:hover .at { opacity: 1; }
+.row:hover .at, .at:has(:focus-visible), .at:has(.done) { opacity: 1; }
+/* The time and the copy of the message. The button is higher than the time and makes no row higher. */
+span.at { display: flex; align-items: center; gap: 6px; }
+.msgcopy { width: 24px; height: 24px; margin-block: -4px; display: grid; place-items: center; border-radius: 8px; color: var(--ink3); }
+.msgcopy.done { color: var(--ink); }
+@media (hover: hover) { .msgcopy:hover { background: var(--sunk); color: var(--ink); } }
+.msgcopy .done-icon, .msgcopy.done .copy-icon { display: none; }
+.msgcopy.done .done-icon { display: block; }
 .smark { flex: none; display: inline-flex; align-items: center; gap: 4px; color: var(--ink3); font-size: 11.5px; font-weight: 480; }
 .newline { display: flex; align-items: center; gap: 12px; color: var(--ink3); font-size: calc(var(--chat-text) * .8); font-weight: 480; }
 .newline::before, .newline::after { content: ""; flex: 1; height: 1px; background: var(--line); }

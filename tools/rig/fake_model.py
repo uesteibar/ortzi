@@ -26,6 +26,11 @@ PAGES = {
 STEP = re.compile(r"\[\[(say|stream|tool|later|run|ask|pick|print|dm|echo|key|sudo|vault|page|write|background|delegate|together|fail|connect|preview)\b([^\]]*)\]\]")
 ECHO_CHARS = 1500
 STEER_LEAD = "[OUT-OF-BAND USER MESSAGE"
+# Not steps: they change how a call is answered, for a compaction of the chat.
+BIG_PROMPT = "[[big]]"
+SLOW_SUMMARY = re.compile(r"\[\[summary (\d+(?:\.\d+)?)\]\]")
+BIG_PROMPT_TOKENS = 128000
+MAX_SUMMARY_SECONDS = 60.0
 CHUNK_CHARS = 8
 MAX_STREAM_CHUNKS = 400
 MAX_DELAY_SECONDS = 5.0
@@ -60,6 +65,19 @@ def script_of(messages):
         done = sum(1 for later in messages[index + 1:] if later.get("role") == "assistant")
         return STEP.findall(text_of(message)), done
     return [], 0
+
+
+def summary_delay(messages):
+    """The seconds that the newest `[[summary N]]` of the chat asks a call without tools to take."""
+    asked = [found for message in messages for found in SLOW_SUMMARY.findall(text_of(message))]
+    return min(float(asked[-1]), MAX_SUMMARY_SECONDS) if asked else 0.0
+
+
+def prompt_tokens(messages):
+    """What a scripted call says its prompt took: a lot for the first call of a `[[big]]` prompt."""
+    prompt = next((text_of(m) for m in reversed(messages)
+                   if m.get("role") == "user" and STEER_LEAD not in text_of(m)), "")
+    return BIG_PROMPT_TOKENS if BIG_PROMPT in prompt and script_of(messages)[1] == 0 else 100
 
 
 def plan(messages):
@@ -252,7 +270,10 @@ class Handler(BaseHTTPRequestHandler):
                   "function": {"name": name, "arguments": json.dumps(args)}}
                  for index, (name, args) in enumerate(wanted)]
         finish = "tool_calls" if calls else "stop"
-        usage = {"prompt_tokens": 100, "completion_tokens": 20, "total_tokens": 120}
+        used = prompt_tokens(messages) if main else 100
+        usage = {"prompt_tokens": used, "completion_tokens": 20, "total_tokens": used + 20}
+        if not main:
+            time.sleep(summary_delay(messages))
         if not request.get("stream"):
             time.sleep(answer["delay"] * len(answer["chunks"]))
             message = {"role": "assistant", "content": "".join(answer["chunks"])}

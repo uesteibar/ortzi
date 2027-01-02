@@ -157,6 +157,20 @@ markers run in order.
 
 Example: `Work. [[tool 4 | Running the tool first.]] [[stream 20 0.3]]`
 
+Two markers are not model calls. They make a chat compress:
+
+| Marker | What it changes |
+| --- | --- |
+| `[[big]]` | The first model call of this prompt says that its prompt took 128000 tokens. |
+| `[[summary SECONDS]]` | A call without tools answers only after `SECONDS` (at most 60), as long as the marker is in what the call reads. The newest one counts. |
+
+A `/compress` summarizes the chat, so a turn before it with `[[summary 20]]` makes it run 20 s. For an
+automatic compaction, append
+`compression: {threshold_tokens: 70000, protect_last_n: 2, prepare_ahead: false}` to the bot's
+`config.yaml` and restart the rig; then eight turns with `[[print 12]]` and one with
+`[[summary 15]] [[big]] [[tool 1]]` compact between the two model calls of that last turn. Without
+`prepare_ahead: false`, 1.1.3 may summarize ahead and end the turn with no `compacting`.
+
 ## The smoke and the fixtures
 
 `tools/rig/smoke.py` prints `PASS`, `FAIL` or `SKIP` and a reason for each scenario, and writes every

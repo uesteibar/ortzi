@@ -5,6 +5,7 @@ mod bindings;
 mod bot_files;
 mod came;
 mod changes;
+mod compaction;
 mod connection;
 mod faces;
 mod failed;

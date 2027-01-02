@@ -22,7 +22,8 @@ files: Array<FileRef>,
  */
 notSent: NotSent | null, } | { "type": "reply", 
 /**
- * All that it says. A file reads as its name.
+ * All that it says, as the bot wrote it: formulas too, and a file reads as its name.
+ * Copy takes this, and `parts` is what is drawn.
  */
 markdown: string, 
 /**

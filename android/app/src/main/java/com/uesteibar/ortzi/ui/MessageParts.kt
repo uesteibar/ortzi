@@ -299,7 +299,9 @@ private fun Picture(itemId: String, file: FileRef, size: DpSize, onShow: () -> U
         key = with(LocalDensity.current) { pictureKey(image, size.width.roundToPx(), size.height.roundToPx()) },
         name = file.name,
         shape = shape,
-        modifier = place.clip(shape).clickable(onClickLabel = "Open", role = Role.Button, onClick = onShow),
+        modifier = place.clip(shape)
+            .clickable(onClickLabel = "Open", role = Role.Button, onClick = onShow)
+            .offersCopyMessage(),
         // It keeps its place, and the file can be had all the same.
         unread = {
             Box(place.clip(shape).background(OrtziColors.Sunk), contentAlignment = Alignment.Center) {
@@ -408,7 +410,7 @@ internal fun Chip(
         Modifier.semantics(mergeDescendants = true) {}
     } else {
         Modifier.clickable(onClickLabel = clickLabel, role = Role.Button, onClick = onClick)
-    }
+    }.offersCopyMessage()
     Row(modifier = modifier.clip(CHIP_SHAPE).then(ground), verticalAlignment = Alignment.CenterVertically) {
         Row(
             modifier = Modifier

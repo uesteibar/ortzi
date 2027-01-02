@@ -19,6 +19,9 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
+import uniffi.ortzi_core.Change
+import uniffi.ortzi_core.ConversationPatch
+import uniffi.ortzi_core.Item
 import uniffi.ortzi_core.ItemBody
 
 @RunWith(AndroidJUnit4::class)
@@ -39,7 +42,43 @@ class OrtziAndroid15Test : Android15Screen() {
         val conv = checkNotNull(appState().conversation)
         val peerItem = checkNotNull(conv.items.firstOrNull { it.body is ItemBody.Peer })
 
+        fun clip(): String {
+            var held = ""
+            InstrumentationRegistry.getInstrumentation().runOnMainSync {
+                held = clipboard.primaryClip?.getItemAt(0)?.text?.toString().orEmpty()
+            }
+            return held
+        }
+
+        // "Copy message" is the first entry of the selection menu and takes the whole message, not the selection
+        fun copyWholeMessage(pressed: String, words: String, shot: String) {
+            InstrumentationRegistry.getInstrumentation().runOnMainSync {
+                clipboard.setPrimaryClip(ClipData.newPlainText("clear", ""))
+            }
+            rule.onNodeWithText(pressed, substring = true, useUnmergedTree = true).performTouchInput { longClick(center) }
+            val menu = listOf("Copy message", "Copy", "Select all")
+            rule.waitUntil(5_000) { menu.all { placeOfSystemAction(it) != null } }
+            val lefts = menu.map { checkNotNull(placeOfSystemAction(it)).left }
+            assertEquals("Expected $menu from the left, at $lefts", lefts.sorted(), lefts)
+            captureShot(shot)
+            rule.pressSystemAction("Copy message")
+            rule.waitUntil(5_000) { clip().isNotEmpty() }
+            assertEquals(words, clip())
+        }
+
+        // Each of a message that the steps below leave alone
+        val marked = conv.items.firstNotNullOf { item ->
+            (item.body as? ItemBody.Reply)?.markdown?.takeIf { it.startsWith("Both research reports") }
+        }
+        assertTrue("Expected a list and code in '$marked'", "`" in marked && "\n- " in marked)
+        copyWholeMessage("Both research reports", marked, "copy-menu-reply.png")
+        val his = "Tell me here when all four are in."
+        copyWholeMessage(his, his, "copy-menu-own.png")
+
         // 1. Long press on a bot reply starts system text selection and Copy puts selected text on clipboard
+        InstrumentationRegistry.getInstrumentation().runOnMainSync {
+            clipboard.setPrimaryClip(ClipData.newPlainText("clear", ""))
+        }
         rule.onNodeWithText("Yes. I moved it to 15:00.", useUnmergedTree = true).performTouchInput {
             longClick(center)
         }
@@ -108,6 +147,28 @@ class OrtziAndroid15Test : Android15Screen() {
         rule.waitUntil(5_000) {
             rule.onAllNodes(hasTestTag("peer_body_${peerItem.id}")).fetchSemanticsNodes().isEmpty()
         }
+
+        val voiceWords = "Call the plumber on Monday"
+        InstrumentationRegistry.getInstrumentation().runOnMainSync {
+            val open = checkNotNull(appState().conversation)
+            appState().applyTestPatches(
+                listOf(
+                    ConversationPatch(
+                        conversationId = open.id,
+                        revision = open.revision + 1UL,
+                        change = Change.ItemAdded(
+                            Item(
+                                id = "voice_copy",
+                                timeMs = 1_700_000_000_000L,
+                                body = ItemBody.User(voiceWords, steer = false, voiceSeconds = 4u, files = emptyList()),
+                            ),
+                        ),
+                    ),
+                ),
+            )
+        }
+        rule.waitForIdle()
+        copyWholeMessage(voiceWords, voiceWords, "copy-menu-voice.png")
 
         // 4. Plain http/https links in a user bubble still carry LinkAnnotation.Url inside SelectionContainer
         val url = "https://example.org/selection/check"

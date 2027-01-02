@@ -281,6 +281,8 @@ pub(crate) enum Signal {
     },
     /// The model that the session holds does not answer: another one does.
     FellBack(Box<Notice>),
+    /// A compaction of the context runs, or is over.
+    Compacting(bool),
     /// The model is asked again. What was said to the turn meanwhile is stored by then.
     Stepped,
     Other,
@@ -442,6 +444,10 @@ impl Guard {
 
 /// The kind of the status that tells of a switch to a fallback model.
 const FALLBACK_STATUS: &str = "fallback";
+/// The kinds of the status of a compaction: the gateway repeats the first one while it runs, and
+/// sends the second one at its end, also after a failure.
+const COMPACTING: &str = "compacting";
+const COMPACTED: &str = "compacted";
 
 /// A switch to a fallback model, as the gateway words it: "Model fallback: <from> via <provider>
 /// could not respond (<reason>[: <detail>]); using <to> via <provider>."
@@ -571,10 +577,14 @@ impl Event {
             }
             "status.update" => {
                 let status: Status = read(&self.payload);
-                let notice = (status.kind == FALLBACK_STATUS).then(|| Notice::of(&status.text));
-                match notice.flatten() {
-                    Some(notice) => Signal::FellBack(Box::new(notice)),
-                    None => Signal::TasksStirred,
+                match status.kind.as_str() {
+                    COMPACTING => Signal::Compacting(true),
+                    COMPACTED => Signal::Compacting(false),
+                    FALLBACK_STATUS => match Notice::of(&status.text) {
+                        Some(notice) => Signal::FellBack(Box::new(notice)),
+                        None => Signal::TasksStirred,
+                    },
+                    _ => Signal::TasksStirred,
                 }
             }
             "session.info" => Signal::Info(read(&self.payload)),

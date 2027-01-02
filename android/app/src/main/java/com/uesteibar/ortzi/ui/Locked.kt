@@ -506,7 +506,7 @@ internal fun WidgetPart(itemId: String, file: FileRef, reads: UInt) {
     val runs = place in live
     if (!runs && live.size < MOST_LIVE) SideEffect { if (place !in live && live.size < MOST_LIVE) live.add(place) }
     DisposableEffect(place) { onDispose { live.remove(place) } }
-    Column(modifier = Modifier.fillMaxWidth().widthIn(max = WIDEST.dp).testTag("widget_${file.name}")) {
+    Column(modifier = Modifier.fillMaxWidth().widthIn(max = WIDEST.dp).testTag("widget_${file.name}").offersCopyMessage()) {
         val height = widgets.heightOf(place)
         if (runs) {
             LockedView(

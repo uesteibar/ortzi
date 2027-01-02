@@ -1,5 +1,5 @@
 limit: 36
-OrtziAndroid15Test.chatText_longPressSelectsAndCopies_withoutBreakingPeerToggleOrLinks  # real device: system text selection, its Copy and the clipboard
+OrtziAndroid15Test.chatText_longPressSelectsAndCopies_withoutBreakingPeerToggleOrLinks  # real device: system text selection, its Copy and "Copy message", and the clipboard
 OrtziAndroid2Test.draft_sendInOrbitMeridianCreatesWorkingFirstSessionAndBackGoesHome  # critical path: start a new session from a place
 OrtziAndroid2Test.search_queryFiltersOpensConversationShowsNewSessionRowAndBackCloses  # happy case: search and open a result
 OrtziAndroid2Test.swipeAndLongPress_archiveAnIdleSessionWithUndoAndRefuseAWorkingOne  # happy case: archive with a swipe and undo

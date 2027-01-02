@@ -630,7 +630,8 @@ pub enum ItemBody {
     },
     /// The bot's reply.
     Reply {
-        /// All that it says. A file reads as its name.
+        /// All that it says, as the bot wrote it: formulas too, and a file reads as its name.
+        /// Copy takes this, and `parts` is what is drawn.
         markdown: String,
         /// The same in its pieces, when it has files or pictures. Empty: all of it is `markdown`.
         #[uniffi(default = [])]
@@ -1025,6 +1026,9 @@ pub struct Composer {
     pub model_name: String,
     pub effort: Effort,
     pub turn_running: bool,
+    /// The running turn takes no steer: what he sends waits in the queue.
+    #[uniffi(default = false)]
+    pub waits: bool,
     /// One sentence on the last choice of a model or a level that was not taken, until his next
     /// choice or message in this conversation.
     #[uniffi(default = None)]
