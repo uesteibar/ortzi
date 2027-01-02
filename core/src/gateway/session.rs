@@ -265,6 +265,8 @@ pub struct Reported {
     /// When it was asked: the gateway knew at least what had happened by then.
     pub asked: Instant,
     pub state: Info,
+    /// Open `manage_connections` operation reported by `session.resume`, if any.
+    pub pending_connection: Option<Asked>,
 }
 
 #[derive(Default)]
@@ -281,6 +283,8 @@ struct Thread {
     subagents: Subagents,
     /// The turns that the rows do not stand for yet, oldest first.
     turns: Vec<Turn>,
+    /// The steps that the status line has shown, as long as the conversation is held.
+    watched: HashSet<String>,
     /// What this device saw of the finished turns and the rows do not say.
     kept: Kept,
     /// The submissions whose turns are over, so that late news does not bring them back.
@@ -829,6 +833,14 @@ impl Thread {
         self.subagents.follow(rows.chain(turns));
     }
 
+    /// Whether an item is the line of a turn whose steps the status line has shown.
+    fn watched_line(&self, item: &Item) -> bool {
+        let ItemBody::Worked { steps, .. } = &item.body else {
+            return false;
+        };
+        steps.iter().any(|step| self.watched.contains(&step.id))
+    }
+
     fn running(&self) -> Option<&Turn> {
         self.turns.iter().find(|t| t.live())
     }
@@ -917,6 +929,18 @@ impl Thread {
         let mut queue = std::mem::take(&mut self.queue);
         queue.update(&self.pending, held, self.busy, |id| self.known(id));
         self.queue = queue;
+    }
+
+    /// Closes the turn that waits for the message of this admission, which will not run. True
+    /// when there is one.
+    fn drop_waiting(&mut self, admission_id: &str) -> bool {
+        let admissions = &self.admissions;
+        let its = |turn: &&mut Turn| {
+            let admission = admissions.get(&turn.submission_id);
+            turn.receives() && !turn.started && admission.is_some_and(|id| id == admission_id)
+        };
+        let turn = self.turns.iter_mut().find(its);
+        turn.map(|turn| turn.over = true).is_some()
     }
 
     /// The gateway has started this input. Its turn comes before the ones that wait; one that
@@ -1155,12 +1179,23 @@ impl Sessions {
         let Some(conv) = world.conv_mut(id) else {
             return;
         };
+        // The line of what a turn did comes live where he saw the turn at work. Lines that a
+        // read of the rows brings are history.
+        let came: Vec<String> = items
+            .iter()
+            .filter(|item| conv.loaded && thread.watched_line(item))
+            .filter(|item| conv.items.iter().all(|old| old.id != item.id))
+            .map(|item| item.id.clone())
+            .collect();
         conv.items = items;
         if let Some(status) = &mut conv.status {
             let (began_ms, steps) = thread
                 .doing()
                 .unwrap_or_else(|| (status.started_at_ms, Vec::new()));
             status.started_at_ms = began_ms;
+            thread
+                .watched
+                .extend(steps.iter().map(|work| work.id().to_string()));
             status.steps = steps;
         }
         thread.commands.complete(&mut conv.tasks);
@@ -1168,6 +1203,9 @@ impl Sessions {
         conv.has_older = thread.older.is_some();
         conv.queue = thread.queue.view();
         conv.updated_ms = conv.updated_ms.max(last_ms(&conv.items).unwrap_or(0));
+        world
+            .came
+            .extend(came.into_iter().map(|line| (id.to_string(), line)));
     }
 
     /// Says, or stops saying, that the last turn of a conversation ran on another model than the
@@ -1793,16 +1831,39 @@ impl Sessions {
         let mut read = false;
         // First what the replayed events build on: the inputs, and that a turn runs. That none
         // runs is for after them, or the turn would end before its last words.
+        let pending_connection = answer.as_ref().and_then(|a| a.pending_connection.clone());
+        let resume_asked = answer.as_ref().map(|a| a.asked);
         if let Some(answer) = &answer {
             let mut before = answer.clone();
             before.state.running = before.state.running.filter(|running| *running);
+            before.pending_connection = None;
             read |= self.apply_answer(world, id, before, now_ms);
+        }
+        if let Some(pending) = pending_connection.clone() {
+            read |= self.apply_at(
+                world,
+                id,
+                Signal::Asked(Box::new(pending)),
+                resume_asked.unwrap_or_else(Instant::now),
+                now_ms,
+            );
         }
         let under_way = self.started(id);
         let mut told = false;
         for (at, signal) in events {
             told |= matches!(&signal, Signal::Info(info) if info.running.is_some());
             read |= self.apply_at(world, id, signal, at, now_ms);
+        }
+        if let Some(asked_at) = resume_asked
+            && pending_connection.is_none()
+            && let Some(thread) = self.threads.get_mut(id)
+            && thread.open.as_ref().is_some_and(Asked::is_connection)
+            && thread.asked.is_none_or(|a| a < asked_at)
+        {
+            thread.open = None;
+            if let Some(conv) = world.conv_mut(id) {
+                conv.request = None;
+            }
         }
         let taken_in = answer
             .as_ref()
@@ -1811,7 +1872,8 @@ impl Sessions {
         if let Some(taken_in) = taken_in {
             read |= self.end_the_gone(id, under_way, &taken_in.collect());
         }
-        if let Some(answer) = answer.filter(|_| !told) {
+        if let Some(mut answer) = answer.filter(|_| !told) {
+            answer.pending_connection = None;
             read |= self.apply_answer(world, id, answer, now_ms);
         }
         read
@@ -1834,7 +1896,11 @@ impl Sessions {
         answer: Reported,
         now_ms: i64,
     ) -> bool {
-        let Reported { asked, mut state } = answer;
+        let Reported {
+            asked,
+            mut state,
+            pending_connection,
+        } = answer;
         let thread = self.threads.entry(id.to_string()).or_default();
         thread.hold(asked, &state);
         if let Some(thread) = self.threads.get(id) {
@@ -1860,7 +1926,10 @@ impl Sessions {
             thread.is_some_and(|thread| std::mem::replace(&mut thread.replays, replays))
         };
         let before = replays(self, true);
-        let read = self.apply_at(world, id, Signal::Info(state), asked, now_ms);
+        let mut read = self.apply_at(world, id, Signal::Info(state), asked, now_ms);
+        if let Some(pending) = pending_connection {
+            read |= self.apply_at(world, id, Signal::Asked(Box::new(pending)), asked, now_ms);
+        }
         replays(self, before);
         read
     }
@@ -2138,6 +2207,7 @@ impl Sessions {
         let mut read = false;
         let mut guard = None;
         let mut failed_live = false;
+        let mut connection_receipts: Vec<String> = Vec::new();
         match signal {
             Signal::TurnStarted {
                 admission_id,
@@ -2259,15 +2329,85 @@ impl Sessions {
                 conv.subagents_run = thread.subagents.run();
             }
             Signal::Asked(asked) => {
-                // The card that is there stays: he may be typing into it. The listing that this
-                // signal asks for brings the next one when it goes.
-                let other = |open: &Asked| open.id != asked.id;
-                if conv.request.is_none() || !thread.open.as_ref().is_some_and(other) {
-                    let before = conv.request.as_ref();
-                    if let Some(card) = asked.card(&bot_name, &thread.settled, before, now_ms) {
-                        conv.request = Some(card);
-                        thread.open = Some(*asked);
+                // For a connection operation we already hold, ignore snapshots whose `seq` is not
+                // higher, and otherwise merge so local attempt/receipt state is kept.
+                let same_connection = thread
+                    .open
+                    .as_ref()
+                    .is_some_and(|open| open.id == asked.id && open.is_connection())
+                    && asked.is_connection();
+                if same_connection {
+                    if let (Some(current), Some(incoming)) = (
+                        thread.open.as_mut().and_then(Asked::connection_mut),
+                        asked.connection(),
+                    ) && incoming.seq > current.seq
+                    {
+                        let snap = super::asked::ConnectionSnapshot {
+                            op_id: incoming.op_id.clone(),
+                            seq: incoming.seq,
+                            targets: Some(incoming.targets.clone()),
+                            display: incoming.display.then_some(Value::Bool(true)),
+                            settled: Some(false),
+                            settled_by: None,
+                        };
+                        connection_receipts.extend(current.apply_update(snap));
+                        conv.request = current.card(&bot_name, conv.request.as_ref(), now_ms);
                         thread.asked = Some(Instant::now());
+                    }
+                } else {
+                    // The card that is there stays: he may be typing into it. The listing that this
+                    // signal asks for brings the next one when it goes.
+                    let other = |open: &Asked| open.id != asked.id;
+                    if conv.request.is_none() || !thread.open.as_ref().is_some_and(other) {
+                        let before = conv.request.as_ref();
+                        if let Some(card) = asked.card(&bot_name, &thread.settled, before, now_ms) {
+                            conv.request = Some(card);
+                            thread.open = Some(*asked);
+                            thread.asked = Some(Instant::now());
+                        }
+                    }
+                }
+            }
+            Signal::ConnectionUpdate(update) => {
+                if !update.op_id.is_empty() && !thread.settled.contains(&update.op_id) {
+                    let settled = update.settled == Some(true);
+                    let matches_open = thread
+                        .open
+                        .as_ref()
+                        .is_some_and(|open| open.id == update.op_id && open.is_connection());
+                    if matches_open {
+                        let receipts = thread
+                            .open
+                            .as_mut()
+                            .and_then(Asked::connection_mut)
+                            .map(|op| op.apply_update(*update.clone()))
+                            .unwrap_or_default();
+                        connection_receipts.extend(receipts);
+                        let next_card = if settled {
+                            thread.settled.insert(update.op_id.clone());
+                            thread.open = None;
+                            None
+                        } else {
+                            let before = conv.request.as_ref();
+                            thread.open.as_ref().and_then(|open| {
+                                open.card(&bot_name, &thread.settled, before, now_ms)
+                            })
+                        };
+                        let receives = thread.receiving().is_some();
+                        conv.request = next_card;
+                        if conv.request.is_none() && receives {
+                            conv.set_status(now_ms, WORKING);
+                        }
+                        thread.asked = Some(Instant::now());
+                    } else if settled {
+                        thread.settled.insert(update.op_id);
+                    } else if conv.request.is_none() {
+                        let asked = Asked::by_connection(*update);
+                        if let Some(card) = asked.card(&bot_name, &thread.settled, None, now_ms) {
+                            conv.request = Some(card);
+                            thread.open = Some(asked);
+                            thread.asked = Some(Instant::now());
+                        }
                     }
                 }
             }
@@ -2280,7 +2420,12 @@ impl Sessions {
                 thread.asked = Some(Instant::now());
             }
             Signal::Complete(end) => {
+                if thread.open.as_ref().is_some_and(Asked::is_connection) {
+                    conv.request = None;
+                    thread.open = None;
+                }
                 let mut line = failed::of(&end);
+                let failed = line.is_some();
                 let Complete {
                     text,
                     status,
@@ -2348,6 +2493,19 @@ impl Sessions {
                         read = true;
                     }
                 }
+                // A status line that stays over a failed turn is about what comes: it counts
+                // from here, unless a turn says when it began.
+                if failed && thread.at_work().is_none() && conv.status.is_some() {
+                    let mut status = Doing::since(now_ms);
+                    status.say(WORKING);
+                    conv.status = Some(status);
+                }
+            }
+            Signal::Unrun { admission_id } => {
+                let dropped = admission_id.is_some_and(|id| thread.drop_waiting(&id));
+                if dropped && !thread.busy && !thread.goes_on() && !settling {
+                    conv.status = None;
+                }
             }
             Signal::Info(info) => {
                 let running = info.running;
@@ -2398,6 +2556,21 @@ impl Sessions {
         // He stopped it: nothing that still arrives for it brings the status line back.
         if thread.receiving().is_some_and(|turn| turn.stopped) {
             conv.status = None;
+        }
+        // Any receipts emitted by `connection.update` take their place in the live turn, or in
+        // `kept` when the chat was opened mid-turn without a local live turn.
+        for text in connection_receipts {
+            let item_id = world.mint("i");
+            let receipt = Item {
+                id: item_id.clone(),
+                time_ms: now_ms,
+                body: ItemBody::Receipt { text },
+            };
+            if !thread.split_reply(receipt.clone()) {
+                let after = thread.newest_held();
+                thread.kept.keep_receipt(after, receipt);
+            }
+            world.came.push((id.to_string(), item_id));
         }
         // The guard on a pick that waited for a turn to end comes by itself.
         if let Some(guarded) = guard {
@@ -2462,7 +2635,11 @@ impl Sessions {
         if next.is_some() {
             thread.open = open;
         }
-        let receives = thread.split_reply(receipt);
+        let receives = thread.split_reply(receipt.clone());
+        if !receives {
+            let after = thread.newest_held();
+            thread.kept.keep_receipt(after, receipt);
+        }
         if let Some(conv) = world.conv_mut(id) {
             if next.is_some() {
                 conv.status = None;
@@ -2484,6 +2661,110 @@ impl Sessions {
         thread.settled.remove(request_id);
         for turn in &mut thread.turns {
             turn.uncut(receipt);
+        }
+        thread.kept.forget_receipt(receipt);
+        self.compose(world, id);
+    }
+
+    /// Marks the target of an open connection card as optimistically connecting, returning
+    /// `(op_id, target_name)`.
+    pub fn approve_connection(&mut self, id: &str, request_id: &str) -> Option<(String, String)> {
+        let (op_id, target_name) = request_id.split_once('/')?;
+        let thread = self.threads.get_mut(id)?;
+        let op = thread
+            .open
+            .as_mut()
+            .filter(|open| open.id == op_id)
+            .and_then(Asked::connection_mut)?;
+        op.mark_connecting(target_name);
+        thread.asked = Some(Instant::now());
+        Some((op_id.to_string(), target_name.to_string()))
+    }
+
+    /// Marks the target of an open connection card as optimistically skipped, places its receipt,
+    /// and advances to the next unresolved row if any. Returns `(op_id, target_name)`.
+    pub fn skip_connection(
+        &mut self,
+        world: &mut World,
+        id: &str,
+        request_id: &str,
+        receipt: Item,
+    ) -> Option<(String, String)> {
+        let (op_id, target_name) = request_id.split_once('/')?;
+        let now_ms = receipt.time_ms;
+        let thread = self.threads.entry(id.to_string()).or_default();
+        if let Some(op) = thread
+            .open
+            .as_mut()
+            .filter(|open| open.id == op_id)
+            .and_then(Asked::connection_mut)
+        {
+            op.mark_skipped(target_name);
+        }
+        thread.asked = Some(Instant::now());
+        let bot_name = world.bot_name(id);
+        let next = thread
+            .open
+            .as_ref()
+            .and_then(|open| open.card(&bot_name, &thread.settled, None, now_ms));
+        let receives = thread.split_reply(receipt.clone());
+        if !receives {
+            let after = thread.newest_held();
+            thread.kept.keep_receipt(after, receipt);
+        }
+        if let Some(conv) = world.conv_mut(id) {
+            if next.is_some() {
+                conv.status = None;
+                conv.request = next;
+            } else if receives {
+                conv.set_status(now_ms, WORKING);
+            }
+        }
+        self.compose(world, id);
+        Some((op_id.to_string(), target_name.to_string()))
+    }
+
+    /// A `connection.respond` RPC failed to reach the gateway: restore the card from the last
+    /// snapshot and undo any optimistic skip receipt.
+    pub fn connection_answer_failed(
+        &mut self,
+        world: &mut World,
+        id: &str,
+        op_id: &str,
+        target_name: &str,
+        receipt: Option<&str>,
+        now_ms: i64,
+    ) {
+        let bot_name = world.bot_name(id);
+        let Some(thread) = self.threads.get_mut(id) else {
+            return;
+        };
+        if let Some(op) = thread
+            .open
+            .as_mut()
+            .filter(|open| open.id == op_id)
+            .and_then(Asked::connection_mut)
+        {
+            if receipt.is_some() {
+                op.unmark_skipped(target_name);
+            } else {
+                op.unmark_connecting(target_name);
+            }
+        }
+        if let Some(receipt) = receipt {
+            for turn in &mut thread.turns {
+                turn.uncut(receipt);
+            }
+            thread.kept.forget_receipt(receipt);
+        }
+        let card = thread
+            .open
+            .as_ref()
+            .and_then(|open| open.card(&bot_name, &thread.settled, None, now_ms));
+        if let Some(conv) = world.conv_mut(id)
+            && card.is_some()
+        {
+            conv.request = card;
         }
         self.compose(world, id);
     }
@@ -2739,7 +3020,7 @@ impl Sessions {
         if change.picks() {
             thread.answered = thread.answered.max(Some(answered));
             thread.refused |= !done;
-            if let Some(Reported { asked, state }) = &read {
+            if let Some(Reported { asked, state, .. }) = &read {
                 thread.hold(*asked, state);
             }
             // During a turn the gateway still names what runs now, and the choice is sent again
@@ -2749,7 +3030,7 @@ impl Sessions {
                     .as_ref()
                     .is_some_and(|read| read.state.running != Some(true));
             // What was heard since it was asked for is newer.
-            if let Some(Reported { asked, state }) =
+            if let Some(Reported { asked, state, .. }) =
                 read.filter(|read| thread.told.is_none_or(|told| told <= read.asked))
             {
                 thread.hear(
@@ -3024,7 +3305,12 @@ impl Sessions {
 
             let busy = BUSY.contains(&status) && !listing.held.contains(&id);
             // What was asked while the listing was read does not go away.
-            if thread.asked.is_none_or(|asked| asked < listing.started) {
+            // A connection card runs under `status == "working"`, not `"waiting"`, so keep an
+            // open connection operation while the session is still busy.
+            let keep_connection = busy
+                && thread.open.as_ref().is_some_and(Asked::is_connection)
+                && !listing.asked.contains_key(&id);
+            if !keep_connection && thread.asked.is_none_or(|asked| asked < listing.started) {
                 let before = conv.request.take();
                 let shown = thread.open.take();
                 let bot = world.bots.iter().find(|b| b.id == conv.bot_id);

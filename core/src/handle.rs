@@ -464,6 +464,25 @@ impl Inner {
                     conv.tasks.retain(|task| task.id != task_id);
                 }
             }
+            Event::ConnectionChanged {
+                conversation_id,
+                request,
+                receipt,
+            } => {
+                let item_id = receipt.as_ref().map(|_| self.world.mint("i"));
+                if let Some(conv) = self.world.conv_mut(&conversation_id) {
+                    conv.request = request;
+                    if let (Some(item_id), Some(text)) = (&item_id, receipt) {
+                        conv.push_item(item_id.clone(), now_ms, ItemBody::Receipt { text });
+                    }
+                    if conv.request.is_none() && conv.status.is_none() {
+                        conv.set_status(now_ms, "Continuing");
+                    }
+                }
+                if let Some(item_id) = item_id {
+                    self.came(&conversation_id, &item_id);
+                }
+            }
         }
     }
 
@@ -2105,6 +2124,77 @@ impl OrtziCore {
         })
     }
 
+    /// Answers a connection card with its field values (empty for a no-field approval).
+    /// Neither an error nor any view model ever repeats a value.
+    pub fn answer_connection(
+        &self,
+        conversation_id: String,
+        request_id: String,
+        values: HashMap<String, String>,
+    ) -> Result<(), OrtziError> {
+        self.run(|inner, now_ms| {
+            let conv = inner
+                .world
+                .conv(&conversation_id)
+                .ok_or_else(|| not_found(&conversation_id))?;
+            if conv.archived {
+                return Err(refused("Restore it first"));
+            }
+            inner.backend.accepts(&inner.world, conv)?;
+            let Some(Request::Connection {
+                id, fields, phase, ..
+            }) = conv.request.as_ref().filter(|r| r.id() == request_id)
+            else {
+                return Err(not_found(&request_id));
+            };
+            if *phase == crate::view::ConnectionPhase::Connecting {
+                return Err(refused("Already connecting"));
+            }
+            for field in fields {
+                if field.required
+                    && values
+                        .get(&field.name)
+                        .is_none_or(|value| value.trim().is_empty())
+                {
+                    return Err(refused("A required value is missing"));
+                }
+            }
+            let secrets: HashMap<String, Secret> = fields
+                .iter()
+                .filter_map(|field| {
+                    let value = values.get(&field.name)?;
+                    (!value.is_empty()).then(|| (field.name.clone(), Secret::new(value.clone())))
+                })
+                .collect();
+            let _ = id;
+            let conv = live(&mut inner.world, &conversation_id)?;
+            if let Some(Request::Connection {
+                detail,
+                fields,
+                action,
+                phase,
+                ..
+            }) = &mut conv.request
+            {
+                *phase = crate::view::ConnectionPhase::Connecting;
+                *detail = "Connecting…".to_string();
+                fields.clear();
+                action.clear();
+            }
+            inner.publish(now_ms);
+            inner.command(
+                Command::AnswerConnection {
+                    conversation_id,
+                    request_id,
+                    values: secrets,
+                    skip: false,
+                },
+                now_ms,
+            );
+            Ok(())
+        })
+    }
+
     /// Folds the open card to its title, or opens it again. A fold lasts as long as its card, and
     /// no longer than the app runs.
     pub fn fold_request(
@@ -2129,13 +2219,43 @@ impl OrtziCore {
         })
     }
 
-    /// Goes on without what a request for a secret or a login asks for.
+    /// Goes on without what a secret, login or connection card asks for.
     pub fn skip_request(
         &self,
         conversation_id: String,
         request_id: String,
     ) -> Result<(), OrtziError> {
         self.run(|inner, now_ms| {
+            let is_connection = inner
+                .world
+                .conv(&conversation_id)
+                .and_then(|c| c.request.as_ref())
+                .is_some_and(|r| matches!(r, Request::Connection { .. }) && r.id() == request_id);
+            if is_connection {
+                let receipt = |request: &Request| match request {
+                    Request::Connection { id, step, .. } => {
+                        if step.is_some()
+                            && let Some((_, name)) = id.split_once('/')
+                        {
+                            Some(format!("Skipped {name}"))
+                        } else {
+                            Some("Skipped".to_string())
+                        }
+                    }
+                    _ => None,
+                };
+                inner.settle(&conversation_id, &request_id, receipt, now_ms)?;
+                inner.command(
+                    Command::AnswerConnection {
+                        conversation_id,
+                        request_id,
+                        values: HashMap::new(),
+                        skip: true,
+                    },
+                    now_ms,
+                );
+                return Ok(());
+            }
             let receipt = |request: &Request| {
                 let skips = matches!(request, Request::Secret { .. } | Request::Login { .. });
                 skips.then_some("Skipped")

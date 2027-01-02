@@ -523,6 +523,48 @@ impl Backend for GatewayBackend {
             } => {
                 self.answer(world, conversation_id, request_id, Answer::Value(value));
             }
+            Command::AnswerConnection {
+                conversation_id,
+                request_id,
+                values,
+                skip,
+            } => {
+                if skip {
+                    let Some(receipt) = world
+                        .conv(&conversation_id)
+                        .and_then(|c| c.items.last().cloned())
+                    else {
+                        return Vec::new();
+                    };
+                    let receipt_id = receipt.id.clone();
+                    if let Some((op_id, target_name)) = lock(&self.sessions).skip_connection(
+                        world,
+                        &conversation_id,
+                        &request_id,
+                        receipt,
+                    ) {
+                        let _ = self.orders.send(Order::RespondConnection {
+                            conversation_id,
+                            op_id,
+                            target_name,
+                            status: "skipped",
+                            values: std::collections::HashMap::new(),
+                            receipt_id: Some(receipt_id),
+                        });
+                    }
+                } else if let Some((op_id, target_name)) =
+                    lock(&self.sessions).approve_connection(&conversation_id, &request_id)
+                {
+                    let _ = self.orders.send(Order::RespondConnection {
+                        conversation_id,
+                        op_id,
+                        target_name,
+                        status: "approved",
+                        values,
+                        receipt_id: None,
+                    });
+                }
+            }
             Command::ShowPicture {
                 conversation_id,
                 file_id,

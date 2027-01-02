@@ -517,6 +517,9 @@ impl Mark {
     }
 }
 
+/// When the failure was heard, and its line.
+type Failure = (i64, ItemBody);
+
 /// What this device knows about finished turns beside their rows.
 #[derive(Default)]
 pub(crate) struct Kept {
@@ -528,6 +531,9 @@ pub(crate) struct Kept {
     /// The row that a turn began with → its steps as they were seen. Only that says how long they
     /// took and which failed.
     steps: HashMap<i64, Vec<Work>>,
+    /// The row that a failed turn ended on → its line and when it was heard, where no row of the
+    /// turn records the failure: a chat that is too long for the model gets none.
+    failed: HashMap<i64, Failure>,
     /// In row order.
     marks: Vec<Mark>,
     /// What the files that were sent from here show, by the key that a stored copy of the
@@ -569,6 +575,20 @@ impl Kept {
         self.mark(after_row, usize::MAX, Some(turn.sent()), items);
     }
 
+    /// Keeps a receipt that came when no live turn was being received here (e.g. a chat opened
+    /// mid-turn via `session.resume`).
+    pub fn keep_receipt(&mut self, after_row: i64, receipt: Item) {
+        self.mark(after_row, usize::MAX, None, vec![receipt]);
+    }
+
+    /// Drops a receipt kept by `keep_receipt` if its answer failed to reach the gateway.
+    pub fn forget_receipt(&mut self, item_id: &str) {
+        self.marks.retain_mut(|mark| {
+            mark.items.retain(|item| item.id != item_id);
+            !mark.items.is_empty()
+        });
+    }
+
     /// The transcript was read anew: what is about rows that are no longer in it goes. A command's
     /// line that stood after `last`, the newest row until now, stands after the newest one:
     /// `/compress` writes the rows anew under its own line.
@@ -579,6 +599,7 @@ impl Kept {
         self.names.retain(|row, _| there(row));
         self.answered.retain(|row, _| there(row));
         self.steps.retain(|row, _| there(row));
+        self.failed.retain(|row, _| there(row));
         let end = rows.keys().next_back().copied().unwrap_or(0);
         // A mark after no row at all stood in a transcript that had none yet.
         self.marks.retain_mut(|mark| {
@@ -719,7 +740,43 @@ impl Kept {
                 self.mark(after, called, None, vec![cut.item.clone()]);
             }
         }
+
+        if let Some(line) = &turn.failed {
+            // Up to the next message that is no steer of it: what follows is of another turn.
+            let steered = |id: &i64, row: &Row| {
+                row.display_kind.as_deref() == Some(STEER) || self.names.contains_key(id)
+            };
+            let rows_of_it = of_turn
+                .iter()
+                .take_while(|(id, row)| row.role != USER || steered(id, row));
+            let noted = |(_, row): &(i64, &Row)| row.display_kind.as_deref() == Some(FAILED_TURN);
+            if !rows_of_it.clone().any(noted) {
+                let end = rows_of_it.last().map_or(own, |(id, _)| *id);
+                self.failed.insert(end, (turn.heard_ms, line.clone()));
+            }
+        }
     }
+}
+
+/// Puts the line of a failure into the reply that it ends. `failure`: the row that it follows,
+/// when it was, and the line. `after`: what a reply that it opens follows.
+fn say_failure(
+    failure: Option<(i64, &Failure)>,
+    turn: &mut Current,
+    reply: &mut Option<(String, i64, Option<String>)>,
+    parts: &mut Vec<Part>,
+    after: Option<&str>,
+    answering: &mut Option<String>,
+) {
+    let Some((row_id, (time_ms, line))) = failure else {
+        return;
+    };
+    turn.last_ms = turn.last_ms.max(Some(*time_ms));
+    reply.get_or_insert_with(|| {
+        let after = after.map_or_else(|| format!("r{row_id}"), str::to_string);
+        (after, *time_ms, answering.take())
+    });
+    parts.push(Part::Said(*time_ms, line.clone()));
 }
 
 /// The items of the stored rows, in row order, and whom this bot has asked where they end. The
@@ -804,6 +861,8 @@ pub(crate) fn items(
     let mut called: &[Delegation] = &[];
     // What the bot did after it.
     let mut did: &[Work] = &[];
+    // The failure that the row before ended in, and that row.
+    let mut unrecorded: Option<(i64, &Failure)> = None;
     for (row_id, row) in rows {
         turn.did(std::mem::replace(&mut did, &row.steps));
         let mut passed = 0;
@@ -811,6 +870,19 @@ pub(crate) fn items(
             let above = mark.after_calls.clamp(passed, called.len());
             parts.extend(called[passed..above].iter().map(Part::Called));
             passed = above;
+            // A message that no row holds comes after the failure: its line is said first.
+            if mark.unstored.is_some() {
+                let failure = unrecorded.take();
+                let after = last_user.as_deref();
+                say_failure(
+                    failure,
+                    &mut turn,
+                    &mut reply,
+                    &mut parts,
+                    after,
+                    &mut answering,
+                );
+            }
             close(&mut parts, &mut reply, &mut items);
             if mark.is_turn() {
                 turn.next(Current::before(&Before::default()), &mut items);
@@ -818,6 +890,18 @@ pub(crate) fn items(
             items.extend(mark.items.iter().cloned());
             last_user = after(mark);
         }
+        let recorded = row.display_kind.as_deref() == Some(FAILED_TURN);
+        let failure = unrecorded.take().filter(|_| !recorded);
+        let above = last_user.as_deref();
+        say_failure(
+            failure,
+            &mut turn,
+            &mut reply,
+            &mut parts,
+            above,
+            &mut answering,
+        );
+        unrecorded = kept.failed.get(row_id).map(|failure| (*row_id, failure));
         let held = std::mem::replace(&mut called, &row.called);
         // Two pages can both hold a call between them.
         let new = |call: &&Delegation| held.iter().all(|held| held.call_id != call.call_id);
@@ -933,13 +1017,18 @@ pub(crate) fn items(
                 if let Some((about, error)) =
                     about.and_then(|about| Some((about, about.error.as_deref()?)))
                 {
-                    turn.last_ms = turn.last_ms.max(row.timestamp.map(millis));
-                    reply.get_or_insert_with(|| {
-                        let after = last_user.clone().unwrap_or_else(|| format!("r{row_id}"));
-                        (after, time_ms, answering.take())
-                    });
                     let line = failed::line(about.error_surface.as_ref(), None, error);
-                    parts.push(Part::Said(time_ms, line));
+                    let failure = (time_ms, line);
+                    let failure = Some((*row_id, &failure));
+                    let above = last_user.as_deref();
+                    say_failure(
+                        failure,
+                        &mut turn,
+                        &mut reply,
+                        &mut parts,
+                        above,
+                        &mut answering,
+                    );
                 }
             }
             _ => {}
@@ -951,12 +1040,34 @@ pub(crate) fn items(
         let above = mark.after_calls.clamp(passed, called.len());
         parts.extend(called[passed..above].iter().map(Part::Called));
         passed = above;
+        if mark.unstored.is_some() {
+            let failure = unrecorded.take();
+            let after = last_user.as_deref();
+            say_failure(
+                failure,
+                &mut turn,
+                &mut reply,
+                &mut parts,
+                after,
+                &mut answering,
+            );
+        }
         close(&mut parts, &mut reply, &mut items);
         if mark.is_turn() {
             turn.next(Current::before(&Before::default()), &mut items);
         }
         items.extend(mark.items.iter().cloned());
+        last_user = after(mark);
     }
+    let above = last_user.as_deref();
+    say_failure(
+        unrecorded,
+        &mut turn,
+        &mut reply,
+        &mut parts,
+        above,
+        &mut answering,
+    );
     parts.extend(called[passed..].iter().map(Part::Called));
     close(&mut parts, &mut reply, &mut items);
     if !turn.runs {

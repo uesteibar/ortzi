@@ -2,6 +2,7 @@
 //! either with the events it hands back or, later, through `OrtziCore::update`.
 //! The core owns every rule: what a send means, where a steer splits, what the queue does.
 
+use std::collections::HashMap;
 use std::sync::Arc;
 
 use serde::de::Error;
@@ -17,8 +18,8 @@ use crate::slash::Scope;
 use crate::state::{Conv, World};
 use crate::steps::Work;
 use crate::view::{
-    Approval, ApprovalDecision, Attachment, Effort, FileRef, ItemBody, PlaceRef, SubagentState,
-    Task, VoiceNote,
+    Approval, ApprovalDecision, Attachment, Effort, FileRef, ItemBody, PlaceRef, Request,
+    SubagentState, Task, VoiceNote,
 };
 
 /// What he typed into a masked field. It goes to the gateway and nowhere else: it has no text form
@@ -180,6 +181,14 @@ pub(crate) enum Command {
         request_id: String,
         value: Secret,
     },
+    /// Answers a connection card: `values` holds the env entries (empty for a no-field step).
+    /// When `skip` is true, skips this row.
+    AnswerConnection {
+        conversation_id: String,
+        request_id: String,
+        values: HashMap<String, Secret>,
+        skip: bool,
+    },
     /// A message was added to the queue.
     Queue {
         conversation_id: String,
@@ -310,6 +319,12 @@ pub(crate) enum Event {
     TaskEnded {
         conversation_id: String,
         task_id: String,
+    },
+    /// A connection card updated or settled (used by the fixture backend's timed steps).
+    ConnectionChanged {
+        conversation_id: String,
+        request: Option<Request>,
+        receipt: Option<String>,
     },
 }
 

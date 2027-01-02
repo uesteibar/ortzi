@@ -82,6 +82,7 @@ import com.uesteibar.ortzi.theme.OrtziRadii
 import com.uesteibar.ortzi.theme.OrtziWeights
 import kotlinx.coroutines.delay
 import uniffi.ortzi_core.ApprovalDecision
+import uniffi.ortzi_core.ConnectionPhase
 import uniffi.ortzi_core.Mark
 import uniffi.ortzi_core.Request
 import uniffi.ortzi_core.SecretKind
@@ -111,6 +112,7 @@ internal val Request.id: String
         is Request.Question -> id
         is Request.Secret -> id
         is Request.Login -> id
+        is Request.Connection -> id
         is Request.Unsupported -> id
     }
 
@@ -120,6 +122,7 @@ private val Request.title: String
         is Request.Question -> title
         is Request.Secret -> title
         is Request.Login -> title
+        is Request.Connection -> title
         is Request.Unsupported -> title
     }
 
@@ -129,6 +132,7 @@ private val Request.sinceMs: Long
         is Request.Question -> sinceMs
         is Request.Secret -> sinceMs
         is Request.Login -> sinceMs
+        is Request.Connection -> sinceMs
         is Request.Unsupported -> sinceMs
     }
 
@@ -181,6 +185,7 @@ internal fun RequestCard(
                             is Request.Question -> Question(state, conversationId, request, typed)
                             is Request.Secret -> SecretFields(state, conversationId, request, typed, cursor)
                             is Request.Login -> LoginFields(state, conversationId, request, typed, cursor)
+                            is Request.Connection -> ConnectionFields(state, conversationId, request, typed, cursor)
                             is Request.Unsupported -> Paper {
                                 Reading(words = "Ortzi cannot show this request. Answer it in the official app.")
                             }
@@ -212,6 +217,8 @@ private class Typed {
     var value by mutableStateOf("")
     var name by mutableStateOf("")
     var password by mutableStateOf("")
+    var connectionAttempt by mutableStateOf(-1)
+    var connectionValues by mutableStateOf<Map<String, String>>(emptyMap())
 }
 
 /** What a fold hides. It is gone then: no field of it can have the cursor. */
@@ -237,7 +244,11 @@ private fun Header(request: Request, folded: Boolean, onToggle: () -> Unit) {
         }
     }
     val waited = Formatting.formatWaiting(request.sinceMs, nowMs)
-    val step = (request as? Request.Question)?.step
+    val step = when (request) {
+        is Request.Question -> request.step
+        is Request.Connection -> request.step
+        else -> null
+    }
     val turn by animateFloatAsState(
         targetValue = if (folded) 180f else 0f,
         animationSpec = tween(OrtziMotion.CHANGE_MS, easing = OrtziMotion.Out),
@@ -531,6 +542,188 @@ private fun Skip(state: OrtziState, conversationId: String, requestId: String) =
     QuietButton(label = "Skip", onClick = { state.skipRequest(conversationId, requestId) })
 
 /**
+ * A tool server on the gateway that asks for a key, settings, or approval. Secret values live
+ * only in this field state until submitted — never in drafts, saved state, or logs.
+ */
+@Composable
+private fun ConnectionFields(
+    state: OrtziState,
+    conversationId: String,
+    request: Request.Connection,
+    typed: Typed,
+    cursor: Cursor,
+) {
+    val attempt = request.attempt.toInt()
+    if (request.phase != ConnectionPhase.CONNECTING && typed.connectionAttempt != attempt) {
+        typed.connectionAttempt = attempt
+        typed.connectionValues = request.fields.associate { f ->
+            f.name to if (f.secret) "" else f.default
+        }
+    }
+
+    if (request.target.isNotEmpty() || request.detail.isNotBlank()) {
+        Paper {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 14.dp, vertical = 12.dp),
+                verticalArrangement = Arrangement.spacedBy(5.dp),
+            ) {
+                if (request.target.isNotEmpty()) {
+                    Text(
+                        text = request.target,
+                        fontFamily = FontFamily.Monospace,
+                        fontSize = 13.5.sp,
+                        lineHeight = 19.sp,
+                        color = OrtziColors.Ink,
+                    )
+                }
+                if (request.phase == ConnectionPhase.CONNECTING) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        WorkingSpinner(
+                            modifier = Modifier.testTag("connection_spinner"),
+                            size = 12.dp,
+                            trackColor = OrtziColors.Ink4,
+                            indicatorColor = OrtziColors.Ink2,
+                            turnMs = 900,
+                            label = null,
+                        )
+                        Text(
+                            text = request.detail,
+                            fontSize = 14.sp,
+                            lineHeight = 19.sp,
+                            color = OrtziColors.Ink3,
+                        )
+                    }
+                } else if (request.detail.isNotBlank()) {
+                    Text(
+                        text = request.detail,
+                        fontSize = 14.sp,
+                        lineHeight = 19.sp,
+                        color = if (request.phase == ConnectionPhase.FAILED) OrtziColors.Bad else OrtziColors.Ink2,
+                    )
+                }
+            }
+        }
+    }
+
+    if (request.phase == ConnectionPhase.CONNECTING) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(top = 6.dp),
+            horizontalArrangement = Arrangement.End,
+        ) {
+            Skip(state, conversationId, request.id)
+        }
+        return
+    }
+
+    if (request.fields.isEmpty()) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(top = 8.dp),
+        ) {
+            PrimaryButton(
+                label = request.action,
+                onClick = { state.answerConnection(conversationId, request.id, emptyMap()) },
+            )
+            Spacer(Modifier.weight(1f))
+            Skip(state, conversationId, request.id)
+        }
+        return
+    }
+
+    val ready = request.fields.all { f ->
+        !f.required || typed.connectionValues[f.name].orEmpty().isNotBlank()
+    }
+    val submit = {
+        if (ready) {
+            val payload = request.fields.mapNotNull { f ->
+                val v = typed.connectionValues[f.name].orEmpty()
+                if (v.isNotEmpty()) f.name to v else null
+            }.toMap()
+            state.answerConnection(conversationId, request.id, payload)
+        }
+    }
+    val oneSecret = request.fields.size == 1 && request.fields[0].secret
+
+    if (oneSecret) {
+        val f = request.fields[0]
+        Spacer(Modifier.height(PartGap))
+        CardField(
+            value = typed.connectionValues[f.name].orEmpty(),
+            onValueChange = { typed.connectionValues = typed.connectionValues + (f.name to it) },
+            label = f.name,
+            tag = "connection_input_${f.name}",
+            masked = true,
+            cursor = cursor,
+            sendEnabled = ready,
+            onSend = submit,
+        )
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            modifier = Modifier.padding(start = 4.dp, top = 6.dp),
+        ) {
+            Text(
+                text = KEY_NOTE,
+                fontSize = 12.5.sp,
+                lineHeight = 17.sp,
+                color = OrtziColors.Ink3,
+                modifier = Modifier.weight(1f),
+            )
+            Skip(state, conversationId, request.id)
+        }
+    } else {
+        request.fields.forEachIndexed { index, f ->
+            Text(
+                text = f.name,
+                fontFamily = FontFamily.Monospace,
+                fontSize = 12.5.sp,
+                lineHeight = 16.sp,
+                color = OrtziColors.Ink3,
+                modifier = Modifier.padding(start = 4.dp, top = 10.dp, bottom = 4.dp),
+            )
+            CardField(
+                value = typed.connectionValues[f.name].orEmpty(),
+                onValueChange = { typed.connectionValues = typed.connectionValues + (f.name to it) },
+                label = if (f.secret) "Value" else "",
+                tag = "connection_input_${f.name}",
+                masked = f.secret,
+                plain = !f.secret,
+                mono = !f.secret,
+                cursor = if (index == 0) cursor else null,
+                onDone = if (index == request.fields.lastIndex) submit else null,
+            )
+        }
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(top = 8.dp),
+        ) {
+            PrimaryButton(label = request.action, enabled = ready, onClick = submit)
+            Text(
+                text = KEY_NOTE,
+                fontSize = 12.5.sp,
+                lineHeight = 17.sp,
+                color = OrtziColors.Ink3,
+                modifier = Modifier.weight(1f),
+            )
+            Skip(state, conversationId, request.id)
+        }
+    }
+}
+
+/**
  * One line of input, in a white box of its own. With [onSend] the box has a round send button. A [masked]
  * field shows dots, and its keyboard learns and suggests nothing. A [plain] one takes a name as he
  * types it. A field of [sentences] takes his words, and asks for a capital at the start of each.
@@ -543,7 +736,9 @@ private fun CardField(
     tag: String,
     masked: Boolean = false,
     plain: Boolean = false,
+    mono: Boolean = false,
     sentences: Boolean = false,
+    sendEnabled: Boolean = true,
     onSend: (() -> Unit)? = null,
     onDone: (() -> Unit)? = onSend,
     cursor: Cursor? = null,
@@ -566,7 +761,11 @@ private fun CardField(
             },
             singleLine = true,
             visualTransformation = if (masked) PasswordVisualTransformation() else VisualTransformation.None,
-            textStyle = OrtziBaseTextStyle.copy(fontSize = 16.sp, color = OrtziColors.Ink),
+            textStyle = OrtziBaseTextStyle.copy(
+                fontFamily = if (mono) FontFamily.Monospace else OrtziBaseTextStyle.fontFamily,
+                fontSize = if (mono) 14.sp else 16.sp,
+                color = OrtziColors.Ink,
+            ),
             cursorBrush = SolidColor(OrtziColors.Ink),
             keyboardOptions = KeyboardOptions(
                 keyboardType = when {
@@ -586,8 +785,14 @@ private fun CardField(
                         .heightIn(min = FieldHeight),
                     contentAlignment = Alignment.CenterStart,
                 ) {
-                    if (value.isEmpty()) {
-                        Text(text = label, fontSize = 16.sp, color = OrtziColors.Ink3)
+                    if (value.isEmpty() && label.isNotEmpty()) {
+                        Text(
+                            text = label,
+                            fontSize = 16.sp,
+                            color = OrtziColors.Ink3,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
                     }
                     innerTextField()
                 }
@@ -605,6 +810,7 @@ private fun CardField(
         if (onSend != null) {
             InkCircleButton(
                 onClick = onSend,
+                enabled = sendEnabled,
                 size = 36.dp,
                 modifier = Modifier.semantics { contentDescription = "Send the answer" },
             ) {
@@ -612,7 +818,7 @@ private fun CardField(
                     resId = R.drawable.ic_arrow_up,
                     contentDescription = null,
                     size = 18.dp,
-                    tint = OrtziColors.Bg,
+                    tint = if (sendEnabled) OrtziColors.Bg else OrtziColors.Ink3,
                 )
             }
         }

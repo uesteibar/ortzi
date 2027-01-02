@@ -16,7 +16,7 @@ use tokio::time::{MissedTickBehavior, interval, sleep_until};
 use uuid::Uuid;
 
 use super::DENY;
-use super::asked::Way;
+use super::asked::{Asked, Way};
 use super::attach::{self, Upload};
 use super::link::{self, Address, Incoming, LinkError, Rest, Rpc};
 use super::map;
@@ -249,6 +249,14 @@ pub(crate) enum Order {
         way: Way,
         generation: Option<u64>,
     },
+    RespondConnection {
+        conversation_id: String,
+        op_id: String,
+        target_name: String,
+        status: &'static str,
+        values: HashMap<String, Secret>,
+        receipt_id: Option<String>,
+    },
 }
 
 /// What he answered to the request of a turn.
@@ -393,6 +401,12 @@ enum Note {
         request_id: String,
         receipt_id: String,
     },
+    ConnectionAnswerFailed {
+        conversation_id: String,
+        op_id: String,
+        target_name: String,
+        receipt_id: Option<String>,
+    },
     SubmitFailed {
         conversation_id: String,
         submission_id: String,
@@ -523,11 +537,18 @@ impl Gateway {
                 replayed.drain(..start.unwrap_or_default());
             }
         }
+        let pending_connection = resumed
+            .pending_connection
+            .as_ref()
+            .filter(|c| !c.op_id.is_empty() && c.settled != Some(true))
+            .cloned()
+            .map(Asked::by_connection);
         self.note(Note::CaughtUp {
             conversation_id: id,
             answer: Some(Box::new(Reported {
                 asked,
                 state: resumed.whole_state(),
+                pending_connection,
             })),
             replayed,
             lost,
@@ -604,12 +625,19 @@ impl Gateway {
     async fn attach(&self, profile: &str, id: &str) -> Result<Resumed, LinkError> {
         let asked = Instant::now();
         let resumed = self.resume(profile, id).await?;
+        let pending_connection = resumed
+            .pending_connection
+            .as_ref()
+            .filter(|c| !c.op_id.is_empty() && c.settled != Some(true))
+            .cloned()
+            .map(Asked::by_connection);
         self.note(Note::Attached {
             conversation_id: id.to_string(),
             live_id: resumed.session_id.clone(),
             answer: Box::new(Reported {
                 asked,
                 state: resumed.whole_state(),
+                pending_connection,
             }),
         });
         Ok(resumed)
@@ -706,6 +734,7 @@ impl Gateway {
             answer: Box::new(Reported {
                 asked,
                 state: made.whole_state(),
+                pending_connection: None,
             }),
         });
         Ok(id)
@@ -1059,6 +1088,42 @@ impl Gateway {
                 params["include"] = json!(jobs);
             }
             self.rpc.call::<Value>(method, params).await
+        };
+        sent.await.is_ok()
+    }
+
+    async fn respond_connection(
+        &self,
+        profile: &str,
+        id: &str,
+        op_id: &str,
+        target_name: &str,
+        status: &str,
+        values: &HashMap<String, Secret>,
+    ) -> bool {
+        let _turn = self.turnstile.lock().await;
+        let sent = async {
+            let resumed = self.attach(profile, id).await?;
+            let mut target = json!({
+                "name": target_name,
+                "status": status,
+            });
+            if !values.is_empty() {
+                let env: serde_json::Map<String, Value> = values
+                    .iter()
+                    .map(|(k, v)| (k.clone(), Value::String(v.reveal().to_string())))
+                    .collect();
+                target["env"] = Value::Object(env);
+            }
+            let params = json!({
+                "profile": profile,
+                "owner": { "type": "session", "session_id": resumed.session_id },
+                "op_id": op_id,
+                "result": { "targets": [target] },
+            });
+            self.rpc
+                .call::<Value>(Method::ConnectionRespond, params)
+                .await
         };
         sent.await.is_ok()
     }
@@ -1761,8 +1826,9 @@ impl Engine {
             (Some(error), _) => self.refusal(&error),
             // The try that he asked for hangs: it says what it said before.
             (None, Some(before)) => before,
-            // Paused, nothing goes on being tried.
-            (None, None) if self.pause.on => self.offline(LOST),
+            // A connection was lost, or nothing goes on being tried: a try that hangs is no news.
+            (None, None) if self.listed || self.pause.on => self.offline(LOST),
+            // The first one of this run.
             (None, None) => Connection {
                 state: ConnectionState::Connecting,
                 message: None,
@@ -2392,6 +2458,7 @@ impl Engine {
                             Box::new(Reported {
                                 asked: answered,
                                 state: resumed.whole_state(),
+                                pending_connection: None,
                             })
                         });
                         gateway.note(Note::Changed {
@@ -2580,6 +2647,50 @@ impl Engine {
                             &conversation_id,
                             &request_id,
                             &receipt_id,
+                        );
+                    });
+                    self.stale_for(&conversation_id);
+                }
+            },
+            Order::RespondConnection {
+                conversation_id,
+                op_id,
+                target_name,
+                status,
+                values,
+                receipt_id,
+            } => match self.reach(gateway, &conversation_id) {
+                (Some(gateway), Some(profile)) => {
+                    self.writes.spawn(async move {
+                        let sent = gateway
+                            .respond_connection(
+                                &profile,
+                                &conversation_id,
+                                &op_id,
+                                &target_name,
+                                status,
+                                &values,
+                            )
+                            .await;
+                        if !sent {
+                            gateway.note(Note::ConnectionAnswerFailed {
+                                conversation_id,
+                                op_id,
+                                target_name,
+                                receipt_id,
+                            });
+                        }
+                    });
+                }
+                _ => {
+                    core.update(|world, _, now_ms| {
+                        self.sessions().connection_answer_failed(
+                            world,
+                            &conversation_id,
+                            &op_id,
+                            &target_name,
+                            receipt_id.as_deref(),
+                            now_ms,
                         );
                     });
                     self.stale_for(&conversation_id);
@@ -2829,7 +2940,9 @@ impl Engine {
                     return;
                 }
                 // The roster says which conversations wait, also those that are not attached.
-                if matches!(signal, Signal::Asked(_) | Signal::Settled(_)) {
+                if matches!(signal, Signal::Asked(_) | Signal::Settled(_))
+                    || matches!(&signal, Signal::ConnectionUpdate(u) if u.settled == Some(true))
+                {
                     let session = event.session_id.as_ref();
                     match session.and_then(|session| self.attached.get(session).cloned()) {
                         Some(id) => self.stale_for(&id),
@@ -3154,6 +3267,24 @@ impl Engine {
                         &conversation_id,
                         &request_id,
                         &receipt_id,
+                    );
+                });
+                self.stale_for(&conversation_id);
+            }
+            Note::ConnectionAnswerFailed {
+                conversation_id,
+                op_id,
+                target_name,
+                receipt_id,
+            } => {
+                core.update(|world, _, now_ms| {
+                    self.sessions().connection_answer_failed(
+                        world,
+                        &conversation_id,
+                        &op_id,
+                        &target_name,
+                        receipt_id.as_deref(),
+                        now_ms,
                     );
                 });
                 self.stale_for(&conversation_id);

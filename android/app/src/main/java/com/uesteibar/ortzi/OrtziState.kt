@@ -2175,6 +2175,11 @@ class OrtziState(
         enqueueIntent { it.answerLogin(conversationId, requestId, identifier, password) }
     }
 
+    /** Sends the values of a connection card directly to the core. Nothing is kept here. */
+    fun answerConnection(conversationId: String, requestId: String, values: Map<String, String>) {
+        enqueueIntent { it.answerConnection(conversationId, requestId, values) }
+    }
+
     /** The core holds it, so the card is still folded when he comes back to the chat. */
     fun foldRequest(conversationId: String, requestId: String, folded: Boolean) {
         enqueueIntent { it.foldRequest(conversationId, requestId, folded) }

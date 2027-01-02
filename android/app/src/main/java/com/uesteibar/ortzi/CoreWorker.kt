@@ -112,6 +112,7 @@ internal interface CoreClient : PictureSource {
     fun answerChoices(conversationId: String, requestId: String, choices: List<String>)
     fun answerSecret(conversationId: String, requestId: String, value: String)
     fun answerLogin(conversationId: String, requestId: String, identifier: String, password: String)
+    fun answerConnection(conversationId: String, requestId: String, values: Map<String, String>)
     fun skipRequest(conversationId: String, requestId: String)
     fun foldRequest(conversationId: String, requestId: String, folded: Boolean)
     fun setModel(conversationId: String, modelId: String)
@@ -236,6 +237,12 @@ internal class RealCoreClient(
         identifier: String,
         password: String,
     ) = raw.answerLogin(conversationId, requestId, identifier, password)
+
+    override fun answerConnection(
+        conversationId: String,
+        requestId: String,
+        values: Map<String, String>,
+    ) = raw.answerConnection(conversationId, requestId, values)
 
     override fun foldRequest(conversationId: String, requestId: String, folded: Boolean) =
         raw.foldRequest(conversationId, requestId, folded)
