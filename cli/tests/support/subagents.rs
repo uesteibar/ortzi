@@ -208,9 +208,8 @@ pub async fn a_stopped_one_keeps_what_it_said(rig: &Rig) {
     use SubagentState::Stopped;
     const HALF: &str = "Half of the tides are read.";
     let mut shell = Shell::start(&rig.url, &rig.token).await;
-    let text = format!(
-        "[[tool 0.1 | I ask one.]] [[delegate {TIDES} | 60 | {HALF}]] [[say It is off.]]"
-    );
+    let text =
+        format!("[[tool 0.1 | I ask one.]] [[delegate {TIDES} | 60 | {HALF}]] [[say It is off.]]");
     let id = starts(&mut shell, &text).await;
     shell
         .until("it as a task", |s| s.conversation(&id).tasks.len() == 1)

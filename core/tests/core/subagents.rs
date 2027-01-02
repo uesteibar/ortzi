@@ -1238,7 +1238,9 @@ fn a_note_of_1_1_3_shows_the_words_of_a_subagent_and_nothing_of_the_gateways() {
     let truncated = format!(
         "[TRUNCATED — subagent hit its iteration cap; the summary below may be incomplete. Verify \
          before relying on it, or re-dispatch the unfinished part.]\n{}",
-        framed("Half of it.\n\n──────── [SUMMARY TRUNCATED] ────────\nRead the rest in /cache/s.md.")
+        framed(
+            "Half of it.\n\n──────── [SUMMARY TRUNCATED] ────────\nRead the rest in /cache/s.md."
+        )
     );
     let schema = "SCHEMA: invalid — the final answer does not satisfy the declared output_schema \
         (after 1 retry); the text below is the raw, UNVALIDATED answer.";
@@ -1274,9 +1276,17 @@ fn a_note_of_1_1_3_shows_the_words_of_a_subagent_and_nothing_of_the_gateways() {
     let cases = [
         (batch("completed", &framed(words)), Finished, Some(words)),
         (batch("completed", &incomplete), Finished, Some(words)),
-        (batch("completed", &truncated), Finished, Some("Half of it.")),
+        (
+            batch("completed", &truncated),
+            Finished,
+            Some("Half of it."),
+        ),
         (batch("completed", &unchecked), Finished, Some(words)),
-        (batch("completed", &unchecked_and_cut), Finished, Some(words)),
+        (
+            batch("completed", &unchecked_and_cut),
+            Finished,
+            Some(words),
+        ),
         (batch("completed", &steered), Finished, Some(words)),
         (
             batch("timeout", &framed("Two tides.")),
@@ -1345,12 +1355,18 @@ fn a_call_that_waited_for_a_stopped_subagent_shows_nothing_of_the_gateways() {
     sent(&gateway, &harness);
     let args = json!({"goal": TIDES});
     call_starts(&gateway, CALL, &args);
-    reads(&harness, &["user: Go.", "subagents: Look at the tides Running"]);
+    reads(
+        &harness,
+        &["user: Go.", "subagents: Look at the tides Running"],
+    );
 
     let result = json!({"status": "interrupted", "task_index": 0, "summary": WAITING,
         "error": STOPPED_BY_HIM, "subagent_id": "sa-0-x", "duration_seconds": 2.0});
     call_ends(&gateway, CALL, &args, &json!({"results": [result]}));
 
-    reads(&harness, &["user: Go.", "subagents: Look at the tides Stopped"]);
+    reads(
+        &harness,
+        &["user: Go.", "subagents: Look at the tides Stopped"],
+    );
     assert_eq!(first_group(&harness).2[0].found, None);
 }
